@@ -35,19 +35,26 @@
                     <ComboBox x:Name="DeviceBox" DisplayMemberPath="Label" CornerRadius="3" HorizontalAlignment="Stretch" />
                 </StackPanel>
 
-                <StackPanel x:Name="PlaybackFilePanel" Spacing="4" Visibility="Collapsed">
-                    <Button x:Name="RfOpenFile" Style="{StaticResource StudioTransportPrimaryButtonStyle}"
-                            MinHeight="30" Padding="10,0" HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon x:Name="RfOpenFileIcon" Glyph="&#xE8E5;" FontSize="12" />
-                            <ProgressRing x:Name="RfOpenFileSpinner" Width="12" Height="12" IsActive="False" Visibility="Collapsed" />
-                            <TextBlock x:Name="RfOpenFileLabel" FontSize="12" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                    <TextBlock x:Name="PlaybackFilePath" Visibility="Collapsed" TextWrapping="Wrap"
-                               IsTextSelectionEnabled="True" FontSize="12"
-                               Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                </StackPanel>
+                <Border x:Name="PlaybackFilePanel" Visibility="Collapsed" CornerRadius="3" Padding="8"
+                        Background="{ThemeResource StudioPanelSecondaryBrush}"
+                        BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
+                        AllowDrop="True" DragOver="PlaybackFilePanel_DragOver"
+                        DragLeave="PlaybackFilePanel_DragLeave" Drop="PlaybackFilePanel_Drop">
+                    <StackPanel Spacing="6">
+                        <Button x:Name="RfOpenFile" Style="{StaticResource StudioTransportPrimaryButtonStyle}"
+                                MinHeight="30" Padding="10,0" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon x:Name="RfOpenFileIcon" Glyph="&#xE8E5;" FontSize="12" />
+                                <ProgressRing x:Name="RfOpenFileSpinner" Width="12" Height="12" IsActive="False" Visibility="Collapsed" />
+                                <TextBlock x:Name="RfOpenFileLabel" FontSize="12" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock x:Name="PlaybackFilePath" Visibility="Collapsed" TextWrapping="Wrap"
+                                   IsTextSelectionEnabled="True" FontSize="11"
+                                   Style="{StaticResource StudioMonoTextStyle}"
+                                   Foreground="{ThemeResource StudioTextSecondaryBrush}" />
+                    </StackPanel>
+                </Border>
 
                 <StackPanel x:Name="FileRatePanel" Visibility="Collapsed">
                     <TextBlock x:Name="FileRateLabel" Style="{StaticResource StudioFieldLabelStyle}" />

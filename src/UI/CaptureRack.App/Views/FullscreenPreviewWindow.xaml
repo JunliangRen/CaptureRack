@@ -18,6 +18,8 @@
             <KeyboardAccelerator Key="F9" Invoked="ToggleRecord_Invoked" />
             <KeyboardAccelerator Key="M" Invoked="ToggleAudioMonitor_Invoked" />
             <KeyboardAccelerator Key="Space" Invoked="SpacePlayPause_Invoked" />
+            <KeyboardAccelerator Key="Left" Invoked="StepPrev_Invoked" />
+            <KeyboardAccelerator Key="Right" Invoked="StepNext_Invoked" />
         </Grid.KeyboardAccelerators>
 
         <Border x:Name="PreviewSurface" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -102,6 +104,16 @@
                         <FontIcon x:Name="PlaybackIcon" Glyph="&#xE768;" FontSize="12" />
                         <TextBlock x:Name="PlaybackLabel" FontSize="12" VerticalAlignment="Center" />
                     </StackPanel>
+                </Button>
+                <Button x:Name="StepBackButton" CornerRadius="3" Padding="7,4" MinHeight="28"
+                        Visibility="Collapsed" AllowFocusOnInteraction="False"
+                        Style="{StaticResource SubtleButtonStyle}" Click="StepBackButton_Click">
+                    <FontIcon Glyph="&#xE892;" FontSize="12" />
+                </Button>
+                <Button x:Name="StepForwardButton" CornerRadius="3" Padding="7,4" MinHeight="28"
+                        Visibility="Collapsed" AllowFocusOnInteraction="False"
+                        Style="{StaticResource SubtleButtonStyle}" Click="StepForwardButton_Click">
+                    <FontIcon Glyph="&#xE893;" FontSize="12" />
                 </Button>
                 <Button x:Name="AudioMuteButton" CornerRadius="3" Padding="7,4" MinHeight="28"
                         Visibility="Collapsed" AllowFocusOnInteraction="False"

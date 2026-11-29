@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using CaptureRack.App.Controls;
 using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
@@ -38,6 +39,8 @@ public sealed partial class RfInspectorView : UserControl
 
     internal RfPreviewOptionsBar PreviewOptions { get; } = new();
     internal event Action? OpenPlaybackRequested;
+    internal event Action<string>? PlaybackFileDropped;
+    internal event Action<string>? PlaybackFileDropFailed;
     public event Action? Changed;
     public event Action? SettingsPersistenceRequested;
 
@@ -340,6 +343,7 @@ public sealed partial class RfInspectorView : UserControl
     {
         if (lastFifoPercent is { } pct)
             ApplyFifoBarTheme(pct);
+        RestorePlaybackPanelTheme();
     }
 
     public void SetRecording(bool active)
@@ -507,12 +511,20 @@ public sealed partial class RfInspectorView : UserControl
 
         DeviceBox.IsEnabled = Format.IsEnabled = RefreshButton.IsEnabled = RtlMode.IsEnabled =
             FrequencyPreset.IsEnabled = RatePreset.IsEnabled = Frequency.IsEnabled = CustomRate.IsEnabled = edit;
+        RefreshButton.Visibility = playback ? Visibility.Collapsed : Visibility.Visible;
+        var wasPlaybackPanelVisible = PlaybackFilePanel.Visibility == Visibility.Visible;
         PlaybackFilePanel.Visibility = playback ? Visibility.Visible : Visibility.Collapsed;
+        if (playback && !wasPlaybackPanelVisible && initialized)
+            StudioFeedback.RevealSubtle(PlaybackFilePanel, offsetY: 4f, durationMs: 130);
         FileRatePanel.Visibility = playback && PlaybackFile is not null ? Visibility.Visible : Visibility.Collapsed;
         FileRate.IsEnabled = edit;
 
         // Collapse capture/tuning controls cleanly during file playback instead of leaving disabled boxes.
-        CaptureTuningCard.Visibility = playback || choice is null ? Visibility.Collapsed : Visibility.Visible;
+        var wasTuningVisible = CaptureTuningCard.Visibility == Visibility.Visible;
+        var showTuning = !playback && choice is not null;
+        CaptureTuningCard.Visibility = showTuning ? Visibility.Visible : Visibility.Collapsed;
+        if (showTuning && !wasTuningVisible && initialized)
+            StudioFeedback.RevealSubtle(CaptureTuningCard, offsetY: 4f, durationMs: 130);
         FormatPanel.Visibility = playback ? Visibility.Collapsed : Visibility.Visible;
         Format.IsEnabled = edit && !playback;
         RtlOptions.Visibility = choice?.Rtl is null ? Visibility.Collapsed : Visibility.Visible;
@@ -537,6 +549,46 @@ public sealed partial class RfInspectorView : UserControl
     {
         if (Vga.IsEnabled)
             Vga.Value = 8;
+    }
+
+    private void PlaybackFilePanel_DragOver(object sender, DragEventArgs e)
+    {
+        var accept = IsPlayback && RfOpenFile.IsEnabled && e.DataView.Contains(StandardDataFormats.StorageItems);
+        e.AcceptedOperation = accept ? DataPackageOperation.Copy : DataPackageOperation.None;
+        if (accept)
+        {
+            PlaybackFilePanel.BorderBrush = StudioBrushes.Resolve(this, "StudioAccentBrush");
+            PlaybackFilePanel.Background = StudioBrushes.Resolve(this, "StudioAccentSoftBrush");
+        }
+    }
+
+    private void RestorePlaybackPanelTheme()
+    {
+        PlaybackFilePanel.BorderBrush = StudioBrushes.Resolve(this, "StudioHairlineBrush");
+        PlaybackFilePanel.Background = StudioBrushes.Resolve(this, "StudioPanelSecondaryBrush");
+    }
+
+    private void PlaybackFilePanel_DragLeave(object sender, DragEventArgs e) =>
+        RestorePlaybackPanelTheme();
+
+    private async void PlaybackFilePanel_Drop(object sender, DragEventArgs e)
+    {
+        RestorePlaybackPanelTheme();
+        if (!IsPlayback || !RfOpenFile.IsEnabled || !e.DataView.Contains(StandardDataFormats.StorageItems))
+            return;
+
+        try
+        {
+            var items = await e.DataView.GetStorageItemsAsync();
+            var rfFile = items.OfType<Windows.Storage.StorageFile>().FirstOrDefault(item =>
+                RfPlaybackFile.Extensions.Contains(Path.GetExtension(item.Path), StringComparer.OrdinalIgnoreCase));
+            if (rfFile is not null)
+                PlaybackFileDropped?.Invoke(rfFile.Path);
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or IOException)
+        {
+            PlaybackFileDropFailed?.Invoke(ex.Message);
+        }
     }
 
     private void CopyDiagnosticsClick(object sender, RoutedEventArgs args)

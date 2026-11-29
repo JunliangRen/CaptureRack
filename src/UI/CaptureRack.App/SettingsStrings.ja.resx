@@ -1891,7 +1891,7 @@
   <data name="RfLevelMeterHint" xml:space="preserve"><value>バーは短区間のピーク値、白線は保持された最大ピーク値を示します。</value></data>
   <data name="RfClipPositiveTooltip" xml:space="preserve"><value>+CLIP（{0:N0} 回）· クリックでリセット</value></data>
   <data name="RfClipNegativeTooltip" xml:space="preserve"><value>−CLIP（{0:N0} 回）· クリックでリセット</value></data>
-  <data name="RfPlaybackDropHint" xml:space="preserve"><value>RF ファイルをドロップするか「RF ファイルを開く」をクリック</value></data>
+  <data name="RfPlaybackDropHint" xml:space="preserve"><value>RF ファイルをここまたはプレビュー領域にドロップ、または Ctrl+O で開く</value></data>
   <data name="RfStepPrevTooltip" xml:space="preserve"><value>前のフィールド (←)</value></data>
   <data name="RfStepNextTooltip" xml:space="preserve"><value>次のフィールド (→)</value></data>
   <data name="RfSearchingField" xml:space="preserve"><value>隣接フィールドを検索中…</value></data>
@@ -1929,4 +1929,14 @@
   <data name="RfDecoderLock" xml:space="preserve"><value>デコーダーロック</value></data>
   <data name="RfPreviewThreads" xml:space="preserve"><value>デコードスレッド数</value></data>
   <data name="RfAc3Delay" xml:space="preserve"><value>AC-3 遅延 (ms)</value></data>
+  <data name="OpenRecordedMp4" xml:space="preserve"><value>MP4 を開く</value></data>
+  <data name="RfFieldHoldResetTooltip" xml:space="preserve"><value>単フィールド表示中 · クリックしてフレーム表示に戻す</value></data>
+  <data name="RfDecoderLockTooltip" xml:space="preserve"><value>デコーダーロック状態: H = 水平同期 · V = 垂直同期 · C = カラーバースト · A = 音声キャリア</value></data>
+  <data name="EncodingMaxEightChannelsUnavailable" xml:space="preserve"><value>{0}（最大 8 ch、現在 {1} ch）</value></data>
+  <data name="EncodingAacChannelsUnavailable" xml:space="preserve"><value>AAC-LC · 320 kb/s（2–8 ch 必須、現在 {0} ch）</value></data>
+  <data name="EncodingAudioRateUnavailable" xml:space="preserve"><value>{0}（サンプルレート {1} Hz 非対応）</value></data>
+  <data name="EncodingAudioFallbackPcm" xml:space="preserve"><value>優先音声コーデックは現在の {0} ch / サンプルレートに非対応のため、録音は PCM で行われます。</value></data>
+  <data name="TooltipStopRecordingFirst" xml:space="preserve"><value>プレビューを停止する前に録音を停止してください。</value></data>
+  <data name="TooltipWaitForQc" xml:space="preserve"><value>実行中の QC チェックが完了するかキャンセルしてから操作してください。</value></data>
+  <data name="TooltipAudioFormatMismatch" xml:space="preserve"><value>現在の入力信号は選択中の音声フォーマットに対応していません。</value></data>
 </root>

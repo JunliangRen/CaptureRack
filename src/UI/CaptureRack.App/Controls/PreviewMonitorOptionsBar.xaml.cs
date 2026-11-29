@@ -19,11 +19,13 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
     private AudioMonitorRoute audioRoute = AudioMonitorRoute.Default;
     private int audioActivePairMask = 1;
     private bool routeItemsDirty;
+    private bool updatingOutputs;
 
     public bool HasOpenDropdown =>
         PreviewDeinterlacePicker.IsDropDownOpen ||
         PreviewAspectPicker.IsDropDownOpen ||
         PreviewMatrixPicker.IsDropDownOpen ||
+        AudioMonitorOutputPicker.IsDropDownOpen ||
         AudioMonitorRoutePicker.IsDropDownOpen;
 
     public event EventHandler<string>? DeinterlaceChanged;
@@ -34,18 +36,45 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
     public event EventHandler? AudioMonitorToggled;
     public event EventHandler<double>? AudioMonitorVolumeChanged;
     public event EventHandler<AudioMonitorRoute>? AudioMonitorRouteChanged;
+    public event EventHandler? AudioOutputsRequested;
+    public event EventHandler<PlaybackDevice>? AudioOutputChanged;
 
     public PreviewMonitorOptionsBar() => InitializeComponent();
 
     public void ApplyCapabilities(WorkspaceCapabilities caps, bool deinterlace, bool matrix, bool reserveRfControls)
     {
-        AudioRouteColumn.Width = reserveRfControls ? new GridLength(38) : GridLength.Auto;
+        AudioRouteColumn.Width = GridLength.Auto;
         MonitorOptionsButton.IsEnabled = caps.SupportsPreviewDisplayOptions;
         MonitorOptionsButton.Visibility = reserveRfControls || caps.SupportsPreviewDisplayOptions ? Visibility.Visible : Visibility.Collapsed;
         DeinterlaceOptions.Visibility = deinterlace ? Visibility.Visible : Visibility.Collapsed;
         MatrixOptions.Visibility = matrix ? Visibility.Visible : Visibility.Collapsed;
         AudioMonitorMuteButton.IsEnabled = AudioMonitorVolumeButton.IsEnabled = caps.SupportsLocalAudioMonitor;
         AudioMonitorControlGroup.Visibility = reserveRfControls || caps.SupportsLocalAudioMonitor ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    public void ShowAudioOutputs(IReadOnlyList<PlaybackDevice> devices, string selectedId, string storedName, Func<string, string> localizer)
+    {
+        List<PlaybackDevice> choices = [new("", localizer("AudioOutputDefault")), .. devices];
+        var selected = choices.Find(x => x.Id == selectedId);
+        if (selected is null)
+        {
+            selected = new(selectedId, string.Format(localizer("AudioOutputUnavailable"),
+                string.IsNullOrEmpty(storedName) ? selectedId : storedName));
+            choices.Add(selected);
+        }
+        if (AudioMonitorOutputPicker.ItemsSource is List<PlaybackDevice> old && old.SequenceEqual(choices) &&
+            Equals(AudioMonitorOutputPicker.SelectedItem, selected))
+            return;
+        updatingOutputs = true;
+        try
+        {
+            AudioMonitorOutputPicker.ItemsSource = choices;
+            AudioMonitorOutputPicker.SelectedItem = selected;
+        }
+        finally
+        {
+            updatingOutputs = false;
+        }
     }
 
     internal void SetNtscGuideAvailable(bool available) =>
@@ -124,6 +153,8 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
         SafeAreaCheckBox.Content = localize("SafeAreaGuides");
         UpdateCropLabel();
         AudioMonitorTitleText.Text = localize("AudioMonitorTitle");
+        AudioMonitorOutputLabel.Text = localize("AudioOutputLabel");
+        AutomationProperties.SetName(AudioMonitorOutputPicker, localize("AudioOutputLabel"));
         AudioMonitorRouteLabel.Text = localize("AudioMonitorRouteLabel");
         AutomationProperties.SetName(AudioMonitorRoutePicker, localize("AudioMonitorRouteLabel"));
         AudioMonitorNoticeText.Text = localize("AudioMonitorNotice");
@@ -267,7 +298,7 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
                     : "\uE767";
         AudioMonitorMuteButton.Background = active
             ? StudioBrushes.Resolve(this, "StudioAccentSoftBrush")
-            : new SolidColorBrush(Colors.Transparent);
+            : StudioBrushes.Transparent;
         AudioMonitorIcon.Foreground = active
             ? StudioBrushes.Resolve(this, "StudioAccentBrush")
             : StudioBrushes.Resolve(this, "StudioTextSecondaryBrush");
@@ -312,6 +343,15 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
     {
         if (!syncing)
             Ntsc480GuideChanged?.Invoke(this, Ntsc480GuideCheckBox.IsChecked == true);
+    }
+
+    private void AudioMonitorFlyout_Opening(object? sender, object e) =>
+        AudioOutputsRequested?.Invoke(this, EventArgs.Empty);
+
+    private void AudioMonitorOutputPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!updatingOutputs && AudioMonitorOutputPicker.SelectedItem is PlaybackDevice device)
+            AudioOutputChanged?.Invoke(this, device);
     }
 
     private void AudioMonitorMute_Click(object sender, RoutedEventArgs e) =>

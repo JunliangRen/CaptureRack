@@ -94,11 +94,27 @@ public sealed partial class MainWindow
 
     private void ExitPreviewFullscreen_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (!previewFullscreen)
+        if (previewFullscreen)
+        {
+            SetPreviewFullscreen(false);
+            args.Handled = true;
+            return;
+        }
+
+        if (AnyDropdownOpen() || (RootShell.XamlRoot is { } root &&
+            Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.Child is not Microsoft.UI.Xaml.Controls.ToolTip)))
             return;
 
-        SetPreviewFullscreen(false);
-        args.Handled = true;
+        if (activePage == ActiveAppPage.Capture && inspectorOverlayOpen)
+        {
+            inspectorOverlayOpen = false;
+            AnimateInspectorCloseAndHide();
+            args.Handled = true;
+            return;
+        }
+
+        if (activePage == ActiveAppPage.Settings && TryBackFromSettings())
+            args.Handled = true;
     }
 
     private void UpdatePreviewFullscreenButton()
@@ -146,6 +162,7 @@ public sealed partial class MainWindow
                 window.ToggleRecordRequested += FullscreenWindow_ToggleRecordRequested;
                 window.ToggleAudioMonitorRequested += FullscreenWindow_ToggleAudioMonitorRequested;
                 window.SwitchDisplayRequested += FullscreenWindow_SwitchDisplayRequested;
+                window.StepFieldRequested += FullscreenWindow_StepFieldRequested;
 
                 fullscreenWindow = window;
                 previewFullscreen = true;
@@ -186,6 +203,7 @@ public sealed partial class MainWindow
                 window.ToggleRecordRequested -= FullscreenWindow_ToggleRecordRequested;
                 window.ToggleAudioMonitorRequested -= FullscreenWindow_ToggleAudioMonitorRequested;
                 window.SwitchDisplayRequested -= FullscreenWindow_SwitchDisplayRequested;
+                window.StepFieldRequested -= FullscreenWindow_StepFieldRequested;
             }
 
             // Re-attach the live preview bitmap and resume scopes BEFORE closing the overlay window
@@ -253,6 +271,8 @@ public sealed partial class MainWindow
         var showClock = recordingClock.IsRunning || (isRfPlayback && rfInspector.PlaybackFile is not null);
         var displayCount = DisplayArea.FindAll().Count;
 
+        var showFieldStep = isRfPlayback && RfHasVideoOutput && rfInspector.PlaybackFile is not null;
+        var canStepField = CanStepRfField || CanPauseAndStepRfField;
         window.UpdateChrome(
             L("PreviewImage"),
             StageSignalText.Text,
@@ -274,6 +294,10 @@ public sealed partial class MainWindow
             playbackPlaying: rfSession.PreviewActive,
             playbackEnabled: StartButton.IsEnabled,
             playbackLabel: L(rfSession.PreviewActive ? "RfPause" : "RfPlay"),
+            showFieldStep: showFieldStep,
+            fieldStepEnabled: canStepField,
+            stepBackTooltip: L("RfStepPrevTooltip"),
+            stepForwardTooltip: L("RfStepNextTooltip"),
             showSwitchDisplay: displayCount > 1,
             switchDisplayTooltip: L("FullscreenDisplayTooltip"));
     }
@@ -348,5 +372,13 @@ public sealed partial class MainWindow
     {
         if (activePage == ActiveAppPage.Capture && (HasLiveCapture || RfHasAudio) && ActiveWorkspaceCapabilities.SupportsLocalAudioMonitor)
             ToggleAudioMonitor();
+    }
+
+    private void FullscreenWindow_StepFieldRequested(object? sender, bool forward)
+    {
+#if REALTIME_RF
+        if (activePage == ActiveAppPage.Capture && IsRfActive && rfInspector.IsPlayback)
+            TriggerRfFieldStep(forward);
+#endif
     }
 }

@@ -1,8 +1,11 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using CaptureRack.QualityControl;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 
@@ -10,12 +13,65 @@ namespace CaptureRack.Uno;
 
 public sealed partial class MainPage : Page
 {
-    private static readonly string[] SupportedExtensions = [".mov", ".mp4", ".mkv", ".ts", ".ts192", ".m2t"];
+    private static readonly string[] SupportedExtensions = [".mov", ".mp4", ".mkv", ".ts", ".ts192", ".m2t", ".dv"];
     private CancellationTokenSource? runningQc;
     private QcResult? lastResult;
     private TsFileReport? lastTsReport;
+    private DvFileReport? lastDvReport;
 
     public MainPage() => InitializeComponent();
+
+    private void Page_DragOver(object sender, DragEventArgs e)
+    {
+        var accept = runningQc is null && OpenFileButton.IsEnabled &&
+            e.DataView.Contains(StandardDataFormats.StorageItems);
+        e.AcceptedOperation = accept ? DataPackageOperation.Copy : DataPackageOperation.None;
+        SetDropHighlight(accept);
+    }
+
+    private void Page_DragLeave(object sender, DragEventArgs e) => SetDropHighlight(false);
+
+    private async void Page_Drop(object sender, DragEventArgs e)
+    {
+        SetDropHighlight(false);
+        if (runningQc is not null || !OpenFileButton.IsEnabled ||
+            !e.DataView.Contains(StandardDataFormats.StorageItems))
+            return;
+
+        OpenFileButton.IsEnabled = false;
+        try
+        {
+            var items = await e.DataView.GetStorageItemsAsync();
+            var file = items.OfType<StorageFile>().FirstOrDefault(item =>
+                SupportedExtensions.Contains(Path.GetExtension(item.Path), StringComparer.OrdinalIgnoreCase));
+            if (file is not null)
+                await CheckFileAsync(file.Path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            InvalidOperationException or ArgumentException or Win32Exception or InvalidDataException or
+            COMException or NotSupportedException or NotImplementedException)
+        {
+            ShowStatus("Could not check file", ex.Message, InfoBarSeverity.Error);
+        }
+        finally
+        {
+            OpenFileButton.IsEnabled = true;
+        }
+    }
+
+    private void SetDropHighlight(bool active)
+    {
+        if (active)
+        {
+            InputCard.BorderBrush = (Brush)Application.Current.Resources["UnoStudioAccentBrush"];
+            InputCard.Background = (Brush)Application.Current.Resources["UnoStudioAccentSoftBrush"];
+        }
+        else
+        {
+            InputCard.BorderBrush = (Brush)Application.Current.Resources["UnoStudioHairlineBrush"];
+            InputCard.Background = (Brush)Application.Current.Resources["UnoStudioCardBrush"];
+        }
+    }
 
     private async void OpenFile_Click(object sender, RoutedEventArgs e)
     {
@@ -32,7 +88,8 @@ public sealed partial class MainPage : Page
                 await CheckFileAsync(file.Path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
-            InvalidOperationException or ArgumentException or Win32Exception or InvalidDataException)
+            InvalidOperationException or ArgumentException or Win32Exception or InvalidDataException or
+            COMException or NotSupportedException or NotImplementedException)
         {
             ShowStatus("Could not check file", ex.Message, InfoBarSeverity.Error);
         }
@@ -46,12 +103,14 @@ public sealed partial class MainPage : Page
     {
         var extension = Path.GetExtension(path);
         if (!SupportedExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
-            throw new ArgumentException("Choose a .mov, .mp4, .mkv, .ts, .ts192, or .m2t file.");
+            throw new ArgumentException("Choose a .mov, .mp4, .mkv, .dv, .ts, .ts192, or .m2t file.");
         var isMedia = QcReports.SupportsFile(path);
+        var isDv = extension.Equals(".dv", StringComparison.OrdinalIgnoreCase);
         using var cancellation = new CancellationTokenSource();
         runningQc = cancellation;
         lastResult = null;
         lastTsReport = null;
+        lastDvReport = null;
         InputName.Text = Path.GetFileName(path);
         InputPath.Text = path;
         InputPath.Visibility = Visibility.Visible;
@@ -65,12 +124,14 @@ public sealed partial class MainPage : Page
         Progress.IsIndeterminate = true;
         CancelButton.IsEnabled = true;
         CancelButton.Visibility = Visibility.Visible;
-        ShowStatus(isMedia ? "Checking media" : "Checking transport stream", "Starting offline QC.");
+        ShowStatus(isMedia ? "Checking media" : isDv ? "Checking DV stream" : "Checking transport stream", "Starting offline QC.");
 
         try
         {
             if (isMedia)
                 await CheckMovAsync(path, cancellation);
+            else if (isDv)
+                ShowDvReport(await Task.Run(() => DvFile.Analyze(path, cancellation.Token), cancellation.Token));
             else
                 ShowTsReport(await Task.Run(() => TsFile.Analyze(path, cancellation: cancellation.Token), cancellation.Token));
         }
@@ -119,6 +180,9 @@ public sealed partial class MainPage : Page
     private void ShowTsReport(TsFileReport report)
     {
         lastTsReport = report;
+        lastDvReport = null;
+        StreamHeading.Text = "TRANSPORT STREAM DIAGNOSTICS";
+        StreamDecodeNote.Text = "Audio/video decoding was not run for this TS check.";
         var stats = report.Analysis;
         TsFormat.Text = $"{report.Format.ToUpperInvariant()} · {stats.Packets:N0} packets · {stats.InputBytes:N0} bytes";
         Metric[] metrics =
@@ -155,10 +219,58 @@ public sealed partial class MainPage : Page
             ShowStatus("TS structure passed", "No transport errors detected.", InfoBarSeverity.Success);
     }
 
+    private void ShowDvReport(DvFileReport report)
+    {
+        lastDvReport = report;
+        lastTsReport = null;
+        StreamHeading.Text = "DV STREAM DIAGNOSTICS";
+        var stats = report.Analysis;
+        var format = stats.LastFrame is { } frame
+            ? $"{frame.Encoding.DisplayName()} · {frame.Width} × {frame.Height} · {frame.FramesPerSecond:0.###} fps"
+            : "DV";
+        TsFormat.Text = $"{format} · {stats.InputBytes:N0} bytes";
+        TsMetrics.ItemsSource = new Metric[]
+        {
+            new("Frames", $"{stats.Frames:N0}"),
+            new("Invalid frames", $"{stats.InvalidFrames:N0}"),
+            new("Trailing bytes", $"{stats.TrailingBytes:N0}"),
+            new("Format changes", $"{stats.FormatChanges:N0}"),
+            new("Timecode", $"{stats.FirstFrame?.Timecode ?? "—"} → {stats.LastFrame?.Timecode ?? "—"}"),
+            new("Recording date", stats.FirstFrame?.RecordingDate ?? "—")
+        };
+        TsFirstErrorsCard.Visibility = Visibility.Collapsed;
+        StreamDecodeNote.Text = report.Success
+            ? "DV DIF structure check passed."
+            : "Review the invalid frames or trailing bytes above.";
+        TsResults.Visibility = Visibility.Visible;
+
+        if (!report.Success)
+            ShowStatus("DV structure check failed", "Review the frame errors or trailing bytes below.", InfoBarSeverity.Error);
+        else
+            ShowStatus("DV structure passed", "No DV DIF framing errors detected.", InfoBarSeverity.Success);
+    }
+
     private async void SaveTs_Click(object sender, RoutedEventArgs e)
     {
-        if (lastTsReport is not { } report)
+        string inputPath;
+        string suffix;
+        string json;
+        if (lastTsReport is { } tsReport)
+        {
+            inputPath = tsReport.InputPath;
+            suffix = ".ts-qc.json";
+            json = tsReport.ToJson(indented: true);
+        }
+        else if (lastDvReport is { } dvReport)
+        {
+            inputPath = dvReport.InputPath;
+            suffix = ".dv-qc.json";
+            json = dvReport.ToJson();
+        }
+        else
+        {
             return;
+        }
 
         SaveTsButton.IsEnabled = false;
         OpenFileButton.IsEnabled = false;
@@ -166,16 +278,16 @@ public sealed partial class MainPage : Page
         {
             var picker = new FileSavePicker
             {
-                SuggestedFileName = Path.GetFileNameWithoutExtension(report.InputPath) + ".ts-qc.json"
+                SuggestedFileName = Path.GetFileNameWithoutExtension(inputPath) + suffix
             };
             picker.FileTypeChoices.Add("JSON report", [".json"]);
             var file = await picker.PickSaveFileAsync();
             if (file is null)
                 return;
-            if (string.Equals(Path.GetFullPath(file.Path), report.InputPath, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(Path.GetFullPath(file.Path), inputPath, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Choose a report filename different from the source file.");
 
-            await FileIO.WriteTextAsync(file, report.ToJson(indented: true));
+            await FileIO.WriteTextAsync(file, json);
             ShowTsSaveStatus("JSON saved", file.Path, InfoBarSeverity.Success);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or

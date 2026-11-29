@@ -37,7 +37,7 @@ public sealed partial class FireWireCaptureView
         };
         var expanded = body.Visibility != Visibility.Visible;
         body.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-        chevron.Glyph = expanded ? "\uE70E" : "\uE70D";
+        Controls.StudioFeedback.AnimateChevron(chevron, expanded);
         if (expanded)
             Controls.StudioFeedback.RevealSubtle(body, offsetY: 4f, durationMs: 120);
     }

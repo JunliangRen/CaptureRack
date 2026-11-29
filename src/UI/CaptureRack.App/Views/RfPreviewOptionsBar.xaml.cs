@@ -10,6 +10,7 @@ public sealed partial class RfPreviewOptionsBar : UserControl
     private bool binding;
     private int? pendingPreviewTypeIndex;
     private int preferredVideoPreviewTypeIndex;
+    private int? fieldStepSavedMode;
     private string rfOnly = "RF";
     private Func<string, string> localize = key => key;
 
@@ -54,7 +55,47 @@ public sealed partial class RfPreviewOptionsBar : UserControl
     internal bool PalPreview => StandardIndex == 1;
     internal bool HasNtscPicture => FullscreenRenderPolicy.IsNtscRfPicture(PreviewType, StandardIndex);
     internal int FieldMode { get => FieldView.SelectedIndex; set => FieldView.SelectedIndex = Math.Clamp(value, 0, 3); }
+    internal bool IsTemporaryFieldHold => fieldStepSavedMode.HasValue;
     internal bool FullRaster => Region.SelectedIndex == 1;
+
+    internal void EnterTemporaryFieldHold(int mode)
+    {
+        var clamped = Math.Clamp(mode, 2, 3);
+        if (fieldStepSavedMode is null && FieldView.SelectedIndex < 2)
+            fieldStepSavedMode = Math.Max(0, FieldView.SelectedIndex);
+        if (FieldView.SelectedIndex == clamped)
+            return;
+        var wasBinding = binding;
+        binding = true;
+        try
+        {
+            FieldView.SelectedIndex = clamped;
+        }
+        finally
+        {
+            binding = wasBinding;
+        }
+        UpdateOverrideDot();
+    }
+
+    internal bool ExitTemporaryFieldHold()
+    {
+        if (fieldStepSavedMode is not { } saved)
+            return false;
+        fieldStepSavedMode = null;
+        var wasBinding = binding;
+        binding = true;
+        try
+        {
+            FieldView.SelectedIndex = Math.Clamp(saved, 0, 3);
+        }
+        finally
+        {
+            binding = wasBinding;
+        }
+        UpdateOverrideDot();
+        return true;
+    }
     internal bool RestoreCvbs => CvbsRestore.IsChecked == true;
     internal int LdAudioIndex => Math.Max(0, LdTrack.SelectedIndex);
 
@@ -91,6 +132,7 @@ public sealed partial class RfPreviewOptionsBar : UserControl
         FieldView.SelectionChanged += (_, _) =>
         {
             if (binding) return;
+            fieldStepSavedMode = null;
             UpdateOverrideDot();
             DisplayChanged?.Invoke();
         };
@@ -168,7 +210,7 @@ public sealed partial class RfPreviewOptionsBar : UserControl
         Ac3DelayMs = Ac3DelayMs,
         BetaMonitorAudio = BetaMonitorAudio.IsChecked == true,
         LdTrackIndex = LdAudioIndex,
-        FieldViewIndex = Math.Max(0, FieldView.SelectedIndex),
+        FieldViewIndex = fieldStepSavedMode ?? Math.Max(0, FieldView.SelectedIndex),
         FullRaster = FullRaster,
         CvbsRestore = RestoreCvbs
     };
@@ -184,6 +226,8 @@ public sealed partial class RfPreviewOptionsBar : UserControl
         AutomationProperties.SetName(PreviewTypeBox, labels("RfPreviewType"));
         ToolTipService.SetToolTip(VideoStandard, labels("RfStandardLabel"));
         AutomationProperties.SetName(VideoStandard, labels("RfStandardLabel"));
+        ToolTipService.SetToolTip(VhsStandard, labels("RfStandardLabel"));
+        ToolTipService.SetToolTip(VhsProfile, labels("RfTrackLabel"));
         ToolTipService.SetToolTip(BetaProfile, labels("RfTrackLabel"));
         AutomationProperties.SetName(BetaProfile, labels("RfTrackLabel"));
         ToolTipService.SetToolTip(LdTrack, labels("RfTrackLabel"));
@@ -342,9 +386,13 @@ public sealed partial class RfPreviewOptionsBar : UserControl
 
     private void UpdateOverrideDot()
     {
+        var defaultThreads = Math.Min(4, Environment.ProcessorCount);
         var custom = (FieldViewPanel.Visibility == Visibility.Visible && FieldView.SelectedIndex > 0) ||
             (RegionPanel.Visibility == Visibility.Visible && Region.SelectedIndex > 0) ||
-            (CvbsRestore.Visibility == Visibility.Visible && CvbsRestore.IsChecked == true);
+            (CvbsRestore.Visibility == Visibility.Visible && CvbsRestore.IsChecked == true) ||
+            (BetaMonitorAudio.Visibility == Visibility.Visible && BetaMonitorAudio.IsChecked != true) ||
+            (Ac3Delay.Visibility == Visibility.Visible && Ac3DelayMs != 128) ||
+            (DecoderOptionsButton.IsEnabled && Threads != defaultThreads);
         DecoderOverrideDot.Opacity = custom ? 1 : 0;
     }
 }

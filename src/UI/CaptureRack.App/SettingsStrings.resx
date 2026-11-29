@@ -1891,7 +1891,7 @@
   <data name="RfLevelMeterHint" xml:space="preserve"><value>Bars show short-window peaks. White lines hold the highest peaks.</value></data>
   <data name="RfClipPositiveTooltip" xml:space="preserve"><value>+CLIP ({0:N0}) · Click to reset</value></data>
   <data name="RfClipNegativeTooltip" xml:space="preserve"><value>−CLIP ({0:N0}) · Click to reset</value></data>
-  <data name="RfPlaybackDropHint" xml:space="preserve"><value>Drop an RF file here or click Open RF file</value></data>
+  <data name="RfPlaybackDropHint" xml:space="preserve"><value>Drop an RF file here or on the preview area, or press Ctrl+O to open</value></data>
   <data name="RfStepPrevTooltip" xml:space="preserve"><value>Previous field (←)</value></data>
   <data name="RfStepNextTooltip" xml:space="preserve"><value>Next field (→)</value></data>
   <data name="RfSearchingField" xml:space="preserve"><value>Seeking adjacent field…</value></data>
@@ -1929,4 +1929,14 @@
   <data name="RfDecoderLock" xml:space="preserve"><value>Decoder lock</value></data>
   <data name="RfPreviewThreads" xml:space="preserve"><value>Decoder threads</value></data>
   <data name="RfAc3Delay" xml:space="preserve"><value>AC-3 delay (ms)</value></data>
+  <data name="OpenRecordedMp4" xml:space="preserve"><value>Open MP4</value></data>
+  <data name="RfFieldHoldResetTooltip" xml:space="preserve"><value>Single-field inspection active · Click to return to Frame view</value></data>
+  <data name="RfDecoderLockTooltip" xml:space="preserve"><value>Decoder lock indicators: H = Horizontal sync · V = Vertical sync · C = Color burst · A = Audio carrier</value></data>
+  <data name="EncodingMaxEightChannelsUnavailable" xml:space="preserve"><value>{0} (max 8 channels, currently {1})</value></data>
+  <data name="EncodingAacChannelsUnavailable" xml:space="preserve"><value>AAC-LC · 320 kb/s (requires 2–8 channels, currently {0})</value></data>
+  <data name="EncodingAudioRateUnavailable" xml:space="preserve"><value>{0} (unsupported sample rate {1} Hz)</value></data>
+  <data name="EncodingAudioFallbackPcm" xml:space="preserve"><value>Preferred audio codec does not support the current {0}-channel / sample rate input; recording will use PCM.</value></data>
+  <data name="TooltipStopRecordingFirst" xml:space="preserve"><value>Stop recording before stopping preview.</value></data>
+  <data name="TooltipWaitForQc" xml:space="preserve"><value>Wait for the active QC check to finish or cancel it first.</value></data>
+  <data name="TooltipAudioFormatMismatch" xml:space="preserve"><value>The selected audio format is not supported by the current input signal.</value></data>
 </root>

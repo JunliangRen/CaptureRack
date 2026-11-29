@@ -39,7 +39,7 @@ public sealed partial class DirectShowCapabilitiesView
         cameraControlsLoaded = false;
         cameraControlsExpanded = false;
         CameraControlsBody.Visibility = Visibility.Collapsed;
-        CameraControlsChevron.Glyph = "\uE70D";
+        Controls.StudioFeedback.AnimateChevron(CameraControlsChevron, expanded: false, immediate: true);
         CameraControlPicker.ItemsSource = null;
         CameraPendingBadge.Visibility = Visibility.Collapsed;
     }
@@ -168,7 +168,7 @@ public sealed partial class DirectShowCapabilitiesView
     {
         cameraControlsExpanded = !cameraControlsExpanded;
         CameraControlsBody.Visibility = cameraControlsExpanded ? Visibility.Visible : Visibility.Collapsed;
-        CameraControlsChevron.Glyph = cameraControlsExpanded ? "\uE70E" : "\uE70D";
+        Controls.StudioFeedback.AnimateChevron(CameraControlsChevron, cameraControlsExpanded);
         if (cameraControlsExpanded)
         {
             Controls.StudioFeedback.RevealSubtle(CameraControlsBody, offsetY: 4f, durationMs: 120);

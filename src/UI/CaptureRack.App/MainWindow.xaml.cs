@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;
 using Microsoft.UI;
@@ -101,6 +102,7 @@ public sealed partial class MainWindow : Window
     private bool IsInspectorOpen => (lastWindowWidth >= 1180 && inspectorPinned) || inspectorOverlayOpen;
     private bool showSafeArea;
     private double lastWindowWidth = 1320;
+    private double lastSweepTrackWidth;
 
     public MainWindow()
     {
@@ -123,6 +125,8 @@ public sealed partial class MainWindow : Window
         Activated += MainWindow_Activated;
         Closed += OnWindowClosed;
         rfInspector.OpenPlaybackRequested += OpenRfPlaybackFile;
+        rfInspector.PlaybackFileDropped += path => _ = OpenRfPlaybackPathAsync(path);
+        rfInspector.PlaybackFileDropFailed += msg => SetStatus("PreviewFailed", () => msg, InfoBarSeverity.Error);
         rfInspector.PreviewOptions.DisplayChanged += RefreshRfInspection;
         rfInspector.PreviewOptions.DecoderChanged += () =>
         {
@@ -247,12 +251,7 @@ public sealed partial class MainWindow : Window
             rfQcTail = rfQcTail.IsCompleted ? display : Task.WhenAll(rfQcTail, display);
         };
         SettingsPage.AudioOutputsRequested += (_, _) => RefreshAudioOutputs();
-        SettingsPage.AudioOutputChanged += (_, device) =>
-        {
-            CaptureRack.Audio.PlaybackDevices.SelectedId = device.Id;
-            audioOutputDeviceName = device.Id.Length == 0 ? "" : device.Name;
-            SettingsChanged();
-        };
+        SettingsPage.AudioOutputChanged += (_, device) => SelectAudioOutputDevice(device);
         SettingsPage.RefreshToolsRequested += (_, _) => RefreshToolchainDiagnostics();
         SettingsPage.OpenSettingsFolderRequested += async (_, _) => await OpenSettingsFolderAsync();
 
@@ -291,6 +290,8 @@ public sealed partial class MainWindow : Window
         monitorOptionsBar.AudioMonitorToggled += (_, _) => ToggleAudioMonitor();
         monitorOptionsBar.AudioMonitorVolumeChanged += (_, volume) => SetAudioMonitorVolume(volume);
         monitorOptionsBar.AudioMonitorRouteChanged += (_, route) => SetAudioMonitorRoute(route);
+        monitorOptionsBar.AudioOutputsRequested += (_, _) => RefreshAudioOutputs();
+        monitorOptionsBar.AudioOutputChanged += (_, device) => SelectAudioOutputDevice(device);
         StereoMeter.MonitorRouteSelected += (_, route) => SetAudioMonitorRoute(route);
 
         plannedStageView.SwitchToDeckLinkRequested += (_, _) =>
@@ -387,6 +388,10 @@ public sealed partial class MainWindow : Window
         rfInspector.RefreshTheme();
         RfMeterA.RefreshTheme();
         RfMeterB.RefreshTheme();
+        ScopeFft.RefreshTheme();
+        InstrumentFft.RefreshTheme();
+        UpdateRfSpectrumSource();
+        UpdateRecordingEncodingControls();
         monitorOptionsBar.RefreshTheme();
         RefreshMonitoringTheme();
         UpdateScopeModeButtons();
@@ -514,15 +519,23 @@ public sealed partial class MainWindow : Window
         SelectBackendModule(backendId, persist: true);
     }
 
+    private void SelectAudioOutputDevice(PlaybackDevice device)
+    {
+        PlaybackDevices.SelectedId = device.Id;
+        audioOutputDeviceName = device.Id.Length == 0 ? "" : device.Name;
+        RefreshAudioOutputs();
+        SettingsChanged();
+    }
+
     private void StageToolbar_SizeChanged(object sender, SizeChangedEventArgs args) => ArrangeStageOptions();
 
     private void ArrangeStageOptions()
     {
-        bool wrap = IsRfActive && StageToolbar.ActualWidth < 980;
+        bool wrap = IsRfActive && StageToolbar.ActualWidth is > 0 and < 940;
         Grid.SetRow(StageOptionsScroll, wrap ? 1 : 0);
         Grid.SetColumn(StageOptionsScroll, wrap ? 0 : 1);
         Grid.SetColumnSpan(StageOptionsScroll, wrap ? 2 : 1);
-        StageOptionsScroll.HorizontalAlignment = wrap ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        StageOptionsScroll.HorizontalAlignment = wrap ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
     }
 
     private void ApplyModuleCapabilities()
@@ -681,7 +694,7 @@ public sealed partial class MainWindow : Window
         PinInspectorIcon.Glyph = inspectorPinned ? "\uE840" : "\uE718";
         ToggleInspectorButton.Background = open
             ? ThemeBrush("StudioSegmentActiveBrush")
-            : new SolidColorBrush(Colors.Transparent);
+            : StudioBrushes.Transparent;
     }
 
     private void ToggleInspector()
@@ -898,13 +911,13 @@ public sealed partial class MainWindow : Window
         ApplySegmentState(QcModeButton, activePage == ActiveAppPage.QcCenter);
         OpenSettingsButton.Background = activePage == ActiveAppPage.Settings
             ? ThemeBrush("StudioSegmentActiveBrush")
-            : new SolidColorBrush(Colors.Transparent);
+            : StudioBrushes.Transparent;
     }
 
     private void ApplySegmentState(Button button, bool active)
     {
-        button.Background = active ? ThemeBrush("StudioSegmentActiveBrush") : new SolidColorBrush(Colors.Transparent);
-        button.BorderBrush = active ? ThemeBrush("StudioHairlineBrush") : new SolidColorBrush(Colors.Transparent);
+        button.Background = ThemeBrush(active ? "StudioSegmentActiveBrush" : "StudioSegmentInactiveBrush");
+        button.BorderBrush = active ? ThemeBrush("StudioHairlineBrush") : StudioBrushes.Transparent;
         button.Foreground = active ? ThemeBrush("StudioTextPrimaryBrush") : ThemeBrush("StudioTextSecondaryBrush");
         button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
     }
@@ -917,14 +930,15 @@ public sealed partial class MainWindow : Window
 
     private void SetWorkspaceLayout(WorkspaceLayoutMode mode, bool saveIfDefaultable)
     {
+        var previous = EffectiveWorkspaceLayout;
         workspaceLayout = mode;
-        ApplyWorkspaceLayout();
+        ApplyWorkspaceLayout(animateTransition: settingsReady && previous != EffectiveWorkspaceLayout);
         SyncSettingsPageSelections();
         if (saveIfDefaultable && mode is WorkspaceLayoutMode.Split or WorkspaceLayoutMode.Focus)
             SettingsChanged();
     }
 
-    private void ApplyWorkspaceLayout()
+    private void ApplyWorkspaceLayout(bool animateTransition = false)
     {
         var layout = EffectiveWorkspaceLayout;
         ApplySegmentState(LayoutFocusBtn, layout == WorkspaceLayoutMode.Focus);
@@ -944,11 +958,23 @@ public sealed partial class MainWindow : Window
         var showInstruments = layout != WorkspaceLayoutMode.Focus;
         var showSplitDivider = layout == WorkspaceLayoutMode.Split && showPreview;
 
+        var wasPreviewVisible = PreviewMonitorHousing.Visibility == Visibility.Visible;
+        var wasInstrumentsVisible = InstrumentsHost.Visibility == Visibility.Visible;
         PreviewMonitorHousing.Visibility = showPreview ? Visibility.Visible : Visibility.Collapsed;
         SplitResizeHandle.Visibility = showSplitDivider ? Visibility.Visible : Visibility.Collapsed;
         InstrumentsHost.Visibility = showInstruments ? Visibility.Visible : Visibility.Collapsed;
         VideoInstrumentsRow.Height = showInstruments ? new GridLength(rfNoVideo ? 1.2 : 2, GridUnitType.Star) : new GridLength(0);
         InstrumentsDeckContainer.RowSpacing = showRfOscilloscope && showInstruments ? 8 : 0;
+
+        if (animateTransition)
+        {
+            if (showPreview && !wasPreviewVisible)
+                Controls.StudioFeedback.RevealSubtle(PreviewMonitorHousing, offsetY: 5f, durationMs: 140);
+            if (showInstruments && !wasInstrumentsVisible)
+                Controls.StudioFeedback.RevealSubtle(InstrumentsHost, offsetY: 6f, durationMs: 150);
+            if (revealScope)
+                Controls.StudioFeedback.RevealSubtle(RfStage, offsetY: 5f, durationMs: 140);
+        }
 
         if (!showInstruments)
         {
@@ -1053,6 +1079,8 @@ public sealed partial class MainWindow : Window
         VectorBody.Visibility = instrument == SplitSecondaryInstrument.Vector ? Visibility.Visible : Visibility.Collapsed;
         SpectrumBody.Visibility = instrument == SplitSecondaryInstrument.Spectrum ? Visibility.Visible : Visibility.Collapsed;
         UpdateRfSpectrumSource();
+        if (IsRfActive && instrument == SplitSecondaryInstrument.Spectrum && !ShowRfPcmSpectrum && displayedRfMeasurement is { } reading)
+            PaintRfSpectrum(reading, force: true);
         EventsBody.Visibility = instrument == SplitSecondaryInstrument.Events ? Visibility.Visible : Visibility.Collapsed;
         EventsToolbar.Visibility = instrument == SplitSecondaryInstrument.Events && EffectiveWorkspaceLayout == WorkspaceLayoutMode.Events
             ? Visibility.Visible : Visibility.Collapsed;
@@ -1409,14 +1437,24 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void PlaceholderStartButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsRfActive && rfInspector.IsPlayback && rfInspector.PlaybackFile is null)
+        {
+            OpenRfPlaybackFile();
+            return;
+        }
+        StartButton_Click(sender, e);
+    }
+
     private async void StartButton_Click(object sender, RoutedEventArgs e)
     {
         if (IsRfActive)
         {
             if (rfSession.PreviewActive) rfSession.StopPreview();
             else if (StartButton.IsEnabled && rfInspector.IsPlayback && rfInspector.PlaybackFile is { } file)
-                await PreviewRfAsync(null, file);
-            else if (StartButton.IsEnabled && rfInspector.Selection is { } request) await PreviewRfAsync(request);
+                await StartRfPreviewAsync(null, file);
+            else if (StartButton.IsEnabled && rfInspector.Selection is { } request) await StartRfPreviewAsync(request);
             return;
         }
         if (LiveMediaSource is { } media)
@@ -2330,7 +2368,7 @@ public sealed partial class MainWindow : Window
 
     private void RecordingSweepTrack_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (recordingClock.IsRunning)
+        if (recordingClock.IsRunning && Math.Abs(Math.Max(300, e.NewSize.Width) - lastSweepTrackWidth) >= 16)
             StartRecordingSweepAnimation();
     }
 
@@ -2342,10 +2380,12 @@ public sealed partial class MainWindow : Window
             !FullscreenRenderPolicy.ShouldRunMainWindowAnimations(PauseMainWindowRendering))
         {
             beamVisual.Offset = Vector3.Zero;
+            lastSweepTrackWidth = 0;
             return;
         }
 
         var trackWidth = (float)Math.Max(300, RecordingSweepTrack.ActualWidth);
+        lastSweepTrackWidth = trackWidth;
         var beamWidth = (float)RecordingSweepBeam.Width;
         var compositor = beamVisual.Compositor;
         var linear = compositor.CreateLinearEasingFunction();
@@ -2614,16 +2654,30 @@ public sealed partial class MainWindow : Window
         StartButton.IsEnabled = IsRfActive
             ? !finishingMediaForClose && !closing && !rfSession.RecordingActive && !changingRecording && ((rfSession.PreviewActive && !rfSession.PreviewStopping) || idle && !inspectingField && !openingPlayback && rfInspector.Ready)
             : active ? previewCanStop : canStart;
-        StartButton.Visibility = fileMode ? Visibility.Collapsed : Visibility.Visible;
+        StartButtonHost.Visibility = StartButton.Visibility = fileMode ? Visibility.Collapsed : Visibility.Visible;
         UpdateRfPlaybackBar(fileMode);
-        PlaceholderStartButton.IsEnabled = canStart;
-        PlaceholderStartButton.Visibility = HasLiveCapture && !active && canStart ? Visibility.Visible : Visibility.Collapsed;
+        if (IsRfActive)
+        {
+            var rfNeedsFile = fileMode && rfInspector.PlaybackFile is null;
+            var rfPlaceholderActionAvailable = !active && (rfNeedsFile ? CanOpenRfPlayback : StartButton.IsEnabled);
+            PlaceholderStartButton.IsEnabled = rfPlaceholderActionAvailable;
+            PlaceholderStartButton.Visibility = rfPlaceholderActionAvailable ? Visibility.Visible : Visibility.Collapsed;
+            PlaceholderStartIcon.Glyph = rfNeedsFile ? "\uE8E5" : "\uE768";
+            PlaceholderStartLabel.Text = rfNeedsFile ? L("RfOpenFile") : PreviewActionLabel.Text;
+        }
+        else
+        {
+            PlaceholderStartButton.IsEnabled = canStart;
+            PlaceholderStartButton.Visibility = HasLiveCapture && !active && canStart ? Visibility.Visible : Visibility.Collapsed;
+            PlaceholderStartIcon.Glyph = "\uE768";
+        }
         if (IsRfActive && previewBitmap is null)
         {
+            var rfNeedsFile = fileMode && rfInspector.PlaybackFile is null;
             var rfNoVideo = !RfHasVideoOutput;
             PreviewPlaceholder.Visibility = Visibility.Visible;
-            PreviewPlaceholderText.Text = L(rfNoVideo ? "RfNoVideoModeTitle" : "WaitingPreview");
-            PreviewPlaceholderHint.Text = L(rfNoVideo ? "RfNoVideoModeHint" : "RfReadyHint");
+            PreviewPlaceholderText.Text = L(rfNeedsFile ? "RfOpenFile" : rfNoVideo ? "RfNoVideoModeTitle" : "WaitingPreview");
+            PreviewPlaceholderHint.Text = L(rfNeedsFile ? "RfPlaybackDropHint" : rfNoVideo ? "RfNoVideoModeHint" : "RfReadyHint");
         }
         var waitingForFirstFrame = active && PreviewPlaceholder.Visibility == Visibility.Visible && (!IsRfActive || RfHasVideoOutput) && (media?.HasPreview ?? true);
         PreviewPlaceholderSpinner.IsActive = waitingForFirstFrame;
@@ -2636,10 +2690,11 @@ public sealed partial class MainWindow : Window
             (previewReady && !HasInvalidSoftwareBitrate && displayedStats?.CanStartRecording == true && CanRecordSelectedAudio &&
                 previewRecorder is not null && !pickingOutput &&
                 captureStop is { IsCancellationRequested: false } && !string.IsNullOrWhiteSpace(OutputPath.Text)));
-        RecordButton.Visibility = media?.SupportsRecording == false || fileMode ? Visibility.Collapsed : Visibility.Visible;
+        RecordButtonHost.Visibility = RecordButton.Visibility = media?.SupportsRecording == false || fileMode ? Visibility.Collapsed : Visibility.Visible;
         RecordButton.IsEnabled = IsRfActive
             ? !finishingMediaForClose && !fileMode && ((rfSession.RecordingActive && !rfSession.RecordingStopping) || ((idle || rfPreviewReady && (rfSession.PreviewActive && !rfSession.PreviewStopping)) && !rfSession.RecordingActive && !closing && qcStop is null && rfInspector.Ready && Directory.Exists(OutputPath.Text.Trim())))
             : recordEnabled;
+        UpdateTransportActionTooltips(active, media, fileMode);
         CancelQcButton.IsEnabled = qcStop is { IsCancellationRequested: false };
         CancelQcButton.Visibility = qcStop is not null ? Visibility.Visible : Visibility.Collapsed;
         QcCenterPage.IsCancelEnabled = CancelQcButton.IsEnabled;
@@ -2659,6 +2714,49 @@ public sealed partial class MainWindow : Window
         UpdatePreviewForSelection();
         UpdateConfigurationStatus();
         SyncFullscreenPreviewWindow();
+    }
+
+    private void UpdateTransportActionTooltips(bool active, ILiveMediaSource? media, bool fileMode)
+    {
+        string? startTip = null;
+        if (!StartButton.IsEnabled && !closing && !finishingMediaForClose && !rfSession.PreviewStopping &&
+            captureStop is not { IsCancellationRequested: true } && media?.IsStopping != true)
+        {
+            if (IsCaptureRecording)
+                startTip = L("TooltipStopRecordingFirst");
+            else if (qcStop is not null)
+                startTip = L("TooltipWaitForQc");
+            else if (IsRfActive && !rfInspector.Ready)
+                startTip = L(fileMode ? "RfPlaybackDropHint" : "RfReadyHint");
+            else if (!active && HasLiveCapture)
+                startTip = L("SelectInputs");
+        }
+        ToolTipService.SetToolTip(StartButtonHost, startTip);
+        ToolTipService.SetToolTip(RfPlayPauseButtonHost, startTip);
+
+        string? recordTip = null;
+        if (!RecordButton.IsEnabled && !fileMode && (HasLiveCapture || IsRfActive) &&
+            !closing && !finishingMediaForClose &&
+            !recordingTransition && media?.IsFinalizing != true && !rfSession.RecordingStopping)
+        {
+            if (qcStop is not null)
+                recordTip = L("TooltipWaitForQc");
+            else if (HasInvalidSoftwareBitrate)
+                recordTip = L("EncodingBadBitrate");
+            else if (string.IsNullOrWhiteSpace(OutputPath.Text) || (IsRfActive && !Directory.Exists(OutputPath.Text.Trim())))
+                recordTip = L("ExistingOutput");
+            else if (IsRfActive)
+                recordTip = rfInspector.Ready ? (rfSession.PreviewActive ? L("WaitingPreview") : null) : L("RfReadyHint");
+            else if (!active)
+                recordTip = L("PreviewBeforeRecording");
+            else if (media is not null)
+                recordTip = !media.SupportsRecording ? L("DsRecordUnsupported") : L("WaitingFirstFrame");
+            else if (displayedStats?.CanStartRecording != true)
+                recordTip = L("AutoRecordingHint");
+            else if (!CanRecordSelectedAudio)
+                recordTip = L("TooltipAudioFormatMismatch");
+        }
+        ToolTipService.SetToolTip(RecordButtonHost, recordTip);
     }
 
     private void UpdateQcNavBadge()

@@ -23,13 +23,17 @@
                         <Border Background="{ThemeResource StudioInfoSoftBrush}"
                                 BorderBrush="{ThemeResource StudioInfoBrush}" BorderThickness="1"
                                 CornerRadius="3" Padding="8,6">
-                            <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Grid ColumnSpacing="7">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
                                 <FontIcon Glyph="&#xE946;" FontSize="12"
                                           Foreground="{ThemeResource StudioInfoBrush}"
                                           VerticalAlignment="Top" Margin="0,2,0,0" />
-                                <TextBlock x:Name="PreviewOnlyNoticeText" FontSize="12" TextWrapping="Wrap"
+                                <TextBlock x:Name="PreviewOnlyNoticeText" Grid.Column="1" FontSize="12" TextWrapping="Wrap"
                                            Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-                            </StackPanel>
+                            </Grid>
                         </Border>
 
                         <StackPanel x:Name="DeinterlaceOptions">
@@ -98,8 +102,8 @@
                         Width="20" Height="28" CornerRadius="2">
                     <FontIcon Glyph="&#xE70D;" FontSize="8" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
                     <Button.Flyout>
-                        <Flyout Placement="BottomEdgeAlignedRight">
-                            <StackPanel Width="244" Spacing="8">
+                        <Flyout Placement="BottomEdgeAlignedRight" Opening="AudioMonitorFlyout_Opening">
+                            <StackPanel Width="260" Spacing="8">
                                 <Grid>
                                     <TextBlock x:Name="AudioMonitorTitleText" FontSize="13" FontWeight="SemiBold"
                                                Foreground="{ThemeResource StudioTextPrimaryBrush}" />
@@ -109,6 +113,12 @@
                                 </Grid>
                                 <Slider x:Name="AudioMonitorVolumeSlider" Minimum="0" Maximum="100" Value="80"
                                         StepFrequency="1" ValueChanged="AudioMonitorVolumeSlider_ValueChanged" />
+                                <StackPanel Spacing="4">
+                                    <TextBlock x:Name="AudioMonitorOutputLabel" Style="{StaticResource StudioFieldLabelStyle}" />
+                                    <controls:ToolbarComboBox x:Name="AudioMonitorOutputPicker" CornerRadius="3" HorizontalAlignment="Stretch"
+                                              DisplayMemberPath="Name"
+                                              SelectionChanged="AudioMonitorOutputPicker_SelectionChanged" />
+                                </StackPanel>
                                 <StackPanel x:Name="AudioMonitorRouteSection" Spacing="4" Visibility="Collapsed">
                                     <TextBlock x:Name="AudioMonitorRouteLabel" Style="{StaticResource StudioFieldLabelStyle}" />
                                     <controls:ToolbarComboBox x:Name="AudioMonitorRoutePicker" CornerRadius="3" HorizontalAlignment="Stretch"

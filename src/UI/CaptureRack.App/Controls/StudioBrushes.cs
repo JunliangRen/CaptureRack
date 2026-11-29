@@ -8,6 +8,9 @@ internal static class StudioBrushes
 {
     // Each XAML thread owns its brushes. The light and dark dictionaries are fixed at startup.
     [ThreadStatic] private static Dictionary<(bool Dark, string Key), Brush>? resolvedBrushes;
+    [ThreadStatic] private static SolidColorBrush? transparentBrush;
+
+    public static Brush Transparent => transparentBrush ??= new SolidColorBrush(Colors.Transparent);
 
     public static bool IsDark(FrameworkElement? scope)
     {
@@ -50,6 +53,6 @@ internal static class StudioBrushes
                 return cache[(dark, key)] = themedBrush;
         }
         return Application.Current.Resources.TryGetValue(key, out var value) && value is Brush brush
-            ? brush : new SolidColorBrush(Colors.Transparent);
+            ? brush : Transparent;
     }
 }

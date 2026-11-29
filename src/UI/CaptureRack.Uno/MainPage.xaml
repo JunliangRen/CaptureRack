@@ -2,7 +2,8 @@
     x:Class="CaptureRack.Uno.MainPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Background="{StaticResource UnoStudioBgBrush}">
+    Background="{StaticResource UnoStudioBgBrush}"
+    AllowDrop="True" DragOver="Page_DragOver" DragLeave="Page_DragLeave" Drop="Page_Drop">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -46,11 +47,11 @@
         <ScrollViewer Grid.Row="1" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
             <StackPanel MaxWidth="900" Padding="24,18,24,28" Spacing="14">
                 <!-- Selected File Card -->
-                <Border Background="{StaticResource UnoStudioCardBrush}"
+                <Border x:Name="InputCard" Background="{StaticResource UnoStudioCardBrush}"
                         BorderBrush="{StaticResource UnoStudioHairlineBrush}" BorderThickness="1"
                         CornerRadius="4" Padding="14">
                     <StackPanel Spacing="4">
-                        <TextBlock x:Name="InputName" Text="No file selected" TextWrapping="Wrap"
+                        <TextBlock x:Name="InputName" Text="Drop a media file here or click Open file…" TextWrapping="Wrap"
                                    FontSize="14" FontWeight="SemiBold"
                                    Foreground="{StaticResource UnoStudioTextPrimaryBrush}" />
                         <TextBlock x:Name="InputPath" TextWrapping="Wrap" FontSize="12"
@@ -60,7 +61,7 @@
                 </Border>
 
                 <InfoBar x:Name="Status" IsOpen="True" IsClosable="False" Title="Ready"
-                         Message="Choose a CaptureRack MOV, MP4, MKV or a TS, TS192, or M2T recording."
+                         Message="Choose or drop a CaptureRack MOV, MP4, MKV, DV, or a TS, TS192, or M2T recording."
                          AutomationProperties.LiveSetting="Polite" />
                 <ProgressBar x:Name="Progress" IsIndeterminate="False" Visibility="Collapsed" />
 
@@ -110,7 +111,7 @@
                         CornerRadius="4" Padding="14">
                     <StackPanel Spacing="10">
                         <StackPanel Spacing="4">
-                            <TextBlock Text="TRANSPORT STREAM DIAGNOSTICS" FontSize="11" FontWeight="SemiBold"
+                            <TextBlock x:Name="StreamHeading" Text="TRANSPORT STREAM DIAGNOSTICS" FontSize="11" FontWeight="SemiBold"
                                        CharacterSpacing="45" Foreground="{StaticResource UnoStudioTextSecondaryBrush}" />
                             <TextBlock x:Name="TsFormat" FontFamily="monospace" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{StaticResource UnoStudioAccentBrush}" TextWrapping="Wrap" />
@@ -146,7 +147,7 @@
                                        TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                        Foreground="{StaticResource UnoStudioTextPrimaryBrush}" />
                         </Border>
-                        <TextBlock Text="Audio/video decoding was not run for this TS check." FontSize="12"
+                        <TextBlock x:Name="StreamDecodeNote" Text="Audio/video decoding was not run for this TS check." FontSize="12"
                                    TextWrapping="Wrap" Foreground="{StaticResource UnoStudioTextSecondaryBrush}" />
                         <Button x:Name="SaveTsButton" Content="Save JSON report…" Click="SaveTs_Click" CornerRadius="4" />
                         <InfoBar x:Name="TsSaveStatus" IsOpen="False" IsClosable="False"

@@ -38,6 +38,7 @@
             <SolidColorBrush x:Key="StudioNeutralPillBrush" Color="#1F242E" />
             <SolidColorBrush x:Key="StudioSegmentTrackBrush" Color="#101318" />
             <SolidColorBrush x:Key="StudioSegmentActiveBrush" Color="#28303E" />
+            <SolidColorBrush x:Key="StudioSegmentInactiveBrush" Color="#0028303E" />
 
             <SolidColorBrush x:Key="StudioTextPrimaryBrush" Color="#F3F5F8" />
             <SolidColorBrush x:Key="StudioTextSecondaryBrush" Color="#9BA4B5" />
@@ -90,6 +91,7 @@
             <SolidColorBrush x:Key="StudioNeutralPillBrush" Color="#FFFFFF" />
             <SolidColorBrush x:Key="StudioSegmentTrackBrush" Color="#ECEEF1" />
             <SolidColorBrush x:Key="StudioSegmentActiveBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="StudioSegmentInactiveBrush" Color="#00FFFFFF" />
 
             <SolidColorBrush x:Key="StudioTextPrimaryBrush" Color="#181A1F" />
             <SolidColorBrush x:Key="StudioTextSecondaryBrush" Color="#565C68" />
@@ -239,6 +241,9 @@
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="{TemplateBinding CornerRadius}"
                                 Padding="{TemplateBinding Padding}">
+                            <Border.BackgroundTransition>
+                                <BrushTransition Duration="0:0:0.12" />
+                            </Border.BackgroundTransition>
                             <ContentPresenter x:Name="ContentPresenter"
                                               Content="{TemplateBinding Content}"
                                               ContentTemplate="{TemplateBinding ContentTemplate}"

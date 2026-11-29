@@ -227,13 +227,15 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <Button x:Name="RfPlayPauseButton" Style="{StaticResource StudioTransportPrimaryButtonStyle}" Width="104"
-                                        Click="StartButton_Click" VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <FontIcon x:Name="RfPlayPauseIcon" Glyph="&#xE768;" FontSize="13" />
-                                        <TextBlock x:Name="RfPlayPauseLabel" FontSize="13" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Button>
+                                <Border x:Name="RfPlayPauseButtonHost" Background="Transparent" VerticalAlignment="Center">
+                                    <Button x:Name="RfPlayPauseButton" Style="{StaticResource StudioTransportPrimaryButtonStyle}" Width="104"
+                                            Click="StartButton_Click" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon x:Name="RfPlayPauseIcon" Glyph="&#xE768;" FontSize="13" />
+                                            <TextBlock x:Name="RfPlayPauseLabel" FontSize="13" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </Border>
                                 <Button x:Name="RfStepBack" Style="{StaticResource StudioIconButtonStyle}"
                                         Tag="-1" Click="RfFieldStep_Click" IsEnabled="False" VerticalAlignment="Center"
                                         AutomationProperties.Name="Previous field">
@@ -245,7 +247,20 @@
                                     <FontIcon Glyph="&#xE893;" FontSize="12" />
                                 </Button>
                                 <ProgressRing x:Name="RfFieldBusyRing" Width="14" Height="14" IsActive="False"
-                                              VerticalAlignment="Center" />
+                                              Visibility="Collapsed" VerticalAlignment="Center" />
+                                <Button x:Name="RfFieldHoldButton" Style="{StaticResource SubtleButtonStyle}"
+                                        Height="24" Padding="7,0" CornerRadius="3" Visibility="Collapsed"
+                                        Background="{ThemeResource StudioAccentSoftBrush}"
+                                        BorderBrush="{ThemeResource StudioAccentBrush}" BorderThickness="1"
+                                        Click="RfFieldHoldReset_Click" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <TextBlock x:Name="RfFieldHoldLabel" Style="{StaticResource StudioMonoTextStyle}"
+                                                   FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="{ThemeResource StudioAccentBrush}" VerticalAlignment="Center" />
+                                        <FontIcon Glyph="&#xE711;" FontSize="9"
+                                                  Foreground="{ThemeResource StudioAccentBrush}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
                                 <TextBlock x:Name="RfPlaybackName" FontSize="12" FontWeight="SemiBold"
@@ -261,7 +276,7 @@
                         </Grid>
                     </Border>
                     <!-- De-cluttered Capability-Aware Stage Toolbar -->
-                    <Grid x:Name="StageToolbar" ColumnSpacing="8" SizeChanged="StageToolbar_SizeChanged">
+                    <Grid x:Name="StageToolbar" ColumnSpacing="8" RowSpacing="6" SizeChanged="StageToolbar_SizeChanged">
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -350,6 +365,8 @@
                         <Border x:Name="PreviewMonitorHousing" Grid.Column="1" Grid.Row="0" CornerRadius="4"
                                 Background="{ThemeResource StudioStageCanvasBrush}"
                                 BorderBrush="{ThemeResource StudioMonitorBezelBrush}" BorderThickness="1.5"
+                                AllowDrop="True"
+                                DragOver="RfStage_DragOver" DragLeave="RfStage_DragLeave" Drop="RfStage_Drop"
                                 SizeChanged="PreviewMonitorHousing_SizeChanged"
                                 PointerEntered="PreviewSurface_PointerEntered"
                                 PointerExited="PreviewSurface_PointerExited"
@@ -405,9 +422,9 @@
                                             </StackPanel>
                                             <Button x:Name="PlaceholderStartButton" HorizontalAlignment="Center"
                                                     RequestedTheme="Dark" CornerRadius="4" Padding="14,6"
-                                                    Click="StartButton_Click">
+                                                    Click="PlaceholderStartButton_Click">
                                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                                    <FontIcon Glyph="&#xE768;" FontSize="12" />
+                                                    <FontIcon x:Name="PlaceholderStartIcon" Glyph="&#xE768;" FontSize="12" />
                                                     <TextBlock x:Name="PlaceholderStartLabel" FontSize="12" FontWeight="SemiBold" />
                                                 </StackPanel>
                                             </Button>
@@ -522,7 +539,7 @@
                                                            FontSize="10" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
                                             </StackPanel>
                                         </StackPanel>
-                                        <ComboBox x:Name="RfScopeSource" MinHeight="32" Padding="10,2,30,2" VerticalContentAlignment="Center" CornerRadius="3" SelectedIndex="0"
+                                        <ComboBox x:Name="RfScopeSource" Height="26" MinHeight="26" FontSize="12" Padding="8,0,26,0" VerticalContentAlignment="Center" CornerRadius="3" SelectedIndex="0"
                                                   SelectionChanged="RfScope_Changed" AutomationProperties.Name="Signal">
                                             <ComboBoxItem x:Name="RfScopeAdcItem" Content="ADC" />
                                             <ComboBoxItem x:Name="RfScopeHeadSwitchItem" Content="Head switch" />
@@ -545,7 +562,7 @@
                                             <RowDefinition Height="*" />
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
-                                        <Grid AutomationProperties.AccessibilityView="Raw">
+                                        <Grid x:Name="RfScopeAxisGrid" AutomationProperties.AccessibilityView="Raw">
                                             <TextBlock x:Name="RfScaleHigh" Text="+FS" Style="{StaticResource StudioMonoTextStyle}" FontSize="9"
                                                        Foreground="#9BA5B8" HorizontalAlignment="Right" VerticalAlignment="Top" />
                                             <TextBlock x:Name="RfScaleMiddle" Text="0" Style="{StaticResource StudioMonoTextStyle}" FontSize="9"
@@ -553,7 +570,7 @@
                                             <TextBlock x:Name="RfScaleLow" Text="−FS" Style="{StaticResource StudioMonoTextStyle}" FontSize="9"
                                                        Foreground="#9BA5B8" HorizontalAlignment="Right" VerticalAlignment="Bottom" />
                                         </Grid>
-                                        <Viewbox Grid.Column="1" Stretch="Fill">
+                                        <Viewbox x:Name="RfScopeViewbox" Grid.Column="1" Stretch="Fill">
                                             <Canvas Width="256" Height="100">
                                                 <Line X1="0" X2="256" Y1="25" Y2="25" Stroke="#26FFFFFF" StrokeThickness="0.4" />
                                                 <Line x:Name="RfReference" X1="0" X2="256" Y1="50" Y2="50" Stroke="#4DFFFFFF" StrokeThickness="0.6" />
@@ -562,7 +579,7 @@
                                                 <Polyline x:Name="RfTraceB" Stroke="{ThemeResource StudioInfoBrush}" StrokeThickness="0.85" StrokeLineJoin="Round" />
                                             </Canvas>
                                         </Viewbox>
-                                        <controls:RfSpectrumPlot x:Name="ScopeFft" Grid.ColumnSpan="2" Grid.RowSpan="2" Visibility="Collapsed" />
+                                        <controls:RfSpectrumPlot x:Name="ScopeFft" Grid.ColumnSpan="2" Grid.RowSpan="2" Margin="-6,-5" Visibility="Collapsed" />
                                     </Grid>
                                 </Border>
                             </Grid>
@@ -675,10 +692,19 @@
                                             <TextBlock x:Name="SecondaryInstrumentTitle" Text="Vectorscope"
                                                        FontSize="13" FontWeight="SemiBold"
                                                        Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-                                            <ComboBox x:Name="RfSpectrumSource" Visibility="Collapsed" AutomationProperties.Name="RF / PCM"
-                                                      SelectedIndex="0" SelectionChanged="RfSpectrumSource_Changed">
-                                                <x:String>RF</x:String><x:String>PCM</x:String>
-                                            </ComboBox>
+                                            <Border x:Name="RfSpectrumSwitcher" Visibility="Collapsed"
+                                                    Background="{ThemeResource StudioSegmentTrackBrush}"
+                                                    BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
+                                                    CornerRadius="3" Padding="1" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" Spacing="1">
+                                                    <Button x:Name="RfSpectrumRfBtn" Height="22" Padding="7,0" FontSize="11"
+                                                            CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
+                                                            Tag="RF" Click="RfSpectrumSource_Click" Content="RF" />
+                                                    <Button x:Name="RfSpectrumPcmBtn" Height="22" Padding="7,0" FontSize="11"
+                                                            CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
+                                                            Tag="PCM" Click="RfSpectrumSource_Click" Content="PCM" />
+                                                </StackPanel>
+                                            </Border>
                                             <TextBlock x:Name="SecondaryInstrumentSubtitle" FontSize="12"
                                                        Foreground="{ThemeResource StudioTextSecondaryBrush}"
                                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -769,7 +795,7 @@
                                                        Style="{StaticResource StudioMonoTextStyle}" FontSize="10"
                                                        Foreground="{ThemeResource StudioTextSecondaryBrush}" />
                                         </Grid>
-                                        <controls:RfSpectrumPlot x:Name="InstrumentFft" Grid.ColumnSpan="2" Grid.RowSpan="2" Visibility="Collapsed" />
+                                        <controls:RfSpectrumPlot x:Name="InstrumentFft" ShowFrame="True" Grid.ColumnSpan="2" Grid.RowSpan="2" Visibility="Collapsed" />
                                     </Grid>
 
                                     <Grid x:Name="EventsBody" Grid.Row="1" Visibility="Collapsed">
@@ -876,12 +902,16 @@
                                         Padding="10,8" BorderThickness="1"
                                         Background="{ThemeResource StudioInfoSoftBrush}"
                                         BorderBrush="{ThemeResource StudioInfoBrush}">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
                                         <FontIcon x:Name="InspectorNoticeIcon" Glyph="&#xE946;" FontSize="13"
                                                   Foreground="{ThemeResource StudioInfoBrush}" VerticalAlignment="Top" Margin="0,1,0,0" />
-                                        <TextBlock x:Name="InspectorNoticeText" FontSize="12" TextWrapping="Wrap"
+                                        <TextBlock x:Name="InspectorNoticeText" Grid.Column="1" FontSize="12" TextWrapping="Wrap"
                                                    Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-                                    </StackPanel>
+                                    </Grid>
                                 </Border>
 
                                 <!-- Pluggable Slot: Active Backend Configuration Cards (DeckLink / DirectShow / FireWire / TestSignal / Planned) -->
@@ -917,7 +947,7 @@
                                             </StackPanel>
                                             <StackPanel x:Name="VideoCodecPanel" Visibility="Collapsed">
                                                 <TextBlock x:Name="VideoCodecLabel" Style="{StaticResource StudioFieldLabelStyle}" />
-                                                <ComboBox x:Name="VideoCodecPicker" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="RecordingOutputChanged">
+                                                <ComboBox x:Name="VideoCodecPicker" CornerRadius="3" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="RecordingOutputChanged">
                                                     <ComboBoxItem Tag="Ffv1" Content="FFV1" />
                                                     <ComboBoxItem Tag="H264" Content="H.264" />
                                                     <ComboBoxItem Tag="H265" Content="H.265" />
@@ -927,14 +957,16 @@
                                                     <ComboBoxItem Tag="ProRes422" Content="ProRes 422" />
                                                 </ComboBox>
                                             </StackPanel>
-                                            <StackPanel x:Name="AudioCodecPanel" Visibility="Collapsed">
-                                                <TextBlock x:Name="AudioCodecLabel" Style="{StaticResource StudioFieldLabelStyle}" />
-                                                <ComboBox x:Name="AudioCodecPicker" HorizontalAlignment="Stretch" SelectedIndex="1" SelectionChanged="RecordingOutputChanged">
+                                            <StackPanel x:Name="AudioCodecPanel" Visibility="Collapsed" Spacing="4">
+                                                <TextBlock x:Name="AudioCodecLabel" Style="{StaticResource StudioFieldLabelStyle}" Margin="0" />
+                                                <ComboBox x:Name="AudioCodecPicker" CornerRadius="3" HorizontalAlignment="Stretch" SelectedIndex="1" SelectionChanged="RecordingOutputChanged">
                                                     <ComboBoxItem Content="PCM" />
                                                     <ComboBoxItem x:Name="FlacCodecItem" Content="FLAC 8" />
                                                     <ComboBoxItem x:Name="AacCodecItem" Content="AAC-LC · 320 kb/s" />
                                                     <ComboBoxItem x:Name="Mp2CodecItem" Content="MP2 · 384 kb/s" />
                                                 </ComboBox>
+                                                <TextBlock x:Name="AudioCodecFallbackHint" FontSize="11" TextWrapping="Wrap" Visibility="Collapsed"
+                                                           Foreground="{ThemeResource StudioCautionBrush}" />
                                             </StackPanel>
                                             <StackPanel x:Name="RecordingEncoderParameters" Spacing="8" Visibility="Collapsed">
                                                 <StackPanel Spacing="5">
@@ -1063,25 +1095,29 @@
 
                 <!-- Left Cluster: Preview + Broadcast Crimson Record + Animated Reel & Timecode -->
                 <StackPanel x:Name="FooterLeftCluster" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button x:Name="StartButton" Style="{StaticResource StudioTransportPrimaryButtonStyle}"
-                            IsEnabled="False" Click="StartButton_Click">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon x:Name="PreviewActionIcon" Glyph="&#xE768;" FontSize="13" />
-                            <TextBlock x:Name="PreviewActionLabel" FontSize="13" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="RecordButton" Style="{StaticResource StudioRecordIdleButtonStyle}"
-                            IsEnabled="False" Click="RecordButton_Click">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Ellipse x:Name="RecordActionDot" Width="8" Height="8"
-                                     Fill="{ThemeResource StudioRecBrush}" VerticalAlignment="Center" />
-                            <FontIcon x:Name="RecordActionStopIcon" Glyph="&#xE71A;" FontSize="12"
-                                      Visibility="Collapsed" VerticalAlignment="Center" />
-                            <ProgressRing x:Name="RecordActionSpinner" Width="13" Height="13"
-                                          IsActive="False" Visibility="Collapsed" VerticalAlignment="Center" />
-                            <TextBlock x:Name="RecordActionLabel" FontSize="13" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
+                    <Border x:Name="StartButtonHost" Background="Transparent">
+                        <Button x:Name="StartButton" Style="{StaticResource StudioTransportPrimaryButtonStyle}"
+                                IsEnabled="False" Click="StartButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon x:Name="PreviewActionIcon" Glyph="&#xE768;" FontSize="13" />
+                                <TextBlock x:Name="PreviewActionLabel" FontSize="13" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </Border>
+                    <Border x:Name="RecordButtonHost" Background="Transparent">
+                        <Button x:Name="RecordButton" Style="{StaticResource StudioRecordIdleButtonStyle}"
+                                IsEnabled="False" Click="RecordButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Ellipse x:Name="RecordActionDot" Width="8" Height="8"
+                                         Fill="{ThemeResource StudioRecBrush}" VerticalAlignment="Center" />
+                                <FontIcon x:Name="RecordActionStopIcon" Glyph="&#xE71A;" FontSize="12"
+                                          Visibility="Collapsed" VerticalAlignment="Center" />
+                                <ProgressRing x:Name="RecordActionSpinner" Width="13" Height="13"
+                                              IsActive="False" Visibility="Collapsed" VerticalAlignment="Center" />
+                                <TextBlock x:Name="RecordActionLabel" FontSize="13" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </Border>
 
                     <Border x:Name="FooterFinalizingPill" Visibility="Collapsed" CornerRadius="4" Padding="9,5"
                             Background="{ThemeResource StudioInfoSoftBrush}"

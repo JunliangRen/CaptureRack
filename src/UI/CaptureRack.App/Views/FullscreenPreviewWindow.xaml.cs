@@ -24,6 +24,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
 
     private readonly DispatcherQueueTimer idleTimer;
     private readonly ScalarTransition miniBarFade = new() { Duration = TimeSpan.FromMilliseconds(160) };
+    private readonly Vector3Transition miniBarSlide = new() { Duration = TimeSpan.FromMilliseconds(180), Components = Vector3TransitionComponents.Y };
     private double aspectRatio = 4d / 3;
     private bool showSafeArea;
     private bool showNtsc480Guide;
@@ -49,10 +50,12 @@ internal sealed partial class FullscreenPreviewWindow : Window
     public event EventHandler? ToggleRecordRequested;
     public event EventHandler? ToggleAudioMonitorRequested;
     public event EventHandler? SwitchDisplayRequested;
+    public event EventHandler<bool>? StepFieldRequested;
 
     public FullscreenPreviewWindow(DisplayArea targetDisplay)
     {
         InitializeComponent();
+        MiniBar.Translation = new Vector3(0f, 6f, 0f);
         TargetDisplayId = targetDisplay.DisplayId;
 
         idleTimer = DispatcherQueue.CreateTimer();
@@ -83,10 +86,21 @@ internal sealed partial class FullscreenPreviewWindow : Window
     public void MoveToDisplay(DisplayArea targetDisplay)
     {
         TargetDisplayId = targetDisplay.DisplayId;
+        var animate = StudioFeedback.AnimationsEnabled;
+        if (animate)
+        {
+            PreviewSurface.Opacity = 0;
+            pendingRevealAnimation = true;
+        }
         AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
         AppWindow.MoveAndResize(targetDisplay.OuterBounds);
         AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
         UpdateSurfaceLayout();
+        if (pendingRevealAnimation)
+        {
+            pendingRevealAnimation = false;
+            StartRevealAnimation();
+        }
         WakeMiniBar();
     }
 
@@ -186,6 +200,10 @@ internal sealed partial class FullscreenPreviewWindow : Window
         bool playbackPlaying = false,
         bool playbackEnabled = false,
         string playbackLabel = "",
+        bool showFieldStep = false,
+        bool fieldStepEnabled = false,
+        string stepBackTooltip = "",
+        string stepForwardTooltip = "",
         bool showSwitchDisplay = false,
         string switchDisplayTooltip = "")
     {
@@ -206,6 +224,22 @@ internal sealed partial class FullscreenPreviewWindow : Window
         if (PlaybackLabel.Text != playbackLabel)
             PlaybackLabel.Text = playbackLabel;
         AutomationProperties.SetName(PlaybackButton, playbackLabel);
+
+        StepBackButton.Visibility = StepForwardButton.Visibility = showFieldStep ? Visibility.Visible : Visibility.Collapsed;
+        StepBackButton.IsEnabled = StepForwardButton.IsEnabled = fieldStepEnabled;
+        if (showFieldStep)
+        {
+            if (!string.IsNullOrEmpty(stepBackTooltip))
+            {
+                ToolTipService.SetToolTip(StepBackButton, stepBackTooltip);
+                AutomationProperties.SetName(StepBackButton, stepBackTooltip);
+            }
+            if (!string.IsNullOrEmpty(stepForwardTooltip))
+            {
+                ToolTipService.SetToolTip(StepForwardButton, stepForwardTooltip);
+                AutomationProperties.SetName(StepForwardButton, stepForwardTooltip);
+            }
+        }
 
         AudioMuteButton.Visibility = showAudioMute ? Visibility.Visible : Visibility.Collapsed;
         AudioMuteIcon.Glyph = audioMonitorActive ? "\uE767" : "\uE74F";
@@ -409,10 +443,14 @@ internal sealed partial class FullscreenPreviewWindow : Window
     private void UpdateMiniBarVisibility()
     {
         var opacity = miniBarVisible ? 1 : 0;
+        var targetTranslation = miniBarVisible ? Vector3.Zero : new Vector3(0f, 6f, 0f);
         if (MiniBar.Opacity != opacity)
         {
-            MiniBar.OpacityTransition = StudioFeedback.AnimationsEnabled ? miniBarFade : null;
+            var animate = StudioFeedback.AnimationsEnabled;
+            MiniBar.OpacityTransition = animate ? miniBarFade : null;
+            MiniBar.TranslationTransition = animate ? miniBarSlide : null;
             MiniBar.Opacity = opacity;
+            MiniBar.Translation = targetTranslation;
         }
         MiniBar.IsHitTestVisible = miniBarVisible;
     }
@@ -514,6 +552,10 @@ internal sealed partial class FullscreenPreviewWindow : Window
 
     private void PlaybackButton_Click(object sender, RoutedEventArgs e) => TogglePreviewRequested?.Invoke(this, EventArgs.Empty);
 
+    private void StepBackButton_Click(object sender, RoutedEventArgs e) => StepFieldRequested?.Invoke(this, false);
+
+    private void StepForwardButton_Click(object sender, RoutedEventArgs e) => StepFieldRequested?.Invoke(this, true);
+
     private void AudioMuteButton_Click(object sender, RoutedEventArgs e) => ToggleAudioMonitorRequested?.Invoke(this, EventArgs.Empty);
 
     private void SwitchDisplayButton_Click(object sender, RoutedEventArgs e) => SwitchDisplayRequested?.Invoke(this, EventArgs.Empty);
@@ -527,6 +569,24 @@ internal sealed partial class FullscreenPreviewWindow : Window
         if (PlaybackButton.Visibility == Visibility.Visible && PlaybackButton.IsEnabled)
         {
             TogglePreviewRequested?.Invoke(this, EventArgs.Empty);
+            args.Handled = true;
+        }
+    }
+
+    private void StepPrev_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (StepBackButton.Visibility == Visibility.Visible && StepBackButton.IsEnabled)
+        {
+            StepFieldRequested?.Invoke(this, false);
+            args.Handled = true;
+        }
+    }
+
+    private void StepNext_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (StepForwardButton.Visibility == Visibility.Visible && StepForwardButton.IsEnabled)
+        {
+            StepFieldRequested?.Invoke(this, true);
             args.Handled = true;
         }
     }

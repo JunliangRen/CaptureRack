@@ -51,7 +51,8 @@ public sealed partial class MainWindow
         int request = ++audioOutputRefresh;
         var devices = await Task.Run(CaptureRack.Audio.PlaybackDevices.List);
         if (closing || request != audioOutputRefresh) return;
-        SettingsPage.ShowAudioOutputs(devices, CaptureRack.Audio.PlaybackDevices.SelectedId, audioOutputDeviceName, L);
+        SettingsPage.ShowAudioOutputs(devices, PlaybackDevices.SelectedId, audioOutputDeviceName, L);
+        monitorOptionsBar.ShowAudioOutputs(devices, PlaybackDevices.SelectedId, audioOutputDeviceName, L);
     }
 
     private async Task RestoreSettingsAsync()
@@ -509,15 +510,38 @@ public sealed partial class MainWindow
             var free = LocalFormat("StorageCapacity", (space.AvailableBytes / (double)(1L << 30)).ToString("N1", settingsCulture));
             var softwareOutput = SupportsSoftwareOutput && SelectedRecordingOutput != RecordingOutput.Native;
             string estimate;
-            if (!HasLiveCapture || LiveMediaSource is not null)
+            var hasSoftwareEstimate = softwareOutput && (IsDeckLinkActive || IsTestSignalActive || IsDirectShowActive);
+            if (!HasLiveCapture || (LiveMediaSource is not null && !hasSoftwareEstimate))
             {
                 estimate = free;
             }
             else if (softwareOutput)
             {
+                var encoding = ReadRecordingEncoding(validate: false);
                 var (validKbps, parsedKbps) = EncodingUxHelper.ValidateBitrateText(RecordingBitrateBox?.Text);
-                var swBps = !validKbps ? null : EncodingUxHelper.EstimateSoftwareBytesPerSecond(
-                    SelectedRecordingOutput, parsedKbps, ActiveDeckLinkAudioChannels, RecordingAudioFormat);
+                int? estW = null, estH = null;
+                double? estFps = null;
+                if (IsDirectShowActive)
+                {
+                    (estW, estH, estFps) = directShowCapabilitiesView.RecordingVideoGeometry;
+                }
+                else if (selectedMode is not null)
+                {
+                    estW = selectedMode.Width;
+                    estH = selectedMode.Height;
+                    estFps = selectedMode.FrameDuration > 0 ? (double)selectedMode.TimeScale / selectedMode.FrameDuration : null;
+                }
+                var audioChannels = (uint)Math.Max(0, RecordingAudioChannels);
+                var audioFormat = IsDirectShowActive
+                    ? (directShowCapabilitiesView.RecordingAudioBitsPerSample > 16 ? CaptureAudioFormat.Pcm32 : CaptureAudioFormat.Pcm16)
+                    : RecordingAudioFormat;
+                var audioSampleRate = IsDirectShowActive && directShowCapabilitiesView.RecordingAudioRate > 0
+                    ? directShowCapabilitiesView.RecordingAudioRate : 48_000;
+                var swBps = RecordingEncoding.HasVideoBitrate(SelectedRecordingOutput) && !validKbps
+                    ? null
+                    : EncodingUxHelper.EstimateSoftwareBytesPerSecond(
+                        SelectedRecordingOutput, parsedKbps, audioChannels, audioFormat,
+                        encoding.AudioCodec, estW, estH, estFps, audioSampleRate);
                 estimate = swBps is > 0
                     ? LocalFormat("StorageDuration", FormatRecordingTime(space.AvailableBytes / swBps.Value))
                     : L("EncodingVariableBitrateNote");
@@ -531,8 +555,9 @@ public sealed partial class MainWindow
                 estimate = LocalFormat("StorageDuration", FormatRecordingTime(space.AvailableBytes /
                     DeckLinkCapture.EstimateRecordingBytesPerSecond(selectedMode, RecordingVideoFormat, RecordingAudioFormat, ActiveDeckLinkAudioChannels)));
             }
-            InspectorStorageStatus.Text = HasLiveCapture && LiveMediaSource is null ? $"{free} · {estimate}" : free;
-            StorageStatus.Text = HasLiveCapture && LiveMediaSource is null && (selectedMode is not null || softwareOutput) ? estimate : free;
+            var showEstimate = (HasLiveCapture && LiveMediaSource is null) || hasSoftwareEstimate;
+            InspectorStorageStatus.Text = showEstimate ? $"{free} · {estimate}" : free;
+            StorageStatus.Text = showEstimate && (selectedMode is not null || softwareOutput) ? estimate : free;
 
             var ddd = IsRfActive ? rfInspector.Selection : null;
             bool low = false;

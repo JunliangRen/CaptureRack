@@ -375,8 +375,8 @@ public sealed partial class DeckLinkInspectorView : UserControl
 
     private void ApplySegmentState(Button button, bool active)
     {
-        button.Background = active ? StudioBrushes.Resolve(this, "StudioSegmentActiveBrush") : new SolidColorBrush(Colors.Transparent);
-        button.BorderBrush = active ? StudioBrushes.Resolve(this, "StudioHairlineBrush") : new SolidColorBrush(Colors.Transparent);
+        button.Background = StudioBrushes.Resolve(this, active ? "StudioSegmentActiveBrush" : "StudioSegmentInactiveBrush");
+        button.BorderBrush = active ? StudioBrushes.Resolve(this, "StudioHairlineBrush") : StudioBrushes.Transparent;
         button.Foreground = active ? StudioBrushes.Resolve(this, "StudioTextPrimaryBrush") : StudioBrushes.Resolve(this, "StudioTextSecondaryBrush");
         button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
     }
@@ -416,7 +416,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
         AnalogGainLinkButton.IsEnabled = canAdjustGain && AnalogAudioGainOverride;
         AnalogGainResetButton.IsEnabled = canAdjustGain && AnalogAudioGainOverride;
         AnalogGainLinkButton.Background = AnalogAudioGainLinked
-            ? StudioBrushes.Resolve(this, "StudioSegmentActiveBrush") : new SolidColorBrush(Colors.Transparent);
+            ? StudioBrushes.Resolve(this, "StudioSegmentActiveBrush") : StudioBrushes.Transparent;
     }
 
     private void SyncAnalogUiFromState()

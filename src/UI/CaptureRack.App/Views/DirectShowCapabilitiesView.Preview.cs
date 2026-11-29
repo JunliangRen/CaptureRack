@@ -27,6 +27,9 @@ public sealed partial class DirectShowCapabilitiesView
 
     internal int RecordingAudioRate => ActiveAudio?.SampleRate ?? 0;
     internal int RecordingAudioChannels => ActiveAudio?.Channels ?? 0;
+    internal int RecordingAudioBitsPerSample => ActiveAudio?.BitsPerSample ?? 16;
+    internal (int? Width, int? Height, double? FramesPerSecond) RecordingVideoGeometry =>
+        (ActiveVideo?.Width, ActiveVideo?.Height, ActiveVideo?.FramesPerSecond);
 
     public bool HasPreview => ActiveVideo is { } video && DirectShowPreviewVideo.Encoding(video) is not null;
     public CaptureAudioInfo? AudioInfo => preview?.NegotiatedAudio?.DescribeAudio();

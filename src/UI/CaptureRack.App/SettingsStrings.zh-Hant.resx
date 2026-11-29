@@ -1891,7 +1891,7 @@
   <data name="RfLevelMeterHint" xml:space="preserve"><value>彩色柱顯示短窗峰值，白線保持最高峰值。</value></data>
   <data name="RfClipPositiveTooltip" xml:space="preserve"><value>+CLIP（{0:N0} 次）· 點擊清除</value></data>
   <data name="RfClipNegativeTooltip" xml:space="preserve"><value>−CLIP（{0:N0} 次）· 點擊清除</value></data>
-  <data name="RfPlaybackDropHint" xml:space="preserve"><value>拖放 RF 檔案至此處，或點擊「開啟 RF 檔案」</value></data>
+  <data name="RfPlaybackDropHint" xml:space="preserve"><value>拖放 RF 檔案至此處或預覽區，或按 Ctrl+O 開啟檔案</value></data>
   <data name="RfStepPrevTooltip" xml:space="preserve"><value>上一場 (←)</value></data>
   <data name="RfStepNextTooltip" xml:space="preserve"><value>下一場 (→)</value></data>
   <data name="RfSearchingField" xml:space="preserve"><value>正在定位相鄰場…</value></data>
@@ -1929,4 +1929,14 @@
   <data name="RfDecoderLock" xml:space="preserve"><value>解碼鎖定</value></data>
   <data name="RfPreviewThreads" xml:space="preserve"><value>解碼執行緒數</value></data>
   <data name="RfAc3Delay" xml:space="preserve"><value>AC-3 延遲（毫秒）</value></data>
+  <data name="OpenRecordedMp4" xml:space="preserve"><value>開啟 MP4</value></data>
+  <data name="RfFieldHoldResetTooltip" xml:space="preserve"><value>目前為單場檢查模式 · 點擊恢復完整影格檢視</value></data>
+  <data name="RfDecoderLockTooltip" xml:space="preserve"><value>解碼器鎖定狀態：H = 水平同步 · V = 垂直同步 · C = 色副載波 · A = 音訊載波</value></data>
+  <data name="EncodingMaxEightChannelsUnavailable" xml:space="preserve"><value>{0}（最多 8 聲道，目前 {1} 聲道）</value></data>
+  <data name="EncodingAacChannelsUnavailable" xml:space="preserve"><value>AAC-LC · 320 kb/s（需 2–8 聲道，目前 {0} 聲道）</value></data>
+  <data name="EncodingAudioRateUnavailable" xml:space="preserve"><value>{0}（不支援目前取樣率 {1} Hz）</value></data>
+  <data name="EncodingAudioFallbackPcm" xml:space="preserve"><value>首選音訊編碼不支援目前 {0} 聲道或取樣率輸入，錄製將自動回退為 PCM。</value></data>
+  <data name="TooltipStopRecordingFirst" xml:space="preserve"><value>請先停止錄製，再停止預覽。</value></data>
+  <data name="TooltipWaitForQc" xml:space="preserve"><value>請等待目前 QC 驗證完成，或先取消驗證。</value></data>
+  <data name="TooltipAudioFormatMismatch" xml:space="preserve"><value>目前輸入訊號不支援所選的音訊格式。</value></data>
 </root>

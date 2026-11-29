@@ -5,6 +5,7 @@ using CaptureRack.App;
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
 using CaptureRack.QualityControl;
+using CaptureRack.Recording;
 using Xunit;
 
 namespace CaptureRack.UT;
@@ -284,6 +285,8 @@ public sealed class WorkspaceArchitectureTests
 
     [Theory]
     [InlineData("clip.mov", "OpenRecordedMov")]
+    [InlineData("clip.mp4", "OpenRecordedMp4")]
+    [InlineData("clip.MP4", "OpenRecordedMp4")]
     [InlineData("clip.mkv", "OpenRecordedMkv")]
     [InlineData("clip.MKV", "OpenRecordedMkv")]
     [InlineData("clip.ts", "OpenRecordedTs")]
@@ -1187,28 +1190,52 @@ public sealed class WorkspaceArchitectureTests
         Assert.Equal((false, (int?)null), EncodingUxHelper.ValidateBitrateText("25M"));
 
         Assert.True(EncodingUxHelper.RequiresProgressiveDeinterlaceWarning(
-            CaptureRack.Recording.RecordingOutput.H265, sourceIsInterlaced: true, softwareDeinterlaceEnabled: false));
+            RecordingOutput.H265, sourceIsInterlaced: true, softwareDeinterlaceEnabled: false));
         Assert.True(EncodingUxHelper.RequiresProgressiveDeinterlaceWarning(
-            CaptureRack.Recording.RecordingOutput.Av1, sourceIsInterlaced: true, softwareDeinterlaceEnabled: false));
+            RecordingOutput.Av1, sourceIsInterlaced: true, softwareDeinterlaceEnabled: false));
         Assert.False(EncodingUxHelper.RequiresProgressiveDeinterlaceWarning(
-            CaptureRack.Recording.RecordingOutput.H265, sourceIsInterlaced: true, softwareDeinterlaceEnabled: true));
+            RecordingOutput.H265, sourceIsInterlaced: true, softwareDeinterlaceEnabled: true));
         Assert.False(EncodingUxHelper.RequiresProgressiveDeinterlaceWarning(
-            CaptureRack.Recording.RecordingOutput.H265, sourceIsInterlaced: false, softwareDeinterlaceEnabled: false));
+            RecordingOutput.H265, sourceIsInterlaced: false, softwareDeinterlaceEnabled: false));
         Assert.False(EncodingUxHelper.RequiresProgressiveDeinterlaceWarning(
-            CaptureRack.Recording.RecordingOutput.H264, sourceIsInterlaced: true, softwareDeinterlaceEnabled: false));
+            RecordingOutput.H264, sourceIsInterlaced: true, softwareDeinterlaceEnabled: false));
 
         Assert.Null(EncodingUxHelper.EstimateSoftwareBytesPerSecond(
-            CaptureRack.Recording.RecordingOutput.Native, 25000, 2, CaptureAudioFormat.Pcm16));
+            RecordingOutput.Native, 25000, 2, CaptureAudioFormat.Pcm16));
         Assert.Null(EncodingUxHelper.EstimateSoftwareBytesPerSecond(
-            CaptureRack.Recording.RecordingOutput.Ffv1, 25000, 2, CaptureAudioFormat.Pcm16));
+            RecordingOutput.Ffv1, 25000, 2, CaptureAudioFormat.Pcm16));
         Assert.Equal(EncodingUxHelper.EstimateSoftwareBytesPerSecond(
-            CaptureRack.Recording.RecordingOutput.H264, 8000, 2, CaptureAudioFormat.Pcm16), EncodingUxHelper.EstimateSoftwareBytesPerSecond(
-            CaptureRack.Recording.RecordingOutput.H264, null, 2, CaptureAudioFormat.Pcm16));
+            RecordingOutput.H264, 8000, 2, CaptureAudioFormat.Pcm16), EncodingUxHelper.EstimateSoftwareBytesPerSecond(
+            RecordingOutput.H264, null, 2, CaptureAudioFormat.Pcm16));
 
         var bps = EncodingUxHelper.EstimateSoftwareBytesPerSecond(
-            CaptureRack.Recording.RecordingOutput.H264, 20_000, 2, CaptureAudioFormat.Pcm16);
+            RecordingOutput.H264, 20_000, 2, CaptureAudioFormat.Pcm16);
         Assert.NotNull(bps);
         // 20 Mbps = 2,500,000 B/s + 48kHz*4 B/s (192,000) * 1.03 = ~2,772,760 B/s
-        Assert.InRange(bps!.Value, 2_700_000, 2_850_000);
+        Assert.InRange(bps.Value, 2_700_000, 2_850_000);
+
+        // Lossy audio codec (AAC-LC 320 kb/s) reduces estimated bandwidth vs lossless 16ch PCM.
+        var bps16chPcm = EncodingUxHelper.EstimateSoftwareBytesPerSecond(
+            RecordingOutput.H264, 8_000, 16, CaptureAudioFormat.Pcm32,
+            RecordingAudioCodec.Pcm, 1920, 1080, 29.97);
+        var bps2chAac = EncodingUxHelper.EstimateSoftwareBytesPerSecond(
+            RecordingOutput.H264, 8_000, 2, CaptureAudioFormat.Pcm32,
+            RecordingAudioCodec.Aac320, 1920, 1080, 29.97);
+        Assert.NotNull(bps16chPcm);
+        Assert.NotNull(bps2chAac);
+        Assert.True(bps2chAac.Value < bps16chPcm.Value);
+
+        // ProRes 422 and ProRes 422 LT provide realistic resolution-scaled estimates.
+        var proRes422 = EncodingUxHelper.EstimateSoftwareBytesPerSecond(
+            RecordingOutput.ProRes422, null, 2, CaptureAudioFormat.Pcm16,
+            RecordingAudioCodec.Pcm, 1920, 1080, 29.97);
+        var proResLt = EncodingUxHelper.EstimateSoftwareBytesPerSecond(
+            RecordingOutput.ProRes422Lt, null, 2, CaptureAudioFormat.Pcm16,
+            RecordingAudioCodec.Pcm, 1920, 1080, 29.97);
+        Assert.NotNull(proRes422);
+        Assert.NotNull(proResLt);
+        Assert.True(proRes422.Value > proResLt.Value);
+        Assert.InRange(proRes422.Value, 18_000_000, 20_000_000);
+        Assert.InRange(proResLt.Value, 12_500_000, 14_500_000);
     }
 }

@@ -2,6 +2,7 @@ using CaptureRack.Audio;
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
 using CaptureRack.QualityControl;
+using CaptureRack.Recording;
 
 namespace CaptureRack.App;
 
@@ -540,6 +541,7 @@ public static class QcPresentationHelper
         var ext = string.IsNullOrWhiteSpace(filePath) ? "" : Path.GetExtension(filePath);
         return ext.ToLowerInvariant() switch
         {
+            ".mp4" => "OpenRecordedMp4",
             ".mkv" => "OpenRecordedMkv",
             ".ts" or ".ts192" or ".m2t" => "OpenRecordedTs",
             ".dv" => "OpenRecordedDv",
@@ -1345,28 +1347,72 @@ public static class EncodingUxHelper
     }
 
     public static bool RequiresProgressiveDeinterlaceWarning(
-        CaptureRack.Recording.RecordingOutput output,
+        RecordingOutput output,
         bool? sourceIsInterlaced,
         bool softwareDeinterlaceEnabled) =>
-        output is CaptureRack.Recording.RecordingOutput.H265 or CaptureRack.Recording.RecordingOutput.Av1 &&
+        output is RecordingOutput.H265 or RecordingOutput.Av1 &&
         sourceIsInterlaced == true &&
         !softwareDeinterlaceEnabled;
 
     public static double? EstimateSoftwareBytesPerSecond(
-        CaptureRack.Recording.RecordingOutput output,
+        RecordingOutput output,
         int? videoKbps,
         uint audioChannels,
-        CaptureAudioFormat audioFormat)
-    {
-        if (!CaptureRack.Recording.RecordingEncoding.HasVideoBitrate(output))
-            return null;
-        videoKbps ??= CaptureRack.Recording.RecordingEncoding.DefaultVideoKbps(output);
-        if (videoKbps < MinBitrateKbps)
-            return null;
+        CaptureAudioFormat audioFormat) =>
+        EstimateSoftwareBytesPerSecond(output, videoKbps, audioChannels, audioFormat,
+            audioCodec: null, width: null, height: null, framesPerSecond: null);
 
-        // Target video bitrate + lossless PCM / FLAC audio ceiling (48 kHz) + ~3% container overhead.
-        var videoBytesPerSec = videoKbps.Value * 1000.0 / 8.0;
-        var audioBytesPerSec = 48_000.0 * CaptureAudio.BytesPerFrame(audioFormat, Math.Max(2u, audioChannels));
+    public static double? EstimateSoftwareBytesPerSecond(
+        RecordingOutput output,
+        int? videoKbps,
+        uint audioChannels,
+        CaptureAudioFormat audioFormat,
+        RecordingAudioCodec? audioCodec,
+        int? width,
+        int? height,
+        double? framesPerSecond,
+        int audioSampleRateHz = 48_000)
+    {
+        double videoBytesPerSec;
+        if (RecordingEncoding.HasVideoBitrate(output))
+        {
+            videoKbps ??= RecordingEncoding.DefaultVideoKbps(output);
+            if (videoKbps < MinBitrateKbps)
+                return null;
+            videoBytesPerSec = videoKbps.Value * 1000.0 / 8.0;
+        }
+        else if (output is RecordingOutput.ProRes422 or RecordingOutput.ProRes422Lt)
+        {
+            // Apple ProRes nominal data rates scaled from 1920x1080 @ 29.97 fps (147 Mbps for 422, 102 Mbps for 422 LT).
+            var w = width is > 0 ? width.Value : 720;
+            var h = height is > 0 ? height.Value : 486;
+            var fps = framesPerSecond is > 0 ? framesPerSecond.Value : 29.97;
+            var baseMbps = output == RecordingOutput.ProRes422 ? 147.0 : 102.0;
+            var pixelRateRatio = (w * (double)h * fps) / (1920.0 * 1080.0 * 29.97);
+            var estimatedMbps = Math.Clamp(baseMbps * pixelRateRatio, 18.0, 1200.0);
+            videoBytesPerSec = estimatedMbps * 1_000_000.0 / 8.0;
+        }
+        else
+        {
+            return null;
+        }
+
+        double audioBytesPerSec;
+        if (audioChannels == 0)
+        {
+            audioBytesPerSec = 0;
+        }
+        else
+        {
+            var sampleRate = audioSampleRateHz > 0 ? audioSampleRateHz : 48_000;
+            audioBytesPerSec = audioCodec switch
+            {
+                RecordingAudioCodec.Aac320 => 320_000.0 / 8.0,
+                RecordingAudioCodec.Mp2384 => 384_000.0 / 8.0,
+                _ => sampleRate * (double)CaptureAudio.BytesPerFrame(audioFormat, Math.Max(1u, audioChannels))
+            };
+        }
+
         return (videoBytesPerSec + audioBytesPerSec) * 1.03;
     }
 }

@@ -121,7 +121,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, ILiveMedia
     {
         detailsExpanded = !detailsExpanded;
         DetailsBody.Visibility = detailsExpanded ? Visibility.Visible : Visibility.Collapsed;
-        DetailsChevron.Glyph = detailsExpanded ? "\uE70E" : "\uE70D";
+        Controls.StudioFeedback.AnimateChevron(DetailsChevron, detailsExpanded);
         if (detailsExpanded)
             Controls.StudioFeedback.RevealSubtle(DetailsBody, offsetY: 4f, durationMs: 120);
     }

@@ -14,6 +14,7 @@
             <SolidColorBrush x:Key="UnoStudioCardBrush" Color="#1C2029" />
             <SolidColorBrush x:Key="UnoStudioHairlineBrush" Color="#272D38" />
             <SolidColorBrush x:Key="UnoStudioAccentBrush" Color="#34D399" />
+            <SolidColorBrush x:Key="UnoStudioAccentSoftBrush" Color="#2234D399" />
             <SolidColorBrush x:Key="UnoStudioTextPrimaryBrush" Color="#F3F5F8" />
             <SolidColorBrush x:Key="UnoStudioTextSecondaryBrush" Color="#9BA4B5" />
             <SolidColorBrush x:Key="UnoStudioCautionSoftBrush" Color="#26F59E0B" />
