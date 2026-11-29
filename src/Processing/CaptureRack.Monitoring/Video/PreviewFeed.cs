@@ -12,7 +12,7 @@ public enum PreviewColorMatrix { Auto, Bt601, Bt709 }
 // The capture callback copies a borrowed frame into a single pending slot. The capture
 // worker converts the latest frame and the UI consumes the latest completed bitmap.
 // Preview-only processing (deinterlacing, matrix override) never alters recorded frames.
-public sealed class PreviewFeed
+public sealed class PreviewFeed : IDisposable
 {
     private const uint UpperFieldFirst = 0x75707072; // uppr
     private const uint LowerFieldFirst = 0x6C6F7772; // lowr
@@ -28,11 +28,46 @@ public sealed class PreviewFeed
     private volatile bool scopeIreScale;
     private VideoScopeRaster scopeRaster = VideoScopeRaster.Default;
     private VideoScopes.Renderer? scopeRenderer;
-    private byte[] previousLuma = [];
-    private int previousLumaWidth;
-    private int previousLumaHeight;
-    private uint previousFieldDominance;
-    private byte[] currentLuma = [];
+    private BobWeaver? filter;
+    private PreviewFrame? pending;
+    private (int Width, int Height, bool TopFirst, bool DoubleRate)? filterFormat;
+    public string? FilterError { get; private set; }
+
+    // Called on the conversion worker between streams or after it has stopped.
+    public void ResetFilter()
+    {
+        filter?.Dispose();
+        filter = null;
+        filterFormat = null;
+        pending = null;
+        FilterError = null;
+    }
+
+    public void Dispose() => ResetFilter();
+
+    public void FlushFilter()
+    {
+        try
+        {
+            if (pending != null && filter != null)
+            {
+                filter.EndInput();
+                PublishFiltered();
+            }
+        }
+        finally { ResetFilter(); }
+    }
+
+    private void PublishFiltered()
+    {
+        var frame = pending!;
+        filter!.Read(frame.Pixels);
+        if (filter.DoubleRate)
+            filter.Read(frame.SecondFieldBuffer());
+        frame.SecondFieldDueAt = filter.DoubleRate ? Stopwatch.GetTimestamp() + frame.FieldDelay : 0;
+        outgoing.Publish(ref pending);
+    }
+
     private int deinterlaceMode = (int)PreviewDeinterlaceMode.BobWeave;
     private int colorMatrix = (int)PreviewColorMatrix.Auto;
     private int scopeWaveformMode = (int)VideoScopeWaveformMode.Luma;
@@ -151,8 +186,8 @@ public sealed class PreviewFeed
         var mode = input.IsInterlaced ? DeinterlaceMode : PreviewDeinterlaceMode.Off;
         var decoded = input.Format == CapturePixelFormat.Bgra;
         var stepX = decoded ? 1 : (input.Width + 959) / 960;
-        // Keep full scanlines when deinterlacing interlaced SD/HD up to 1080i so Bob-Weave sees both fields.
-        var stepY = mode != PreviewDeinterlaceMode.Off && input.Height <= 1080
+        // Preserve both fields at their original vertical resolution for BWDIF.
+        var stepY = mode != PreviewDeinterlaceMode.Off
             ? 1 : stepX;
         var width = (input.Width + stepX - 1) / stepX;
         var height = (input.Height + stepY - 1) / stepY;
@@ -176,37 +211,53 @@ public sealed class PreviewFeed
             _ => PreviewScanMode.Unknown
         });
 
-        var deinterlace = mode != PreviewDeinterlaceMode.Off && stepY == 1 && height >= 4;
-        var doubleRate = deinterlace && mode == PreviewDeinterlaceMode.BobWeave2x;
+        var deinterlace = mode != PreviewDeinterlaceMode.Off && height >= 4 && width >= 3 && !input.NoInput;
+        var doubleRate = mode == PreviewDeinterlaceMode.BobWeave2x;
         var bottomFieldFirst = input.FieldDominance == LowerFieldFirst;
         if (decoded)
-            CopyDecodedPixels(input, converted, deinterlace);
+            input.Pixels.AsSpan(0, input.Stride * input.Height).CopyTo(converted.Pixels);
         else
-            ConvertToBgra(input, converted, stepX, stepY, ColorMatrix, deinterlace);
+            ConvertToBgra(input, converted, stepX, stepY, ColorMatrix);
         converted.SecondFieldDueAt = 0;
-        if (previousFieldDominance != input.FieldDominance || input.NoInput)
-            previousLumaWidth = 0;
-        if (doubleRate)
-        {
-            var secondFieldPixels = converted.CopyPixelsForSecondField();
-            ApplyMotionAdaptiveBobWeave(secondFieldPixels, width, height, converted.Stride, !bottomFieldFirst);
-        }
+        converted.FieldDelay = fieldInterval;
+        converted.FilterError = null;
         if (deinterlace)
         {
-            ApplyMotionAdaptiveBobWeave(converted.Pixels, width, height, converted.Stride, bottomFieldFirst);
-            (previousLuma, currentLuma) = (currentLuma, previousLuma);
-            previousLumaWidth = width;
-            previousLumaHeight = height;
-            previousFieldDominance = input.FieldDominance;
+            var format = (width, height, !bottomFieldFirst, doubleRate);
+            try
+            {
+                if (filterFormat != format)
+                {
+                    ResetFilter();
+                    filterFormat = format;
+                    filter = new BobWeaver(width, height, !bottomFieldFirst, doubleRate, fieldInterval);
+                }
+                if (filter != null)
+                {
+                    filter.Write(converted.Pixels);
+                    if (pending != null)
+                        PublishFiltered();
+                    (pending, converted) = (converted, pending);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                filter?.Dispose();
+                filter = null;
+                pending = null;
+                FilterError = ex.Message;
+            }
+            if (filter == null)
+            {
+                converted!.FilterError = FilterError;
+                outgoing.Publish(ref converted);
+            }
         }
         else
         {
-            previousLumaWidth = 0;
+            if (filterFormat != null) ResetFilter();
+            outgoing.Publish(ref converted);
         }
-
-        if (doubleRate)
-            converted.SecondFieldDueAt = Stopwatch.GetTimestamp() + fieldInterval;
-        outgoing.Publish(ref converted);
         if (!RenderScopes)
             return;
 
@@ -263,27 +314,8 @@ public sealed class PreviewFeed
         return true;
     }
 
-    private void CopyDecodedPixels(PreviewFrame input, PreviewFrame output, bool recordLuma)
-    {
-        var pixels = input.Pixels.AsSpan(0, input.Stride * input.Height);
-        pixels.CopyTo(output.Pixels);
-        if (!recordLuma)
-            return;
-
-        var packed = MemoryMarshal.Cast<byte, uint>(pixels);
-        if (currentLuma.Length < packed.Length)
-            currentLuma = new byte[packed.Length];
-        var luma = currentLuma.AsSpan(0, packed.Length);
-        for (var i = 0; i < packed.Length; i++)
-        {
-            var pixel = packed[i];
-            luma[i] = (byte)((29 * (pixel & 255) + 150 * ((pixel >> 8) & 255) +
-                77 * ((pixel >> 16) & 255) + 128) >> 8);
-        }
-    }
-
     private void ConvertToBgra(PreviewFrame source, PreviewFrame destination, int stepX, int stepY,
-        PreviewColorMatrix matrix, bool recordLuma)
+        PreviewColorMatrix matrix)
     {
         var useBt601 = matrix switch
         {
@@ -299,20 +331,15 @@ public sealed class PreviewFeed
         var width = destination.Width;
         var height = destination.Height;
 
-        if (recordLuma && currentLuma.Length < width * height)
-            currentLuma = new byte[width * height];
 
         for (var row = 0; row < height; row++)
         {
             var input = source.Pixels.AsSpan(row * stepY * source.Stride, source.Stride);
             var words = MemoryMarshal.Cast<byte, uint>(input);
             var rowOffset = row * destination.Stride;
-            var lumaRowOffset = row * width;
             for (int pixel = 0, x = 0; pixel < width; pixel++, x += stepX)
             {
                 ReadYuv(input, words, x, source.Format, out var y, out var cb, out var cr);
-                if (recordLuma)
-                    currentLuma[lumaRowOffset + pixel] = (byte)(y >> 2);
 
                 var luma = 298 * (y - 64);
                 var index = rowOffset + pixel * 4;
@@ -320,70 +347,6 @@ public sealed class PreviewFeed
                 output[index + 1] = ToByte(luma - greenCb * cb - greenCr * cr);
                 output[index + 2] = ToByte(luma + red * cr);
                 output[index + 3] = 255;
-            }
-        }
-    }
-
-    // Motion-adaptive Bob-Weave: weaves crisp full-detail pixels in static regions, smoothly
-    // transitions to vertical Bob interpolation where moving fields produce spatial combing.
-    private void ApplyMotionAdaptiveBobWeave(Span<byte> bgra, int width, int height, int stride, bool bottomFieldFirst)
-    {
-        var hasPrev = previousLumaWidth == width && previousLumaHeight == height;
-        var secondaryParity = bottomFieldFirst ? 0 : 1;
-        const int lowThreshold = 10;
-        const int highThreshold = 34;
-
-        for (var row = secondaryParity; row < height; row += 2)
-        {
-            var upY = row == 0 ? 1 : row - 1;
-            var downY = row == height - 1 ? row - 1 : row + 1;
-            var upRow = upY * stride;
-            var downRow = downY * stride;
-            var currRow = row * stride;
-            var upLumaRow = upY * width;
-            var downLumaRow = downY * width;
-            var currLumaRow = row * width;
-
-            for (var x = 0; x < width; x++)
-            {
-                var yCurr = currentLuma[currLumaRow + x];
-                var yUp = currentLuma[upLumaRow + x];
-                var yDown = currentLuma[downLumaRow + x];
-
-                // A static horizontal line can have the same vertical profile as a comb tooth.
-                // Once a previous frame is available, require motion in the local three-line window.
-                var temporal = hasPrev ? Math.Max(
-                    Math.Abs(yCurr - previousLuma[currLumaRow + x]), Math.Max(
-                    Math.Abs(yUp - previousLuma[upLumaRow + x]),
-                    Math.Abs(yDown - previousLuma[downLumaRow + x]))) : highThreshold;
-                if (temporal <= lowThreshold)
-                    continue;
-
-                var spatialComb = Math.Abs(yCurr - ((yUp + yDown) >> 1)) - (Math.Abs(yUp - yDown) >> 1);
-                var motion = Math.Min(spatialComb, temporal);
-                if (motion <= lowThreshold)
-                    continue;
-
-                var idx = x * 4;
-                var bobB = (bgra[upRow + idx] + bgra[downRow + idx] + 1) >> 1;
-                var bobG = (bgra[upRow + idx + 1] + bgra[downRow + idx + 1] + 1) >> 1;
-                var bobR = (bgra[upRow + idx + 2] + bgra[downRow + idx + 2] + 1) >> 1;
-
-                if (motion >= highThreshold)
-                {
-                    bgra[currRow + idx] = (byte)bobB;
-                    bgra[currRow + idx + 1] = (byte)bobG;
-                    bgra[currRow + idx + 2] = (byte)bobR;
-                }
-                else
-                {
-                    // Smooth blend between Weave and Bob to prevent shimmering edges.
-                    var weight = (motion - lowThreshold) * 256 / (highThreshold - lowThreshold);
-                    var inv = 256 - weight;
-                    bgra[currRow + idx] = (byte)((bgra[currRow + idx] * inv + bobB * weight) >> 8);
-                    bgra[currRow + idx + 1] = (byte)((bgra[currRow + idx + 1] * inv + bobG * weight) >> 8);
-                    bgra[currRow + idx + 2] = (byte)((bgra[currRow + idx + 2] * inv + bobR * weight) >> 8);
-                }
             }
         }
     }
@@ -513,14 +476,16 @@ public sealed class PreviewFrame
     public bool IsInterlaced => PreviewFeed.IsInterlaced(FieldDominance);
     internal long SecondFieldDueAt { get; set; }
 
-    internal Span<byte> CopyPixelsForSecondField()
+    public string? FilterError { get; internal set; }
+    internal long FieldDelay { get; set; }
+
+    internal byte[] SecondFieldBuffer()
     {
         var length = checked(Stride * Height);
         if (secondFieldPixels.Length < length)
             secondFieldPixels = new byte[length];
 
-        Pixels.AsSpan(0, length).CopyTo(secondFieldPixels);
-        return secondFieldPixels.AsSpan(0, length);
+        return secondFieldPixels;
     }
 
     internal void PresentSecondField()

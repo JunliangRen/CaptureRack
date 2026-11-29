@@ -127,7 +127,7 @@ public sealed partial class MainWindow
         SettingsPage.HasOpenDropdown ||
         testSignalInspector.HasOpenDropdown ||
         rfInspector.HasOpenDropdown ||
-        RecordingOutputPicker?.IsDropDownOpen == true ||
+        RecordingOutputPicker?.IsDropDownOpen == true || VideoCodecPicker?.IsDropDownOpen == true || AudioCodecPicker?.IsDropDownOpen == true ||
         RfScopeSource?.IsDropDownOpen == true ||
         RfSpectrumSource?.IsDropDownOpen == true ||
         LiveMediaInspector?.HasOpenDropdown == true;

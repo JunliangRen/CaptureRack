@@ -52,10 +52,11 @@ public static class QcReports
     };
 
     public static (string? FfmpegPath, string? FfprobePath) FindTools() =>
-        (FindTool("ffmpeg"), FindTool("ffprobe"));
+        (FfmpegTools.FindTool("ffmpeg"), FfmpegTools.FindTool("ffprobe"));
 
     public static bool SupportsFile(string path) =>
         Path.GetExtension(path).Equals(".mov", StringComparison.OrdinalIgnoreCase) ||
+        Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
         Path.GetExtension(path).Equals(".mkv", StringComparison.OrdinalIgnoreCase);
 
     public static async Task<QcResult> RunAsync(string inputPath, QcCaptureLog? capture = null,
@@ -63,11 +64,13 @@ public static class QcReports
     {
         var path = Path.GetFullPath(inputPath);
         if (!SupportsFile(path))
-            throw new ArgumentException("Select a MOV or MKV file.", nameof(inputPath));
+            throw new ArgumentException("Select a MOV, MP4 or MKV file.", nameof(inputPath));
         if (!File.Exists(path))
             throw new FileNotFoundException("The recording could not be found.", path);
 
         var isMov = Path.GetExtension(path).Equals(".mov", StringComparison.OrdinalIgnoreCase);
+        var isIsoContainer = isMov || Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase);
+        var encoded = File.Exists(path + ".encoding.json");
         var fileBytes = new FileInfo(path).Length;
 
         var output = ReportPaths.For(path);
@@ -82,8 +85,8 @@ public static class QcReports
         string? scopesPath = null;
         var stage = "Inspecting media streams";
         var status = QcStatus.Passed;
-        var ffmpeg = FindTool("ffmpeg");
-        var ffprobe = FindTool("ffprobe");
+        var ffmpeg = FfmpegTools.FindTool("ffmpeg");
+        var ffprobe = FfmpegTools.FindTool("ffprobe");
 
         if (ffmpeg is null || ffprobe is null)
         {
@@ -117,8 +120,8 @@ public static class QcReports
                 }
 
                 var metadata = await InspectAsync(ffprobe, path, cancellation);
-                media = ReadMediaFacts(metadata, isMov, capture is not null);
-                CheckMedia(media, capture?.Expected, isMov, problems);
+                media = ReadMediaFacts(metadata, isIsoContainer, capture is not null);
+                CheckMedia(media, capture?.Expected, isMov && !encoded, problems);
                 if (native is not null)
                     CheckNativeMedia(media, native, problems);
                 if (capture is null && native is null)
@@ -136,14 +139,17 @@ public static class QcReports
                 stageChanged?.Invoke(QcStage.Decoding);
                 progress?.Invoke(stage);
                 counts = await WriteAtomicallyAsync(output.FrameMd5, stream =>
-                    DecodeAndHashAsync(ffmpeg, path, media, stream, cancellation, native is not null || !isMov));
+                    DecodeAndHashAsync(ffmpeg, path, media, stream, cancellation, native is not null || encoded || !isMov));
                 hashesPath = output.FrameMd5;
-                if (!isMov)
+                if (encoded)
                     await UpdateEncodingReportAsync(path, counts, status, began, warnings);
 
                 Compare("Decoded video frames", counts.VideoFrames, capture?.Expected.VideoFrames ?? native?.ExpectedVideoFrames ?? media.VideoFrames, problems);
-                Compare("Decoded PCM sample frames", counts.AudioSampleFrames,
-                    capture?.Expected.AudioSampleFrames ?? native?.PcmSampleFrames ?? media.AudioSampleFrames, problems);
+                var expectedAudioFrames = capture?.Expected.AudioSampleFrames ?? native?.PcmSampleFrames ?? media.AudioSampleFrames;
+                // AAC-LC can include one priming frame and a padded tail. MP2 pads its last 1152-sample frame.
+                var paddingLimit = media.AudioCodec switch { "aac" => 2047, "mp2" => 1151, _ => 0 };
+                if (expectedAudioFrames is { } expected && (counts.AudioSampleFrames < expected || counts.AudioSampleFrames - expected > paddingLimit))
+                    Compare("Decoded PCM sample frames", counts.AudioSampleFrames, expected, problems);
 
                 stage = "Analyzing video and audio for QCTools";
                 stageChanged?.Invoke(QcStage.Analyzing);
@@ -175,7 +181,7 @@ public static class QcReports
             }
         }
 
-        if (!isMov && counts is null)
+        if (encoded && counts is null)
             await UpdateEncodingReportAsync(path, null, status, began, warnings);
 
         var summary = status switch
@@ -293,15 +299,16 @@ public static class QcReports
         var channels = (int)(Number(a, "channels") ?? 0);
         if (a is not null && ((audioCodec, audioBits) is not
             (("pcm_u8", 8) or ("pcm_s16le", 16) or ("pcm_s24le", 24) or ("pcm_s32le", 32))
-            && (isMov || audioCodec != "flac" || audioBits is not (8 or 16 or 24 or 32))
+            && audioCodec is not ("aac" or "mp2")
+            && (audioCodec != "flac" || audioBits is not (8 or 16 or 24 or 32))
             || sampleRate <= 0 || channels <= 0))
-            throw new InvalidOperationException("QC expects supported PCM or FLAC audio.");
-        if (deckLink && a is not null && (audioBits is not (16 or 32) || sampleRate != 48000 || channels is not (2 or 8 or 16)))
+            throw new InvalidOperationException("QC expects supported PCM, FLAC, AAC or MP2 audio.");
+        if (deckLink && a is not null && ((audioCodec is not ("aac" or "mp2") && audioBits is not (16 or 32)) || sampleRate != 48000 || channels is not (2 or 8 or 16)))
             throw new InvalidOperationException("DeckLink QC expects 48 kHz, 16- or 32-bit signed PCM with 2, 8, or 16 channels.");
 
         return new(v is not null, a is not null, v is null ? "" : Text(v, "codec_tag_string"),
             v is null ? "" : Text(v, "field_order"), v is null ? 0 : Number(v, "nb_frames"),
-            a is null ? 0 : Number(a, "nb_frames"), (int)(v is null ? 0 : Number(v, "width") ?? 0),
+            a is null ? 0 : audioCodec.StartsWith("pcm_", StringComparison.Ordinal) ? Number(a, "nb_frames") : null, (int)(v is null ? 0 : Number(v, "width") ?? 0),
             (int)(v is null ? 0 : Number(v, "height") ?? 0), audioCodec, audioBits, sampleRate,
             channels, v is null ? "" : Text(v, "r_frame_rate"), Text(v, "codec_name"), Text(v, "pix_fmt"));
     }
@@ -331,7 +338,8 @@ public static class QcReports
             problems.Add("A track recorded by the capture source is missing from the encoded file.");
         if (media.HasAudio)
         {
-            Compare("Audio bit depth", media.AudioBits, expected.AudioBits, problems);
+            if (!media.IsLossyAudio)
+                Compare("Audio bit depth", media.AudioBits, expected.AudioBits, problems);
             Compare("Audio channels", media.Channels, expected.AudioChannels, problems);
         }
         if (media.HasVideo)
@@ -418,7 +426,7 @@ public static class QcReports
         string[] timeBase = useDemuxTimeBase ? ["-enc_time_base:v", "demux"] : [];
         string[] videoArgs = media.HasVideo
             ? ["-map", "0:v:0", "-c:v", "rawvideo", "-threads:v", "1", "-fps_mode", "passthrough", .. timeBase] : [];
-        var pcmCodec = media.AudioCodec == "flac" ? media.AudioBits == 8 ? "pcm_u8" : $"pcm_s{media.AudioBits}le" : media.AudioCodec;
+        var pcmCodec = media.IsLossyAudio ? "pcm_s32le" : media.AudioCodec == "flac" ? media.AudioBits == 8 ? "pcm_u8" : $"pcm_s{media.AudioBits}le" : media.AudioCodec;
         string[] audioArgs = media.HasAudio ? ["-map", "0:a:0", "-c:a", pcmCodec] : [];
         var audioStream = media.HasVideo ? "1" : "0";
         return RunProcessAsync(executable, Path.GetDirectoryName(path)!,
@@ -429,7 +437,7 @@ public static class QcReports
                 using var output = new StreamWriter(target, new UTF8Encoding(false), leaveOpen: true) { NewLine = "\r\n" };
                 long videoFrames = 0;
                 long pcmFrames = 0;
-                var audioFrameBytes = media.AudioBits / 8 * media.Channels;
+                var audioFrameBytes = (media.IsLossyAudio ? 4 : media.AudioBits / 8) * media.Channels;
                 while (await reader.ReadLineAsync(cancellation) is { } line)
                 {
                     if (line.Length > 0 && line[0] != '#')
@@ -572,28 +580,6 @@ public static class QcReports
             result.Append(c);
         }
         return result.ToString();
-    }
-
-    private static string? FindTool(string name)
-    {
-        var filename = OperatingSystem.IsWindows() ? $"{name}.exe" : name;
-        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
-        var folders = path.Split(Path.PathSeparator).Prepend(AppContext.BaseDirectory);
-        // Finder-launched apps do not inherit the interactive shell's Homebrew PATH.
-        if (OperatingSystem.IsMacOS())
-            folders = folders.Append("/opt/homebrew/bin").Append("/usr/local/bin");
-
-        foreach (var entry in folders)
-        {
-            var folder = entry.Trim().Trim('"');
-            if (!Path.IsPathFullyQualified(folder))
-                continue;
-
-            var executable = Path.Combine(folder, filename);
-            if (File.Exists(executable))
-                return executable;
-        }
-        return null;
     }
 
     private static async Task<T> RunProcessAsync<T>(string executable, string workingDirectory, string[] arguments,
@@ -752,7 +738,10 @@ public static class QcReports
     }
 
     private sealed record MediaFacts(bool HasVideo, bool HasAudio, string VideoTag, string FieldOrder, long? VideoFrames, long? AudioSampleFrames,
-        int Width, int Height, string AudioCodec, int AudioBits, int AudioRate, int Channels, string FrameRate, string VideoCodec, string PixelFormat);
+        int Width, int Height, string AudioCodec, int AudioBits, int AudioRate, int Channels, string FrameRate, string VideoCodec, string PixelFormat)
+    {
+        internal bool IsLossyAudio => AudioCodec is "aac" or "mp2";
+    }
     private sealed record DecodedCounts(long VideoFrames, long AudioSampleFrames);
     private sealed record QcToolsCounts(long VideoFrames, long AudioFrames, long? FirstFieldMismatch,
         long VideoFramesWithoutFieldFlags);

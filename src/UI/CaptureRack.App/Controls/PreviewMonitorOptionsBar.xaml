@@ -36,8 +36,8 @@
                             <TextBlock x:Name="PreviewDeinterlaceLabel" Style="{StaticResource StudioFieldLabelStyle}" />
                             <controls:ToolbarComboBox x:Name="PreviewDeinterlacePicker" CornerRadius="3" HorizontalAlignment="Stretch"
                                       SelectionChanged="PreviewDeinterlacePicker_SelectionChanged">
-                                <ComboBoxItem x:Name="DeinterlaceBobWeaveItem" Tag="BobWeave" Content="Bob-Weave ×1 (Adaptive)" />
-                                <ComboBoxItem x:Name="DeinterlaceBobWeave2xItem" Tag="BobWeave2x" Content="Bob-Weave ×2 (Adaptive)" />
+                                <ComboBoxItem x:Name="DeinterlaceBobWeaveItem" Tag="BobWeave" Content="BobWeaver (BWDIF) ×1 (Adaptive)" />
+                                <ComboBoxItem x:Name="DeinterlaceBobWeave2xItem" Tag="BobWeave2x" Content="BobWeaver (BWDIF) ×2 (Adaptive)" />
                                 <ComboBoxItem x:Name="DeinterlaceOffItem" Tag="Off" Content="Original" />
                             </controls:ToolbarComboBox>
                         </StackPanel>

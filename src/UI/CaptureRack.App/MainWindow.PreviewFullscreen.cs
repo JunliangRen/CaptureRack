@@ -64,8 +64,9 @@ public sealed partial class MainWindow
 
     private void PreviewSurface_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        SetPreviewFullscreen(!previewFullscreen);
         e.Handled = true;
+        // Finish routing the gesture before activating the separate preview window.
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => SetPreviewFullscreen(true));
     }
 
     private void PreviewFullscreen_Click(object sender, RoutedEventArgs e) =>
@@ -158,7 +159,7 @@ public sealed partial class MainWindow
                         feed.RenderScopes = false;
                     UpdateRecordingIndicator(recordingClock.IsRunning);
                 }
-                UpdateRfMeterTimer();
+                UpdateRfFrameClock();
 
                 SyncFullscreenPreviewWindow();
                 previewTouchControlsVisible = false;
@@ -202,7 +203,7 @@ public sealed partial class MainWindow
                 nextMonitorFrame = 0;
                 RenderPreviewCaption();
                 UpdateRecordingIndicator(recordingClock.IsRunning);
-                UpdateRfMeterTimer();
+                UpdateRfFrameClock();
                 ApplySafeAreaOverlay();
                 UpdateMonitorLayout();
             }
@@ -325,7 +326,7 @@ public sealed partial class MainWindow
                 feed.RenderScopes = false;
         }
         UpdateRecordingIndicator(recordingClock.IsRunning);
-        UpdateRfMeterTimer();
+        UpdateRfFrameClock();
     }
 
     private void FullscreenWindow_ExitRequested(object? sender, EventArgs e) =>

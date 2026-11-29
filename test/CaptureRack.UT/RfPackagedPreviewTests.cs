@@ -10,6 +10,16 @@ namespace CaptureRack.UT;
 
 public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(312, 313, 0, 0, false)]
+    [InlineData(312, 313, 22, 22, false)]
+    [InlineData(312, 313, 21, 22, true)]
+    [InlineData(263, 262, 0, 0, true)]
+    [InlineData(263, 262, 21, 20, false)]
+    [InlineData(288, 288, 0, 0, true)]
+    public void WeaveStartsAtFirstRetainedRasterLine(int top, int bottom, int cropTop, int cropBottom, bool expected) =>
+        Assert.Equal(expected, RfPreviewDecoder.TopStartsDisplayedRaster(top, bottom, cropTop, cropBottom));
+
     [Fact]
     public async Task HostOpensEveryDistinctPackagedMode()
     {

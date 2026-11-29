@@ -8,29 +8,57 @@ using CaptureRack.Recording.Windows;
 
 namespace CaptureRack.Recording;
 
-public enum RecordingOutput { Native, Ffv1, H264, H265, Av1, Mpeg2 }
+public enum RecordingOutput { Native, Ffv1, H264, H265, Av1, Mpeg2, ProRes422Lt, ProRes422 }
+
+public enum RecordingAudioCodec { Pcm, Flac8, Aac320, Mp2384 }
 
 public sealed record RecordingEncoding(RecordingOutput Output = RecordingOutput.Native, int? VideoKbps = null,
-    string? Level = null, bool Deinterlace = false)
+    string? Level = null, bool Deinterlace = false, RecordingAudioCodec? AudioCodec = null)
 {
+    public static IReadOnlyList<string> ContainerExtensions => NativeRecordingContainer.Extensions(false);
+
     public bool IsSoftware => Output != RecordingOutput.Native;
 
+    public static bool HasVideoBitrate(RecordingOutput output) =>
+        output is RecordingOutput.H264 or RecordingOutput.H265 or RecordingOutput.Av1 or RecordingOutput.Mpeg2;
+
+    public static int DefaultVideoKbps(RecordingOutput output) => output == RecordingOutput.Mpeg2 ? 12000 : 8000;
+
+    public static bool SupportsAudio(RecordingAudioCodec codec, int channels, int rate) => codec switch
+    {
+        RecordingAudioCodec.Flac8 => channels is > 0 and <= 8,
+        RecordingAudioCodec.Mp2384 => channels == 2 && rate is 32000 or 44100 or 48000,
+        RecordingAudioCodec.Aac320 => channels is >= 2 and <= 8 && rate is 32000 or 44100 or 48000 or 64000 or 88200 or 96000,
+        _ => true
+    };
+
     public bool UsesFlacAudio(int? audioChannels = null) =>
-        Output == RecordingOutput.Ffv1 && (audioChannels ?? 2) <= 8;
+        IsSoftware && (audioChannels ?? 2) is > 0 and <= 8 &&
+        (AudioCodec == RecordingAudioCodec.Flac8 || AudioCodec is null && Output == RecordingOutput.Ffv1);
 
     public string FileTag => FileTagForAudioChannels();
 
-    public string FileTagForAudioChannels(int? audioChannels = null) => Output switch
+    public string FileTagForAudioChannels(int? audioChannels = null)
     {
-        RecordingOutput.Ffv1 => UsesFlacAudio(audioChannels) ? "Encoded_FFV1_FLAC8" : "Encoded_FFV1_PCM",
-        RecordingOutput.H264 => "Encoded_H264",
-        RecordingOutput.H265 => "Encoded_H265",
-        RecordingOutput.Av1 => "Encoded_AV1",
-        RecordingOutput.Mpeg2 => "Encoded_MPEG2",
-        _ => "Native"
-    };
+        var video = Output switch
+        {
+            RecordingOutput.Ffv1 => "Encoded_FFV1",
+            RecordingOutput.H264 => "Encoded_H264",
+            RecordingOutput.H265 => "Encoded_H265",
+            RecordingOutput.Av1 => "Encoded_AV1",
+            RecordingOutput.Mpeg2 => "Encoded_MPEG2",
+            RecordingOutput.ProRes422Lt => "Encoded_ProRes422LT",
+            RecordingOutput.ProRes422 => "Encoded_ProRes422",
+            _ => "Native"
+        };
+        if (!IsSoftware || audioChannels == 0) return video;
+        if (UsesFlacAudio(audioChannels)) return video + "_FLAC8";
+        if (AudioCodec == RecordingAudioCodec.Aac320) return video + "_AAC320";
+        if (AudioCodec == RecordingAudioCodec.Mp2384) return video + "_MP2_384";
+        return Output == RecordingOutput.Ffv1 ? video + "_PCM" : video;
+    }
 
-    internal string[] Arguments(uint? fieldOrder, int? audioBits, int? audioChannels = null)
+    internal string[] Arguments(uint? fieldOrder, int? audioBits, int? audioChannels = null, int audioRate = 48000)
     {
         if (VideoKbps is <= 0 or > 1000000)
             throw new ArgumentException("Video bitrate must be between 1 and 1,000,000 kb/s.");
@@ -41,12 +69,19 @@ public sealed record RecordingEncoding(RecordingOutput Output = RecordingOutput.
         var parity = fieldOrder == 1 ? "tff" : "bff";
         List<string> args = [];
         if (AppliesDeinterlacing(fieldOrder))
-            args.AddRange(["-vf", $"bwdif=mode=send_frame:parity={parity}:deint=all"]);
+            args.AddRange(["-vf", CaptureRack.Core.FfmpegTools.BobWeaver(fieldOrder == 1, false)]);
         var level = Level;
         switch (Output)
         {
             case RecordingOutput.Ffv1:
                 args.AddRange(["-c:v", "ffv1", "-level:v", "3", "-slicecrc", "1", "-slices", "16", "-g", "1"]);
+                break;
+            case RecordingOutput.ProRes422Lt:
+            case RecordingOutput.ProRes422:
+                args.AddRange(["-c:v", "prores_ks", "-profile:v", Output == RecordingOutput.ProRes422Lt ? "1" : "2",
+                    "-pix_fmt", "yuv422p10le"]);
+                if (interlaced)
+                    args.AddRange(["-vf", $"setfield={parity}", "-flags:v", "+ildct"]);
                 break;
             case RecordingOutput.H264:
                 args.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-pix_fmt", "yuv420p"]);
@@ -87,9 +122,9 @@ public sealed record RecordingEncoding(RecordingOutput Output = RecordingOutput.
             default:
                 throw new InvalidOperationException("Select a software video encoder.");
         }
-        if (Output != RecordingOutput.Ffv1)
+        if (HasVideoBitrate(Output))
         {
-            var rate = VideoKbps ?? (Output == RecordingOutput.Mpeg2 ? 12000 : 8000);
+            var rate = VideoKbps ?? DefaultVideoKbps(Output);
             var kbps = rate.ToString(CultureInfo.InvariantCulture) + "k";
             args.AddRange(["-b:v", kbps, "-g", "30"]);
             if (Output == RecordingOutput.Av1)
@@ -101,7 +136,17 @@ public sealed record RecordingEncoding(RecordingOutput Output = RecordingOutput.
         {
             // FLAC supports up to 8 channels; preserve >8-channel PCM losslessly via stream copy in Matroska.
             var useFlac = UsesFlacAudio(audioChannels);
-            args.AddRange(useFlac
+            if (AudioCodec is RecordingAudioCodec.Aac320 or RecordingAudioCodec.Mp2384)
+            {
+                if (!SupportsAudio(AudioCodec.Value, audioChannels ?? 2, audioRate))
+                    throw new NotSupportedException($"The selected audio profile does not support {audioChannels} channels at {audioRate} Hz.");
+                if (AudioCodec == RecordingAudioCodec.Aac320)
+                    args.AddRange(["-c:a", "aac", "-profile:a", "aac_low", "-b:a", "320k"]);
+                else
+                    args.AddRange(["-c:a", "mp2", "-b:a", "384k"]);
+            }
+            else
+                args.AddRange(useFlac
                 ? ["-c:a", "flac", "-compression_level:a", "8", "-bits_per_raw_sample:a", Math.Max(16, bits).ToString(CultureInfo.InvariantCulture)]
                 : ["-c:a", "copy"]);
             if (useFlac && bits == 32)
@@ -139,6 +184,9 @@ internal sealed class LiveEncodedRecording : IDisposable
     private readonly Func<Task>? beforeDiskWrite;
     internal LiveEncodingDiagnostics CaptureDiagnostics { get; } = new();
     internal bool Deinterlaced => options.AppliesDeinterlacing(video.FieldOrder);
+    private readonly (string? FfmpegPath, string? FfprobePath) tools;
+    private readonly List<NativeContainerAttempt> containerAttempts = [];
+    internal string? PublishedPath { get; private set; }
     internal string PartialPath => partial;
     internal Task OutputEnded => writing;
 
@@ -160,7 +208,7 @@ internal sealed class LiveEncodedRecording : IDisposable
     }
 
     internal LiveEncodedRecording(string outputPath, RecordingEncoding options, NativeVideoTrack video, NativePcmTrack? audio,
-        string? ffmpeg = null, Action? beforeEncoderWrite = null, Func<Task>? beforeDiskWrite = null)
+        string? ffmpeg = null, Action? beforeEncoderWrite = null, Func<Task>? beforeDiskWrite = null, string? ffprobe = null)
     {
         path = outputPath;
         partial = outputPath + ".partial.mkv";
@@ -172,9 +220,11 @@ internal sealed class LiveEncodedRecording : IDisposable
         this.beforeDiskWrite = beforeDiskWrite;
         if (File.Exists(path) || File.Exists(checkpoint) || File.Exists(path + ".encoding.json"))
             throw new IOException($"The recording destination already exists: {path}.");
-        var executable = ffmpeg ?? QcReports.FindTools().FfmpegPath ??
+        var installed = QcReports.FindTools();
+        tools = (ffmpeg ?? installed.FfmpegPath, ffprobe ?? installed.FfprobePath);
+        var executable = tools.FfmpegPath ??
             throw new InvalidOperationException("Software encoding requires FFmpeg.");
-        var codecArgs = options.Arguments(video.FieldOrder, audio?.Bits, audio?.Channels);
+        var codecArgs = options.Arguments(video.FieldOrder, audio?.Bits, audio?.Channels, audio?.SampleRate ?? 48000);
         // The MJPEG decoder exposes full-range yuvj formats. Convert the layout without rescaling the signal.
         if (options.Output == RecordingOutput.Ffv1 && video.BitmapHeader.AsSpan().Length >= 20 &&
             video.BitmapHeader.AsSpan(16, 4).SequenceEqual("MJPG"u8))
@@ -262,7 +312,7 @@ internal sealed class LiveEncodedRecording : IDisposable
         }
     }
 
-    internal void Finish(bool publish = true)
+    internal void Finish(bool publish = true, Action<NativeContainerAttempt>? progress = null)
     {
         if (finished)
             return;
@@ -295,15 +345,19 @@ internal sealed class LiveEncodedRecording : IDisposable
                 recovery.AppendIndex(output);
                 output.Flush(flushToDisk: true);
             }
-            WindowsFile.MoveWriteThrough(partial, path);
+            PublishedPath = NativeRecordingContainer.FinalizeAsync(partial, path, false, tools, attempt =>
+            {
+                containerAttempts.Add(attempt);
+                progress?.Invoke(attempt);
+            }, protectEncodingReport: true).GetAwaiter().GetResult();
             published = true;
-            if (File.Exists(checkpoint))
-                WindowsFile.MoveWriteThrough(checkpoint, path + ".encoding.json");
+            WriteCheckpoint(durablePosition);
+            WindowsFile.MoveWriteThrough(checkpoint, PublishedPath + ".encoding.json");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             if (published)
-                throw new IOException($"Recording saved to '{path}'. The encoding report remains at '{checkpoint}'. {error.Message}", error);
+                throw new IOException($"Recording saved to '{PublishedPath}'. The encoding report remains at '{checkpoint}'. {error.Message}", error);
             RecordInterruption(error.Message);
             interruptedCheckpointPending = !writing.IsCompleted;
             if (!interruptedCheckpointPending)
@@ -401,15 +455,24 @@ internal sealed class LiveEncodedRecording : IDisposable
         var videoSent = Interlocked.Read(ref videoPackets);
         var diskWrite = ReadMilliseconds(ref longestDiskWrite);
         var diskFlush = ReadMilliseconds(ref longestDiskFlush);
+        var lossyKbps = audio is null ? null : options.AudioCodec switch
+        {
+            RecordingAudioCodec.Aac320 => 320,
+            RecordingAudioCodec.Mp2384 => 384,
+            _ => (int?)null
+        };
         var state = JsonSerializer.SerializeToUtf8Bytes(new
         {
             mode = "software_realtime",
+            containerAttempts = containerAttempts.Select(a => new { a.Container, Status = a.Status.ToString(), a.Detail }),
             codec = options.Output.ToString(),
             options.VideoKbps,
             options.Level,
             deinterlaced = Deinterlaced,
+            audioCodec = audio is null ? null : lossyKbps switch { 320 => "aac", 384 => "mp2", _ => options.UsesFlacAudio(audio.Channels) ? "flac" : "pcm" },
+            audioTargetKbps = lossyKbps,
             flacLevel = audio is not null && options.UsesFlacAudio(audio.Channels) ? 8 : (int?)null,
-            outputAudioBits = audio is null ? (int?)null : options.UsesFlacAudio(audio.Channels) ? Math.Max(16, audio.Bits) : audio.Bits,
+            outputAudioBits = audio is null || lossyKbps.HasValue ? (int?)null : options.UsesFlacAudio(audio.Channels) ? Math.Max(16, audio.Bits) : audio.Bits,
             queuePeakPackets = queue.PeakPackets,
             queuePeakBytes = queue.PeakBytes,
             queueRejectedPackets = queue.RejectedPackets,

@@ -60,14 +60,14 @@ internal sealed class RfPreviewDecoder
             pair = due;
         }
         else waiting.Clear();
-        RenderPair(pair);
+        RenderPair(pair, streaming: true);
     }
 
     internal RealtimePreviewOptions Options { get; }
     private readonly int sourceRate;
     private readonly bool synchronize;
 
-    public void RenderPair(FieldPair pair)
+    public void RenderPair(FieldPair pair, bool streaming = false)
     {
         bool full = FullRaster;
         var top = pair.Top;
@@ -83,13 +83,21 @@ internal sealed class RfPreviewDecoder
         int height = mode switch { 2 => upper.Height, 3 => lower.Height, _ => fullHeight };
         int length = checked(stride * height);
         if (woven.Length != length) woven = new byte[length];
+        // In an odd-height raster the longer field owns row zero and the final row.
+        // Cropping can move the start past the other field's first retained line.
+        bool topOnEvenRows = TopStartsDisplayedRaster(top.Height, bottom.Height,
+            upper.Y - top.RasterRect.Y, lower.Y - bottom.RasterRect.Y);
         int row = 0;
         if (mode == 0)
         {
-            for (int y = 0; y < Math.Max(upper.Height, lower.Height); y++)
+            var even = topOnEvenRows ? top : bottom;
+            var odd = topOnEvenRows ? bottom : top;
+            var evenRect = topOnEvenRows ? upper : lower;
+            var oddRect = topOnEvenRows ? lower : upper;
+            for (int y = 0; y < Math.Max(evenRect.Height, oddRect.Height); y++)
             {
-                if (y < upper.Height) CopyLine(top, upper, y);
-                if (y < lower.Height) CopyLine(bottom, lower, y);
+                if (y < evenRect.Height) CopyLine(even, evenRect, y);
+                if (y < oddRect.Height) CopyLine(odd, oddRect, y);
             }
         }
         else
@@ -113,9 +121,24 @@ internal sealed class RfPreviewDecoder
         int activeBottom = mode switch { 0 => upperBottom + lowerBottom, 2 => upperBottom, _ => lowerBottom };
         var geometry = RfGuideGeometry.Create(upper.Width, height, left, activeTop,
             upper.Width - left - activeWidth, activeBottom, mode == 0 && field.FieldsPerSecond > 55);
-        ScopeFeed.SubmitDecodedFrame(woven, upper.Width, height, mode == 0 ? first.IsTopField : null,
-            field.FieldsPerSecond / 2, upper.Width, height, upper.Width * field.PixelAspectRatio / fullHeight, sourceTag: pair with { Geometry = geometry });
+        pair = pair with { Geometry = geometry };
+        if (!streaming || lastPairEnd is { } end &&
+            Math.Abs((first.Timestamp - end).TotalSeconds * field.FieldsPerSecond - 1) > 0.45)
+            ScopeFeed.ResetFilter();
+        lastPairEnd = field.Timestamp;
+        ScopeFeed.SubmitDecodedFrame(woven, upper.Width, height, mode == 0 ? first.IsTopField == topOnEvenRows : null,
+            field.FieldsPerSecond / 2, upper.Width, height, upper.Width * field.PixelAspectRatio / fullHeight, sourceTag: pair);
+        if (!streaming) ScopeFeed.FlushFilter();
     }
+
+    internal static bool TopStartsDisplayedRaster(int topHeight, int bottomHeight, int topCrop, int bottomCrop)
+    {
+        int topStart = 2 * topCrop + (topHeight < bottomHeight ? 1 : 0);
+        int bottomStart = 2 * bottomCrop + (topHeight < bottomHeight ? 0 : 1);
+        return topStart < bottomStart;
+    }
+
+    private TimeSpan? lastPairEnd;
 
     public RfPreviewDecoder(RealtimePreviewOptions options, RfPreviewAudio? audio, string? trackLabel = null, LocalAudioMonitor? speaker = null)
     {
@@ -164,6 +187,7 @@ internal sealed class RfPreviewDecoder
                             if (trackToken.HasValue) audio!.LoseLock(trackToken.Value);
                             trackToken = null;
                             previous = null;
+                            ScopeFeed.ResetFilter();
                             waiting.Clear();
                         }
                         if (MeasureSwitch && useTrigger) trigger.Add(samples, block.FirstSample);
@@ -177,12 +201,17 @@ internal sealed class RfPreviewDecoder
                     }
                     finally { ArrayPool<byte>.Shared.Return(block.Bytes); }
                 }
-                if (!stop.IsCancellationRequested) decoder.Finish();
+                if (!stop.IsCancellationRequested)
+                {
+                    decoder.Finish();
+                    ScopeFeed.FlushFilter();
+                }
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
             catch (Exception ex) { Volatile.Write(ref error, ex.Message); }
             finally
             {
+                ScopeFeed.Dispose();
                 Volatile.Write(ref session, null);
                 Interlocked.Exchange(ref ended, 1);
                 input.Writer.TryComplete();

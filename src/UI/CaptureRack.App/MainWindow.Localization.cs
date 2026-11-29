@@ -229,6 +229,7 @@ public sealed partial class MainWindow
             PreviewDetail.Text = LocalFormat("PreviewFrameDetail",
                 L(caption.NoInput ? "PreviewNoInputFrame" : "PreviewLiveFrame"), caption.Width,
                 caption.Height, caption.Format, scanLabel, caption.Frames);
+            if (previewFrame?.FilterError is { } filterError) PreviewDetail.Text += $" · BWDIF: {filterError}";
             PreviewHudDot.Fill = ThemeBrush(caption.NoInput ? "StudioCautionBrush" : "StudioSignalLockBrush");
         }
     }

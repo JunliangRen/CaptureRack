@@ -100,7 +100,7 @@ public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool Is
             var b = new RfRecording.LevelWindow();
             var buffer = new byte[Math.Clamp(Rate / 50, 2, 262144) & ~1];
             var clock = Stopwatch.StartNew();
-            long nextReport = 0;
+            var meterClock = new RfRecording.MeterClock();
             long pos = first;
             while (pos < Samples)
             {
@@ -113,10 +113,9 @@ public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool Is
                 pos += count / 2;
                 int wait = (int)Math.Max(0, (pos-first)*1000d/Rate - clock.Elapsed.TotalMilliseconds);
                 if (wait > 0 && stop.WaitHandle.WaitOne(wait)) stop.ThrowIfCancellationRequested();
-                if (clock.ElapsedMilliseconds >= nextReport || pos == Samples)
+                if (meterClock.IsDue() || pos == Samples)
                 {
                     report(new(pos, IsIq ? 128 : 512, a.Take(), IsIq ? b.Take() : null));
-                    nextReport = clock.ElapsedMilliseconds + 100;
                 }
             }
             if (process is not null)

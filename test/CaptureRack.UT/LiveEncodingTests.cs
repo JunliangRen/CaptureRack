@@ -111,11 +111,14 @@ public sealed class LiveEncodingTests
             {
                 recording.Write(true, 0, 400000, frame);
                 recording.Finish();
+                path = recording.PublishedPath!;
             }
             Task<string> Hash(string file) => Run(ffmpeg, "-v", "error", "-i", file,
                 "-vf", "scale=in_range=full:out_range=full", "-c:v", "rawvideo", "-pix_fmt", "yuv420p",
                 "-f", "hash", "-hash", "sha256", "pipe:1");
             Assert.Equal(await Hash(jpeg), await Hash(path));
+            Assert.Empty((await Run(ffprobe, "-v", "error", "-select_streams", "a", "-show_entries",
+                "stream=index", "-of", "csv=p=0", path)).Trim());
             Assert.Equal("pc", (await Run(ffprobe, "-v", "error", "-show_entries",
                 "stream=color_range", "-of", "csv=p=0", path)).Trim());
         }
@@ -126,11 +129,18 @@ public sealed class LiveEncodingTests
     [InlineData(RecordingOutput.Ffv1, "ffv1", null)]
     [InlineData(RecordingOutput.Ffv1, "ffv1", null, 32)]
     [InlineData(RecordingOutput.H264, "h264", "3.0")]
+    [InlineData(RecordingOutput.Ffv1, "ffv1", null, 16, RecordingAudioCodec.Pcm)]
+    [InlineData(RecordingOutput.H264, "h264", "3.0", 16, RecordingAudioCodec.Flac8)]
     [InlineData(RecordingOutput.H265, "hevc", "3.0")]
     [InlineData(RecordingOutput.Av1, "av1", "3.0")]
     [InlineData(RecordingOutput.Mpeg2, "mpeg2video", "main")]
+    [InlineData(RecordingOutput.Mpeg2, "mpeg2video", "main", 16, RecordingAudioCodec.Mp2384)]
+    [InlineData(RecordingOutput.ProRes422Lt, "prores", null, 16, RecordingAudioCodec.Aac320)]
+    [InlineData(RecordingOutput.ProRes422, "prores", null)]
+    [InlineData(RecordingOutput.ProRes422, "prores", null, 16, RecordingAudioCodec.Pcm, ".mov")]
+    [InlineData(RecordingOutput.H264, "h264", null, 16, RecordingAudioCodec.Pcm, ".mp4")]
     [Trait("Category", "FFmpegIntegration")]
-    public async Task EncodesLiveAndRecoversCompleteClusters(RecordingOutput output, string expected, string? level, int bits = 16)
+    public async Task EncodesLiveAndRecoversCompleteClusters(RecordingOutput output, string expected, string? level, int bits = 16, RecordingAudioCodec? audioCodec = null, string? expectedContainer = null)
     {
         if (QcReports.FindTools() is not (string ffmpeg, string ffprobe))
             return;
@@ -151,9 +161,16 @@ public sealed class LiveEncodingTests
             var partial = path + ".partial.mkv";
             var frame = new byte[width * height * 2];
             var audio = new byte[1920 * audioTrack.BlockAlign];
+            if (audioCodec == RecordingAudioCodec.Aac320)
+                new Random(17).NextBytes(audio);
+            // Exercise recovery on the retained Matroska when both preferred destinations already exist.
+            if (expectedContainer != ".mov")
+                File.WriteAllText(Path.ChangeExtension(path, ".mov"), "existing MOV");
+            if (expectedContainer is null)
+                File.WriteAllText(Path.ChangeExtension(path, ".mp4"), "existing MP4");
             var injectDiskStall = output == RecordingOutput.Ffv1 && bits == 16;
             var diskWrites = 0;
-            using (var recording = new LiveEncodedRecording(path, new(output, 500, level), video, audioTrack, ffmpeg,
+            using (var recording = new LiveEncodedRecording(path, new(output, 500, level, AudioCodec: audioCodec), video, audioTrack, ffmpeg,
                 beforeDiskWrite: injectDiskStall ? () => ++diskWrites == 1 ? Task.Delay(300) : Task.CompletedTask : null))
             {
                 for (var i = 0; i < 80; i++)
@@ -168,14 +185,39 @@ public sealed class LiveEncodingTests
                     await Task.Delay(50, TestContext.Current.CancellationToken);
                 Assert.True(new FileInfo(partial).Length > 0, "Expected encoded bytes before stop.");
                 recording.Finish();
+                path = recording.PublishedPath!;
             }
 
+            Assert.Equal(expectedContainer ?? ".mkv", Path.GetExtension(path));
             var streams = await Probe(ffprobe, path);
             Assert.Contains(expected, streams);
-            Assert.Contains(output == RecordingOutput.Ffv1 ? "flac" : "pcm_s16le", streams);
-            if (output == RecordingOutput.Ffv1)
+            bool expectFlac = audioCodec == RecordingAudioCodec.Flac8 || audioCodec == null && output == RecordingOutput.Ffv1;
+            Assert.Contains(audioCodec switch { RecordingAudioCodec.Aac320 => "aac", RecordingAudioCodec.Mp2384 => "mp2", _ => expectFlac ? "flac" : "pcm_s16le" }, streams);
+            if (expected == "prores")
+            {
+                Assert.Contains("yuv422p10le", streams);
+                var profile = await Run(ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=profile", "-of", "csv=p=0", path);
+                Assert.Equal(output == RecordingOutput.ProRes422Lt ? "LT" : "Standard", profile.Trim());
+            }
+            if (audioCodec == RecordingAudioCodec.Aac320)
+            {
+                var sizes = await Run(ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "packet=size", "-of", "default=nw=1:nk=1", path);
+                var bytesPerFrame = sizes.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).Average();
+                Assert.InRange(bytesPerFrame * 8 * 48000 / 1024, 280000, 355000);
+            }
+            if (audioCodec == RecordingAudioCodec.Mp2384)
+                Assert.Contains("384000", await Run(ffprobe, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=bit_rate", "-of", "csv=p=0", path));
+            if (expectFlac)
                 Assert.Contains($"flac,{bits}", streams);
             Assert.True(File.Exists(path + ".encoding.json"));
+
+            if (expectedContainer is not null)
+            {
+                var qc = await QcReports.RunAsync(path, cancellation: TestContext.Current.CancellationToken);
+                Assert.True(qc.Status == QcStatus.Passed, qc.Summary);
+                Assert.Equal(80, qc.DecodedVideoFrames);
+                return;
+            }
 
             var bytes = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
             var broken = Path.Combine(folder.FullName, "broken.mkv");
@@ -437,9 +479,11 @@ public sealed class LiveEncodingTests
     [Theory]
     [InlineData(RecordingOutput.Ffv1, false, "ffv1,yuv422p10le,bt")]
     [InlineData(RecordingOutput.H265, true, "hevc,yuv420p,progressive")]
+    [InlineData(RecordingOutput.ProRes422Lt, false, "prores,yuv422p10le,bt", RecordingAudioCodec.Aac320)]
+    [InlineData(RecordingOutput.ProRes422, false, "prores,yuv422p10le,bt", RecordingAudioCodec.Mp2384)]
     [Trait("Category", "FFmpegIntegration")]
     public async Task EncodesTheDeckLinkTestSignalWithExpectedScanAndAudioCount(RecordingOutput output,
-        bool deinterlace, string expectedVideo)
+        bool deinterlace, string expectedVideo, RecordingAudioCodec? audioCodec = null)
     {
         if (QcReports.FindTools() is not (string ffmpeg, string ffprobe))
             return;
@@ -450,17 +494,18 @@ public sealed class LiveEncodingTests
             var recorder = new PreviewRecorder();
             using var session = new TestSignal.Session(TestSignalScenario.Normal, new PreviewFeed(), recorder);
             session.Emit(0);
-            var started = recorder.Start(path, encoding: new(output, Deinterlace: deinterlace));
+            var started = recorder.Start(path, encoding: new(output, Deinterlace: deinterlace, AudioCodec: audioCodec));
             for (var i = 1; i <= 45; i++)
             {
                 await Task.Delay(34, TestContext.Current.CancellationToken);
                 session.Emit(i);
             }
             var stats = recorder.Finish();
+            path = stats.Recording!.Path;
             Assert.Equal(45, stats.Recording!.VideoFrames);
             var streams = await Probe(ffprobe, path);
             Assert.Contains(expectedVideo, streams);
-            Assert.Contains(output == RecordingOutput.Ffv1 ? "flac" : "pcm_s16le", streams);
+            Assert.Contains(audioCodec switch { RecordingAudioCodec.Aac320 => "aac", RecordingAudioCodec.Mp2384 => "mp2", _ => output == RecordingOutput.Ffv1 ? "flac" : "pcm_s16le" }, streams);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
             var log = CaptureQcLog.Create(stats, started, DateTimeOffset.UtcNow,
@@ -475,14 +520,14 @@ public sealed class LiveEncodingTests
             });
             Assert.True(qc.Status == QcStatus.Passed, qc.Summary);
             Assert.Equal(45, qc.DecodedVideoFrames);
-            Assert.Equal(72072, qc.DecodedAudioSampleFrames);
+            Assert.InRange(qc.DecodedAudioSampleFrames!.Value, 72072, 72072 + (audioCodec switch { RecordingAudioCodec.Aac320 => 2047, RecordingAudioCodec.Mp2384 => 1151, _ => 0 }));
             var reportPath = path + ".encoding.json";
             var originalReport = await File.ReadAllTextAsync(reportPath, TestContext.Current.CancellationToken);
             using var encodingReport = JsonDocument.Parse(originalReport);
             var report = encodingReport.RootElement;
             Assert.Equal("completed", report.GetProperty("decodeStatus").GetString());
             Assert.Equal(45, report.GetProperty("decodedVideoFrames").GetInt64());
-            Assert.Equal(72072, report.GetProperty("decodedAudioSampleFrames").GetInt64());
+            Assert.Equal(qc.DecodedAudioSampleFrames, report.GetProperty("decodedAudioSampleFrames").GetInt64());
             Assert.Equal(45, report.GetProperty("videoFramesToEncoder").GetInt64());
             Assert.Equal(45, report.GetProperty("captureVideoPackets").GetInt64());
             Assert.Equal(0, report.GetProperty("captureEstimatedMissingVideoFrames").GetInt64());

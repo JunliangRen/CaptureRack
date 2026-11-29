@@ -122,7 +122,7 @@ public sealed partial class MainWindow
     private async Task StartDecodedMediaAsync(ILiveMediaSource media)
     {
         ResetMonitoring();
-        var feed = new PreviewFeed();
+        using var feed = new PreviewFeed();
         ResetPreview(feed);
         ApplyPreviewSettingsToLiveFeed();
         SetStatus("WaitingFrames", "WaitingFirstFrame");

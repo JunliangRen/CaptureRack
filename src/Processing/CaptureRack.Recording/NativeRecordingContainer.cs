@@ -8,22 +8,22 @@ namespace CaptureRack.Recording;
 
 internal static class NativeRecordingContainer
 {
-    internal static string[] Extensions(bool compressed) => compressed
+    internal static string[] Extensions(bool preferTransportStream) => preferTransportStream
         ? [".ts", ".mov", ".mp4", ".mkv"]
         : [".mov", ".mp4", ".mkv"];
 
-    internal static async Task<string> FinalizeAsync(string stagingPath, string mkvPath, bool compressed,
-        (string? FfmpegPath, string? FfprobePath) tools, Action<NativeContainerAttempt> progress)
+    internal static async Task<string> FinalizeAsync(string stagingPath, string mkvPath, bool preferTransportStream,
+        (string? FfmpegPath, string? FfprobePath) tools, Action<NativeContainerAttempt>? progress = null, bool protectEncodingReport = false)
     {
         void Report(string container, NativeContainerStatus status, string? detail = null) =>
-            progress(new(container.TrimStart('.').ToUpperInvariant(), status, detail));
+            progress?.Invoke(new(container.TrimStart('.').ToUpperInvariant(), status, detail));
         if (tools is { FfmpegPath: { } ffmpeg, FfprobePath: { } ffprobe })
         {
             MediaSignature? source = null;
-            foreach (var extension in Extensions(compressed)[..^1])
+            foreach (var extension in Extensions(preferTransportStream)[..^1])
             {
                 var target = Path.ChangeExtension(mkvPath, extension);
-                if (File.Exists(target))
+                if (File.Exists(target) || protectEncodingReport && File.Exists(target + ".encoding.json"))
                 {
                     Report(extension, NativeContainerStatus.PathExists);
                     continue;
@@ -33,9 +33,17 @@ internal static class NativeRecordingContainer
                 var candidate = target + "." + Guid.NewGuid().ToString("N") + ".partial";
                 try
                 {
+                    source ??= await InspectAsync(ffmpeg, ffprobe, stagingPath).ConfigureAwait(false);
+                    if (source is null)
+                    {
+                        Report(extension, NativeContainerStatus.SourceUnverifiable);
+                        break;
+                    }
+                    string[] colorOptions = extension is ".mov" or ".mp4" && source.HasExplicitRange
+                        ? ["-movflags", "+write_colr"] : [];
                     var muxer = extension == ".ts" ? "mpegts" : extension[1..];
                     var result = await RunToolAsync(ffmpeg, ["-nostdin", "-v", "error", "-xerror", "-n",
-                        "-copyts", "-i", stagingPath, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
+                        "-copyts", "-i", stagingPath, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", .. colorOptions,
                         "-fflags", "-autobsf", "-avoid_negative_ts", "disabled", "-f", muxer, candidate], captureDiagnostics: true)
                         .ConfigureAwait(false);
                     if (!result.Success)
@@ -45,12 +53,6 @@ internal static class NativeRecordingContainer
                     }
 
                     Report(extension, NativeContainerStatus.Verifying);
-                    source ??= await InspectAsync(ffmpeg, ffprobe, stagingPath).ConfigureAwait(false);
-                    if (source is null)
-                    {
-                        Report(extension, NativeContainerStatus.SourceUnverifiable);
-                        break;
-                    }
                     var actual = await InspectAsync(ffmpeg, ffprobe, candidate).ConfigureAwait(false);
                     if (actual is null || source != actual)
                     {
@@ -60,7 +62,7 @@ internal static class NativeRecordingContainer
 
                     using (var output = new FileStream(candidate, FileMode.Open, FileAccess.Write))
                         output.Flush(flushToDisk: true);
-                    File.Move(candidate, target);
+                    Windows.WindowsFile.MoveWriteThrough(candidate, target);
                     TryDelete(stagingPath);
                     Report(extension, NativeContainerStatus.Selected);
                     return target;
@@ -76,7 +78,9 @@ internal static class NativeRecordingContainer
         else
             Report(".mkv", NativeContainerStatus.ToolsUnavailable);
 
-        File.Move(stagingPath, mkvPath);
+        if (protectEncodingReport && File.Exists(mkvPath + ".encoding.json"))
+            throw new IOException($"The encoding report already exists for {mkvPath}.");
+        Windows.WindowsFile.MoveWriteThrough(stagingPath, mkvPath);
         Report(".mkv", NativeContainerStatus.Selected);
         return mkvPath;
     }
@@ -84,7 +88,7 @@ internal static class NativeRecordingContainer
     private static async Task<MediaSignature?> InspectAsync(string ffmpeg, string ffprobe, string path)
     {
         var json = await RunAsync(ffprobe, "-v", "error", "-show_entries",
-            "stream=codec_type,codec_name,pix_fmt,width,height,sample_rate,channels,bits_per_sample,field_order,sample_aspect_ratio",
+            "stream=codec_type,codec_name,pix_fmt,width,height,sample_rate,channels,bits_per_sample,field_order,sample_aspect_ratio,color_range,color_space,color_transfer,color_primaries,chroma_location",
             "-of", "json", path).ConfigureAwait(false);
         if (json is null)
             return null;
@@ -111,7 +115,17 @@ internal static class NativeRecordingContainer
             "-map", "0:v:0", "-frames:v", "1", "-c:v", "rawvideo", "-threads:v", "1",
             "-f", "framehash", "-hash", "sha256", "-").ConfigureAwait(false);
         var frame = decoded?.Split('\n').FirstOrDefault(line => line.StartsWith("0,", StringComparison.Ordinal));
-        return frame is null ? null : new MediaSignature(layout, hash.Trim(), frame[(frame.LastIndexOf(',') + 1)..].Trim());
+        // With lossy audio, remuxers can introduce edit lists or discard padding without changing packet bytes.
+        string? decodedAudio = null;
+        if (streams.Any(s => s.GetValueOrDefault("codec_name") is "aac" or "mp2"))
+        {
+            decodedAudio = await RunAsync(ffmpeg, "-nostdin", "-v", "error", "-xerror", "-i", path,
+                "-map", "0:a:0", "-c:a", "pcm_s32le", "-f", "hash", "-hash", "sha256", "-").ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(decodedAudio))
+                return null;
+        }
+        return frame is null ? null : new MediaSignature(layout, hash.Trim(), frame[(frame.LastIndexOf(',') + 1)..].Trim(), decodedAudio,
+            streams.Any(s => s.GetValueOrDefault("color_range") is "tv" or "pc"));
     }
 
     private static string Normalize(string key, string value) =>
@@ -156,5 +170,5 @@ internal static class NativeRecordingContainer
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
-    private sealed record MediaSignature(string Layout, string Hash, string FirstFrameHash);
+    private sealed record MediaSignature(string Layout, string Hash, string FirstFrameHash, string? DecodedAudioHash, bool HasExplicitRange);
 }

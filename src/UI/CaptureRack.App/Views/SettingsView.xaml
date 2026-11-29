@@ -84,8 +84,8 @@
                         </toolkit:SettingsCard.HeaderIcon>
                         <ComboBox x:Name="SettingsDeinterlacePicker" MinWidth="190" CornerRadius="3"
                                   SelectionChanged="DeinterlacePicker_SelectionChanged">
-                            <ComboBoxItem x:Name="DeinterlaceBobWeaveItem" Tag="BobWeave" Content="Bob-Weave ×1 (Adaptive)" />
-                            <ComboBoxItem x:Name="DeinterlaceBobWeave2xItem" Tag="BobWeave2x" Content="Bob-Weave ×2 (Adaptive)" />
+                            <ComboBoxItem x:Name="DeinterlaceBobWeaveItem" Tag="BobWeave" Content="BobWeaver (BWDIF) ×1 (Adaptive)" />
+                            <ComboBoxItem x:Name="DeinterlaceBobWeave2xItem" Tag="BobWeave2x" Content="BobWeaver (BWDIF) ×2 (Adaptive)" />
                             <ComboBoxItem x:Name="DeinterlaceOffItem" Tag="Off" Content="Original" />
                         </ComboBox>
                     </toolkit:SettingsCard>

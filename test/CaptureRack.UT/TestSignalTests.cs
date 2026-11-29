@@ -18,12 +18,13 @@ public sealed class TestSignalTests
         try
         {
             var path = Path.Combine(folder.FullName, $"{scenario}.mov");
-            var feed = new PreviewFeed();
+            using var feed = new PreviewFeed();
             var recorder = new PreviewRecorder();
             using var session = new TestSignal.Session(scenario, feed, recorder);
             Assert.False(session.Snapshot().CanStartRecording);
 
             session.Emit(0);
+            feed.FlushFilter();
             PreviewFrame? frame = null;
             Assert.True(feed.TryTakeLatest(ref frame));
             Assert.NotNull(frame);
@@ -230,7 +231,7 @@ public sealed class TestSignalTests
     [Fact]
     public async Task RealTimePreviewPublishesFramesAndStopsOnCancellation()
     {
-        var feed = new PreviewFeed();
+        using var feed = new PreviewFeed();
         var recorder = new PreviewRecorder();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         stop.CancelAfter(TimeSpan.FromSeconds(10));

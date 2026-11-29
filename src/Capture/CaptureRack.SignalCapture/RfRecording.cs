@@ -4,7 +4,11 @@ using System.Runtime.InteropServices;
 
 namespace CaptureRack.SignalCapture;
 
-public sealed record RfLevels(int Min, int Max, double Rms, long Clips, int[] Trace, long PositiveClips = 0, long NegativeClips = 0);
+public sealed record RfLevels(int Min, int Max, double Rms, long Clips, int[] Trace, long PositiveClips = 0, long NegativeClips = 0)
+{
+    public double PositiveShortPeak { get; init; }
+    public double NegativeShortPeak { get; init; }
+}
 public sealed record RfMeasurement(long Frames, int FullScale, RfLevels A, RfLevels? B, FifoReading? Fifo = null, bool FifoDisabled = false, string? LegacyMarkerState = null);
 
 public enum RfFileFormat { Flac, Raw, Ldf }
@@ -91,7 +95,7 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stop);
         RfMeasurement? lastReading = null;
         long frames = 0;
-        var clock = Stopwatch.StartNew();
+        var clock = new MeterClock();
         var adcA = new LevelWindow();
         var adcB = new LevelWindow();
         bool iq = Rtl is not null;
@@ -116,10 +120,9 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
                 output.Write(MemoryMarshal.AsBytes(converted.AsSpan(0, count)));
             }
             frames += length / 2;
-            if (clock.ElapsedMilliseconds >= 100)
+            if (clock.IsDue())
             {
                 report(lastReading = new(frames, iq ? 128 : 512, adcA.Take(), iq ? adcB.Take() : null, diagnostics?.Latest, diagnostics?.PollingDisabled == true, diagnostics?.LegacyMarkerState));
-                clock.Restart();
             }
         }
         Exception? firstError = null;
@@ -223,9 +226,32 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         throw new IOException("RF recording queue overflow. Output retained as partial.");
     }
 
+    // Keep report deadlines on a fixed clock even when a USB block arrives after its deadline.
+    internal sealed class MeterClock
+    {
+        internal const int ReportsPerSecond = 120;
+        private static readonly long Interval = (long)Math.Round(Stopwatch.Frequency / (double)ReportsPerSecond);
+        private long next;
+
+        public MeterClock() : this(Stopwatch.GetTimestamp()) { }
+        internal MeterClock(long start) => next = start + Interval;
+
+        public bool IsDue() => IsDue(Stopwatch.GetTimestamp());
+
+        internal bool IsDue(long now)
+        {
+            if (now < next) return false;
+            next += (1 + (now - next) / Interval) * Interval;
+            return true;
+        }
+    }
+
     internal sealed class LevelWindow
     {
         private int min = int.MaxValue, max = int.MinValue;
+        private const int PeakWindowSamples = 1024;
+        private int windowSize, windowMin = int.MaxValue, windowMax = int.MinValue;
+        private long weightedPositivePeak, weightedNegativePeak;
         private long squares, positiveClips, negativeClips;
         private readonly int[] trace = new int[4096];
         private int traceCount;
@@ -235,12 +261,27 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
 
         private void Add(int value, int scale)
         {
-            min = Math.Min(min, value);
-            max = Math.Max(max, value);
-            squares += value * value;
+            windowMin = Math.Min(windowMin, value);
+            windowMax = Math.Max(windowMax, value);
+            if (++windowSize == PeakWindowSamples) FinishPeakWindow();
+            int power = value * value;
+            squares += power;
             if (value == -scale) negativeClips++;
             if (value == scale - 1) positiveClips++;
         }
+        private void FinishPeakWindow()
+        {
+            if (windowSize == 0) return;
+            min = Math.Min(min, windowMin);
+            max = Math.Max(max, windowMax);
+            // Weight a partial final window by its duration, including at end of file.
+            weightedPositivePeak += windowSize * Math.Max(0, windowMax);
+            weightedNegativePeak += windowSize * Math.Max(0, -windowMin);
+            windowSize = 0;
+            windowMin = int.MaxValue;
+            windowMax = int.MinValue;
+        }
+
         public void AddIq(ReadOnlySpan<byte> data, int ch)
         {
             for (int i = ch; i < data.Length; i += 2) Add(data[i] - 128, 128);
@@ -257,11 +298,16 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         }
         public RfLevels Take()
         {
-            var result = new RfLevels(min, max, Math.Sqrt((double)squares / Count), positiveClips + negativeClips, trace[..traceCount], positiveClips, negativeClips);
+            FinishPeakWindow();
+            var result = new RfLevels(min, max, Math.Sqrt((double)squares / Count), positiveClips + negativeClips, trace[..traceCount], positiveClips, negativeClips)
+            {
+                PositiveShortPeak = (double)weightedPositivePeak / Count,
+                NegativeShortPeak = (double)weightedNegativePeak / Count
+            };
             traceCount = 0;
             min = int.MaxValue;
             max = int.MinValue;
-            squares = Count = 0;
+            weightedNegativePeak = weightedPositivePeak = squares = Count = 0;
             return result;
         }
     }

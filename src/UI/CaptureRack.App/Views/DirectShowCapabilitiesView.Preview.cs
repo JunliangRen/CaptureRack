@@ -25,6 +25,9 @@ public sealed partial class DirectShowCapabilitiesView
     private DirectShowFormat? ActiveVideo => preview?.NegotiatedVideo ?? VideoFormat;
     private DirectShowFormat? ActiveAudio => preview is { NegotiatedVideo: not null } active ? active.NegotiatedAudio : AudioFormat;
 
+    internal int RecordingAudioRate => ActiveAudio?.SampleRate ?? 0;
+    internal int RecordingAudioChannels => ActiveAudio?.Channels ?? 0;
+
     public bool HasPreview => ActiveVideo is { } video && DirectShowPreviewVideo.Encoding(video) is not null;
     public CaptureAudioInfo? AudioInfo => preview?.NegotiatedAudio?.DescribeAudio();
     public bool HasAudio => DirectShowPreviewAudio.Supports(ActiveAudio) && ActiveAudio?.SampleRate is > 0 and <= 384000;
@@ -38,12 +41,12 @@ public sealed partial class DirectShowCapabilitiesView
     {
         if (ActiveVideo is not { } video)
             return null;
-        if (recordingOutput() is var output && output != CaptureRack.Recording.RecordingOutput.Native)
+        if (previewEncoding() is { IsSoftware: true } encoding)
         {
             var sanitized = RecordingFileNaming.SanitizeLabel(label);
             var prefix = sanitized.Length == 0 ? "CaptureRack" : sanitized + "_CaptureRack";
-            var tag = new CaptureRack.Recording.RecordingEncoding(output).FileTagForAudioChannels(ActiveAudio?.Channels);
-            return $"{prefix}_YYYYMMDD_HHmmss_DirectShow_{tag}.mkv";
+            var tag = encoding.FileTagForAudioChannels(RecordingAudioChannels);
+            return $"{prefix}_YYYYMMDD_HHmmss_DirectShow_{tag}{RecordingFileNaming.PreviewExtensions(CaptureRack.Recording.RecordingEncoding.ContainerExtensions)}";
         }
         var videoTag = video.IsMpeg2Video ? "MPEG2" : DirectShowPreviewVideo.Encoding(video) ?? "Video";
         var extensions = DirectShowRecording.OutputExtensions(video);

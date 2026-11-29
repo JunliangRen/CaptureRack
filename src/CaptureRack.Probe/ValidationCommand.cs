@@ -29,7 +29,8 @@ internal static class ValidationCommand
                 var recorder = new PreviewRecorder();
                 bool started = false;
                 using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-                TestSignal.Run(TestSignalScenario.Normal, new PreviewFeed(), recorder, null, progress =>
+                using var feed = new PreviewFeed();
+                TestSignal.Run(TestSignalScenario.Normal, feed, recorder, null, progress =>
                 {
                     if (!started && progress.Stats.CanStartRecording)
                     {

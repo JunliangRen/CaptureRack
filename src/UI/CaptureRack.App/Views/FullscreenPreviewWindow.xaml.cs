@@ -460,8 +460,8 @@ internal sealed partial class FullscreenPreviewWindow : Window
 
     private void RootCanvas_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        ExitRequested?.Invoke(this, EventArgs.Empty);
         e.Handled = true;
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => ExitRequested?.Invoke(this, EventArgs.Empty));
     }
 
     private void MiniBar_PointerEntered(object sender, PointerRoutedEventArgs e)

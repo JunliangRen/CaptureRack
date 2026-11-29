@@ -10,7 +10,7 @@ namespace CaptureRack.Uno;
 
 public sealed partial class MainPage : Page
 {
-    private static readonly string[] SupportedExtensions = [".mov", ".ts", ".ts192", ".m2t"];
+    private static readonly string[] SupportedExtensions = [".mov", ".mp4", ".mkv", ".ts", ".ts192", ".m2t"];
     private CancellationTokenSource? runningQc;
     private QcResult? lastResult;
     private TsFileReport? lastTsReport;
@@ -46,8 +46,8 @@ public sealed partial class MainPage : Page
     {
         var extension = Path.GetExtension(path);
         if (!SupportedExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
-            throw new ArgumentException("Choose a .mov, .ts, .ts192, or .m2t file.");
-        var isMov = string.Equals(extension, ".mov", StringComparison.OrdinalIgnoreCase);
+            throw new ArgumentException("Choose a .mov, .mp4, .mkv, .ts, .ts192, or .m2t file.");
+        var isMedia = QcReports.SupportsFile(path);
         using var cancellation = new CancellationTokenSource();
         runningQc = cancellation;
         lastResult = null;
@@ -65,11 +65,11 @@ public sealed partial class MainPage : Page
         Progress.IsIndeterminate = true;
         CancelButton.IsEnabled = true;
         CancelButton.Visibility = Visibility.Visible;
-        ShowStatus(isMov ? "Checking MOV" : "Checking transport stream", "Starting offline QC.");
+        ShowStatus(isMedia ? "Checking media" : "Checking transport stream", "Starting offline QC.");
 
         try
         {
-            if (isMov)
+            if (isMedia)
                 await CheckMovAsync(path, cancellation);
             else
                 ShowTsReport(await Task.Run(() => TsFile.Analyze(path, cancellation: cancellation.Token), cancellation.Token));
@@ -94,7 +94,7 @@ public sealed partial class MainPage : Page
             progress: message => dispatcher.TryEnqueue(() =>
             {
                 if (ReferenceEquals(runningQc, cancellation) && !cancellation.IsCancellationRequested)
-                    ShowStatus("Checking MOV", message);
+                    ShowStatus("Checking media", message);
             })));
 
         lastResult = result;

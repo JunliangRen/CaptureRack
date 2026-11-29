@@ -191,7 +191,7 @@ public sealed class DirectShowRecordingTests
                 recording.Accept(false, new(audio, false, time));
             }
             recording.Complete();
-            Assert.Equal(path, await recording.Completion);
+            path = await recording.Completion;
             var result = await QcReports.RunAsync(path, cancellation: TestContext.Current.CancellationToken);
             Assert.True(result.Status == QcStatus.Passed, result.Summary);
             Assert.Equal(25, result.DecodedVideoFrames);

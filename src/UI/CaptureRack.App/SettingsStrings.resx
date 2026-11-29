@@ -928,10 +928,10 @@
     <value>PREVIEW &amp; MONITORING (PREVIEW ONLY)</value>
   </data>
   <data name="DeinterlaceBobWeave" xml:space="preserve">
-    <value>Bob-Weave ×1 (Adaptive)</value>
+    <value>BobWeaver (BWDIF) ×1 (Adaptive)</value>
   </data>
   <data name="DeinterlaceBobWeave2x" xml:space="preserve">
-    <value>Bob-Weave ×2 (Adaptive)</value>
+    <value>BobWeaver (BWDIF) ×2 (Adaptive)</value>
   </data>
   <data name="DeinterlaceOff" xml:space="preserve">
     <value>Original</value>
@@ -1135,13 +1135,13 @@
     <value>e.g. Tape04_SideA</value>
   </data>
   <data name="QcCenterSubtitleMulti" xml:space="preserve">
-    <value>Decode MOV or MKV and generate QC reports, or analyze raw DV and 188 / 192-byte MPEG-TS offline.</value>
+    <value>Decode MOV, MP4 or MKV and generate QC reports, or analyze raw DV and 188 / 192-byte MPEG-TS offline.</value>
   </data>
   <data name="CheckMediaFile" xml:space="preserve">
-    <value>Check MOV / MKV / TS file</value>
+    <value>Check MOV / MP4 / MKV / TS file</value>
   </data>
   <data name="QcDropPromptMulti" xml:space="preserve">
-    <value>Drop a MOV, MKV, DV or TS file here, or select one to verify</value>
+    <value>Drop a MOV, MP4, MKV, DV or TS file here, or select one to verify</value>
   </data>
   <data name="QcHistoryHeading" xml:space="preserve">
     <value>SESSION QC HISTORY</value>
@@ -1264,7 +1264,7 @@
     <value>Overruns</value>
   </data>
   <data name="RfMetricAdcClips" xml:space="preserve">
-    <value>Clips</value>
+    <value>Total clips</value>
   </data>
   <data name="AudioMetricChannels" xml:space="preserve">
     <value>Channels</value>
@@ -1782,13 +1782,15 @@
   <data name="TestSignalSectionHeading" xml:space="preserve">
     <value>TEST SIGNAL GENERATOR</value>
   </data>
+  <data name="EncodingVideoLabel" xml:space="preserve"><value>Video codec</value></data>
+  <data name="EncodingAudioLabel" xml:space="preserve"><value>Audio codec</value></data>
   <data name="EncodingOutputLabel" xml:space="preserve"><value>Recording output</value></data>
   <data name="EncodingBitrateLabel" xml:space="preserve"><value>Target bitrate (kb/s)</value></data>
   <data name="EncodingLevelLabel" xml:space="preserve"><value>Codec level</value></data>
   <data name="EncodingAuto" xml:space="preserve"><value>Automatic</value></data>
   <data name="EncodingNative" xml:space="preserve"><value>Device original · direct copy</value></data>
   <data name="EncodingNativeHint" xml:space="preserve"><value>Keeps the video format delivered by the device.</value></data>
-  <data name="EncodingLive" xml:space="preserve"><value>Encoding while recording. The output is saved as MKV.</value></data>
+  <data name="EncodingLive" xml:space="preserve"><value>On stop, try MOV, then MP4. Keep MKV if neither verifies.</value></data>
   <data name="EncodingProgressiveHint" xml:space="preserve"><value>H.265 and AV1 require progressive input or software deinterlacing.</value></data>
   <data name="EncodingDeinterlace" xml:space="preserve"><value>Software deinterlacing</value></data>
   <data name="EncodingBadBitrate" xml:space="preserve"><value>Enter a bitrate from 1 to 1,000,000 kb/s.</value></data>
@@ -1886,6 +1888,7 @@
   <data name="RfHeadSwitchNone" xml:space="preserve"><value>No head switch edge</value></data>
   <data name="RfNoVideoModeTitle" xml:space="preserve"><value>RF / Audio monitoring active</value></data>
   <data name="RfNoVideoModeHint" xml:space="preserve"><value>Select a video decoder (CVBS, VHS, Betamax, or LD) in the toolbar to view decoded video.</value></data>
+  <data name="RfLevelMeterHint" xml:space="preserve"><value>Bars show short-window peaks. White lines hold the highest peaks.</value></data>
   <data name="RfClipPositiveTooltip" xml:space="preserve"><value>+CLIP ({0:N0}) · Click to reset</value></data>
   <data name="RfClipNegativeTooltip" xml:space="preserve"><value>−CLIP ({0:N0}) · Click to reset</value></data>
   <data name="RfPlaybackDropHint" xml:space="preserve"><value>Drop an RF file here or click Open RF file</value></data>
@@ -1910,7 +1913,8 @@
   <data name="EncodingEnableDeinterlace" xml:space="preserve"><value>Enable software deinterlacing</value></data>
   <data name="EncodingInterlacedWarning" xml:space="preserve"><value>Interlaced input detected: H.265 and AV1 require software deinterlacing.</value></data>
   <data name="EncodingVariableBitrateNote" xml:space="preserve"><value>Variable bitrate</value></data>
-  <data name="EncodingPresetAuto" xml:space="preserve"><value>Auto</value></data>
+  <data name="EncodingPresetDefaultRate" xml:space="preserve"><value>Default ({0} Mb/s)</value></data>
+  <data name="EncodingMp2Unavailable" xml:space="preserve"><value>MP2 · 384 kb/s (requires stereo, input {0} ch)</value></data>
   <data name="ShortcutRfPlayPause" xml:space="preserve"><value>RF play / pause</value></data>
   <data name="ShortcutRfStepField" xml:space="preserve"><value>RF previous / next field</value></data>
   <data name="ShortcutRfOpenFile" xml:space="preserve"><value>Open RF file</value></data>

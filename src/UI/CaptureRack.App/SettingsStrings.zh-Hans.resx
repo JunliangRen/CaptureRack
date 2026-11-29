@@ -892,7 +892,7 @@
     <value>去隔行（仅预览）</value>
   </data>
   <data name="PreviewDeinterlaceDesc" xml:space="preserve">
-    <value>运动自适应 Bob-Weave ×1 每帧输出一张预览，×2 每场输出一张。逐行信号始终使用原始输出。</value>
+    <value>运动自适应 BobWeaver (BWDIF) ×1 每帧输出一张预览，×2 每场输出一张。逐行信号始终使用原始输出。</value>
   </data>
   <data name="PreviewAspectLabel" xml:space="preserve">
     <value>显示画幅比（仅预览）</value>
@@ -928,10 +928,10 @@
     <value>预览与监看（仅预览，不影响最终采集）</value>
   </data>
   <data name="DeinterlaceBobWeave" xml:space="preserve">
-    <value>Bob-Weave ×1（运动自适应）</value>
+    <value>BobWeaver (BWDIF) ×1（运动自适应）</value>
   </data>
   <data name="DeinterlaceBobWeave2x" xml:space="preserve">
-    <value>Bob-Weave ×2（运动自适应）</value>
+    <value>BobWeaver (BWDIF) ×2（运动自适应）</value>
   </data>
   <data name="DeinterlaceOff" xml:space="preserve">
     <value>原始输出</value>
@@ -1135,13 +1135,13 @@
     <value>例如 Tape04_SideA</value>
   </data>
   <data name="QcCenterSubtitleMulti" xml:space="preserve">
-    <value>完整解码 MOV 或 MKV 并生成质检报告，或离线分析原始 DV 和 188 / 192 字节 MPEG-TS。</value>
+    <value>完整解码 MOV、MP4 或 MKV 并生成质检报告，或离线分析原始 DV 和 188 / 192 字节 MPEG-TS。</value>
   </data>
   <data name="CheckMediaFile" xml:space="preserve">
-    <value>检查 MOV / MKV / TS 文件</value>
+    <value>检查 MOV / MP4 / MKV / TS 文件</value>
   </data>
   <data name="QcDropPromptMulti" xml:space="preserve">
-    <value>将 MOV、MKV、DV 或 TS 文件拖到这里，或者选择文件进行检查</value>
+    <value>将 MOV、MP4、MKV、DV 或 TS 文件拖到这里，或者选择文件进行检查</value>
   </data>
   <data name="QcHistoryHeading" xml:space="preserve">
     <value>本次会话质检历史</value>
@@ -1264,7 +1264,7 @@
     <value>缓冲区溢出</value>
   </data>
   <data name="RfMetricAdcClips" xml:space="preserve">
-    <value>削波</value>
+    <value>累计削波</value>
   </data>
   <data name="AudioMetricChannels" xml:space="preserve">
     <value>声道数</value>
@@ -1782,13 +1782,15 @@
   <data name="TestSignalSectionHeading" xml:space="preserve">
     <value>测试信号源</value>
   </data>
+  <data name="EncodingVideoLabel" xml:space="preserve"><value>视频编码</value></data>
+  <data name="EncodingAudioLabel" xml:space="preserve"><value>音频编码</value></data>
   <data name="EncodingOutputLabel" xml:space="preserve"><value>录制输出</value></data>
   <data name="EncodingBitrateLabel" xml:space="preserve"><value>目标码率（kb/s）</value></data>
   <data name="EncodingLevelLabel" xml:space="preserve"><value>编码级别（Level）</value></data>
   <data name="EncodingAuto" xml:space="preserve"><value>自动</value></data>
   <data name="EncodingNative" xml:space="preserve"><value>设备原样 · 直接保存</value></data>
   <data name="EncodingNativeHint" xml:space="preserve"><value>保留设备交付的视频格式。</value></data>
-  <data name="EncodingLive" xml:space="preserve"><value>采集时实时软件压制，保存为 MKV。</value></data>
+  <data name="EncodingLive" xml:space="preserve"><value>停录后依次尝试 MOV、MP4；均未通过校验时保留 MKV。</value></data>
   <data name="EncodingProgressiveHint" xml:space="preserve"><value>H.265 和 AV1 需要逐行输入，也可启用软件去隔行。</value></data>
   <data name="EncodingDeinterlace" xml:space="preserve"><value>软件去隔行</value></data>
   <data name="EncodingBadBitrate" xml:space="preserve"><value>请输入 1 至 1,000,000 kb/s 的码率。</value></data>
@@ -1886,6 +1888,7 @@
   <data name="RfHeadSwitchNone" xml:space="preserve"><value>未检测到切换边沿</value></data>
   <data name="RfNoVideoModeTitle" xml:space="preserve"><value>当前为纯 RF / 音频监看模式</value></data>
   <data name="RfNoVideoModeHint" xml:space="preserve"><value>在顶部工具栏选择视频解码类型（CVBS、VHS、Betamax 或 LD）即可查看实时解码画面。</value></data>
+  <data name="RfLevelMeterHint" xml:space="preserve"><value>彩色柱显示短窗峰值，白线保持最高峰值。</value></data>
   <data name="RfClipPositiveTooltip" xml:space="preserve"><value>+CLIP（{0:N0} 次）· 点击清除</value></data>
   <data name="RfClipNegativeTooltip" xml:space="preserve"><value>−CLIP（{0:N0} 次）· 点击清除</value></data>
   <data name="RfPlaybackDropHint" xml:space="preserve"><value>拖放 RF 文件到此处，或点击「打开 RF 文件」</value></data>
@@ -1910,7 +1913,8 @@
   <data name="EncodingEnableDeinterlace" xml:space="preserve"><value>一键开启软件去隔行</value></data>
   <data name="EncodingInterlacedWarning" xml:space="preserve"><value>检测到隔行信号：H.265 与 AV1 需开启软件去隔行后才能录制。</value></data>
   <data name="EncodingVariableBitrateNote" xml:space="preserve"><value>可变码率</value></data>
-  <data name="EncodingPresetAuto" xml:space="preserve"><value>自动</value></data>
+  <data name="EncodingPresetDefaultRate" xml:space="preserve"><value>默认（{0} Mb/s）</value></data>
+  <data name="EncodingMp2Unavailable" xml:space="preserve"><value>MP2 · 384 kb/s（需双声道，当前 {0} 声道）</value></data>
   <data name="ShortcutRfPlayPause" xml:space="preserve"><value>RF 播放 / 暂停</value></data>
   <data name="ShortcutRfStepField" xml:space="preserve"><value>RF 上一场 / 下一场</value></data>
   <data name="ShortcutRfOpenFile" xml:space="preserve"><value>打开 RF 文件</value></data>

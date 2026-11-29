@@ -406,6 +406,7 @@ public sealed partial class FireWireCaptureView : UserControl, ILiveMediaSource,
                 }
                 Volatile.Write(ref hasAudio, false);
                 Volatile.Write(ref hasFieldOrder, false);
+                feed.Dispose();
                 feed = new PreviewFeed();
                 Volatile.Write(ref activePreview, feed);
                 Volatile.Write(ref switchingProgram, false);
@@ -418,6 +419,7 @@ public sealed partial class FireWireCaptureView : UserControl, ILiveMediaSource,
             UpdateControls();
         }
         catch (Exception) when (stop.IsCancellationRequested) { }
+        finally { feed.Dispose(); }
     }
 
     public StereoLevels? ReadAudioLevels()

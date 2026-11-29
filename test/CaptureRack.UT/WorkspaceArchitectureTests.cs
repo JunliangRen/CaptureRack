@@ -1130,21 +1130,21 @@ public sealed class WorkspaceArchitectureTests
         Assert.Equal(0, ballistics.PositiveNormalized);
         Assert.Equal(0, ballistics.NegativeNormalized);
 
-        var (newPos, newNeg) = ballistics.UpdateInput(minCode: -256, maxCode: 511, fullScale: 512, totalPositiveClips: 3, totalNegativeClips: 0);
+        var (newPos, newNeg) = ballistics.UpdateInput(minCode: -256, maxCode: 511, fullScale: 512, totalPositiveClips: 3, totalNegativeClips: 0, positiveShortPeak: 128, negativeShortPeak: 64);
         Assert.True(newPos);
         Assert.False(newNeg);
-        Assert.Equal(1.0, ballistics.PositiveNormalized, precision: 3);
-        Assert.Equal(0.5, ballistics.NegativeNormalized, precision: 3);
+        Assert.Equal(128.0 / 511, ballistics.PositiveNormalized, precision: 3);
+        Assert.Equal(0.125, ballistics.NegativeNormalized, precision: 3);
         Assert.Equal(1.0, ballistics.PositivePeakHold, precision: 3);
         Assert.Equal(3, ballistics.VisiblePositiveClips);
         Assert.Equal(0, ballistics.VisibleNegativeClips);
 
         // Input drops to zero -> displayed level decays smoothly while peak hold stays up initially.
-        var (pos2, neg2) = ballistics.UpdateInput(minCode: 0, maxCode: 0, fullScale: 512, totalPositiveClips: 3, totalNegativeClips: 2);
+        var (pos2, neg2) = ballistics.UpdateInput(minCode: 0, maxCode: 0, fullScale: 512, totalPositiveClips: 3, totalNegativeClips: 2, positiveShortPeak: 0, negativeShortPeak: 0);
         Assert.False(pos2);
         Assert.True(neg2);
         ballistics.StepFrame();
-        Assert.InRange(ballistics.PositiveNormalized, 0.9, 0.99);
+        Assert.InRange(ballistics.PositiveNormalized, 0.22, 0.24);
         Assert.Equal(1.0, ballistics.PositivePeakHold, precision: 3);
 
         // After enough frames past hold duration, peak hold also glides down cleanly.
@@ -1201,7 +1201,8 @@ public sealed class WorkspaceArchitectureTests
             CaptureRack.Recording.RecordingOutput.Native, 25000, 2, CaptureAudioFormat.Pcm16));
         Assert.Null(EncodingUxHelper.EstimateSoftwareBytesPerSecond(
             CaptureRack.Recording.RecordingOutput.Ffv1, 25000, 2, CaptureAudioFormat.Pcm16));
-        Assert.Null(EncodingUxHelper.EstimateSoftwareBytesPerSecond(
+        Assert.Equal(EncodingUxHelper.EstimateSoftwareBytesPerSecond(
+            CaptureRack.Recording.RecordingOutput.H264, 8000, 2, CaptureAudioFormat.Pcm16), EncodingUxHelper.EstimateSoftwareBytesPerSecond(
             CaptureRack.Recording.RecordingOutput.H264, null, 2, CaptureAudioFormat.Pcm16));
 
         var bps = EncodingUxHelper.EstimateSoftwareBytesPerSecond(

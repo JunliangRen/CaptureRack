@@ -266,7 +266,7 @@ internal sealed class MovRecording : IDisposable
                 throw new IOException($"{error} Recording prefix: {live.PartialPath}.");
             }
             live.Finish();
-            return new(path, videoFrames, audioSamples, mode, format, audioFormat)
+            return new(live.PublishedPath!, videoFrames, audioSamples, mode, format, audioFormat)
             {
                 AudioChannels = audioChannels,
                 Deinterlaced = live.Deinterlaced

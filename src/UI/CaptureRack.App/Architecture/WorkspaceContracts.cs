@@ -398,13 +398,18 @@ public static class RecordingFileNaming
         var prefix = BuildPrefix(rawLabel, localTime: null, "CaptureRack");
         var video = string.IsNullOrWhiteSpace(videoTag) ? "Video" : videoTag;
         var audio = audioBitsPerSample is > 0 ? $"_{audioBitsPerSample}bit-PCM" : "";
+        return $"{prefix}_DirectShow_{video}{audio}{PreviewExtensions(outputExtensions)}";
+    }
+
+    public static string PreviewExtensions(IReadOnlyList<string>? outputExtensions)
+    {
         var ext = outputExtensions is { Count: > 0 }
             ? outputExtensions[0]
             : ".mkv";
         var suffix = outputExtensions is { Count: > 1 }
             ? $" ({string.Join(" / ", outputExtensions)})"
             : "";
-        return $"{prefix}_DirectShow_{video}{audio}{ext}{suffix}";
+        return ext + suffix;
     }
 
     private static string BuildPrefix(string? rawLabel, DateTime? localTime, string capturePrefix)
@@ -1213,15 +1218,19 @@ public sealed class RfPeakBallistics
     }
 
     public (bool NewPositiveClip, bool NewNegativeClip) UpdateInput(
-        int minCode, int maxCode, int fullScale, long totalPositiveClips, long totalNegativeClips)
+        int minCode, int maxCode, int fullScale, long totalPositiveClips, long totalNegativeClips,
+        double positiveShortPeak, double negativeShortPeak)
     {
         var safeScale = Math.Max(2, fullScale);
-        targetHigh = Math.Clamp((double)Math.Max(0, maxCode) / (safeScale - 1), 0.0, 1.0);
-        targetLow = Math.Clamp((double)Math.Max(0, -minCode) / safeScale, 0.0, 1.0);
+        var peakHigh = Math.Clamp((double)Math.Max(0, maxCode) / (safeScale - 1), 0.0, 1.0);
+        var peakLow = Math.Clamp((double)Math.Max(0, -minCode) / safeScale, 0.0, 1.0);
 
-        if (totalPositiveClips < positiveClipBaseline)
+        targetHigh = Math.Clamp(positiveShortPeak / (safeScale - 1), 0, peakHigh);
+        targetLow = Math.Clamp(negativeShortPeak / safeScale, 0, peakLow);
+
+        if (totalPositiveClips < rawPositiveClips)
             positiveClipBaseline = 0;
-        if (totalNegativeClips < negativeClipBaseline)
+        if (totalNegativeClips < rawNegativeClips)
             negativeClipBaseline = 0;
 
         var newPos = totalPositiveClips > rawPositiveClips;
@@ -1229,24 +1238,17 @@ public sealed class RfPeakBallistics
         rawPositiveClips = totalPositiveClips;
         rawNegativeClips = totalNegativeClips;
 
-        // Immediately attack upwards on incoming measurement so fast peaks never miss.
-        if (targetHigh >= displayedHigh)
+        displayedHigh = Math.Max(displayedHigh, targetHigh);
+        displayedLow = Math.Max(displayedLow, targetLow);
+        if (peakHigh >= holdHigh)
         {
-            displayedHigh = targetHigh;
-            if (displayedHigh >= holdHigh)
-            {
-                holdHigh = displayedHigh;
-                holdHighCounter = PeakHoldFrames;
-            }
+            holdHigh = peakHigh;
+            holdHighCounter = PeakHoldFrames;
         }
-        if (targetLow >= displayedLow)
+        if (peakLow >= holdLow)
         {
-            displayedLow = targetLow;
-            if (displayedLow >= holdLow)
-            {
-                holdLow = displayedLow;
-                holdLowCounter = PeakHoldFrames;
-            }
+            holdLow = peakLow;
+            holdLowCounter = PeakHoldFrames;
         }
 
         return (newPos, newNeg);
@@ -1356,9 +1358,10 @@ public static class EncodingUxHelper
         uint audioChannels,
         CaptureAudioFormat audioFormat)
     {
-        if (output is CaptureRack.Recording.RecordingOutput.Native or CaptureRack.Recording.RecordingOutput.Ffv1)
+        if (!CaptureRack.Recording.RecordingEncoding.HasVideoBitrate(output))
             return null;
-        if (videoKbps is not >= MinBitrateKbps)
+        videoKbps ??= CaptureRack.Recording.RecordingEncoding.DefaultVideoKbps(output);
+        if (videoKbps < MinBitrateKbps)
             return null;
 
         // Target video bitrate + lossless PCM / FLAC audio ceiling (48 kHz) + ~3% container overhead.

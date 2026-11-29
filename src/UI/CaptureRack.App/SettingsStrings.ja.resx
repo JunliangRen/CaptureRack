@@ -928,10 +928,10 @@
     <value>プレビュー表示（プレビュー専用・収録に影響なし）</value>
   </data>
   <data name="DeinterlaceBobWeave" xml:space="preserve">
-    <value>Bob-Weave ×1（動き適応）</value>
+    <value>BobWeaver (BWDIF) ×1（動き適応）</value>
   </data>
   <data name="DeinterlaceBobWeave2x" xml:space="preserve">
-    <value>Bob-Weave ×2（動き適応）</value>
+    <value>BobWeaver (BWDIF) ×2（動き適応）</value>
   </data>
   <data name="DeinterlaceOff" xml:space="preserve">
     <value>オリジナル</value>
@@ -1135,13 +1135,13 @@
     <value>例: Tape04_SideA</value>
   </data>
   <data name="QcCenterSubtitleMulti" xml:space="preserve">
-    <value>MOV または MKV をデコードして品質レポートを作成するか、DV の生データや 188 / 192 バイト MPEG-TS をオフラインで解析します。</value>
+    <value>MOV、MP4、MKV をデコードして品質レポートを作成するか、DV の生データや 188 / 192 バイト MPEG-TS をオフラインで解析します。</value>
   </data>
   <data name="CheckMediaFile" xml:space="preserve">
-    <value>MOV / MKV / TS を検査</value>
+    <value>MOV / MP4 / MKV / TS を検査</value>
   </data>
   <data name="QcDropPromptMulti" xml:space="preserve">
-    <value>MOV、MKV、DV、TS ファイルをドロップするか、検査するファイルを選択</value>
+    <value>MOV、MP4、MKV、DV、TS ファイルをドロップするか、検査するファイルを選択</value>
   </data>
   <data name="QcHistoryHeading" xml:space="preserve">
     <value>セッション検査履歴</value>
@@ -1264,7 +1264,7 @@
     <value>オーバーラン</value>
   </data>
   <data name="RfMetricAdcClips" xml:space="preserve">
-    <value>クリップ</value>
+    <value>累積クリップ</value>
   </data>
   <data name="AudioMetricChannels" xml:space="preserve">
     <value>チャンネル</value>
@@ -1782,13 +1782,15 @@
   <data name="TestSignalSectionHeading" xml:space="preserve">
     <value>テスト信号ジェネレーター</value>
   </data>
+  <data name="EncodingVideoLabel" xml:space="preserve"><value>映像コーデック</value></data>
+  <data name="EncodingAudioLabel" xml:space="preserve"><value>音声コーデック</value></data>
   <data name="EncodingOutputLabel" xml:space="preserve"><value>収録出力</value></data>
   <data name="EncodingBitrateLabel" xml:space="preserve"><value>目標ビットレート（kb/s）</value></data>
   <data name="EncodingLevelLabel" xml:space="preserve"><value>コーデックレベル</value></data>
   <data name="EncodingAuto" xml:space="preserve"><value>自動</value></data>
   <data name="EncodingNative" xml:space="preserve"><value>デバイス出力 · 直接保存</value></data>
   <data name="EncodingNativeHint" xml:space="preserve"><value>デバイスが出力する映像形式を保持します。</value></data>
-  <data name="EncodingLive" xml:space="preserve"><value>収録中にソフトウェアでエンコードし、MKV に保存します。</value></data>
+  <data name="EncodingLive" xml:space="preserve"><value>収録後に MOV、MP4 の順に試し、どちらも検証を通らなければ MKV を保存します。</value></data>
   <data name="EncodingProgressiveHint" xml:space="preserve"><value>H.265 と AV1 にはプログレッシブ入力またはソフトウェアでのインターレース解除が必要です。</value></data>
   <data name="EncodingDeinterlace" xml:space="preserve"><value>ソフトウェアでインターレース解除</value></data>
   <data name="EncodingBadBitrate" xml:space="preserve"><value>1〜1,000,000 kb/s のビットレートを入力してください。</value></data>
@@ -1886,6 +1888,7 @@
   <data name="RfHeadSwitchNone" xml:space="preserve"><value>ヘッド切替エッジ未検出</value></data>
   <data name="RfNoVideoModeTitle" xml:space="preserve"><value>RF / 音声モニタリングモード</value></data>
   <data name="RfNoVideoModeHint" xml:space="preserve"><value>上部ツールバーで映像デコーダー（CVBS / VHS / Betamax / LD）を選ぶと映像プレビューが表示されます。</value></data>
+  <data name="RfLevelMeterHint" xml:space="preserve"><value>バーは短区間のピーク値、白線は保持された最大ピーク値を示します。</value></data>
   <data name="RfClipPositiveTooltip" xml:space="preserve"><value>+CLIP（{0:N0} 回）· クリックでリセット</value></data>
   <data name="RfClipNegativeTooltip" xml:space="preserve"><value>−CLIP（{0:N0} 回）· クリックでリセット</value></data>
   <data name="RfPlaybackDropHint" xml:space="preserve"><value>RF ファイルをドロップするか「RF ファイルを開く」をクリック</value></data>
@@ -1910,7 +1913,8 @@
   <data name="EncodingEnableDeinterlace" xml:space="preserve"><value>ソフトウェア解除を有効にする</value></data>
   <data name="EncodingInterlacedWarning" xml:space="preserve"><value>インターレース入力を検出：H.265 / AV1 はソフトウェア解除が必要です。</value></data>
   <data name="EncodingVariableBitrateNote" xml:space="preserve"><value>可変ビットレート</value></data>
-  <data name="EncodingPresetAuto" xml:space="preserve"><value>自動</value></data>
+  <data name="EncodingPresetDefaultRate" xml:space="preserve"><value>既定（{0} Mb/s）</value></data>
+  <data name="EncodingMp2Unavailable" xml:space="preserve"><value>MP2 · 384 kb/s（ステレオ入力が必要、現在 {0} ch）</value></data>
   <data name="ShortcutRfPlayPause" xml:space="preserve"><value>RF 再生 / 一時停止</value></data>
   <data name="ShortcutRfStepField" xml:space="preserve"><value>RF 前 / 次のフィールド</value></data>
   <data name="ShortcutRfOpenFile" xml:space="preserve"><value>RF ファイルを開く</value></data>

@@ -9,6 +9,37 @@ namespace CaptureRack.UT;
 public class RfRecordingTests
 {
     [Fact]
+    public void ShortPeakWindowsSpanInputBlocksAndWeightPartialTails()
+    {
+        var samples = new short[1280];
+        samples[32] = short.MinValue;
+        samples[1279] = 32704;
+        var window = new RfRecording.LevelWindow();
+        window.AddDdd(samples.AsSpan(0, 50));
+        window.AddDdd(samples.AsSpan(50));
+        var hit = window.Take();
+        Assert.Equal(511d / 5, hit.PositiveShortPeak);
+        Assert.Equal(512d * 4 / 5, hit.NegativeShortPeak);
+        Assert.Equal((511, -512, 1L, 1L), (hit.Max, hit.Min, hit.PositiveClips, hit.NegativeClips));
+        window.AddDdd([0, 0]);
+        var quiet = window.Take();
+        Assert.Equal((0d, 0d, 2L), (quiet.PositiveShortPeak, quiet.NegativeShortPeak, quiet.Clips));
+    }
+
+    [Fact]
+    public void LateMeterReportsKeepTheirCadenceWithoutReplayingMissedWindows()
+    {
+        var clock = new RfRecording.MeterClock(0);
+        long interval = (long)Math.Round(Stopwatch.Frequency / (double)RfRecording.MeterClock.ReportsPerSecond);
+        Assert.False(clock.IsDue(interval - 1));
+        Assert.True(clock.IsDue(interval + interval / 2));
+        Assert.True(clock.IsDue(2 * interval));
+        Assert.True(clock.IsDue(10 * interval + 1));
+        Assert.False(clock.IsDue(10 * interval + 2));
+        Assert.True(clock.IsDue(11 * interval));
+    }
+
+    [Fact]
     public void ContendedWriteQueueIdentifiesTheDelayedUsbCallbackAndPreservesTheFaultWindow()
     {
         var diagnostics = new DomesdayDiagnostics();

@@ -176,6 +176,8 @@ public static unsafe class RtlSdrProbe
                 throw new IOException("RTL-SDR tuning or sample rate differs from the requested value.");
             Check(ReadInt(receiver, "rtlsdr_reset_buffer"), "Reset RTL-SDR buffer");
             var read = (delegate* unmanaged[Cdecl]<nint, byte*, int, int*, int>)Required("rtlsdr_read_sync");
+            // Keep transfers USB packet-aligned and short enough for live peak measurements.
+            int packets = Math.Clamp((int)(settings.SampleRateHz / (RfRecording.MeterClock.ReportsPerSecond * 256)), 1, 128);
             var buffer = new byte[65536];
             var applied = configured.AppliedVgaIndex;
             bool settling = true;
@@ -190,8 +192,9 @@ public static unsafe class RtlSdrProbe
                         applied = index;
                     }
                     int count;
-                    Check(read(receiver, data, buffer.Length, &count), "Read RTL-SDR I/Q");
-                    if (count != buffer.Length) throw new IOException("Short RTL-SDR I/Q read.");
+                    int length = settling ? buffer.Length : packets * 512;
+                    Check(read(receiver, data, length, &count), "Read RTL-SDR I/Q");
+                    if (count != length) throw new IOException("Short RTL-SDR I/Q read.");
                     if (!settling) consume(buffer, count);
                     settling = false;
                 }

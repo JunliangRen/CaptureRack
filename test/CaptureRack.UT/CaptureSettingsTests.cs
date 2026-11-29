@@ -66,7 +66,7 @@ public sealed class CaptureSettingsTests
     {
         const int width = 1440, height = 12;
         var pixels = Enumerable.Range(0, width * height * 4).Select(index => (byte)(index & 255)).ToArray();
-        var feed = new PreviewFeed { DeinterlaceMode = PreviewDeinterlaceMode.Off };
+        using var feed = new PreviewFeed { DeinterlaceMode = PreviewDeinterlaceMode.Off };
         PreviewFrame? frame = null;
         feed.SubmitDecodedFrame(pixels, width, height, true, 29.97, width, height, 16d / 9, "MPEG-2 / yuv420p");
         Assert.True(feed.TryTakeLatest(ref frame));
@@ -78,37 +78,56 @@ public sealed class CaptureSettingsTests
         Assert.Equal(pixels, frame.Pixels[..pixels.Length]);
     }
 
+    // SHA-256 of FFmpeg bwdif=send_field on the middle frame in planar RGB.
+    [Theory]
+    [InlineData(true, "084214146048D7CE23CEF06DCB73EF95A58A49CA1CFAC6E815C29B58E37CFC61", "AF14675335617BE2C090C30C9E3A6EF132249237BC5B904F48778F96CF903628")]
+    [InlineData(false, "E33ADB680DD31AE139DAA05424D03B2BD71865B2EC7EAEA5A84875F373243856", "365EF1176253F634712BC54F063938209343C5AD31659933065B563E6A1C455B")]
+    public void SharedBobWeaverMatchesFfmpegForBothRates(bool topFirst, string firstHash, string secondHash)
+    {
+        const int width = 16, height = 17;
+        static byte[] Pixels(int n) => Enumerable.Range(0, width * height * 4)
+            .Select(i => i % 4 == 3 ? (byte)255 : (byte)((i * 37 + i / 64 * n * 19 + n * 13) % 256)).ToArray();
+        foreach (var mode in new[] { PreviewDeinterlaceMode.BobWeave, PreviewDeinterlaceMode.BobWeave2x })
+        {
+            using var feed = new PreviewFeed { DeinterlaceMode = mode, RenderScopes = false };
+            PreviewFrame? frame = null;
+            for (int n = 0; n <= 3; n++)
+                feed.SubmitDecodedFrame(Pixels(n), width, height, topFirst, 25, width, height, 1, sourceTag: n);
+            Assert.Null(feed.FilterError);
+            Assert.True(feed.TryTakeLatest(ref frame, 0));
+            Assert.Equal(2, frame!.SourceTag);
+            Assert.Equal(firstHash, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(frame!.Pixels)));
+            if (mode == PreviewDeinterlaceMode.BobWeave)
+            {
+                Assert.False(feed.TryTakeLatest(ref frame, long.MaxValue));
+                continue;
+            }
+            Assert.True(feed.TryTakeLatest(ref frame, long.MaxValue));
+            Assert.Equal(secondHash, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(frame!.Pixels)));
+        }
+    }
+
     [Fact]
     public void DecodedPreviewSharesBobWeaveCadenceAndScopes()
     {
         var pixels = Enumerable.Range(0, 8 * 8 * 4)
             .Select(index => (byte)(index % 4 == 3 ? 255 : index / 32 % 2 == 0 ? 10 : 240)).ToArray();
-        var feed = new PreviewFeed { DeinterlaceMode = PreviewDeinterlaceMode.BobWeave2x };
+        using var feed = new PreviewFeed { DeinterlaceMode = PreviewDeinterlaceMode.BobWeave2x };
         PreviewFrame? frame = null;
 
         feed.SubmitDecodedFrame(pixels, 8, 8, true, 29.97, 720, 480, 4d / 3);
+        Assert.False(feed.TryTakeLatest(ref frame));
+        feed.FlushFilter();
         Assert.True(feed.TryTakeLatest(ref frame, 0));
         Assert.True(frame!.IsInterlaced);
         Assert.Equal(720, frame.SignalWidth);
         Assert.Equal(4d / 3, frame.DisplayAspectRatio);
-        Assert.Equal(10, frame.Pixels[32]);
+        Assert.Equal(10, frame.Pixels[0]);
         Assert.False(feed.TryTakeLatest(ref frame, frame.SecondFieldDueAt - 1));
         Assert.True(feed.TryTakeLatest(ref frame, frame!.SecondFieldDueAt));
-        Assert.Equal(240, frame!.Pixels[0]);
+        Assert.Equal(240, frame!.Pixels[32]);
         Assert.NotNull(feed.Scopes);
         Assert.Null(feed.Scopes!.LumaOutsideLegalFraction);
-
-        feed.SubmitDecodedFrame(pixels, 8, 8, true, 29.97, 720, 480, 4d / 3);
-        Assert.True(feed.TryTakeLatest(ref frame, 0));
-        Assert.Equal(pixels, frame!.Pixels[..pixels.Length]);
-        Assert.True(feed.TryTakeLatest(ref frame, frame.SecondFieldDueAt));
-        Assert.Equal(pixels, frame!.Pixels[..pixels.Length]);
-
-        pixels[32] = pixels[33] = pixels[34] = 180;
-        feed.SubmitDecodedFrame(pixels, 8, 8, true, 29.97, 720, 480, 4d / 3);
-        Assert.True(feed.TryTakeLatest(ref frame, 0));
-        Assert.Equal(10, frame!.Pixels[32]);
-        Assert.True(feed.TryTakeLatest(ref frame, long.MaxValue));
 
         feed.SubmitDecodedFrame(pixels, 8, 8, null, 29.97, 8, 8, 1, signalScanMode: PreviewScanMode.Progressive);
         Assert.True(feed.TryTakeLatest(ref frame, 0));
@@ -118,6 +137,7 @@ public sealed class CaptureSettingsTests
         Assert.False(feed.TryTakeLatest(ref frame, long.MaxValue));
 
         feed.SubmitDecodedFrame(pixels, 8, 8, false, 29.97, 8, 8, 1);
+        feed.FlushFilter();
         Assert.True(feed.TryTakeLatest(ref frame, 0));
         Assert.Equal(PreviewScanMode.BottomFirst, frame!.SignalScanMode);
     }
@@ -231,13 +251,13 @@ public sealed class CaptureSettingsTests
     }
 
     [Fact]
-    public void BobWeavePreservesStaticDetailsAndSmoothsCombing()
+    public void SingleRateBwdifPreservesReferenceFieldInUyvyPreview()
     {
         // 4x6 interlaced BGRA image: top half static subtle gradient, bottom half harsh alternating comb (0 vs 240).
         const int width = 4;
         const int height = 6;
         const int stride = width * 4;
-        var feed = new CaptureRack.DeckLink.PreviewFeed
+        using var feed = new CaptureRack.DeckLink.PreviewFeed
         {
             DeinterlaceMode = CaptureRack.DeckLink.PreviewDeinterlaceMode.BobWeave
         };
@@ -275,15 +295,15 @@ public sealed class CaptureSettingsTests
             feed.Offer(handle.AddrOfPinnedObject(), width, height, uyvyStride, (ulong)uyvy.Length,
                 noInput: false, CaptureRack.DeckLink.CapturePixelFormat.Uyvy, uppr);
             feed.ConvertLatest(8);
+            feed.FlushFilter();
             CaptureRack.DeckLink.PreviewFrame? output = null;
             Assert.True(feed.TryTakeLatest(ref output));
             Assert.NotNull(output);
 
-            // Row 1 (static): preserved near row 0/2 (~100-104 luma -> ~100 BGRA).
-            // Row 3 (harsh comb 230 between 104 and 104): interpolated down near row 2/4 instead of 230!
-            var row2B = output!.Pixels[2 * stride];
-            var row3B = output.Pixels[3 * stride];
-            Assert.InRange(Math.Abs(row3B - row2B), 0, 12);
+            // Single-rate output retains the original top-field scanlines.
+            Assert.False(feed.TryTakeLatest(ref output, long.MaxValue));
+            Assert.Equal(98, output!.Pixels[0]);
+            Assert.Equal(102, output.Pixels[2 * stride]);
         }
         finally
         {
@@ -298,12 +318,12 @@ public sealed class CaptureSettingsTests
     public void BobWeave2xPacesFieldsInSourceOrderAndBypassesProgressive(
         uint fieldDominance, bool bottomFieldFirst, bool interlaced)
     {
-        const int width = 2;
+        const int width = 4;
         const int height = 4;
         const int stride = width * 2;
-        var pixels = new byte[] { 128, 16, 128, 16, 128, 235, 128, 235,
-            128, 16, 128, 16, 128, 235, 128, 235 };
-        var feed = new CaptureRack.DeckLink.PreviewFeed
+        var pixels = Enumerable.Range(0, stride * height).Select(i =>
+            (byte)(i % 2 == 0 ? 128 : i / stride % 2 == 0 ? 16 : 235)).ToArray();
+        using var feed = new CaptureRack.DeckLink.PreviewFeed
         {
             DeinterlaceMode = CaptureRack.DeckLink.PreviewDeinterlaceMode.BobWeave2x
         };
@@ -314,20 +334,19 @@ public sealed class CaptureSettingsTests
             feed.Offer(handle.AddrOfPinnedObject(), width, height, stride, (ulong)pixels.Length,
                 noInput: false, CaptureRack.DeckLink.CapturePixelFormat.Uyvy, fieldDominance);
             feed.ConvertLatest(8, System.Diagnostics.Stopwatch.Frequency / 60);
+            feed.FlushFilter();
             CaptureRack.DeckLink.PreviewFrame? output = null;
             Assert.True(feed.TryTakeLatest(ref output, 0));
             Assert.NotNull(output);
             Assert.Equal(interlaced, output.IsInterlaced);
-            Assert.Equal(bottomFieldFirst ? (byte)255 : (byte)0, output.Pixels[0]);
+            Assert.Equal(bottomFieldFirst ? (byte)255 : (byte)0, output.Pixels[bottomFieldFirst ? output.Stride : 0]);
             if (interlaced)
             {
-                Assert.Equal(output.Pixels[0], output.Pixels[output.Stride]);
                 var secondFieldDueAt = output.SecondFieldDueAt;
                 Assert.True(secondFieldDueAt > 0);
                 Assert.False(feed.TryTakeLatest(ref output, secondFieldDueAt - 1));
                 Assert.True(feed.TryTakeLatest(ref output, secondFieldDueAt));
-                Assert.Equal(bottomFieldFirst ? (byte)0 : (byte)255, output!.Pixels[0]);
-                Assert.Equal(output.Pixels[0], output.Pixels[output.Stride]);
+                Assert.Equal(bottomFieldFirst ? (byte)0 : (byte)255, output!.Pixels[bottomFieldFirst ? 0 : output.Stride]);
             }
             else
             {

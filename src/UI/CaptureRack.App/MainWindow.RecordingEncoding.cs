@@ -12,20 +12,32 @@ public sealed partial class MainWindow
 {
     private bool updatingEncoding;
     private bool encoderParamsWereVisible;
+    private RecordingAudioCodec preferredAudioCodec = RecordingAudioCodec.Flac8;
 
     private bool SupportsSoftwareOutput => IsDeckLinkActive || IsDirectShowActive || IsTestSignalActive;
     private RecordingOutput SelectedRecordingOutput =>
-        (RecordingOutputPicker?.SelectedItem as RecordingOutputOption)?.Value ?? RecordingOutput.Native;
+        RecordingOutputPicker?.SelectedIndex == 1 && VideoCodecPicker?.SelectedItem is ComboBoxItem { Tag: string tag } &&
+        Enum.TryParse<RecordingOutput>(tag, out var codec) ? codec : RecordingOutput.Native;
+
+    private int RecordingAudioChannels => IsDirectShowActive ? directShowCapabilitiesView.RecordingAudioChannels :
+        IsTestSignalActive || IsDeckLinkActive && deckLinkInspector.SelectedAudioSource != null ? (int)ActiveDeckLinkAudioChannels : 0;
+
+    private bool CanEncodeAudio(RecordingAudioCodec codec) =>
+        RecordingEncoding.SupportsAudio(codec, RecordingAudioChannels, IsDirectShowActive ? directShowCapabilitiesView.RecordingAudioRate : 48000);
 
     private bool HasInvalidSoftwareBitrate =>
         SupportsSoftwareOutput &&
-        SelectedRecordingOutput is not (RecordingOutput.Native or RecordingOutput.Ffv1) &&
+        RecordingEncoding.HasVideoBitrate(SelectedRecordingOutput) &&
         !EncodingUxHelper.ValidateBitrateText(RecordingBitrateBox?.Text).IsValid;
 
     private void BindRecordingOutput()
     {
-        var selected = SelectedRecordingOutput;
-        var software = L("EncodingSoftware");
+        NativeOutputItem.Content = L("EncodingNative");
+        SoftwareOutputItem.Content = L("EncodingSoftware");
+        VideoCodecLabel.Text = L("EncodingVideoLabel");
+        AudioCodecLabel.Text = L("EncodingAudioLabel");
+        AutomationProperties.SetName(VideoCodecPicker, VideoCodecLabel.Text);
+        AutomationProperties.SetName(AudioCodecPicker, AudioCodecLabel.Text);
         updatingEncoding = true;
         RecordingOutputLabel.Text = L("EncodingOutputLabel");
         RecordingBitrateLabel.Text = L("EncodingBitrateLabel");
@@ -35,22 +47,9 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(RecordingLevelBox, L("EncodingLevelLabel"));
         RecordingDeinterlaceBox.Content = L("EncodingDeinterlace");
         RecordingLevelBox.PlaceholderText = L("EncodingAuto");
-        RecordingBitrateBox.PlaceholderText = L("EncodingAuto");
-        BitratePresetAutoBtn.Content = L("EncodingPresetAuto");
         RecordingBitrateErrorText.Text = L("EncodingBadBitrate");
         RecordingInterlacedWarningText.Text = L("EncodingInterlacedWarning");
         EnableDeinterlaceQuickButton.Content = L("EncodingEnableDeinterlace");
-        var options = new RecordingOutputOption[]
-        {
-            new(RecordingOutput.Native, L("EncodingNative")),
-            new(RecordingOutput.Ffv1, $"{software} · FFV1 + FLAC 8"),
-            new(RecordingOutput.H264, $"{software} · H.264"),
-            new(RecordingOutput.H265, $"{software} · H.265"),
-            new(RecordingOutput.Av1, $"{software} · AV1"),
-            new(RecordingOutput.Mpeg2, $"{software} · MPEG-2")
-        };
-        RecordingOutputPicker.ItemsSource = options;
-        RecordingOutputPicker.SelectedItem = options.FirstOrDefault(option => option.Value == selected) ?? options[0];
         updatingEncoding = false;
         UpdateRecordingEncodingControls();
     }
@@ -58,8 +57,14 @@ public sealed partial class MainWindow
     private void RestoreRecordingEncoding(RecordingEncoding? encoding)
     {
         updatingEncoding = true;
-        if (RecordingOutputPicker.ItemsSource is RecordingOutputOption[] options)
-            RecordingOutputPicker.SelectedItem = options.FirstOrDefault(option => option.Value == encoding?.Output) ?? options[0];
+        var output = encoding?.Output ?? RecordingOutput.Native;
+        RecordingOutputPicker.SelectedIndex = output == RecordingOutput.Native ? 0 : 1;
+        VideoCodecPicker.SelectedItem = VideoCodecPicker.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => Equals(item.Tag, output.ToString())) ?? VideoCodecPicker.Items[0];
+        preferredAudioCodec = encoding?.AudioCodec ??
+            (output is RecordingOutput.Native or RecordingOutput.Ffv1 ? RecordingAudioCodec.Flac8 : RecordingAudioCodec.Pcm);
+        if (!Enum.IsDefined(preferredAudioCodec))
+            preferredAudioCodec = RecordingAudioCodec.Pcm;
         RecordingBitrateBox.Text = encoding?.VideoKbps?.ToString(CultureInfo.InvariantCulture) ?? "";
         RecordingLevelBox.Text = encoding?.Level ?? "";
         RecordingDeinterlaceBox.IsChecked = encoding?.Deinterlace == true;
@@ -67,23 +72,26 @@ public sealed partial class MainWindow
         UpdateRecordingEncodingControls();
     }
 
-    private RecordingEncoding ReadRecordingEncoding(bool validate = true)
+    private RecordingEncoding ReadRecordingEncoding(bool validate = true, bool savePreference = false)
     {
         var output = SelectedRecordingOutput;
-        if (output is RecordingOutput.Native or RecordingOutput.Ffv1)
-            return new(output);
+        var audio = !savePreference && !CanEncodeAudio(preferredAudioCodec) ? RecordingAudioCodec.Pcm : preferredAudioCodec;
+        if (!RecordingEncoding.HasVideoBitrate(output))
+            return new(output, AudioCodec: audio);
         var (isValid, parsed) = EncodingUxHelper.ValidateBitrateText(RecordingBitrateBox.Text);
         if (!isValid && validate)
             throw new ArgumentException(L("EncodingBadBitrate"));
         var level = RecordingLevelBox.Text.Trim();
-        return new(output, parsed, level.Length == 0 ? null : level, RecordingDeinterlaceBox.IsChecked == true);
+        return new(output, parsed, level.Length == 0 ? null : level, RecordingDeinterlaceBox.IsChecked == true, audio);
     }
 
     private void RecordingOutputChanged(object sender, RoutedEventArgs e)
     {
-        if (updatingEncoding || RecordingEncodingPanel is null)
+        if (updatingEncoding || RecordingDeinterlaceBox is null)
             return;
-        if (ReferenceEquals(sender, RecordingOutputPicker))
+        if (ReferenceEquals(sender, AudioCodecPicker))
+            preferredAudioCodec = (RecordingAudioCodec)AudioCodecPicker.SelectedIndex;
+        if (ReferenceEquals(sender, VideoCodecPicker))
         {
             updatingEncoding = true;
             RecordingLevelBox.Text = "";
@@ -94,6 +102,8 @@ public sealed partial class MainWindow
         UpdateControls();
         SettingsChanged();
     }
+
+    private void DefaultBitrate_Click(object sender, RoutedEventArgs e) => RecordingBitrateBox.Text = "";
 
     private void BitratePreset_Click(object sender, RoutedEventArgs e)
     {
@@ -137,7 +147,32 @@ public sealed partial class MainWindow
             RecordingDeinterlaceBox.IsEnabled = BitratePresetAutoBtn.IsEnabled =
             BitratePreset15Btn.IsEnabled = BitratePreset25Btn.IsEnabled = BitratePreset50Btn.IsEnabled = editable;
         var selected = SelectedRecordingOutput;
-        var showParams = selected is not (RecordingOutput.Native or RecordingOutput.Ffv1);
+        bool software = selected != RecordingOutput.Native;
+        int channels = RecordingAudioChannels;
+        VideoCodecPanel.Visibility = software ? Visibility.Visible : Visibility.Collapsed;
+        AudioCodecPanel.Visibility = software && channels > 0 ? Visibility.Visible : Visibility.Collapsed;
+        VideoCodecPicker.IsEnabled = AudioCodecPicker.IsEnabled = editable;
+        FlacCodecItem.IsEnabled = CanEncodeAudio(RecordingAudioCodec.Flac8);
+        AacCodecItem.IsEnabled = CanEncodeAudio(RecordingAudioCodec.Aac320);
+        Mp2CodecItem.IsEnabled = CanEncodeAudio(RecordingAudioCodec.Mp2384);
+        var mp2Label = Mp2CodecItem.IsEnabled || channels is 0 or 2 ? "MP2 · 384 kb/s" :
+            string.Format(L("EncodingMp2Unavailable"), channels);
+        if (!Equals(Mp2CodecItem.Content, mp2Label))
+            Mp2CodecItem.Content = mp2Label;
+        updatingEncoding = true;
+        AudioCodecPicker.SelectedIndex = CanEncodeAudio(preferredAudioCodec) ? (int)preferredAudioCodec : 0;
+        updatingEncoding = false;
+        var showParams = RecordingEncoding.HasVideoBitrate(selected);
+        if (showParams)
+        {
+            var kbps = RecordingEncoding.DefaultVideoKbps(selected);
+            var label = string.Format(L("EncodingPresetDefaultRate"), kbps / 1000);
+            if (!Equals(BitratePresetAutoBtn.Content, label))
+                BitratePresetAutoBtn.Content = label;
+            var placeholder = kbps.ToString(CultureInfo.InvariantCulture);
+            if (RecordingBitrateBox.PlaceholderText != placeholder)
+                RecordingBitrateBox.PlaceholderText = placeholder;
+        }
         RecordingEncoderParameters.Visibility = showParams ? Visibility.Visible : Visibility.Collapsed;
         if (showParams && !encoderParamsWereVisible && settingsReady)
             StudioFeedback.RevealSubtle(RecordingEncoderParameters, offsetY: 4f, durationMs: 130);
@@ -161,5 +196,4 @@ public sealed partial class MainWindow
         });
     }
 
-    public sealed record RecordingOutputOption(RecordingOutput Value, string Label);
 }

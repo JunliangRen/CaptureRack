@@ -227,22 +227,25 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <Button x:Name="RfPlayPauseButton" Style="{StaticResource StudioIconButtonStyle}"
+                                <Button x:Name="RfPlayPauseButton" Style="{StaticResource StudioTransportPrimaryButtonStyle}" Width="104"
                                         Click="StartButton_Click" VerticalAlignment="Center">
-                                    <FontIcon x:Name="RfPlayPauseIcon" Glyph="&#xE768;" FontSize="13" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon x:Name="RfPlayPauseIcon" Glyph="&#xE768;" FontSize="13" />
+                                        <TextBlock x:Name="RfPlayPauseLabel" FontSize="13" VerticalAlignment="Center" />
+                                    </StackPanel>
                                 </Button>
                                 <Button x:Name="RfStepBack" Style="{StaticResource StudioIconButtonStyle}"
-                                        Tag="-1" Click="RfFieldStep_Click" Visibility="Collapsed" VerticalAlignment="Center"
+                                        Tag="-1" Click="RfFieldStep_Click" IsEnabled="False" VerticalAlignment="Center"
                                         AutomationProperties.Name="Previous field">
                                     <FontIcon Glyph="&#xE892;" FontSize="12" />
                                 </Button>
                                 <Button x:Name="RfStepForward" Style="{StaticResource StudioIconButtonStyle}"
-                                        Tag="1" Click="RfFieldStep_Click" Visibility="Collapsed" VerticalAlignment="Center"
+                                        Tag="1" Click="RfFieldStep_Click" IsEnabled="False" VerticalAlignment="Center"
                                         AutomationProperties.Name="Next field">
                                     <FontIcon Glyph="&#xE893;" FontSize="12" />
                                 </Button>
                                 <ProgressRing x:Name="RfFieldBusyRing" Width="14" Height="14" IsActive="False"
-                                              Visibility="Collapsed" VerticalAlignment="Center" />
+                                              VerticalAlignment="Center" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
                                 <TextBlock x:Name="RfPlaybackName" FontSize="12" FontWeight="SemiBold"
@@ -349,7 +352,8 @@
                                 BorderBrush="{ThemeResource StudioMonitorBezelBrush}" BorderThickness="1.5"
                                 SizeChanged="PreviewMonitorHousing_SizeChanged"
                                 PointerEntered="PreviewSurface_PointerEntered"
-                                PointerExited="PreviewSurface_PointerExited">
+                                PointerExited="PreviewSurface_PointerExited"
+                                DoubleTapped="PreviewSurface_DoubleTapped">
                             <Grid>
                                 <Border x:Name="PreviewRecFrameGlow" Visibility="Collapsed" IsHitTestVisible="False"
                                         CornerRadius="3" BorderThickness="2"
@@ -359,8 +363,7 @@
                                         HorizontalAlignment="Center" VerticalAlignment="Center"
                                         Background="#080A0E" CornerRadius="0"
                                         BorderBrush="#24FFFFFF" BorderThickness="1">
-                                    <Grid Background="Transparent" Tapped="PreviewSurface_Tapped"
-                                          DoubleTapped="PreviewSurface_DoubleTapped">
+                                    <Grid Background="Transparent" Tapped="PreviewSurface_Tapped">
                                         <Image x:Name="PreviewImage" Stretch="Fill"
                                                AutomationProperties.Name="DeckLink video preview" />
 
@@ -907,7 +910,31 @@
                                             <StackPanel>
                                                 <TextBlock x:Name="RecordingOutputLabel" Style="{StaticResource StudioFieldLabelStyle}" />
                                                 <ComboBox x:Name="RecordingOutputPicker" CornerRadius="3" HorizontalAlignment="Stretch"
-                                                          DisplayMemberPath="Label" SelectionChanged="RecordingOutputChanged" />
+                                                          SelectionChanged="RecordingOutputChanged" SelectedIndex="0">
+                                                    <ComboBoxItem x:Name="NativeOutputItem" />
+                                                    <ComboBoxItem x:Name="SoftwareOutputItem" />
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <StackPanel x:Name="VideoCodecPanel" Visibility="Collapsed">
+                                                <TextBlock x:Name="VideoCodecLabel" Style="{StaticResource StudioFieldLabelStyle}" />
+                                                <ComboBox x:Name="VideoCodecPicker" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="RecordingOutputChanged">
+                                                    <ComboBoxItem Tag="Ffv1" Content="FFV1" />
+                                                    <ComboBoxItem Tag="H264" Content="H.264" />
+                                                    <ComboBoxItem Tag="H265" Content="H.265" />
+                                                    <ComboBoxItem Tag="Av1" Content="AV1" />
+                                                    <ComboBoxItem Tag="Mpeg2" Content="MPEG-2" />
+                                                    <ComboBoxItem Tag="ProRes422Lt" Content="ProRes 422 LT" />
+                                                    <ComboBoxItem Tag="ProRes422" Content="ProRes 422" />
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <StackPanel x:Name="AudioCodecPanel" Visibility="Collapsed">
+                                                <TextBlock x:Name="AudioCodecLabel" Style="{StaticResource StudioFieldLabelStyle}" />
+                                                <ComboBox x:Name="AudioCodecPicker" HorizontalAlignment="Stretch" SelectedIndex="1" SelectionChanged="RecordingOutputChanged">
+                                                    <ComboBoxItem Content="PCM" />
+                                                    <ComboBoxItem x:Name="FlacCodecItem" Content="FLAC 8" />
+                                                    <ComboBoxItem x:Name="AacCodecItem" Content="AAC-LC · 320 kb/s" />
+                                                    <ComboBoxItem x:Name="Mp2CodecItem" Content="MP2 · 384 kb/s" />
+                                                </ComboBox>
                                             </StackPanel>
                                             <StackPanel x:Name="RecordingEncoderParameters" Spacing="8" Visibility="Collapsed">
                                                 <StackPanel Spacing="5">
@@ -917,7 +944,7 @@
                                                     <StackPanel x:Name="BitratePresetPanel" Orientation="Horizontal" Spacing="4">
                                                         <Button x:Name="BitratePresetAutoBtn" Style="{StaticResource SubtleButtonStyle}"
                                                                 Height="22" Padding="7,0" CornerRadius="2" FontSize="11"
-                                                                Tag="" Click="BitratePreset_Click" />
+                                                                Click="DefaultBitrate_Click" />
                                                         <Button x:Name="BitratePreset15Btn" Style="{StaticResource SubtleButtonStyle}"
                                                                 Height="22" Padding="7,0" CornerRadius="2" FontSize="11"
                                                                 Content="15M" Tag="15000" Click="BitratePreset_Click" />

@@ -14,7 +14,7 @@ public sealed partial class DirectShowCapabilitiesView
     private Func<string> outputDirectory = () => "";
     private Func<string> recordingLabel = () => "";
     private Func<RecordingEncoding> recordingEncoding = () => new();
-    private Func<RecordingOutput> recordingOutput = () => RecordingOutput.Native;
+    private Func<RecordingEncoding> previewEncoding = () => new();
     private DirectShowRecording? recording;
     private long? lastRejectedPackets;
     private CaptureOperation? recordingOperation;
@@ -31,12 +31,12 @@ public sealed partial class DirectShowCapabilitiesView
     public string? RecordingDetail => recordingDetail;
 
     internal void SetRecordingTarget(Func<string> directory, Func<string> label,
-        Func<RecordingEncoding> encoding, Func<RecordingOutput> output)
+        Func<RecordingEncoding> encoding, Func<RecordingEncoding> output)
     {
         outputDirectory = directory;
         recordingLabel = label;
         recordingEncoding = encoding;
-        recordingOutput = output;
+        previewEncoding = output;
         UpdateRecordingControls();
     }
 
@@ -116,9 +116,9 @@ public sealed partial class DirectShowCapabilitiesView
             var audioTag = audio is null ? "" : $"_{audio.BitsPerSample}bit-PCM";
             var encoding = recordingEncoding();
             var filename = encoding.IsSoftware
-                ? $"{prefix}_DirectShow_{encoding.FileTagForAudioChannels(audio?.Channels)}"
+                ? $"{prefix}_DirectShow_{encoding.FileTagForAudioChannels(audio?.Channels ?? 0)}"
                 : $"{prefix}_DirectShow_{videoTag}{audioTag}";
-            var extensions = encoding.IsSoftware ? [".mkv"] : DirectShowRecording.OutputExtensions(video);
+            var extensions = encoding.IsSoftware ? RecordingEncoding.ContainerExtensions : DirectShowRecording.OutputExtensions(video);
             var stem = Path.Combine(folder, filename);
             var unique = stem;
             for (var suffix = 2; extensions.Any(ext => File.Exists(unique + ext)) ||

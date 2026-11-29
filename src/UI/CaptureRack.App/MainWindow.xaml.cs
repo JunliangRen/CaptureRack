@@ -114,19 +114,6 @@ public sealed partial class MainWindow : Window
             UpdatePreviewFullscreenButton();
         };
 
-        rfAudioTimer = DispatcherQueue.CreateTimer();
-        rfAudioTimer.Interval = TimeSpan.FromMilliseconds(33);
-        rfAudioTimer.Tick += (_, _) => RenderRfAudio();
-
-        rfMeterTimer = DispatcherQueue.CreateTimer();
-        rfMeterTimer.Interval = TimeSpan.FromMilliseconds(16);
-        rfMeterTimer.Tick += (_, _) =>
-        {
-            RfMeterA.StepBallistics();
-            if (RfMeterB.Visibility == Visibility.Visible)
-                RfMeterB.StepBallistics();
-        };
-
         rfSeekDebounce = DispatcherQueue.CreateTimer();
         rfSeekDebounce.Interval = TimeSpan.FromMilliseconds(180);
         rfSeekDebounce.IsRepeating = false;
@@ -432,13 +419,12 @@ public sealed partial class MainWindow : Window
         MonitorViewport.Visibility = HasLiveCapture || IsRfActive ? Visibility.Visible : Visibility.Collapsed;
         StageSlot.Content = HasLiveCapture ? null : plannedStageView;
         RfStage.Visibility = IsRfActive ? Visibility.Visible : Visibility.Collapsed;
-        StartButton.Visibility = Visibility.Visible;
         StageSlot.Visibility = HasLiveCapture || IsRfActive ? Visibility.Collapsed : Visibility.Visible;
 
         if (IsDirectShowActive)
         {
             directShowCapabilitiesView.SetRecordingTarget(() => OutputPath.Text.Trim(), GetRecordingLabel,
-                () => ReadRecordingEncoding(), () => SelectedRecordingOutput);
+                () => ReadRecordingEncoding(), () => ReadRecordingEncoding(validate: false));
             directShowCapabilitiesView.Bind(L);
             directShowCapabilitiesView.RefreshTheme();
         }
@@ -1329,8 +1315,8 @@ public sealed partial class MainWindow : Window
         }
         if (SupportsSoftwareOutput && SelectedRecordingOutput != RecordingOutput.Native)
         {
-            var tag = new RecordingEncoding(SelectedRecordingOutput).FileTagForAudioChannels((int)ActiveDeckLinkAudioChannels);
-            RecordingFilenamePreview.Text = $"{samplePrefix}_{tag}.mkv";
+            var tag = ReadRecordingEncoding(validate: false).FileTagForAudioChannels(RecordingAudioChannels);
+            RecordingFilenamePreview.Text = $"{samplePrefix}_{tag}{RecordingFileNaming.PreviewExtensions(RecordingEncoding.ContainerExtensions)}";
             return;
         }
         if (!HasLiveCapture)
@@ -1718,7 +1704,7 @@ public sealed partial class MainWindow : Window
         holdRecordingStatus = false;
         liveSignal = default;
         lastMissingFrames = 0;
-        var feed = new PreviewFeed
+        using var feed = new PreviewFeed
         {
             DeinterlaceMode = previewDeinterlace,
             ColorMatrix = previewColorMatrix,
@@ -1807,8 +1793,7 @@ public sealed partial class MainWindow : Window
 
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
-        rfAudioTimer.Stop();
-        rfMeterTimer.Stop();
+        CompositionTarget.Rendering -= RenderRfFrame;
         rfSeekDebounce.Stop();
         closing = true;
         CloseFullscreenPreviewWindow(suppressRestore: true);
@@ -1912,6 +1897,7 @@ public sealed partial class MainWindow : Window
         {
             var picker = new FileOpenPicker(AppWindow.Id) { Title = L("CheckMediaFile") };
             picker.FileTypeFilter.Add(".mov");
+            picker.FileTypeFilter.Add(".mp4");
             picker.FileTypeFilter.Add(".mkv");
             picker.FileTypeFilter.Add(".ts");
             picker.FileTypeFilter.Add(".ts192");
@@ -2628,6 +2614,7 @@ public sealed partial class MainWindow : Window
         StartButton.IsEnabled = IsRfActive
             ? !finishingMediaForClose && !closing && !rfSession.RecordingActive && !changingRecording && ((rfSession.PreviewActive && !rfSession.PreviewStopping) || idle && !inspectingField && !openingPlayback && rfInspector.Ready)
             : active ? previewCanStop : canStart;
+        StartButton.Visibility = fileMode ? Visibility.Collapsed : Visibility.Visible;
         UpdateRfPlaybackBar(fileMode);
         PlaceholderStartButton.IsEnabled = canStart;
         PlaceholderStartButton.Visibility = HasLiveCapture && !active && canStart ? Visibility.Visible : Visibility.Collapsed;

@@ -218,7 +218,7 @@ public sealed partial class MainWindow
             TestSignalScenario = testSignalInspector.SelectedScenarioTag,
             OutputFolder = OutputPath.Text.Trim(),
             RecordingLabel = RecordingLabelBox.Text.Trim(),
-            RecordingEncoding = ReadRecordingEncoding(validate: false),
+            RecordingEncoding = ReadRecordingEncoding(validate: false, savePreference: true),
             LanguageOverride = settingsCulture.Name,
             Theme = activeTheme,
             WorkspaceLayout = savedLayout,
@@ -515,8 +515,8 @@ public sealed partial class MainWindow
             }
             else if (softwareOutput)
             {
-                var (_, parsedKbps) = EncodingUxHelper.ValidateBitrateText(RecordingBitrateBox?.Text);
-                var swBps = EncodingUxHelper.EstimateSoftwareBytesPerSecond(
+                var (validKbps, parsedKbps) = EncodingUxHelper.ValidateBitrateText(RecordingBitrateBox?.Text);
+                var swBps = !validKbps ? null : EncodingUxHelper.EstimateSoftwareBytesPerSecond(
                     SelectedRecordingOutput, parsedKbps, ActiveDeckLinkAudioChannels, RecordingAudioFormat);
                 estimate = swBps is > 0
                     ? LocalFormat("StorageDuration", FormatRecordingTime(space.AvailableBytes / swBps.Value))

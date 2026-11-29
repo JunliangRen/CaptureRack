@@ -30,7 +30,7 @@
                     <StackPanel Spacing="1">
                         <TextBlock Text="CaptureRack QC" FontSize="14" FontWeight="SemiBold"
                                    Foreground="{StaticResource UnoStudioTextPrimaryBrush}" />
-                        <TextBlock Text="Offline MOV &amp; Transport Stream Quality Control" FontSize="11"
+                        <TextBlock Text="Offline Media Quality Control" FontSize="11"
                                    Foreground="{StaticResource UnoStudioTextSecondaryBrush}" />
                     </StackPanel>
                 </StackPanel>
@@ -60,7 +60,7 @@
                 </Border>
 
                 <InfoBar x:Name="Status" IsOpen="True" IsClosable="False" Title="Ready"
-                         Message="Choose a CaptureRack MOV or a TS, TS192, or M2T recording."
+                         Message="Choose a CaptureRack MOV, MP4, MKV or a TS, TS192, or M2T recording."
                          AutomationProperties.LiveSetting="Polite" />
                 <ProgressBar x:Name="Progress" IsIndeterminate="False" Visibility="Collapsed" />
 
@@ -70,7 +70,7 @@
                         BorderBrush="{StaticResource UnoStudioHairlineBrush}" BorderThickness="1"
                         CornerRadius="4" Padding="14">
                     <StackPanel Spacing="10">
-                        <TextBlock Text="MOV QC REPORTS" FontSize="11" FontWeight="SemiBold" CharacterSpacing="45"
+                        <TextBlock Text="MEDIA QC REPORTS" FontSize="11" FontWeight="SemiBold" CharacterSpacing="45"
                                    Foreground="{StaticResource UnoStudioTextSecondaryBrush}" />
                         <ItemsControl x:Name="Warnings">
                             <ItemsControl.ItemTemplate>

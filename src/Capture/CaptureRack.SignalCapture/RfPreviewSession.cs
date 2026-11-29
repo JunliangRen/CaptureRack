@@ -26,7 +26,7 @@ public sealed class RfPreviewSession(RfRecording request)
     {
         var a = new RfRecording.LevelWindow();
         var b = new RfRecording.LevelWindow();
-        var clock = Stopwatch.StartNew();
+        var clock = new RfRecording.MeterClock();
         bool iq = request.Rtl is not null;
         void Consume(byte[] bytes, int size)
         {
@@ -45,10 +45,9 @@ public sealed class RfPreviewSession(RfRecording request)
                 clip?.ObserveCallback(start);
                 frames += size / 2;
             }
-            if (clock.ElapsedMilliseconds < 100) return;
+            if (!clock.IsDue()) return;
             report(new(frames, iq ? 128 : 512, a.Take(), iq ? b.Take() : null,
                 live.Latest, live.PollingDisabled, live.LegacyMarkerState));
-            clock.Restart();
         }
 
         try

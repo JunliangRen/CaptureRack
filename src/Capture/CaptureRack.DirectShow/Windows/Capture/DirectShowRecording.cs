@@ -118,7 +118,7 @@ public sealed class DirectShowRecording
         var audioTrack = audio is null ? null : new NativePcmTrack(audio.SampleRate!.Value,
             audio.Channels!.Value, audio.BitsPerSample!.Value, audio.BlockAlign!.Value);
         if (encoding?.IsSoftware == true)
-            return new DirectShowRecording(path, null, new LiveEncodedRecording(path, encoding, videoTrack, audioTrack, tools.FfmpegPath),
+            return new DirectShowRecording(path, null, new LiveEncodedRecording(path, encoding, videoTrack, audioTrack, tools.FfmpegPath, ffprobe: tools.FfprobePath),
                 videoTrack, audioTrack, video, audio, tools, device, reportProgress);
         var file = new FileStream(path + ".partial", FileMode.CreateNew, FileAccess.Write,
             FileShare.Read, 256 * 1024);
@@ -242,8 +242,8 @@ public sealed class DirectShowRecording
                     throw new IOException("The selected DirectShow audio stream delivered no samples.");
                 if (live is not null)
                 {
-                    live.Finish();
-                    savedPath = Path;
+                    live.Finish(progress: reportProgress);
+                    savedPath = live.PublishedPath!;
                     return savedPath;
                 }
             }

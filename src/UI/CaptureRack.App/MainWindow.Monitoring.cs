@@ -65,15 +65,19 @@ public sealed partial class MainWindow
             return;
         }
 
-        var now = Stopwatch.GetTimestamp();
-        if (now + RenderToleranceTicks < nextMonitorFrame)
-            return;
-        nextMonitorFrame = now - nextMonitorFrame >= MonitorFrameTicks
-            ? now + MonitorFrameTicks : nextMonitorFrame + MonitorFrameTicks;
+        if (!MonitorFrameDue(ref nextMonitorFrame)) return;
 
         ShowVideoScopes();
         ShowAudioMonitoring(LiveMediaSource is { } media ? media.ReadAudioLevels() : previewRecorder?.ReadAudioLevels());
         UpdateMeterBallistics();
+    }
+
+    private static bool MonitorFrameDue(ref long next)
+    {
+        long now = Stopwatch.GetTimestamp();
+        if (now + RenderToleranceTicks < next) return false;
+        next = now - next >= MonitorFrameTicks ? now + MonitorFrameTicks : next + MonitorFrameTicks;
+        return true;
     }
 
     private void ResetMonitoring()

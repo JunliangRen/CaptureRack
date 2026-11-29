@@ -26,6 +26,7 @@ public sealed partial class RfPeakMeter : UserControl
     {
         localize = localizer;
         culture = currentCulture;
+        ToolTipService.SetToolTip(Channel, localize("RfLevelMeterHint"));
         RefreshClipBadges();
     }
 
@@ -40,14 +41,17 @@ public sealed partial class RfPeakMeter : UserControl
 
     public void Show(string channel, RfLevels levels, int scale)
     {
-        Channel.Text = channel;
+        if (Channel.Text != channel) Channel.Text = channel;
+        long previousPositive = ballistics.VisiblePositiveClips;
+        long previousNegative = ballistics.VisibleNegativeClips;
         var (newPos, newNeg) = ballistics.UpdateInput(
-            levels.Min, levels.Max, scale, levels.PositiveClips, levels.NegativeClips);
+            levels.Min, levels.Max, scale, levels.PositiveClips, levels.NegativeClips, levels.PositiveShortPeak, levels.NegativeShortPeak);
         ApplyTransforms();
-        RefreshClipBadges();
-        if (newPos)
+        if (previousPositive != ballistics.VisiblePositiveClips || previousNegative != ballistics.VisibleNegativeClips)
+            RefreshClipBadges();
+        if (newPos && previousPositive == 0)
             StudioFeedback.PulseElement(High);
-        if (newNeg)
+        if (newNeg && previousNegative == 0)
             StudioFeedback.PulseElement(Low);
     }
 
@@ -68,9 +72,17 @@ public sealed partial class RfPeakMeter : UserControl
         NegativeClip.Rect = new Windows.Foundation.Rect(0, 0, 20, low);
 
         HoldHigh.Opacity = holdHigh > 0.5 ? 0.94 : 0;
-        Canvas.SetTop(HoldHigh, Math.Max(0, 100.0 - holdHigh));
+        Canvas.SetTop(HoldHigh, 100 - holdHigh);
         HoldLow.Opacity = holdLow > 0.5 ? 0.94 : 0;
-        Canvas.SetTop(HoldLow, Math.Min(198.0, 100.0 + holdLow));
+        Canvas.SetTop(HoldLow, 100 + holdLow - HoldLow.Height);
+    }
+
+    private void MeterViewbox_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Height <= 0) return;
+        // Keep the cap two DIPs thick regardless of the vertical scale of the meter.
+        HoldHigh.Height = HoldLow.Height = Math.Min(100, 400 / e.NewSize.Height);
+        ApplyTransforms();
     }
 
     private void RefreshClipBadges()

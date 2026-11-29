@@ -11,7 +11,7 @@ namespace CaptureRack.App.Views;
 
 public sealed partial class QcCenterView : UserControl
 {
-    private static readonly string[] SupportedExtensions = [".mov", ".mkv", ".ts", ".ts192", ".m2t", ".dv"];
+    private static readonly string[] SupportedExtensions = [".mov", ".mp4", ".mkv", ".ts", ".ts192", ".m2t", ".dv"];
     private Func<string, string> localize = key => key;
     private CultureInfo culture = CultureInfo.InvariantCulture;
     private QcSessionHistoryEntry? displayedEntry;
