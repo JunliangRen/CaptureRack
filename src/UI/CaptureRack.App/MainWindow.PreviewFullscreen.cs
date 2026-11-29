@@ -64,9 +64,7 @@ public sealed partial class MainWindow
 
     private void PreviewSurface_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        e.Handled = true;
-        // Finish routing the gesture before activating the separate preview window.
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => SetPreviewFullscreen(true));
+        PreviewFullscreenGesture.Complete(PreviewMonitorHousing, e, () => SetPreviewFullscreen(true));
     }
 
     private void PreviewFullscreen_Click(object sender, RoutedEventArgs e) =>

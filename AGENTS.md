@@ -69,7 +69,7 @@ For odd-height RF rasters, weave the longer field into even rows and derive disp
 
 RF preview safe guides and the center cross use the displayed field pair's active-video rectangle. The NTSC 480 crop option requires an explicitly identified NTSC picture mode. Its label and bands use the same source-row counts. NTSC full-raster replay at 640 x 525 verified 40 top and 5 bottom lines.
 
-Windows x64 RF replay verified double-click entry from the picture and its pillarbox, advancing fullscreen frames, and continued playback after double-click exit. Defer the window switch until the preview gesture finishes routing.
+Windows x64 RF replay verified double-click entry from the picture and its pillarbox, advancing fullscreen frames, and continued playback after double-click exit. WinUI can recognize a mouse double-click on the second press. Switch windows after that button release has finished routing.
 
 RF meter fills average the per-polarity peaks of consecutive 1024-sample windows weighted by sample count. RMS remains in the measurement details. A Windows x64 replay of 57,278,464 captured DdD samples gave median short-window peak readings of 33.7% positive and 34.2% negative, with zero positive and eight negative rail hits. Separate two-DIP hold lines use true extrema across reports between paints. ADC rail-hit counts remain cumulative, while the status warning uses new hits since its last update. RF meters draw on the 60 Hz composition clock. RF sources publish shorter measurement windows, and peak meters include extrema from every report between draws. A Windows x64 file replay measured 59.8 to 60.1 fresh ADC paints per second in focus and spectrum layouts.
 
