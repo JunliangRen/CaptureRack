@@ -7,7 +7,7 @@
         <ComboBox x:Name="PreviewTypeBox" Width="110" Height="30" CornerRadius="3" VerticalAlignment="Center" />
 
         <!-- Contextual Quick Selector (Standard / LD Track / Betamax Profile) -->
-        <ComboBox x:Name="VideoStandard" Height="30" CornerRadius="3" SelectedIndex="0"
+        <ComboBox x:Name="VideoStandard" Width="96" Height="30" CornerRadius="3" SelectedIndex="0"
                   VerticalAlignment="Center" Visibility="Collapsed">
             <x:String>NTSC</x:String>
             <x:String>PAL</x:String>
