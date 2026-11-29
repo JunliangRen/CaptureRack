@@ -327,8 +327,7 @@ public sealed partial class RfPreviewOptionsBar : UserControl
             BetaProfile.Visibility = PreviewTypeBox.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
 
             bool hasSecondaryOptions = canDecode && PreviewType != RfPreviewType.RfOnly;
-            DecoderOptionsButton.Visibility = hasSecondaryOptions ? Visibility.Visible : Visibility.Collapsed;
-            DecoderOptionsButton.IsEnabled = enabled;
+            DecoderOptionsButton.IsEnabled = enabled && hasSecondaryOptions;
 
             BetaProfile.IsEnabled = VideoStandard.IsEnabled = CvbsRestore.IsEnabled =
                 VhsProfile.IsEnabled = FieldView.IsEnabled = Region.IsEnabled = LdTrack.IsEnabled = enabled;

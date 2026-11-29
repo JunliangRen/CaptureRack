@@ -1,6 +1,7 @@
 <UserControl
     x:Class="CaptureRack.App.Controls.PreviewMonitorOptionsBar"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:controls="using:CaptureRack.App.Controls"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
         <!-- Preview-Only Display Options Popover -->
@@ -33,33 +34,33 @@
 
                         <StackPanel x:Name="DeinterlaceOptions">
                             <TextBlock x:Name="PreviewDeinterlaceLabel" Style="{StaticResource StudioFieldLabelStyle}" />
-                            <ComboBox x:Name="PreviewDeinterlacePicker" CornerRadius="3" HorizontalAlignment="Stretch"
+                            <controls:ToolbarComboBox x:Name="PreviewDeinterlacePicker" CornerRadius="3" HorizontalAlignment="Stretch"
                                       SelectionChanged="PreviewDeinterlacePicker_SelectionChanged">
                                 <ComboBoxItem x:Name="DeinterlaceBobWeaveItem" Tag="BobWeave" Content="Bob-Weave ×1 (Adaptive)" />
                                 <ComboBoxItem x:Name="DeinterlaceBobWeave2xItem" Tag="BobWeave2x" Content="Bob-Weave ×2 (Adaptive)" />
                                 <ComboBoxItem x:Name="DeinterlaceOffItem" Tag="Off" Content="Original" />
-                            </ComboBox>
+                            </controls:ToolbarComboBox>
                         </StackPanel>
 
                         <StackPanel>
                             <TextBlock x:Name="PreviewAspectLabel" Style="{StaticResource StudioFieldLabelStyle}" />
-                            <ComboBox x:Name="PreviewAspectPicker" CornerRadius="3" HorizontalAlignment="Stretch"
+                            <controls:ToolbarComboBox x:Name="PreviewAspectPicker" CornerRadius="3" HorizontalAlignment="Stretch"
                                       SelectionChanged="PreviewAspectPicker_SelectionChanged">
                                 <ComboBoxItem x:Name="AspectAutoItem" Tag="Auto" Content="Auto" />
                                 <ComboBoxItem x:Name="Aspect4x3Item" Tag="Ratio4x3" Content="4:3" />
                                 <ComboBoxItem x:Name="Aspect16x9Item" Tag="Ratio16x9" Content="16:9 (Anamorphic)" />
                                 <ComboBoxItem x:Name="Aspect1x1Item" Tag="Square1x1" Content="1:1 (Square pixels)" />
-                            </ComboBox>
+                            </controls:ToolbarComboBox>
                         </StackPanel>
 
                         <StackPanel x:Name="MatrixOptions">
                             <TextBlock x:Name="PreviewMatrixLabel" Style="{StaticResource StudioFieldLabelStyle}" />
-                            <ComboBox x:Name="PreviewMatrixPicker" CornerRadius="3" HorizontalAlignment="Stretch"
+                            <controls:ToolbarComboBox x:Name="PreviewMatrixPicker" CornerRadius="3" HorizontalAlignment="Stretch"
                                       SelectionChanged="PreviewMatrixPicker_SelectionChanged">
                                 <ComboBoxItem x:Name="MatrixAutoItem" Tag="Auto" Content="Auto (SD 601 / HD 709)" />
                                 <ComboBoxItem x:Name="Matrix601Item" Tag="Bt601" Content="BT.601" />
                                 <ComboBoxItem x:Name="Matrix709Item" Tag="Bt709" Content="BT.709" />
-                            </ComboBox>
+                            </controls:ToolbarComboBox>
                         </StackPanel>
 
                         <Border Height="1" Background="{ThemeResource StudioHairlineBrush}" Margin="0,2" />
@@ -75,12 +76,17 @@
         <Border x:Name="AudioMonitorControlGroup" Background="{ThemeResource StudioCardBrush}"
                 BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
                 CornerRadius="3">
-            <StackPanel Orientation="Horizontal">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition x:Name="AudioRouteColumn" Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <Button x:Name="AudioMonitorMuteButton" Style="{StaticResource StudioIconButtonStyle}"
                         Width="30" Height="28" CornerRadius="2" Click="AudioMonitorMute_Click">
                     <FontIcon x:Name="AudioMonitorIcon" Glyph="&#xE74F;" FontSize="13" />
                 </Button>
-                <Border x:Name="AudioMonitorRouteBadge" Visibility="Collapsed" VerticalAlignment="Center"
+                <Border x:Name="AudioMonitorRouteBadge" Grid.Column="1" HorizontalAlignment="Center" Visibility="Collapsed" VerticalAlignment="Center"
                         CornerRadius="2" Padding="4,1" Margin="0,0,2,0"
                         Background="{ThemeResource StudioAccentSoftBrush}"
                         BorderBrush="{ThemeResource StudioAccentBrush}" BorderThickness="1">
@@ -88,7 +94,7 @@
                                FontSize="9" FontWeight="SemiBold"
                                Foreground="{ThemeResource StudioAccentBrush}" />
                 </Border>
-                <Button x:Name="AudioMonitorVolumeButton" Style="{StaticResource StudioIconButtonStyle}"
+                <Button x:Name="AudioMonitorVolumeButton" Grid.Column="2" Style="{StaticResource StudioIconButtonStyle}"
                         Width="20" Height="28" CornerRadius="2">
                     <FontIcon Glyph="&#xE70D;" FontSize="8" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
                     <Button.Flyout>
@@ -105,7 +111,7 @@
                                         StepFrequency="1" ValueChanged="AudioMonitorVolumeSlider_ValueChanged" />
                                 <StackPanel x:Name="AudioMonitorRouteSection" Spacing="4" Visibility="Collapsed">
                                     <TextBlock x:Name="AudioMonitorRouteLabel" Style="{StaticResource StudioFieldLabelStyle}" />
-                                    <ComboBox x:Name="AudioMonitorRoutePicker" CornerRadius="3" HorizontalAlignment="Stretch"
+                                    <controls:ToolbarComboBox x:Name="AudioMonitorRoutePicker" CornerRadius="3" HorizontalAlignment="Stretch"
                                               SelectionChanged="AudioMonitorRoutePicker_SelectionChanged"
                                               DropDownClosed="AudioMonitorRoutePicker_DropDownClosed" />
                                 </StackPanel>
@@ -115,7 +121,7 @@
                         </Flyout>
                     </Button.Flyout>
                 </Button>
-            </StackPanel>
+            </Grid>
         </Border>
     </StackPanel>
 </UserControl>

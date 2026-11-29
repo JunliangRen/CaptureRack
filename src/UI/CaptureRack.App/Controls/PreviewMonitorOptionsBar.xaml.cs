@@ -39,6 +39,7 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
 
     public void ApplyCapabilities(WorkspaceCapabilities caps, bool deinterlace, bool matrix, bool reserveRfControls)
     {
+        AudioRouteColumn.Width = reserveRfControls ? new GridLength(38) : GridLength.Auto;
         MonitorOptionsButton.IsEnabled = caps.SupportsPreviewDisplayOptions;
         MonitorOptionsButton.Visibility = reserveRfControls || caps.SupportsPreviewDisplayOptions ? Visibility.Visible : Visibility.Collapsed;
         DeinterlaceOptions.Visibility = deinterlace ? Visibility.Visible : Visibility.Collapsed;
