@@ -8,6 +8,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SatelliteResourceLanguages>en;en-US;en-GB;en-AU;en-CA;zh;zh-Hans;zh-Hant;zh-CN;zh-TW;zh-HK;zh-SG;ja;ja-JP</SatelliteResourceLanguages>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -56,13 +57,24 @@
     </ItemGroup>
   </Target>
 
-  <!-- Self-contained WinUI includes native MUI files for all Windows locales. Keep the app languages and English fallback. -->
+  <!-- Self-contained WinUI includes native MUI files for all Windows locales. Keep English, Chinese (Simplified/Traditional), and Japanese locales only. -->
+  <Target Name="FilterWinUIMuiForBuild"
+          AfterTargets="AssignTargetPaths"
+          Condition="'$(WindowsAppSDKSelfContained)' == 'true' and '$(WindowsPackageType)' == 'None'">
+    <ItemGroup>
+      <ContentWithTargetPath Remove="@(ContentWithTargetPath)"
+                             Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(ContentWithTargetPath.TargetPath)', '(?i)^[^/\\]+[/\\]Microsoft\.UI\.Xaml(\.Phone)?\.dll\.mui$')) and !$([System.Text.RegularExpressions.Regex]::IsMatch('%(ContentWithTargetPath.TargetPath)', '(?i)^(en|zh|ja)([-_][^/\\]+)?[/\\]'))" />
+      <_NoneWithTargetPath Remove="@(_NoneWithTargetPath)"
+                           Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_NoneWithTargetPath.TargetPath)', '(?i)^[^/\\]+[/\\]Microsoft\.UI\.Xaml(\.Phone)?\.dll\.mui$')) and !$([System.Text.RegularExpressions.Regex]::IsMatch('%(_NoneWithTargetPath.TargetPath)', '(?i)^(en|zh|ja)([-_][^/\\]+)?[/\\]'))" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="FilterWinUIMuiForPublish"
           AfterTargets="ComputeResolvedFilesToPublishList"
           Condition="'$(WindowsAppSDKSelfContained)' == 'true' and '$(WindowsPackageType)' == 'None'">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
-                             Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', '(?i)^[^/\\]+[/\\]Microsoft\.UI\.Xaml(\.Phone)?\.dll\.mui$')) and !$([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', '(?i)^(en-US|en-GB|ja-JP|zh-CN|zh-TW)[/\\]'))" />
+                             Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', '(?i)^[^/\\]+[/\\]Microsoft\.UI\.Xaml(\.Phone)?\.dll\.mui$')) and !$([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', '(?i)^(en|zh|ja)([-_][^/\\]+)?[/\\]'))" />
     </ItemGroup>
   </Target>
 </Project>
