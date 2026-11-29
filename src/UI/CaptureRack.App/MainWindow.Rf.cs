@@ -409,11 +409,7 @@ public sealed partial class MainWindow
         rfPlaybackBarWasVisible = visible;
         if (!visible) return;
         var file = rfInspector.PlaybackFile;
-        RfOpenFileLabel.Text = L(openingPlayback ? "RfOpeningFile" : "RfOpenFile");
-        RfOpenFileIcon.Visibility = openingPlayback ? Visibility.Collapsed : Visibility.Visible;
-        RfOpenFileSpinner.Visibility = openingPlayback ? Visibility.Visible : Visibility.Collapsed;
-        RfOpenFileSpinner.IsActive = openingPlayback;
-        RfOpenFile.IsEnabled = !inspectingField && !openingPlayback && !rfSession.PreviewActive;
+        rfInspector.UpdatePlaybackPicker(openingPlayback, CanOpenRfPlayback);
 
         var playing = rfSession.PreviewActive;
         RfPlayPauseIcon.Glyph = playing ? "\uE769" : "\uE768";
@@ -447,7 +443,7 @@ public sealed partial class MainWindow
 
     private void RfPlaybackBar_DragOver(object sender, DragEventArgs e)
     {
-        var accept = RfOpenFile.IsEnabled && e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems);
+        var accept = CanOpenRfPlayback && e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems);
         e.AcceptedOperation = accept ? Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy : Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
         if (accept)
         {
@@ -466,7 +462,7 @@ public sealed partial class MainWindow
     {
         RfPlaybackBar.ClearValue(Border.BorderBrushProperty);
         RfPlaybackBar.ClearValue(Border.BackgroundProperty);
-        if (!RfOpenFile.IsEnabled || !e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
+        if (!CanOpenRfPlayback || !e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
             return;
 
         try
@@ -527,18 +523,20 @@ public sealed partial class MainWindow
 
     private void RfOpenFile_Invoked(Microsoft.UI.Xaml.Input.KeyboardAccelerator sender, Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (activePage != ActiveAppPage.Capture || !IsRfActive || !rfInspector.IsPlayback || !RfOpenFile.IsEnabled)
+        if (activePage != ActiveAppPage.Capture || !IsRfActive || !CanOpenRfPlayback)
             return;
-        RfOpenFile_Click(RfOpenFile, new RoutedEventArgs());
+        OpenRfPlaybackFile();
         args.Handled = true;
     }
 
     private static string PlaybackTime(double seconds) =>
         $"{(long)seconds / 3600:00}:{(int)(seconds / 60 % 60):00}:{(int)seconds % 60:00}.{(long)(seconds * 10) % 10}";
 
-    private async void RfOpenFile_Click(object sender, RoutedEventArgs args)
+    private bool CanOpenRfPlayback => rfInspector.IsPlayback && !inspectingField && !openingPlayback && !rfSession.PreviewActive;
+
+    private async void OpenRfPlaybackFile()
     {
-        if (openingPlayback || rfSession.PreviewActive || !rfInspector.IsPlayback) return;
+        if (!CanOpenRfPlayback) return;
         openingPlayback = true;
         UpdateControls();
         try

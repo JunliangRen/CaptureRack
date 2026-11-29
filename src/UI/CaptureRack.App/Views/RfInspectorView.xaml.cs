@@ -37,6 +37,7 @@ public sealed partial class RfInspectorView : UserControl
     private Func<string, string> localize = key => key;
 
     internal RfPreviewOptionsBar PreviewOptions { get; } = new();
+    internal event Action? OpenPlaybackRequested;
     public event Action? Changed;
     public event Action? SettingsPersistenceRequested;
 
@@ -58,6 +59,7 @@ public sealed partial class RfInspectorView : UserControl
     public RfInspectorView()
     {
         InitializeComponent();
+        RfOpenFile.Click += (_, _) => OpenPlaybackRequested?.Invoke();
         FileRate.ValueChanged += (_, _) =>
         {
             if (restoring || PlaybackFile is not { } file || !double.IsFinite(FileRate.Value)) return;
@@ -175,9 +177,20 @@ public sealed partial class RfInspectorView : UserControl
         return current;
     }
 
+    internal void UpdatePlaybackPicker(bool opening, bool canOpen)
+    {
+        RfOpenFileLabel.Text = localize(opening ? "RfOpeningFile" : "RfOpenFile");
+        RfOpenFileIcon.Visibility = opening ? Visibility.Collapsed : Visibility.Visible;
+        RfOpenFileSpinner.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
+        RfOpenFileSpinner.IsActive = opening;
+        RfOpenFile.IsEnabled = canOpen;
+    }
+
     internal void SetPlaybackFile(RfPlaybackFile file)
     {
         PlaybackFile = file;
+        PlaybackFilePath.Text = file.Path;
+        PlaybackFilePath.Visibility = Visibility.Visible;
         restoring = true;
         try
         {
@@ -494,6 +507,7 @@ public sealed partial class RfInspectorView : UserControl
 
         DeviceBox.IsEnabled = Format.IsEnabled = RefreshButton.IsEnabled = RtlMode.IsEnabled =
             FrequencyPreset.IsEnabled = RatePreset.IsEnabled = Frequency.IsEnabled = CustomRate.IsEnabled = edit;
+        PlaybackFilePanel.Visibility = playback ? Visibility.Visible : Visibility.Collapsed;
         FileRatePanel.Visibility = playback && PlaybackFile is not null ? Visibility.Visible : Visibility.Collapsed;
         FileRate.IsEnabled = edit;
 

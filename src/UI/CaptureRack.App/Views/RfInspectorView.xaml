@@ -35,6 +35,20 @@
                     <ComboBox x:Name="DeviceBox" DisplayMemberPath="Label" CornerRadius="3" HorizontalAlignment="Stretch" />
                 </StackPanel>
 
+                <StackPanel x:Name="PlaybackFilePanel" Spacing="4" Visibility="Collapsed">
+                    <Button x:Name="RfOpenFile" Style="{StaticResource StudioTransportPrimaryButtonStyle}"
+                            MinHeight="30" Padding="10,0" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon x:Name="RfOpenFileIcon" Glyph="&#xE8E5;" FontSize="12" />
+                            <ProgressRing x:Name="RfOpenFileSpinner" Width="12" Height="12" IsActive="False" Visibility="Collapsed" />
+                            <TextBlock x:Name="RfOpenFileLabel" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock x:Name="PlaybackFilePath" Visibility="Collapsed" TextWrapping="Wrap"
+                               IsTextSelectionEnabled="True" FontSize="12"
+                               Foreground="{ThemeResource StudioTextSecondaryBrush}" />
+                </StackPanel>
+
                 <StackPanel x:Name="FileRatePanel" Visibility="Collapsed">
                     <TextBlock x:Name="FileRateLabel" Style="{StaticResource StudioFieldLabelStyle}" />
                     <NumberBox x:Name="FileRate" Minimum="0.001" Maximum="100" SmallChange="1"

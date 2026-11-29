@@ -227,14 +227,6 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <Button x:Name="RfOpenFile" Style="{StaticResource StudioTransportPrimaryButtonStyle}"
-                                        MinHeight="30" Padding="10,0" Click="RfOpenFile_Click" VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <FontIcon x:Name="RfOpenFileIcon" Glyph="&#xE8E5;" FontSize="12" />
-                                        <ProgressRing x:Name="RfOpenFileSpinner" Width="12" Height="12" IsActive="False" Visibility="Collapsed" />
-                                        <TextBlock x:Name="RfOpenFileLabel" FontSize="12" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Button>
                                 <Button x:Name="RfPlayPauseButton" Style="{StaticResource StudioIconButtonStyle}"
                                         Click="StartButton_Click" VerticalAlignment="Center">
                                     <FontIcon x:Name="RfPlayPauseIcon" Glyph="&#xE768;" FontSize="13" />

@@ -135,6 +135,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         Activated += MainWindow_Activated;
         Closed += OnWindowClosed;
+        rfInspector.OpenPlaybackRequested += OpenRfPlaybackFile;
         rfInspector.PreviewOptions.DisplayChanged += RefreshRfInspection;
         rfInspector.PreviewOptions.DecoderChanged += () =>
         {

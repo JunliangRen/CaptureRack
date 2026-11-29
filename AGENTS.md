@@ -49,7 +49,7 @@ Review findings from both tools together. Merge duplicates and assess each relev
 
 DeckLink COM and the Win32 window callbacks use runtime marshalling. Keep their declarations compatible with the current activation, casting, callback and release paths.
 
-The main window enables raw wheel fallback over its scroll views. RF file progress and fullscreen clock updates are independent of transport control refreshes. Window-move probes on Windows x64 still showed higher latency than an equally sized empty WinUI window; these message timings do not measure compositor frame delivery.
+The main window enables raw wheel fallback over its scroll views. The RF file picker and selectable playback path appear under the device selector in file mode. The transport bar accepts file drops. RF file progress and fullscreen clock updates are independent of transport control refreshes. Window-move probes on Windows x64 still showed higher latency than an equally sized empty WinUI window; these message timings do not measure compositor frame delivery.
 
 Keep WinUI preview, speaker playback and recording queues independent. Preserve capture buffers before returning from borrowed sample callbacks. Treat preview skips, recording loss and unavailable telemetry as distinct observations. Report software recording failures and preserve interrupted media for QC.
 
