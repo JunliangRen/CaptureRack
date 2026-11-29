@@ -514,7 +514,6 @@ public sealed partial class MainWindow
         if (IsRfActive && ShowRfPcmSpectrum) { RenderRfAudio(); return; }
         if (IsRfActive && displayedRfMeasurement is { } reading)
         {
-            PaintSpectrumScale(-90);
             PaintRfSpectrum(reading);
             return;
         }

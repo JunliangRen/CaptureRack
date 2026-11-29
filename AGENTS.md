@@ -63,7 +63,7 @@ Use MISRC-GUI upstream main when comparing RF capture behavior. Bind RF decode o
 
 RF preview safe guides and the center cross use the displayed field pair's active-video rectangle. The NTSC 480 crop option requires an explicitly identified NTSC picture mode. Its label and bands use the same source-row counts. NTSC full-raster replay at 640 x 525 verified 40 top and 5 bottom lines.
 
-The RF oscilloscope offers an input FFT in both file and receiver sessions, including RF-only mode. Level windows retain up to 4096 consecutive ADC or I/Q samples per measurement. WinUI file replay at 40 MSPS verified a 5 MHz half-scale tone and switching the VHS toolbar between NTSC, PAL, SECAM and MESECAM. The latter two offer the packaged VHS decoder only.
+The RF oscilloscope offers an input FFT in both file and receiver sessions, including RF-only mode. Both RF FFT panels use the same frequency grid and peak-per-column trace. A 40 MSPS file replay on Windows x64 measured the 5 MHz half-scale carrier at -6.02 dBFS in both panels. The bipolar ADC meter colors follow absolute distance from zero toward each clipping rail. Level windows retain up to 4096 consecutive ADC or I/Q samples per measurement. WinUI file replay at 40 MSPS verified a 5 MHz half-scale tone and switching the VHS toolbar between NTSC, PAL, SECAM and MESECAM. The latter two offer the packaged VHS decoder only.
 
 WinUI checks verified stable RF toolbar positions when opening, selecting and closing all five Betamax profiles, five NTSC LaserDisc tracks and three NTSC VHS decode modes. RF audio meter visibility changes the monitor area below the toolbar. Keep saved VHS profile values compatible (0 video, 1 independent Hi-Fi audio, 2 S-VHS).
 

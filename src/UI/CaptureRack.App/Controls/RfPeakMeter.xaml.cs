@@ -64,9 +64,8 @@ public sealed partial class RfPeakMeter : UserControl
         var holdHigh = ballistics.PositivePeakHold * 100.0;
         var holdLow = ballistics.NegativePeakHold * 100.0;
 
-        Positive.Height = high;
-        Canvas.SetTop(Positive, 100.0 - high);
-        Negative.Height = low;
+        PositiveClip.Rect = new Windows.Foundation.Rect(0, 100 - high, 20, high);
+        NegativeClip.Rect = new Windows.Foundation.Rect(0, 0, 20, low);
 
         HoldHigh.Opacity = holdHigh > 0.5 ? 0.94 : 0;
         Canvas.SetTop(HoldHigh, Math.Max(0, 100.0 - holdHigh));

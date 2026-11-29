@@ -79,8 +79,30 @@
                     <Grid>
                         <Viewbox Stretch="Fill">
                             <Canvas Width="20" Height="200">
-                                <Rectangle x:Name="Positive" Width="20" Fill="{ThemeResource StudioSignalLockBrush}" />
-                                <Rectangle x:Name="Negative" Width="20" Canvas.Top="100" Fill="{ThemeResource StudioInfoBrush}" />
+                                <Rectangle Width="20" Height="100" Canvas.Top="0">
+                                    <Rectangle.Clip><RectangleGeometry x:Name="PositiveClip" /></Rectangle.Clip>
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,1" EndPoint="0,0">
+                                            <GradientStop Offset="0" Color="#159B77" />
+                                            <GradientStop Offset="0.68" Color="#48BD73" />
+                                            <GradientStop Offset="0.84" Color="#F1C549" />
+                                            <GradientStop Offset="0.94" Color="#F68B38" />
+                                            <GradientStop Offset="1" Color="#EF4749" />
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                </Rectangle>
+                                <Rectangle Width="20" Height="100" Canvas.Top="100">
+                                    <Rectangle.Clip><RectangleGeometry x:Name="NegativeClip" /></Rectangle.Clip>
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Offset="0" Color="#159B77" />
+                                            <GradientStop Offset="0.68" Color="#48BD73" />
+                                            <GradientStop Offset="0.84" Color="#F1C549" />
+                                            <GradientStop Offset="0.94" Color="#F68B38" />
+                                            <GradientStop Offset="1" Color="#EF4749" />
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                </Rectangle>
                                 <Rectangle x:Name="HoldHigh" Width="20" Height="2" Fill="#F8FAFC" Opacity="0" />
                                 <Rectangle x:Name="HoldLow" Width="20" Height="2" Fill="#F8FAFC" Opacity="0" />
                             </Canvas>

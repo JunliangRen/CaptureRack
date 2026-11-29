@@ -297,7 +297,7 @@ public sealed partial class MainWindow
         RfLegendPanel.Visibility = mode == 0 && RfMeterB.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
         bool fft = mode == 5;
         RfHeading.Text = fft ? "RF FFT" : L("RfWaveform");
-        RfFftAxis.Visibility = RfFftGrid.Visibility = fft ? Visibility.Visible : Visibility.Collapsed;
+        ScopeFft.Visibility = fft ? Visibility.Visible : Visibility.Collapsed;
         RfScaleMiddle.Text = fft ? "−60" : "0";
         if (fft && displayedRfMeasurement is { } reading) PaintRfSpectrum(reading);
         RfScaleHigh.Text = mode switch { 5 => "0 dB", 2 => "+120", 3 or 4 => "+1", _ => "+FS" };
@@ -378,7 +378,7 @@ public sealed partial class MainWindow
         var isIq = rfInspector.IsPlayback ? rfInspector.PlaybackFile?.IsIq == true : rfInspector.Selection?.Rtl is not null;
         RfMeterB.Visibility = isIq ? Visibility.Visible : Visibility.Collapsed;
         RfLegendPanel.Visibility = isIq && RfScopeSource.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
-        RfFftLow.Text = RfFftCenter.Text = RfFftHigh.Text = "";
+        ScopeFft.Clear();
         RfLegendALabel.Text = isIq ? "I" : "ADC";
         RfLegendBPanel.Visibility = isIq ? Visibility.Visible : Visibility.Collapsed;
         RfReading.Text = RfFile.Text = "";
@@ -986,18 +986,21 @@ public sealed partial class MainWindow
     {
         RfSpectrumSource.Visibility = IsRfActive && rfAudio is not null && SpectrumBody.Visibility == Visibility.Visible
             ? Visibility.Visible : Visibility.Collapsed;
+        InstrumentFft.Visibility = IsRfActive && !ShowRfPcmSpectrum ? Visibility.Visible : Visibility.Collapsed;
         if (rfAudio is null && RfSpectrumSource.SelectedIndex == 1) RfSpectrumSource.SelectedIndex = 0;
     }
 
     private void RfSpectrumSource_Changed(object sender, SelectionChangedEventArgs args)
     {
         if (!settingsReady || !IsRfActive) return;
+        UpdateRfSpectrumSource();
         ResetRfSpectrum();
         if (!ShowRfPcmSpectrum && displayedRfMeasurement is { } reading) PaintRfSpectrum(reading);
     }
 
     private void ResetRfSpectrum()
     {
+        InstrumentFft.Clear();
         spectrumPeakHoldValues = null;
         SpectrumTrace.Points.Clear();
         SpectrumPeakHold.Points.Clear();
@@ -1026,38 +1029,20 @@ public sealed partial class MainWindow
         int half = bins.Length / 2;
         int binCount = q is null ? half + 1 : bins.Length + 1;
         const double floor = -120;
-        var levels = new float[Math.Min(512, binCount)];
-        Array.Fill(levels, (float)floor);
+        var levels = new float[binCount];
         for (int i = 0; i < binCount; i++)
         {
             int bin = q is null ? i : (i + half) % bins.Length;
             double gain = q is null && i != 0 && i != half ? 2 : 1;
-            // Retain narrow carriers when multiple FFT bins share a display column.
-            int column = (int)Math.Round(i * (levels.Length - 1d) / (binCount - 1));
-            levels[column] = Math.Max(levels[column], (float)(20 * Math.Log10(bins[bin].Magnitude * gain / windowSum)));
+            levels[i] = (float)Math.Max(floor, 20 * Math.Log10(bins[bin].Magnitude * gain / windowSum));
         }
-        string low = q is null ? "0 Hz" : $"{-rate / 2e6:G4} MHz";
-        string middle = q is null ? $"{rate / 4e6:G4} MHz" : "0 Hz";
-        string high = $"{rate / 2e6:G4} MHz";
+        double start = q is null ? 0 : -rate.Value / 2d;
+        double end = rate.Value / 2d;
         if (RfScopeSource.SelectedIndex == 5)
-        {
-            RfFftLow.Text = low;
-            RfFftCenter.Text = middle;
-            RfFftHigh.Text = high;
-            double divisionKhz = rate.Value / (q is null ? 16000d : 8000d);
-            RfScopeValue.Text = $"{divisionKhz:G4} kHz/div · dBFS";
-            var points = new PointCollection();
-            for (int x = 0; x < levels.Length; x++)
-                points.Add(new Point(x * 255d / (levels.Length - 1), Math.Clamp(100 * levels[x] / floor, 0, 100)));
-            RfTraceA.Points = points;
-        }
+            ScopeFft.Show(levels, start, end);
         if (ShowRfPcmSpectrum || SpectrumBody.Visibility != Visibility.Visible || InstrumentsHost.Visibility != Visibility.Visible) return;
-        SpectrumMinFrequency.Text = low;
-        SpectrumMidFrequency.Text = middle;
-        SpectrumMaxFrequency.Text = high;
         SecondaryInstrumentSubtitle.Text = q is null ? "RF · ADC" : "RF · I/Q";
-        if (SpectrumLevelAxis.Children.Count == 0) PaintSpectrumScale(floor);
-        PaintSpectrum(levels, floor);
+        InstrumentFft.Show(levels, start, end);
     }
 
     private void RenderRfMeasurement()
