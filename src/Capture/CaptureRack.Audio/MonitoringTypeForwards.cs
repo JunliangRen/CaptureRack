@@ -9,3 +9,4 @@ using CaptureRack.Audio;
 [assembly: TypeForwardedTo(typeof(CaptureAudioFormat))]
 [assembly: TypeForwardedTo(typeof(StereoLevels))]
 [assembly: TypeForwardedTo(typeof(StereoMonitor))]
+[assembly: TypeForwardedTo(typeof(PlaybackDevice))]

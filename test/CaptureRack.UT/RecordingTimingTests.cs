@@ -1,6 +1,7 @@
 using CaptureRack.Recording.QuickTime;
 using CaptureRack.Audio;
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using CaptureRack.DeckLink;
 using Xunit;
 
@@ -12,6 +13,55 @@ public sealed class RecordingTimingTests
     private const int PcmBytesPerFrame = 4;
     private static readonly int Stride = MovRecording.StoredRowBytes(Mode.Width, CapturePixelFormat.V210);
     private static readonly int VideoBytes = Stride * Mode.Height;
+
+    [Fact]
+    public void StalledRawWriterReportsOverrunAndPreservesEveryAcceptedPacket()
+    {
+        var folder = Directory.CreateTempSubdirectory("capturerack-stalled-storage-");
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var path = Path.Combine(folder.FullName, "prefix.mov");
+        var data = new byte[VideoBytes];
+        var pin = GCHandle.Alloc(data, GCHandleType.Pinned);
+        try
+        {
+            using var recorder = new MovRecording(path, Mode, CapturePixelFormat.V210, CaptureAudioFormat.Pcm16,
+                beforeWrite: () =>
+                {
+                    entered.Set();
+                    if (!release.Wait(TimeSpan.FromSeconds(15)))
+                        throw new TimeoutException("The test did not release the stalled writer.");
+                });
+            void Emit(byte index)
+            {
+                Array.Fill(data, index);
+                recorder.SubmitVideo(pin.AddrOfPinnedObject(), Mode.Width, Mode.Height, Stride,
+                    index * Mode.FrameDuration, Mode.FrameDuration);
+            }
+            try
+            {
+                Emit(0);
+                Assert.True(entered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+                for (byte index = 1; index <= 16; index++) Emit(index);
+                Assert.Equal(16, recorder.PendingRawPackets);
+                Assert.Contains("Storage did not keep up", Assert.Throws<IOException>(() => Emit(17)).Message);
+            }
+            finally { release.Set(); }
+
+            var result = recorder.Finish();
+            Assert.Equal(17, result.VideoFrames);
+            var bytes = File.ReadAllBytes(path);
+            var start = bytes.AsSpan().IndexOf("mdat"u8) + 12; // extended-size mdat header
+            Assert.True(start >= 12);
+            for (byte index = 0; index < result.VideoFrames; index++)
+                Assert.False(bytes.AsSpan(start + index * VideoBytes, VideoBytes).ContainsAnyExcept(index));
+        }
+        finally
+        {
+            pin.Free();
+            folder.Delete(recursive: true);
+        }
+    }
 
     [Theory]
     [InlineData(typeof(VideoSignal))]

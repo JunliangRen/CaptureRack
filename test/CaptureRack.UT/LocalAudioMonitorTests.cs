@@ -11,13 +11,13 @@ public sealed class LocalAudioMonitorTests
     [InlineData(32)]
     public async Task SpeakerPacketsApplyGainAndRouteEachFrame(int bits)
     {
-        var ready = new TaskCompletionSource<WasapiPlayback.Session>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready = new TaskCompletionSource<SpeakerPlaybackSession>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var stop = new ManualResetEventSlim();
-        using var monitor = new LocalAudioMonitor(new WasapiPlayback(48000, (session, _) =>
+        using var monitor = new LocalAudioMonitor(new WasapiPlayback(48000, new TestSpeakerBackend((session, _) =>
         {
             ready.TrySetResult(session);
             stop.Wait(TimeSpan.FromSeconds(10));
-        })) { Enabled = true, Volume = 0.5 };
+        }))) { Enabled = true, Volume = 0.5 };
         try
         {
             var session = await ready.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);

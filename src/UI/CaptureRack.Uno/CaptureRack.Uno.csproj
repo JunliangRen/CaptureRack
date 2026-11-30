@@ -12,6 +12,7 @@
   </PropertyGroup>
   <ItemGroup>
     <UnoIcon Include="Assets/qc_icon.png" />
+    <ProjectReference Include="../../Capture/CaptureRack.Audio/CaptureRack.Audio.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
   </ItemGroup>

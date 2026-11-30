@@ -1,18 +1,24 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using NAudio.CoreAudioApi;
 
 namespace CaptureRack.Audio;
 
-public sealed record PlaybackDevice(string Id, string Name);
-
+[SupportedOSPlatform("windows")]
 public static class PlaybackDevices
 {
     // Empty selects the current Windows multimedia render endpoint.
     private static string selected = "";
+    internal static event Action? SelectionChanged;
+
     public static string SelectedId
     {
         get => Volatile.Read(ref selected);
-        set => Volatile.Write(ref selected, value ?? "");
+        set
+        {
+            if (Interlocked.Exchange(ref selected, value ?? "") != (value ?? ""))
+                SelectionChanged?.Invoke();
+        }
     }
 
     public static IReadOnlyList<PlaybackDevice> List()
@@ -42,7 +48,7 @@ public static class PlaybackDevices
         return result;
     }
 
-    internal static bool IsDeviceError(Exception ex) => ex is COMException or InvalidOperationException or
+    private static bool IsDeviceError(Exception ex) => ex is COMException or InvalidOperationException or
         ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException;
 
     internal static MMDevice Open(MMDeviceEnumerator enumerator, string id) =>

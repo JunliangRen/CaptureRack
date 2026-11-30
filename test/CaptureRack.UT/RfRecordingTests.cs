@@ -40,6 +40,26 @@ public class RfRecordingTests
     }
 
     [Fact]
+    public void FullWriterQueueRejectsTheNextBlockAndRetainsTheAcceptedBlock()
+    {
+        var queue = System.Threading.Channels.Channel.CreateBounded<(byte[] Data, int Length)>(1);
+        var diagnostics = new DomesdayDiagnostics();
+        byte[] input = [1, 2, 3, 4];
+        RfRecording.EnqueueBlock(queue, input, input.Length, diagnostics);
+        input[0] = 99; // The USB buffer can be reused immediately after the callback.
+        var failure = Assert.Throws<IOException>(() => RfRecording.EnqueueBlock(queue, input, input.Length, diagnostics));
+        Assert.Contains("RF recording queue overflow", failure.Message);
+        Assert.True(queue.Reader.TryRead(out var accepted));
+        try
+        {
+            Assert.Equal(new byte[] { 1, 2, 3, 4 }, accepted.Data[..accepted.Length]);
+            Assert.False(queue.Reader.TryRead(out _));
+            Assert.Equal(1, diagnostics.WriteQueuePeakBlocks);
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(accepted.Data); }
+    }
+
+    [Fact]
     public void ContendedWriteQueueIdentifiesTheDelayedUsbCallbackAndPreservesTheFaultWindow()
     {
         var diagnostics = new DomesdayDiagnostics();

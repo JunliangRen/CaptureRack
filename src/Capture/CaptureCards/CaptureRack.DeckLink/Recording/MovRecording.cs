@@ -37,9 +37,10 @@ internal sealed class MovRecording : IDisposable
 
     public long VideoTimeScale => mode.TimeScale;
     internal bool IsSoftware { get; }
+    internal int PendingRawPackets => packets.Count;
 
     public MovRecording(string outputPath, VideoMode mode, CapturePixelFormat format, CaptureAudioFormat audioFormat,
-        RecordingEncoding? encoding = null, Action? beforeEncoderWrite = null, uint audioChannels = CaptureAudio.Channels)
+        RecordingEncoding? encoding = null, Action? beforeWrite = null, uint audioChannels = CaptureAudio.Channels)
     {
         path = Path.GetFullPath(outputPath);
         IsSoftware = encoding?.IsSoftware == true;
@@ -65,14 +66,14 @@ internal sealed class MovRecording : IDisposable
                 var video = EncodedInput(mode, format, rowBytes);
                 var audio = new NativePcmTrack(48000, (int)audioChannels, (int)audioFormat, audioFrameBytes);
                 encodedPackets = Channel.CreateBounded<Packet>(new BoundedChannelOptions(16) { SingleReader = true });
-                liveEncoder = new LiveEncodedRecording(path, encoding!, video, audio, beforeEncoderWrite: beforeEncoderWrite);
+                liveEncoder = new LiveEncodedRecording(path, encoding!, video, audio, beforeEncoderWrite: beforeWrite);
                 writer = Task.Run(() => WriteEncoded(liveEncoder, format));
                 return;
             }
             // Reserve the file before asking the SDK to start sending frames.
             var stream = new FileStream(stagingPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read,
                 1024 * 1024, FileOptions.SequentialScan);
-            writer = Task.Run(() => WriteMovie(stream, format, audioFormat));
+            writer = Task.Run(() => WriteMovie(stream, format, audioFormat, beforeWrite));
         }
         catch
         {
@@ -272,7 +273,8 @@ internal sealed class MovRecording : IDisposable
         }
     }
 
-    private RecordingResult WriteMovie(FileStream stream, CapturePixelFormat format, CaptureAudioFormat audioFormat)
+    private RecordingResult WriteMovie(FileStream stream, CapturePixelFormat format, CaptureAudioFormat audioFormat,
+        Action? beforeWrite)
     {
         using (stream)
         {
@@ -282,6 +284,7 @@ internal sealed class MovRecording : IDisposable
             {
                 try
                 {
+                    beforeWrite?.Invoke();
                     if (packet.AudioSamples == 0)
                         movie.WriteVideo(packet.Bytes.AsSpan(0, packet.Length), packet.Time, packet.Duration, packet.Signal);
                     else

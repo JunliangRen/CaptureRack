@@ -14,22 +14,36 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
     private readonly PreviewFeed feed = new();
     private StereoLevels? audioLevels;
     private readonly TestSignalScenario scenario;
+    private readonly SpeakerMonitor? speaker;
+    private int monitorRoute;
     private TestSignalRecording? recording;
     private bool readableFrame;
     private bool noInput;
     private TimeSpan lastElapsed;
     private volatile bool stopped;
 
-    private TestSignalMonitorSession(TestSignalScenario scenario, bool renderScopes)
+    private TestSignalMonitorSession(TestSignalScenario scenario, bool renderScopes, SpeakerMonitor? speaker, AudioMonitorRoute route)
     {
         this.scenario = scenario;
+        this.speaker = speaker;
+        MonitorRoute = route;
         feed.RenderScopes = renderScopes;
         Completion = Task.Factory.StartNew(Run, CancellationToken.None,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     public static TestSignalMonitorSession Start(TestSignalScenario scenario, bool renderScopes = false) =>
-        new(scenario, renderScopes);
+        new(scenario, renderScopes, null, AudioMonitorRoute.Default);
+
+    /// <summary>The caller owns the speaker and controls its device, gain and lifetime.</summary>
+    public static TestSignalMonitorSession Start(TestSignalScenario scenario, SpeakerMonitor speaker,
+        AudioMonitorRoute route, bool renderScopes = false) => new(scenario, renderScopes, speaker, route);
+
+    public AudioMonitorRoute MonitorRoute
+    {
+        get => AudioMonitorRoute.Unpack(Volatile.Read(ref monitorRoute));
+        set => Volatile.Write(ref monitorRoute, value.Pack());
+    }
 
     public Task Completion { get; }
 
@@ -135,7 +149,10 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
         try
         {
             var signal = new TestSignalGenerator(scenario);
-            var meter = new StereoMonitor(CaptureAudioFormat.Pcm32, TestSignalGenerator.SampleRate, channels: signal.Channels);
+            var meter = new StereoMonitor(CaptureAudioFormat.Pcm32, TestSignalGenerator.SampleRate, channels: signal.Channels)
+            {
+                Route = MonitorRoute
+            };
             var frameSeconds = (double)TestSignalGenerator.FrameDuration / TestSignalGenerator.TimeScale;
             var fieldInterval = (long)Math.Round(Stopwatch.Frequency * frameSeconds / 2);
             previewWorker = Task.Factory.StartNew(() => ConvertPictures(fieldInterval), CancellationToken.None,
@@ -161,9 +178,16 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
                     recording?.Offer(signal);
                 }
                 var samples = signal.AudioSamples;
+                var route = MonitorRoute.ClampForChannels(signal.Channels);
+                if (route != meter.Route)
+                {
+                    speaker?.Reset();
+                    meter.Route = route;
+                }
                 for (var offset = 0; offset < samples.Length; offset += signal.Channels)
                     meter.AddFrame(samples.Slice(offset, signal.Channels));
                 Volatile.Write(ref audioLevels, meter.ReadMeterLevels());
+                speaker?.SubmitInterleavedPcm32(samples, signal.Channels, route, meter.Layout, meter.ActivePairMask);
                 if (signal.HasVideo)
                     OfferPicture(signal);
             }

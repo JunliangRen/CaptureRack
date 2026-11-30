@@ -6,6 +6,13 @@ namespace CaptureRack.UT;
 public sealed class WasapiPlaybackTests
 {
     [Fact]
+    public void PreviousPlaybackDeviceTypeNameStillResolves()
+    {
+        var legacyType = Type.GetType("CaptureRack.Audio.PlaybackDevice, CaptureRack.Audio", throwOnError: true);
+        Assert.Equal(typeof(PlaybackDevice), legacyType);
+    }
+
+    [Fact]
     public void DeviceRemovedDuringEnumerationLeavesOtherOutputsSelectable()
     {
         var outputs = PlaybackDevices.ReadAvailable(3, i => i == 1
@@ -33,7 +40,7 @@ public sealed class WasapiPlaybackTests
     [Fact]
     public void PartialWritesKeepStereoFramesAndPacketTimestampAcrossQueueOverflow()
     {
-        var session = new WasapiPlayback.Session();
+        var session = new SpeakerPlaybackSession();
         byte[] pcm = Enumerable.Range(0, 12).Select(i => (byte)i).ToArray();
         var end = TimeSpan.FromSeconds(2);
         session.Submit(pcm, end);
@@ -61,10 +68,10 @@ public sealed class WasapiPlaybackTests
     public async Task RetiringWorkerCannotClearNewSessionOrPublishItsClock()
     {
         using var releaseOld = new ManualResetEventSlim();
-        var first = new TaskCompletionSource<WasapiPlayback.Session>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = new TaskCompletionSource<SpeakerPlaybackSession>(TaskCreationOptions.RunContinuationsAsynchronously);
         var second = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var releaseNew = new ManualResetEventSlim();
-        using var output = new WasapiPlayback(48000, (session, deviceId) =>
+        using var output = new WasapiPlayback(48000, new TestSpeakerBackend((session, deviceId) =>
         {
             if (first.TrySetResult(session))
             {
@@ -77,7 +84,7 @@ public sealed class WasapiPlaybackTests
                 second.TrySetResult(found ? next.ToArray() : []);
                 releaseNew.Wait(TimeSpan.FromSeconds(5));
             }
-        });
+        }));
         try
         {
             output.Enabled = true;
@@ -100,12 +107,12 @@ public sealed class WasapiPlaybackTests
         using var release = new ManualResetEventSlim();
         var entered = new TaskCompletionSource();
         var left = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var output = new WasapiPlayback(44100, (_, _) =>
+        using var output = new WasapiPlayback(44100, new TestSpeakerBackend((_, _) =>
         {
             entered.TrySetResult();
             release.Wait(TimeSpan.FromSeconds(8));
             left.TrySetResult();
-        });
+        }));
         output.Enabled = true;
         try
         {

@@ -41,6 +41,11 @@ case "click":
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         mouse(type, Double(args[2])!, Double(args[3])!)
     }
+case "escape":
+    for down in [true, false] {
+        CGEvent(keyboardEventSource: source, virtualKey: 53, keyDown: down)?.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.05)
+    }
 case "paste-path":
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(args[2], forType: .string)

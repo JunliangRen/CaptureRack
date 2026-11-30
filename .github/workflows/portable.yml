@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths: &portable-paths
       - 'src/Capture/CaptureRack.Core/**'
+      - 'src/Capture/CaptureRack.Audio/**'
       - 'src/Processing/CaptureRack.Monitoring/**'
       - 'src/Processing/CaptureRack.Recording/**'
       - 'test/tools/verify_test_signal_movies.py'

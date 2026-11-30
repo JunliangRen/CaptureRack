@@ -13,8 +13,9 @@ public sealed class RfCaptureSessionTests
         null, false, 0, false, RfFileFormat.Raw, TestRamp: true);
 
     // Only the USB read is simulated. Metering, fan-out, bounded file writer, reports and QC are real.
-    private sealed class Receiver
+    private sealed class Receiver : IDisposable
     {
+        private readonly AutoResetEvent requestBlock = new(false);
         public int Opens;
         public int Releases;
         public readonly Channel<RfMeasurement> Meter = Channel.CreateUnbounded<RfMeasurement>();
@@ -26,13 +27,27 @@ public sealed class RfCaptureSessionTests
             var block = MemoryMarshal.AsBytes(words.AsSpan()).ToArray();
             try
             {
-                while (!stop.IsCancellationRequested)
-                {
+                WaitHandle[] signals = [stop.WaitHandle, requestBlock];
+                while (WaitHandle.WaitAny(signals) == 1)
                     deliver(block, block.Length);
-                    stop.WaitHandle.WaitOne(2);
-                }
             }
             finally { Interlocked.Increment(ref Releases); }
+        }
+
+        public async Task AdvanceUntil(Task observation)
+        {
+            // A lifecycle check requests a few blocks, even if the writer or test continuation is descheduled.
+            // Space requests across the deadline so the meter clock can advance while a recording attaches.
+            const int maximumBlocks = 64;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            timeout.CancelAfter(Timeout);
+            for (int i = 0; i < maximumBlocks && !observation.IsCompleted; i++)
+            {
+                timeout.Token.ThrowIfCancellationRequested();
+                requestBlock.Set();
+                await Task.WhenAny(observation, Task.Delay(Timeout / maximumBlocks, timeout.Token));
+            }
+            await observation.WaitAsync(timeout.Token);
         }
 
         public async Task<RfMeasurement> NextReading()
@@ -40,15 +55,19 @@ public sealed class RfCaptureSessionTests
             while (Meter.Reader.TryRead(out _)) { }
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
             timeout.CancelAfter(Timeout);
-            return await Meter.Reader.ReadAsync(timeout.Token);
+            var next = Meter.Reader.ReadAsync(timeout.Token).AsTask();
+            await AdvanceUntil(next);
+            return await next;
         }
+
+        public void Dispose() => requestBlock.Dispose();
     }
 
     [Fact]
     public async Task ConsecutiveClipsUseOnePreviewAndIndependentCountersWhileVerificationIsPending()
     {
         var directory = Directory.CreateTempSubdirectory();
-        var receiver = new Receiver();
+        using var receiver = new Receiver();
         var releaseQc = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var verifying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var jobs = new List<(RfRampQc Qc, Task Result)>();
@@ -57,7 +76,8 @@ public sealed class RfCaptureSessionTests
         {
             Interlocked.Increment(ref verificationCount);
             verifying.TrySetResult();
-            await releaseQc.Task.WaitAsync(Timeout);
+            // The owner releases this gate in finally, including when an assertion or sample wait fails.
+            await releaseQc.Task.WaitAsync(TestContext.Current.CancellationToken);
             await Task.Run(qc.VerifyAndPublish);
         }
         var session = new RfCaptureSession(VerifyFile,
@@ -70,7 +90,9 @@ public sealed class RfCaptureSessionTests
             var firstReading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var recording = session.RecordAsync(false, Ramp, Path.Combine(directory.FullName, name),
                 null, () => null, m => firstReading.TrySetResult());
-            await firstReading.Task.WaitAsync(Timeout);
+            await receiver.AdvanceUntil(Task.WhenAny(firstReading.Task, recording));
+            if (recording.IsCompleted) await recording;
+            Assert.True(firstReading.Task.IsCompletedSuccessfully);
             session.StopRecording();
             await recording.WaitAsync(Timeout);
             return jobs[^1].Qc;
@@ -165,7 +187,7 @@ public sealed class RfCaptureSessionTests
     [Fact]
     public async Task ReceiverBelongsToOnePreviewAndOneConfiguration()
     {
-        var receiver = new Receiver();
+        using var receiver = new Receiver();
         var ready = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var session = new RfCaptureSession(_ => Task.CompletedTask,
             (_, _, _, _, _, _) => throw new InvalidOperationException(), receiver.Read);

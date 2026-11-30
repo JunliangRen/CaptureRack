@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using CaptureRack.Audio;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.QualityControl;
 using Microsoft.UI.Xaml;
@@ -31,11 +32,57 @@ public sealed partial class MainPage : Page
     private readonly CancellationTokenSource clipQcCancellation = new();
     private readonly SemaphoreSlim clipQcSlot = new(1);
     private bool closing;
+    private bool loadingDevices;
 
     public MainPage()
     {
         InitializeComponent();
         MonitorContent.RecordingStarted += ObserveNewRecording;
+    }
+
+    private async void Settings_Opened(object sender, object e) => await RefreshSpeakerDevicesAsync();
+
+    private void Settings_Closed(object sender, object e) => MonitorContent.SaveSpeakerPreferences();
+
+    private async void RefreshDevices_Click(object sender, RoutedEventArgs e) => await RefreshSpeakerDevicesAsync();
+
+    private async Task RefreshSpeakerDevicesAsync()
+    {
+        if (loadingDevices) return;
+        loadingDevices = true;
+        RefreshDevices.IsEnabled = SpeakerDevice.IsEnabled = false;
+        DeviceListStatus.Text = "Looking for audio outputs…";
+        IReadOnlyList<PlaybackDevice> devices = [];
+        try
+        {
+            devices = await Task.Run(MonitorContent.SpeakerBackend.ListDevices);
+            if (!closing) DeviceListStatus.Text = devices.Count == 0 ? "No audio outputs found." : "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
+            ArgumentException or NotSupportedException or COMException or Win32Exception or DllNotFoundException or
+            EntryPointNotFoundException or BadImageFormatException)
+        {
+            if (!closing) DeviceListStatus.Text = $"Could not list audio outputs. {ex.Message}";
+        }
+        finally
+        {
+            if (!closing)
+            {
+                var profile = MonitorContent.SpeakerPreferences;
+                var (choices, selected) = PlaybackDeviceChoices.Create(devices, profile.DeviceId, profile.DeviceName,
+                    "System default", "{0} (unavailable)");
+                SpeakerDevice.ItemsSource = choices;
+                SpeakerDevice.SelectedItem = selected;
+                RefreshDevices.IsEnabled = SpeakerDevice.IsEnabled = true;
+            }
+            loadingDevices = false;
+        }
+    }
+
+    private void SpeakerDevice_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!loadingDevices && SpeakerDevice.SelectedItem is PlaybackDevice endpoint)
+            MonitorContent.SetSpeakerDevice(endpoint);
     }
 
     private void UpdateClip(RecordedClipEntry row)

@@ -21,7 +21,8 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <ComboBox x:Name="Scenario" Header="Test signal" Width="156" HorizontalAlignment="Left" SelectedIndex="0">
+            <ComboBox x:Name="Scenario" Header="Test signal" Width="156" HorizontalAlignment="Left" SelectedIndex="0"
+                      SelectionChanged="Scenario_SelectionChanged">
                 <ComboBoxItem Content="Normal" />
                 <ComboBoxItem Content="Timing faults" />
                 <ComboBoxItem Content="Multichannel" />
@@ -50,6 +51,20 @@
             <StackPanel Orientation="Horizontal" Spacing="4">
                 <ToggleButton x:Name="FocusButton" Content="Focus" IsChecked="True" Click="SelectLayout_Click" />
                 <ToggleButton x:Name="SplitButton" Content="Studio split" Click="SelectLayout_Click" />
+                <Button x:Name="SpeakerButton" Content="Speakers">
+                    <Button.Flyout>
+                        <Flyout Closed="SpeakerFlyout_Closed">
+                            <StackPanel Width="222" Spacing="8">
+                                <CheckBox x:Name="SpeakerMute" Content="Mute" Click="SpeakerMute_Click" />
+                                <Slider x:Name="SpeakerVolume" Header="Volume (%)" Minimum="0" Maximum="100"
+                                        StepFrequency="1" ValueChanged="SpeakerVolume_ValueChanged" />
+                                <ComboBox x:Name="SpeakerRoute" Header="Monitor channels" HorizontalAlignment="Stretch"
+                                          SelectionChanged="SpeakerRoute_SelectionChanged" />
+                                <TextBlock x:Name="SpeakerStatus" FontSize="12" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
             </StackPanel>
             <TextBlock x:Name="ClipStatus" Grid.Column="1" VerticalAlignment="Center" FontSize="12"
                        TextTrimming="CharacterEllipsis" />

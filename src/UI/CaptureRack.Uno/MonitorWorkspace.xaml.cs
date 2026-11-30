@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using CaptureRack.App;
+using CaptureRack.Audio;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.Monitoring.Video;
@@ -36,6 +37,7 @@ public sealed partial class MonitorWorkspace : UserControl
     public MonitorWorkspace()
     {
         InitializeComponent();
+        LoadSpeakerPreferences();
         clock.Tick += Paint;
     }
 
@@ -53,6 +55,7 @@ public sealed partial class MonitorWorkspace : UserControl
         if (session is { } active)
         {
             stopping = true;
+            speaker?.Enabled = false;
             UpdateClock();
             UpdateCommands();
             _ = active.StopAsync(); // ObserveCompletionAsync owns completion for this run.
@@ -65,7 +68,13 @@ public sealed partial class MonitorWorkspace : UserControl
             2 => TestSignalScenario.MultiChannel,
             _ => TestSignalScenario.Normal
         };
-        session = TestSignalMonitorSession.Start(scenario);
+        speaker = new SpeakerMonitor(SpeakerBackend)
+        {
+            DeviceId = SpeakerPreferences.DeviceId,
+            Volume = SpeakerPreferences.AudioMonitorVolume,
+            Enabled = SpeakerPreferences.AudioMonitorEnabled
+        };
+        session = TestSignalMonitorSession.Start(scenario, speaker, SpeakerPreferences.Route);
         InputState.Text = "Starting";
         RefreshLayout();
         UpdateCommands();
@@ -82,6 +91,7 @@ public sealed partial class MonitorWorkspace : UserControl
             return;
 
         session = null;
+        CloseSpeaker();
         stopping = false;
         UpdateClock();
         ClearPreview();
@@ -280,6 +290,7 @@ public sealed partial class MonitorWorkspace : UserControl
     {
         if (!presented || stopping || session is not { } active)
             return;
+        UpdateSpeakerStatus();
         if (canRecord != active.CanStartRecording)
             UpdateCommands();
         if (active.TryTakeLatest(ref frame) && frame != null)
@@ -335,9 +346,13 @@ public sealed partial class MonitorWorkspace : UserControl
         clock.Stop();
         clock.Tick -= Paint;
         // Window.Closed has no deferral. The producer uses a dedicated worker and never waits on this dispatcher.
-        try { session?.StopAsync().GetAwaiter().GetResult(); }
+        var completion = session?.StopAsync();
+        CloseSpeaker();
+        try { completion?.GetAwaiter().GetResult(); }
         catch (Exception ex) { Debug.WriteLine(ex); }
         session = null;
+        SaveSpeakerPreferences();
+        preferenceWrite.GetAwaiter().GetResult();
         ClearPreview();
     }
 }

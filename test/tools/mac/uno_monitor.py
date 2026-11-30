@@ -15,6 +15,7 @@ from PIL import Image, ImageChops
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from uno_monitor_pixels import chart_span, meter_lengths, trace_pixels
+from speaker.verify_loopback import check_output, test_outputs
 
 
 def command(*args):
@@ -84,7 +85,7 @@ class Desktop:
         raise AssertionError(f"Cannot read the frame number: {self.words}")
 
 
-def record_two_clips(ui, out, overrides, receiver_pid):
+def record_two_clips(ui, out, overrides, receiver_pid, endpoint):
     clips = out / "clips"
     clips.mkdir()
     gate, entered = out / "pause-qc", out / "qc-entered"
@@ -99,6 +100,16 @@ def record_two_clips(ui, out, overrides, receiver_pid):
                      f"while test -e {shlex.quote(str(gate))}; do sleep .1; done\nfi\n"
                      f'exec {shlex.quote(real_probe)} "$@"\n')
     probe.chmod(0o755)
+    ui.click("speaker-settings", "Settings")
+    ui.click("speaker-devices", "System default")
+    ui.click("speaker-pin-device", endpoint)
+    ui.wait("speaker-pinned", endpoint)
+    command(ui.helper, "escape")
+    ui.click("speaker-controls", "Speakers")
+    ui.click("speaker-unmute", "Mute")
+    playing = check_output(endpoint, (440, 660), (3277, 2333))
+    ui.shot("speaker-playing")
+    command(ui.helper, "escape")
     ui.click("record-folder", "Choose or enter a folder")
     command(ui.helper, "paste-path", clips)
     ui.click("start-first", "Record MOV")
@@ -114,6 +125,11 @@ def record_two_clips(ui, out, overrides, receiver_pid):
     ui.wait("second-during-qc", "Stop recording")
     assert gate.exists() and not first.with_suffix(".capture.json").exists()
     assert receiver_pid in ffmpeg_children(ui.process)
+    ui.click("speaker-during-record", "Speakers")
+    ui.click("speaker-mute", "Mute")
+    muted = check_output(endpoint, (0, 0), (0, 0))
+    ui.shot("speaker-muted")
+    command(ui.helper, "escape")
     gate.unlink()
     ui.click("stop-second", "Stop recording")
     ui.wait("preview-after-recording", "Input present")
@@ -147,10 +163,10 @@ def record_two_clips(ui, out, overrides, receiver_pid):
     ui.click("return-recorded", "Monitor")
     ui.wait("returned-recorded", "Input present")
     assert receiver_pid in ffmpeg_children(ui.process)
-    return checks
+    return checks, dict(device=endpoint, playing=playing, muted=muted)
 
 
-def main():
+def main(endpoint):
     app, out = (Path(p).resolve() for p in sys.argv[1:])
     out.mkdir(parents=True, exist_ok=True)
     command("swiftc", Path(__file__).with_name("monitor_controls.swift"), "-o", out / "controls")
@@ -159,7 +175,11 @@ def main():
     overrides.mkdir(exist_ok=True)
     failed_filter = overrides / "ffmpeg"
     failed_filter.unlink(missing_ok=True)
-    env = dict(os.environ, PATH=str(overrides) + os.pathsep + os.environ["PATH"])
+    # Give the window its own preferences on repeat runs, including Foundation home-directory lookups.
+    profile = out / "home"
+    profile.mkdir()
+    env = dict(os.environ, PATH=str(overrides) + os.pathsep + os.environ["PATH"],
+               HOME=str(profile), CFFIXED_USER_HOME=str(profile))
     with (out / "app.log").open("wb") as log:
         process = subprocess.Popen([app / "Contents/MacOS" / executable], env=env, stdout=log, stderr=subprocess.STDOUT)
     ui = Desktop(out, process)
@@ -203,7 +223,7 @@ def main():
         while not ImageChops.difference(first.crop(digits), ui.shot("next-frame").crop(digits)).getbbox():
             if time.monotonic() > deadline:
                 raise AssertionError("Decoded picture stayed frozen while running")
-        recordings = record_two_clips(ui, out, overrides, original_workers[0])
+        recordings, speakers = record_two_clips(ui, out, overrides, original_workers[0], endpoint)
         ui.click("to-qc", "Quality control")
         ui.wait("qc-active", "Open file")
         ui.click("return", "Monitor")
@@ -274,7 +294,7 @@ def main():
         assert not list(closed.parent.glob("*.partial"))
         result = dict(frames=[frame1, frame2, frame3], meter_lengths=meters, waveform_pixels=traces,
                       loss_and_relock=states, deinterlacing_fallback="displayed and cleared", released_workers=child_pids,
-                      recordings=recordings, active_close=dict(file=closed.name, frames=written, qc="Cancelled"))
+                      recordings=recordings, speaker=speakers, active_close=dict(file=closed.name, frames=written, qc="Cancelled"))
         (out / "results.json").write_text(json.dumps(result, indent=2))
         print(result)
     finally:
@@ -286,4 +306,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    with test_outputs() as (endpoint, _):
+        main(endpoint)

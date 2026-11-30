@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Buffers.Binary;
+using CaptureRack.Audio;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.Monitoring.TestSignals;
@@ -190,9 +192,19 @@ public sealed class TestSignalRecordingTests : IDisposable
     }
 
     [Fact]
-    public async Task SlowWriterPreservesTheAcceptedPrefixAndLeavesPreviewRunning()
+    public async Task SlowWriterPreservesTheAcceptedPrefixWhilePictureMetersAndSpeakerContinue()
     {
-        await using var session = TestSignalMonitorSession.Start(TestSignalScenario.Normal);
+        long playedFrames = 0;
+        using var speaker = new SpeakerMonitor(new GatedSpeaker((stream, deviceId, cancellation) =>
+        {
+            stream.MarkPlaying();
+            while (!cancellation.WaitHandle.WaitOne(5))
+                while (stream.Take(2048, out var packet, out _, out _))
+                    if (packet.AsSpan().ContainsAnyExcept((byte)0))
+                        Interlocked.Add(ref playedFrames, packet.Count / 4);
+        }))
+        { Enabled = true };
+        await using var session = TestSignalMonitorSession.Start(TestSignalScenario.Normal, speaker, AudioMonitorRoute.Default);
         await NextPicture(session);
         using var release = new ManualResetEventSlim();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -207,8 +219,14 @@ public sealed class TestSignalRecordingTests : IDisposable
         {
             await entered.Task.WaitAsync(Timeout, Cancellation);
             var blockedAt = await NextPicture(session);
+            var audioAt = Interlocked.Read(ref playedFrames);
+            var metersAt = session.AudioLevels;
             PreviewFrame? display = null;
             await Until(() => session.TryTakeLatest(ref display) && display!.SourceTag is long index && index > blockedAt + 3);
+            // More than the monitor queue could already have contained when the writer stalled.
+            await Until(() => Interlocked.Read(ref playedFrames) - audioAt >= 16_000);
+            Assert.NotSame(metersAt, session.AudioLevels);
+            Assert.True(session.AudioLevels!.LeftPeak > 0);
             Assert.False(recording.Completion.IsCompleted);
         }
         finally { release.Set(); }
@@ -392,6 +410,92 @@ public sealed class TestSignalRecordingTests : IDisposable
         PreviewFrame? frame = null;
         await Until(() => session.TryTakeLatest(ref frame));
         return Assert.IsType<long>(frame!.SourceTag);
+    }
+
+    [Fact]
+    public async Task StalledSpeakerDoesNotHoldUpConsecutiveMoviesMetersOrDeviceSwitch()
+    {
+        using var release = new ManualResetEventSlim();
+        var stalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recovered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var backend = new GatedSpeaker((stream, id, cancellation) =>
+        {
+            if (id == "busy")
+            {
+                stalled.TrySetResult();
+                // Model a renderer that cannot even respond to cancellation until its OS call returns.
+                if (!release.Wait(Timeout, CancellationToken.None)) throw new IOException("Timed out waiting for the test renderer.");
+                return;
+            }
+            if (id != "new") throw new IOException("Unexpected endpoint");
+            while (!cancellation.WaitHandle.WaitOne(5))
+                if (stream.Take(1600, out var packet, out _, out _) && packet.AsSpan().ContainsAnyExcept((byte)0))
+                    recovered.TrySetResult();
+        });
+        using var speaker = new SpeakerMonitor(backend) { DeviceId = "busy", Enabled = true };
+        await using var session = TestSignalMonitorSession.Start(TestSignalScenario.MultiChannel, speaker, AudioMonitorRoute.Default);
+        try
+        {
+            await stalled.Task.WaitAsync(Timeout, Cancellation);
+            var start = await NextPicture(session);
+            var first = session.StartRecording(Path.Combine(directory.FullName, "stalled.mov"));
+            await Until(() => first.VideoFrames >= 12);
+            var firstClip = await session.StopRecordingAsync().WaitAsync(Timeout, Cancellation);
+            AssertOriginalMultichannelAudio(firstClip);
+
+            var second = session.StartRecording(Path.Combine(directory.FullName, "muted.mov"));
+            await Until(() => second.VideoFrames >= 3);
+            speaker.DeviceId = "new";
+            speaker.Volume = 0;
+            speaker.Enabled = false;
+            Assert.True(session.AudioLevels!.LeftPeak > 0.12);
+            session.MonitorRoute = AudioMonitorRoute.Pair(3);
+            await Until(() => session.AudioLevels?.MonitorRoute == AudioMonitorRoute.Pair(3));
+            var silentPair = session.AudioLevels!;
+            Assert.Equal(0, silentPair.LeftPeak);
+            Assert.True(silentPair.PeakForChannel(0) > 0.12);
+            Assert.False(recovered.Task.IsCompleted);
+
+            session.MonitorRoute = AudioMonitorRoute.Default;
+            speaker.Volume = 1;
+            speaker.Enabled = true;
+            release.Set();
+            await recovered.Task.WaitAsync(Timeout, Cancellation);
+            var secondClip = await session.StopRecordingAsync().WaitAsync(Timeout, Cancellation);
+            AssertOriginalMultichannelAudio(secondClip);
+            Assert.NotEqual(firstClip.Path, secondClip.Path);
+            Assert.True(await NextPicture(session) > start);
+            Assert.True(session.CanStartRecording);
+        }
+        finally { release.Set(); }
+    }
+
+    private static void AssertOriginalMultichannelAudio(TestSignalRecordedClip clip)
+    {
+        Assert.Null(clip.Capture.CaptureError);
+        Assert.Equal(0, clip.Capture.MissingVideoFrames);
+        Assert.Equal(0, clip.Capture.Timing!.AudioDiscontinuities);
+        Assert.Equal(8, clip.Capture.Expected.AudioChannels);
+        Assert.Equal(clip.Capture.Expected.VideoFrames, clip.Capture.AudioPackets);
+        // Read the start of the first original eight-channel PCM packet following the v210 picture.
+        using var movie = File.OpenRead(clip.Path);
+        Span<byte> size = stackalloc byte[4];
+        movie.ReadExactly(size);
+        movie.Position = BinaryPrimitives.ReadUInt32BigEndian(size) + 16 + TestSignalGenerator.RowBytes * TestSignalGenerator.Height;
+        Span<byte> pcm = stackalloc byte[256 * 8 * sizeof(short)];
+        movie.ReadExactly(pcm);
+        int positivePeak = 0;
+        for (int i = 0; i < pcm.Length; i += 8 * sizeof(short))
+            positivePeak = Math.Max(positivePeak, (int)BinaryPrimitives.ReadInt16LittleEndian(pcm[i..]));
+        Assert.InRange(positivePeak, 4094, 4096);
+    }
+
+    private sealed class GatedSpeaker(Action<SpeakerPlaybackSession, string, CancellationToken> render) : ISpeakerBackend
+    {
+        public IReadOnlyList<PlaybackDevice> ListDevices() => [];
+
+        public void Render(SpeakerPlaybackSession session, string deviceId, int sampleRate, CancellationToken cancellation) =>
+            render(session, deviceId, cancellation);
     }
 
     private static async Task Until(Func<bool> condition)

@@ -31,7 +31,7 @@ CaptureRack/
 |   |   |       |   `-- MsTape/         # D-VHS device discovery and MPEG-TS capture
 |   |   |       `-- Interop/            # Shared COM bindings, media types, and sample delivery
 |   |   |-- CaptureRack.SignalCapture    # Sampled-signal capture devices and diagnostics
-|   |   `-- CaptureRack.Audio            # Windows shared-mode WASAPI speaker output
+|   |   `-- CaptureRack.Audio            # WASAPI, PulseAudio and Core Audio speaker output
 |   |-- Processing/
 |   |   |-- CaptureRack.Monitoring      # Portable preview geometry, RF and PCM meters, and channel routing
 |   |   |-- CaptureRack.Recording       # Shared recording, live encoding, and MKV recovery
@@ -76,7 +76,7 @@ Capture and recording share the `CaptureSampleHandler` callback in `CaptureRack.
 - **General DirectShow capture** can support Windows cameras, video capture cards, and audio inputs that expose compatible filters.
 - **FireWire** can preview and record MSTape MPEG-TS in the desktop app and capture TS from the command line. Native DV is a separate format.
 - **Signal capture** can enumerate and probe Domesday Duplicator devices via WinUSB and inspect or configure RTL-SDR receivers via librtlsdr on Windows. MISRC support, raw sample recording, and live monitoring are future integrations.
-- **Audio** provides shared-mode WASAPI speaker monitoring for all Windows capture sources and RF file playback. In Settings, select the current Windows default output or a specific playback device. An unavailable selected device is retried while recording continues.
+- **Audio** renders the shared speaker mix through WASAPI shared mode on Windows, PulseAudio on Linux (including PipeWire's PulseAudio server), and Core Audio on macOS. Native Windows capture and RF playback use the same WASAPI renderer as Uno. An unavailable selected output is retried while recording continues.
 - **Device control** is independent of the capture source. The transport contract is ready for future AV/C, JVC JLIP, and other RS-232 protocols. It distinguishes command acceptance from observed device state. Recording to the computer and recording to tape are separate operations.
 
 Run the unit tests from the repository root.
@@ -285,7 +285,9 @@ The standalone project in `src/UI/CaptureRack.Uno/` uses Uno Skia Desktop. Openi
 dotnet run --project src/UI/CaptureRack.Uno/CaptureRack.Uno.csproj -c Release
 ```
 
-Select **Monitor**, choose **Normal**, **Timing faults**, or **Multichannel**, then **Start preview**. **Focus** shows the 4:3 picture and the left and right PCM levels. **Studio split** adds the Y waveform. The PCM meters show channels 1 and 2, including in the eight-channel scenario. FFmpeg with the `bwdif` filter provides deinterlacing. Switching layouts or visiting **Quality control** keeps the signal running. **Stop preview** ends the session and the next start resets the frame counter.
+Select **Monitor**, choose **Normal**, **Timing faults**, or **Multichannel**, then **Start preview**. **Focus** shows the 4:3 picture and stereo meters. **Studio split** adds the Y waveform. FFmpeg with the `bwdif` filter provides deinterlacing. Switching layouts or visiting **Quality control** keeps the signal running. **Stop preview** ends the session and the next start resets the frame counter.
+
+Under **Settings → Audio output**, follow the system default or select a named device. Open **Speakers** to unmute or adjust the listening volume. The eight-channel test signal also offers four stereo pairs and a stereo downmix. The meters show the selected mix before listening volume and mute. The MOV keeps every source channel. A missing speaker output is retried automatically.
 
 To record the test signal, choose or enter an **Output folder** and select **Record MOV** after the first picture arrives. **Stop recording** saves that clip and leaves preview running. Start another clip immediately, even while the previous one is being checked. Each clip has its own frame, sample and signal-loss counts. In **Quality control → Recorded clips**, select **View report** beside the clip you want.
 

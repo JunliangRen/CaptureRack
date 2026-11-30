@@ -38,11 +38,13 @@ public sealed class TestSignalTests
             Assert.True(session.Snapshot().AudioPeak > 0);
             Assert.True(session.Snapshot().CanStartRecording);
             var started = recorder.Start(path);
-            var frameInterval = TimeSpan.FromSeconds((double)TestSignal.Mode.FrameDuration / TestSignal.Mode.TimeScale);
+            using var delivery = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            delivery.CancelAfter(TimeSpan.FromSeconds(45));
             for (var i = 1; i <= 80; i++)
             {
-                // Match realtime delivery so this content test does not depend on burst disk throughput.
-                await Task.Delay(frameInterval, TestContext.Current.CancellationToken);
+                // The producer controls synthetic time. Reserve room for the next video/audio pair.
+                while (recorder.PendingRawPackets > 4)
+                    await Task.Delay(5, delivery.Token);
                 session.Emit(i);
                 if (i != 45)
                     continue;
@@ -169,11 +171,11 @@ public sealed class TestSignalTests
     public async Task LosingActiveSpeakerDuringRecordingPreservesAllMedia()
     {
         var directory = Directory.CreateTempSubdirectory();
-        var connected = new TaskCompletionSource<WasapiPlayback.Session>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var connected = new TaskCompletionSource<SpeakerPlaybackSession>(TaskCreationOptions.RunContinuationsAsynchronously);
         var reopening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var disconnect = new ManualResetEventSlim();
         using var stop = new ManualResetEventSlim();
-        using var monitor = new LocalAudioMonitor(new WasapiPlayback(48000, (session, _) =>
+        using var monitor = new LocalAudioMonitor(new WasapiPlayback(48000, new TestSpeakerBackend((session, _) =>
         {
             if (connected.TrySetResult(session))
             {
@@ -182,7 +184,7 @@ public sealed class TestSignalTests
             }
             reopening.TrySetResult();
             stop.Wait(TimeSpan.FromSeconds(10));
-        })) { Enabled = true };
+        }))) { Enabled = true };
         try
         {
             var endpoint = await connected.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);

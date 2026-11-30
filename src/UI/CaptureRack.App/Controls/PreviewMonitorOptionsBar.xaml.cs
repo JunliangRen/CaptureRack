@@ -52,14 +52,8 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
 
     public void ShowAudioOutputs(IReadOnlyList<PlaybackDevice> devices, string selectedId, string storedName, Func<string, string> localizer)
     {
-        List<PlaybackDevice> choices = [new("", localizer("AudioOutputDefault")), .. devices];
-        var selected = choices.Find(x => x.Id == selectedId);
-        if (selected is null)
-        {
-            selected = new(selectedId, string.Format(localizer("AudioOutputUnavailable"),
-                string.IsNullOrEmpty(storedName) ? selectedId : storedName));
-            choices.Add(selected);
-        }
+        var (choices, selected) = PlaybackDeviceChoices.Create(devices, selectedId, storedName,
+            localizer("AudioOutputDefault"), localizer("AudioOutputUnavailable"));
         if (AudioMonitorOutputPicker.ItemsSource is List<PlaybackDevice> old && old.SequenceEqual(choices) &&
             Equals(AudioMonitorOutputPicker.SelectedItem, selected))
             return;

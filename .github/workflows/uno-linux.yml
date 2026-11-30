@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths: &desktop-paths
       - 'src/UI/CaptureRack.Uno/**'
+      - 'src/Capture/CaptureRack.Audio/**'
+      - 'test/tools/speaker/**'
       - 'src/Processing/CaptureRack.QualityControl/**'
       - 'src/Capture/CaptureRack.Core/**'
       - 'src/Processing/CaptureRack.Monitoring/**'
@@ -39,7 +41,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg xvfb xauth x11-utils xdotool openbox dbus-x11 \
             xdg-desktop-portal xdg-desktop-portal-gtk python3-gi python3-pil procps gir1.2-gtk-3.0 at-spi2-core gir1.2-atspi-2.0 imagemagick tesseract-ocr tesseract-ocr-eng \
-            libgl1-mesa-dri libice6 libsm6 fonts-dejavu-core
+            pulseaudio pulseaudio-utils libgl1-mesa-dri libice6 libsm6 fonts-dejavu-core
+      - name: Verify native speaker loopback
+        run: |
+          python3 -m unittest discover -s test/tools/speaker
+          dotnet build test/tools/speaker/Loopback.csproj -c Release
+          python3 test/tools/speaker/verify_loopback.py test/tools/speaker/bin/Release/net11.0/Loopback.dll bin/uno-linux-audio/speaker-loopback.json
       - name: Publish desktop app for Linux
         run: dotnet publish src/UI/CaptureRack.Uno -c Release -r linux-x64 --no-self-contained -o bin/uno-linux-app
       - name: Exercise X11 QC and live test-signal monitoring
@@ -58,6 +65,7 @@ jobs:
         with:
           name: uno-linux-qc
           path: |
+            bin/uno-linux-audio/speaker-loopback.json
             bin/uno-linux-qc/*.png
             bin/uno-linux-qc/*.json
             bin/uno-linux-qc/fixtures/*.capture.json

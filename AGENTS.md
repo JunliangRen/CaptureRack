@@ -20,7 +20,7 @@ This is the repository handoff for coding agents. Start with the current Git sta
 | CaptureRack.DeckLink | `src/Capture/CaptureCards/CaptureRack.DeckLink` | Blackmagic COM interop, capture, monitoring and the DeckLink MOV adapter |
 | CaptureRack.DirectShow | `src/Capture/CaptureRack.DirectShow` | Windows generic DirectShow diagnostics and FireWire / MSTape source |
 | CaptureRack.SignalCapture | `src/Capture/CaptureRack.SignalCapture` | Sampled signal sources and diagnostics for Domesday Duplicator and RTL-SDR |
-| CaptureRack.Audio | `src/Capture/CaptureRack.Audio` | Shared-mode WASAPI speaker output and device selection |
+| CaptureRack.Audio | `src/Capture/CaptureRack.Audio` | WASAPI shared, PulseAudio and Core Audio device selection and speaker rendering |
 | CaptureRack.Monitoring | `src/Processing/CaptureRack.Monitoring` | Portable preview buffers, scopes, PCM meters, channel routing, live session and workspace commands |
 | CaptureRack.Recording | `src/Processing/CaptureRack.Recording` | Portable QuickTime writer, Windows TS writer and file finalization |
 | CaptureRack.QualityControl | `src/Processing/CaptureRack.QualityControl` | Portable MOV QC orchestration, TS parsing, offline analysis and QC history |
@@ -67,6 +67,10 @@ CaptureRack.Core owns the recording profile, codec limits, bitrate validation, c
 WorkspaceCommandState translates a snapshot of the source and session into command availability and disabled-reason keys. The WinUI toolbar, fullscreen controls and keyboard command handlers share those decisions. Foreground QC and queued RF file verification have separate state. Windows x64 testing with a Domesday Duplicator 3.2 confirmed two 40 MSPS ramp FLAC recordings on one receiver session, with the second started during file verification of the first and meters advancing after stop.
 
 Keep WinUI preview, speaker playback and recording queues independent. Preserve capture buffers before returning from borrowed sample callbacks. Treat preview skips, recording loss and unavailable telemetry as distinct observations. Report software recording failures and preserve interrupted media for QC.
+
+`SpeakerMonitor` owns the bounded monitor queue and PCM conversion in CaptureRack.Monitoring. Each platform renderer opens and services its endpoint on a dedicated worker. Follow the current default when no device ID is selected. Retry a missing named endpoint by its own ID. Meters read source PCM before listening gain and mute. Use the isolated speaker loopback and desktop workflows to verify render behavior and the packet comparison to verify recorded content.
+
+Desktop checks measured stereo test tones through WASAPI process loopback on Windows x64, a dedicated PulseAudio server on Linux x64, and BlackHole on Apple Silicon. The Linux check also removes and recreates an explicitly selected sink and moves the default between two sinks. The raw MOV content tests pace synthetic input by writer capacity. A separate stalled-storage test fills the production queue and verifies the exact accepted packet prefix.
 
 DirectShowLiveSession owns the preview graph and clip lifetime on one command context. WinUI supplies the Windows JPEG decoder and presents the final media and report paths before stop or close completes. A Windows x64 WinUI comparison against v0.9.3 used synthetic YUY2 and MJPEG inputs and two consecutive seven-frame clips per format. All decoded frame hashes, timestamps and recording counts matched, and preview continued after each clip.
 

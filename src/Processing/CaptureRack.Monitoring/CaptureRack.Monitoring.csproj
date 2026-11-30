@@ -10,6 +10,7 @@
     <ProjectReference Include="../CaptureRack.Recording/CaptureRack.Recording.csproj" />
     <ProjectReference Include="../CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
     <InternalsVisibleTo Include="CaptureRack.Monitoring.UT" />
+    <InternalsVisibleTo Include="CaptureRack.Audio" />
     <InternalsVisibleTo Include="CaptureRack.DeckLink" />
     <InternalsVisibleTo Include="CaptureRack.UT" />
   </ItemGroup>

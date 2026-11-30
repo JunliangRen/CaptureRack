@@ -38,15 +38,8 @@ public sealed partial class SettingsView : UserControl
 
     public void ShowAudioOutputs(IReadOnlyList<PlaybackDevice> devices, string selectedId, string storedName, Func<string,string> localize)
     {
-        var choices = new List<PlaybackDevice> { new("", localize("AudioOutputDefault")) };
-        choices.AddRange(devices);
-        var selected = choices.Find(x => x.Id == selectedId);
-        if (selected is null)
-        {
-            selected = new(selectedId, string.Format(localize("AudioOutputUnavailable"),
-                string.IsNullOrEmpty(storedName) ? selectedId : storedName));
-            choices.Add(selected);
-        }
+        var (choices, selected) = PlaybackDeviceChoices.Create(devices, selectedId, storedName,
+            localize("AudioOutputDefault"), localize("AudioOutputUnavailable"));
         if (AudioOutputPicker.ItemsSource is List<PlaybackDevice> old && old.SequenceEqual(choices) &&
             Equals(AudioOutputPicker.SelectedItem, selected)) return;
         updatingOutputs = true;

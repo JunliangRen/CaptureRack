@@ -431,7 +431,7 @@ public sealed class LiveEncodingTests
             using var entered = new ManualResetEventSlim();
             using var resume = new ManualResetEventSlim();
             using var recorder = new MovRecording(path, mode, CapturePixelFormat.Uyvy, CaptureAudioFormat.Pcm16,
-                new(RecordingOutput.Ffv1), beforeEncoderWrite: () =>
+                new(RecordingOutput.Ffv1), beforeWrite: () =>
                 {
                     if (entered.IsSet)
                         return;

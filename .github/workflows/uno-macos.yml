@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'src/UI/CaptureRack.Uno/**'
+      - 'src/Capture/CaptureRack.Audio/**'
+      - 'test/tools/speaker/**'
       - 'src/Capture/CaptureRack.Core/**'
       - 'src/Processing/CaptureRack.QualityControl/**'
       - 'src/Processing/CaptureRack.Monitoring/**'
@@ -42,8 +44,16 @@ jobs:
       - name: Prepare desktop validation tools
         run: |
           command -v ffmpeg || brew install ffmpeg
+          brew install sox switchaudio-osx
+          brew install --cask blackhole-2ch
+          sudo killall coreaudiod || true
           python3 -m venv "$RUNNER_TEMP/uno-monitor-tools"
           "$RUNNER_TEMP/uno-monitor-tools/bin/python" -m pip install Pillow
+      - name: Verify native speaker loopback
+        run: |
+          python3 -m unittest discover -s test/tools/speaker
+          dotnet build test/tools/speaker/Loopback.csproj -c Release
+          python3 test/tools/speaker/verify_loopback.py test/tools/speaker/bin/Release/net11.0/Loopback.dll bin/uno-macos/test-results/speaker-loopback.json
       - name: Verify portable monitoring on Apple Silicon
         env:
           CAPTURERACK_TEST_SIGNAL_QC: '1'
@@ -100,6 +110,7 @@ jobs:
             bin/uno-macos/monitor/*.json
             bin/uno-macos/monitor/app.log
             bin/uno-macos/monitor/clips/*.capture.json
+            bin/uno-macos/test-results/speaker-loopback.json
             bin/uno-macos/test-results/recording.json
             bin/uno-macos/test-results/monitoring.trx
       - uses: actions/upload-artifact@v6

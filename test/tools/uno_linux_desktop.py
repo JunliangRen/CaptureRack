@@ -17,6 +17,7 @@ from contextlib import ExitStack, contextmanager
 from PIL import Image, ImageChops, ImageOps
 from uno_monitor_pixels import chart_span, meter_lengths, trace_pixels
 from verify_test_signal_movies import inspect_clip
+from speaker.verify_loopback import check_output, test_outputs
 
 import gi
 gi.require_version("Atspi", "2.0")
@@ -97,8 +98,9 @@ class Desktop:
 
     def click_word(self, screenshot, text):
         word = self.word(screenshot, text)
-        mouse("mousemove", int(word["left"]) + int(word["width"]) // 2,
-              int(word["top"]) + int(word["height"]) // 2, "click", 1)
+        point = (int(word["left"]) + int(word["width"]) // 2, int(word["top"]) + int(word["height"]) // 2)
+        mouse("mousemove", *point, "click", 1)
+        return point
 
     def submit_path(self, path, *, save=False):
         wait("GTK file chooser", lambda: mouse("getactivewindow") != self.app)
@@ -195,7 +197,7 @@ def frame_number(image):
     return int(match[1]) if match else None
 
 
-def verify_monitor(ui, app):
+def verify_monitor(ui, app, endpoint):
     def shot(name, condition, frame_matches=None):
         def matches():
             image = app_image(ui)
@@ -232,11 +234,22 @@ def verify_monitor(ui, app):
 
     ui.click_word("monitor-tab", "Monitor")
     ui.word("monitor-idle", "Stopped")
+    ui.click_word("speaker-settings", "Settings")
+    ui.click_word("speaker-devices", "default")
+    # The private server has A then B. Keyboard selection also works when OCR splits the sink name.
+    mouse("key", "End", "Return")
+    ui.word("speaker-pinned", "Refresh")
+    mouse("key", "Escape")
     clips = ui.evidence / "clips"
     mouse("mousemove", "--window", ui.app, 694, 116, "click", 1)
     ui.choose_output_folder()
     preview()
     _, frame1 = shot("monitor-focus", bars, lambda n: n >= 0)
+    speaker_button = ui.click_word("speaker-controls", "Speakers")
+    mute_button = ui.click_word("speaker-unmute", "Mute")
+    playing = check_output(endpoint, (440, 660), (3277, 2333))
+    app_image(ui).save(ui.evidence / "speaker-playing.png")
+    mouse("key", "Escape")
     ui.click_word("monitor-to-split", "split")
     ui.word("monitor-split-label", "waveform")
     trace_area = (635, 242, 994, 850)
@@ -256,6 +269,7 @@ def verify_monitor(ui, app):
     # Advance via the actual navigation buttons; the moving chart can confuse full-screen OCR.
     mouse("mousemove", "--window", ui.app, 352, 30, "click", 1)
     ui.word("monitor-qc-last-dv-report", "79")
+    during_qc = check_output(endpoint, (440, 660), (3277, 2333))
     mouse("mousemove", "--window", ui.app, 301, 30, "click", 1)
     ui.word("monitor-return-layout", "waveform")
     _, returned = shot("monitor-resumed", bars, lambda n: n > newer)
@@ -277,8 +291,13 @@ def verify_monitor(ui, app):
         record()
         wait("second MOV receiving samples while first QC is held", writing)
         _, during = shot("record-second", bars, lambda n: n > returned)
+        # Use the two previously observed controls. OCR over the moving chart can take many seconds.
+        mouse("mousemove", *speaker_button, "click", 1, "sleep", ".3", "mousemove", *mute_button, "click", 1)
+        app_image(ui).save(ui.evidence / "speaker-muted.png")
+        mouse("key", "Escape")
         record()
         wait("both MOVs finalized", lambda: len(list(clips.glob("*.mov"))) == 2)
+        muted = check_output(endpoint, (0, 0), (0, 0))
     finally:
         (ui.evidence / "release-record-qc").touch()
     _, after = shot("record-preview-continues", lambda im: bars(im) and meters(im) == levels and
@@ -295,7 +314,8 @@ def verify_monitor(ui, app):
         assert json.loads(movie.with_suffix(".capture.json").read_text())["file"] == str(movie)
     assert children() == first_workers, "Recording reopened the preview filter"
     (ui.evidence / "recordings.json").write_text(json.dumps(
-        dict(clips=checks, frame_during_second=during, frame_after_stop=after, first_qc_held=True), indent=2))
+        dict(clips=checks, frame_during_second=during, frame_after_stop=after, first_qc_held=True,
+             speaker=dict(device=endpoint, playing=playing, while_viewing_qc=during_qc, muted=muted)), indent=2))
     mouse("mousemove", "--window", ui.app, 301, 30, "click", 1)
     preview()
     ui.word("monitor-stopped-state", "Stopped")
@@ -364,6 +384,8 @@ def verify(executable, fixtures, evidence):
         wait("window manager", lambda: "_NET_SUPPORTING_WM_CHECK(WINDOW)" in command("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"))
         command("dbus-update-activation-environment", "DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP", "GDK_BACKEND",
                 "XDG_CONFIG_HOME=" + env["XDG_CONFIG_HOME"], "XDG_DATA_HOME=" + env["XDG_DATA_HOME"])
+        _, endpoint = stack.enter_context(test_outputs())
+        env["PULSE_SERVER"] = os.environ["PULSE_SERVER"]
         application = stack.enter_context(process([str(executable)], env=env))
         ui = Desktop(evidence)
         ui.word("ready", "Ready")
@@ -394,7 +416,20 @@ def verify(executable, fixtures, evidence):
         ui.word("dv", "79")
         dv = ui.export(evidence / "dv.json", "dv-report")
         assert not dv["success"] and (dv["analysis"]["frames"], dv["analysis"]["trailing_bytes"]) == (1, 79), dv
-        verify_monitor(ui, application)
+        verify_monitor(ui, application, endpoint)
+        reopened = stack.enter_context(process([str(executable)], env=env))
+        restored = Desktop(evidence)
+        restored.click_word("speaker-restart-tab", "Monitor")
+        mouse("mousemove", "--window", restored.app, 948, 116, "click", 1)
+        restored.word("speaker-restart-frame", "Frame")
+        muted = check_output(endpoint, (0, 0), (0, 0))
+        restored.click_word("speaker-restart-controls", "Speakers")
+        restored.click_word("speaker-restart-unmute", "Mute")
+        playing = check_output(endpoint, (440, 660), (3277, 2333))
+        (evidence / "speaker-restored.json").write_text(json.dumps(
+            dict(device=endpoint, muted=muted, unmuted=playing), indent=2))
+        mouse("key", "Escape", "alt+F4")
+        assert reopened.wait(timeout=15) == 0
     print("Linux desktop QC passed: open, view log, cancel, file drops, both exported reports.", flush=True)
 
 
