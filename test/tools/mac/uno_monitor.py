@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from uno_monitor_pixels import chart_span, chroma_points, meter_lengths, parade_traces, pcm_tone_peaks, trace_pixels
 from speaker.verify_loopback import check_output, test_outputs
 from uno_rf_playback import create_carriers, create_iq_steps, require_carrier, require_iq_window
+from uno_recording_window.verify import check_clip
 
 
 def command(*args):
@@ -113,7 +114,7 @@ def verify_rf_file(ui, out, profile, files):
     ui.click("rf-open", "Open RF file")
     ui.wait("rf-picker", "Cancel")
     ui.click("rf-file-row", "Carrier")
-    command(ui.helper, "return")
+    ui.click("rf-confirm-carrier", "Open")
     ui.wait("rf-opened", "Paused")
     ui.wait("rf-reading", "min")
     top = ui.locate("RF spectrum")[1] + 12
@@ -142,7 +143,7 @@ def verify_rf_file(ui, out, profile, files):
     ui.wait("rf-return-paused", "Paused")
     ui.click("rf-open-iq", "Open RF file")
     ui.click("rf-iq-finder", "Quadrature")
-    command(ui.helper, "return")
+    ui.click("rf-confirm-iq", "Open")
     ui.wait("rf-iq-ready", "Paused")
     ui.click("rf-instrument", "RF spectrum")
     ui.click("rf-select-oscilloscope", "Oscilloscope")
@@ -265,8 +266,129 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row, pcm
     return checks, dict(device=endpoint, playing=playing, muted=muted, pcm_spectrum=[pcm_playing, pcm_muted])
 
 
+def record_encoded(ui, out, overrides, endpoint):
+    clips = out / "clips"
+    clips.mkdir()
+    gate, entered = out / "pause-qc", out / "qc-entered"
+    probe = overrides / "ffprobe"
+    real_probe = shutil.which("ffprobe")
+    assert real_probe
+    # The finalizer also uses ffprobe. Hold only QcReports' full media inspection.
+    probe.write_text("#!/bin/sh\n" +
+                     'for arg in "$@"; do\n' +
+                     f'  if test "$arg" = -show_program_version && test -e {shlex.quote(str(gate))}; then\n' +
+                     f"    touch {shlex.quote(str(entered))}\n" +
+                     f"    while test -e {shlex.quote(str(gate))}; do sleep .1; done\n" +
+                     f'  fi\ndone\nexec {shlex.quote(real_probe)} "$@"\n')
+    probe.chmod(0o755)
+
+    def wait_for(description, predicate):
+        deadline = time.monotonic() + 90
+        while not predicate():
+            if time.monotonic() > deadline:
+                ui.shot("timeout")
+                raise AssertionError(description)
+            time.sleep(.1)
+
+    ui.wait("initial-format", "Record MOV")
+    record_point = ui.locate("Record MOV")
+    ui.click("scenario", "Normal")
+    ui.click("multichannel", "Multichannel")
+    ui.click("raw-format", "Raw MOV")
+    command(ui.helper, "next-item")
+    ui.click("folder", "Choose or enter a folder")
+    command(ui.helper, "paste-path", clips)
+    ui.click("start-preview", "Start preview")
+    ui.click("split", "Studio split")
+    ui.wait("signal", "Input present")
+    receiver = ffmpeg_children(ui.process)
+    assert len(receiver) == 1, receiver
+    ui.click("speaker", "Speakers")
+    ui.wait("speaker-initial", "Mute")
+    if ui.locate("Muted"):
+        command(ui.helper, "click", *ui.locate("Mute"))
+    ui.wait("playing", "Playing")
+    playing = check_output(endpoint, (440, 660), (3277, 2333))
+    command(ui.helper, "escape")
+    clips_seen, after_stop = [], []
+    gate.touch()
+    try:
+        for index in (1, 2):
+            # Record FFV1 occupies the same fixed button as Record MOV. Its media and
+            # selected codecs are independently identified from the published files.
+            command(ui.helper, "click", *record_point)
+            ui.wait(f"active-{index}", "Stop recording")
+            first_frame = ui.frame_number()
+            if index == 2:
+                wait_for("second encoder emitted no bytes", lambda: any(
+                    path.stat().st_size > 0 for path in clips.glob("*.partial.mkv")))
+                assert entered.exists() and not clips_seen[0].with_suffix(".capture.json").exists()
+                gate.unlink()
+            if index == 1:
+                ui.click("switch-scopes", "Scopes")
+                ui.wait("recording-scopes", "Vectorscope")
+                ui.click("change-monitor", "Speakers")
+                ui.click("mute-during-recording", "Mute")
+                ui.wait("muted", "Muted")
+                muted = check_output(endpoint, (0, 0), (0, 0))
+                ui.click("monitor-pairs", "1-2")
+                ui.click("choose-silent-pair", "7-8")
+                ui.wait("selected-silent-pair", "7-8")
+                command(ui.helper, "escape")
+            else:
+                ui.click("switch-spectrum", "Spectrum")
+                ui.wait("recording-spectrum", "PCM spectrum")
+            # A complete 6-second interval contains active samples on every
+            # modulated carrier, even when recording begins in its quiet phase.
+            deadline = time.monotonic() + 35
+            while True:
+                ui.wait(f"writing-{index}", "Stop recording")
+                if ui.frame_number() >= first_frame + 190:
+                    break
+                if time.monotonic() >= deadline:
+                    raise AssertionError("Frame counter stopped during encoding")
+            command(ui.helper, "click", *ui.locate("Stop recording"))
+            wait_for("encoding report did not follow publication",
+                     lambda: len(list(clips.glob("*.encoding.json"))) == index)
+            published = {Path(str(path).removesuffix(".encoding.json")) for path in clips.glob("*.encoding.json")}
+            media, = published.difference(clips_seen)
+            clips_seen.append(media)
+            if index == 1:
+                wait_for("first recording did not enter QC", entered.exists)
+                ui.click("restore-monitor", "Speakers")
+                ui.click("restore-pairs", "7-8")
+                ui.click("choose-live-pair", "1-2")
+                ui.wait("selected-live-pair", "1-2")
+                command(ui.helper, "escape")
+            ui.click(f"return-split-{index}", "Studio split")
+            image = ui.wait(f"published-{index}", "Input present")
+            before = ui.frame_number()
+            ui.wait(f"live-{index}", "Input present")
+            after = ui.frame_number()
+            assert after > before and receiver[0] in ffmpeg_children(ui.process), (before, after, receiver)
+            x, y = ui.locate("PCM")
+            bounds = json.loads(command(ui.helper, "window", ui.process.pid))
+            right = min(image.width, round(bounds["X"] + bounds["Width"]))
+            levels = meter_lengths(image, x, right, y)
+            assert len(levels) == 2 and levels[0] > levels[1] > (right - x) / 4, levels
+            after_stop.append(dict(before=before, after=after, meter_lengths=levels))
+        wait_for("both clips must finish background QC", lambda: all(
+            path.with_suffix(".capture.json").is_file() for path in clips_seen))
+        checks = [check_clip(path) for path in clips_seen]
+        result = dict(clips=checks, after_stop=after_stop, first_qc_held=True, playing=playing, muted=muted)
+        (out / "verified.json").write_text(json.dumps(result, indent=2))
+        print(result, flush=True)
+    finally:
+        gate.unlink(missing_ok=True)
+    ui.click("stop-preview", "Stop preview")
+    ui.wait("stopped", "Stopped")
+    bounds = json.loads(command(ui.helper, "window", ui.process.pid))
+    command(ui.helper, "click", round(bounds["X"]) + 14, round(bounds["Y"]) + 14)
+    assert ui.process.wait(timeout=15) == 0
+
+
 def main(endpoint):
-    app, out = (Path(p).resolve() for p in sys.argv[1:])
+    app, out = (Path(p).resolve() for p in sys.argv[1:3])
     out.mkdir(parents=True, exist_ok=True)
     command("swiftc", Path(__file__).with_name("monitor_controls.swift"), "-o", out / "controls")
     executable = plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleExecutable"]
@@ -292,6 +414,9 @@ def main(endpoint):
             # macOS can cascade the initial window partly below the hosted display.
             command(ui.helper, "drag-up", initial["X"] + initial["Width"] / 2, initial["Y"] + 14, 42)
         ui.click("qc-home", "Monitor")
+        if sys.argv[3:] == ["--encoded"]:
+            record_encoded(ui, out, overrides, endpoint)
+            return
         with ExitStack() as rf_files:
             verify_rf_file(ui, out, profile, rf_files)
         ui.click("stopped", "Start preview")

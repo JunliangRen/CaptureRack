@@ -1,0 +1,203 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Text.Json;
+using CaptureRack.Monitoring.Session;
+using CaptureRack.QualityControl;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+
+// Loaded only by the desktop acceptance runner. Drive the controls of the published application.
+public static class StartupHook
+{
+    private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    private static string Evidence => Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_CHECK")!;
+
+    public static void Initialize() => _ = Task.Run(AttachAsync);
+
+    private static async Task AttachAsync()
+    {
+        try
+        {
+            Window? window = null;
+            await Until(() =>
+            {
+                var app = Application.Current;
+                window = app?.GetType().GetField("window", Members)?.GetValue(app) as Window;
+                return window?.Content is FrameworkElement;
+            }, "window creation");
+            if (!window!.DispatcherQueue.TryEnqueue(async () => await ExerciseAsync(window)))
+                throw new InvalidOperationException("The window dispatcher rejected the recording test.");
+        }
+        catch (Exception ex) { SaveError(ex); }
+    }
+
+    private static void SaveError(Exception ex) => File.WriteAllText(Path.Combine(Evidence, "error.txt"), ex.ToString());
+
+    private static async Task Until(Func<bool> condition, string operation)
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (elapsed.Elapsed > TimeSpan.FromSeconds(90)) throw new TimeoutException(operation);
+            await Task.Delay(30);
+        }
+    }
+
+    private static void Press(ButtonBase button)
+    {
+        if (!button.IsEnabled || button.Visibility != Visibility.Visible)
+            throw new InvalidOperationException($"Control unavailable: {button.Name}");
+        button.GetType().GetMethod("OnClick", Members, Type.EmptyTypes)!.Invoke(button, null);
+    }
+
+    private static async Task ExerciseAsync(Window window)
+    {
+        try
+        {
+            var page = (FrameworkElement)window.Content!;
+            await Until(() => page.ActualHeight > 0, "initial layout");
+            Press((ToggleButton)page.FindName("MonitorTab"));
+            var workspace = (UserControl)page.FindName("MonitorContent");
+            T Control<T>(string name) where T : FrameworkElement => (T)workspace.FindName(name);
+            T? Field<T>(string name) where T : class =>
+                workspace.GetType().GetField(name, Members)!.GetValue(workspace) as T;
+            T FlyoutControl<T>(string name) => (T)workspace.GetType().GetProperty(name, Members)!.GetValue(workspace)!;
+            void Button(string name) => Press(Control<ButtonBase>(name));
+            var format = Control<ComboBox>("RecordingFormat");
+            if (format.SelectedIndex != 0) throw new InvalidOperationException("Raw MOV must be the startup format.");
+            Control<ComboBox>("Scenario").SelectedIndex = 2;
+            format.SelectedIndex = 1;
+            Control<TextBox>("OutputDirectory").Text = Evidence;
+            Button("PreviewButton");
+            Button("SplitButton");
+            var record = Control<Button>("RecordButton");
+            int Frame() => int.TryParse(Control<TextBlock>("FrameNumber").Text.Split(' ')[^1], out int frame) ? frame : -1;
+            await Until(() => record.IsEnabled && Frame() >= 0, "first multi-channel picture");
+            var receiver = Field<TestSignalMonitorSession>("session")!;
+            var slot = (SemaphoreSlim)page.GetType().GetField("clipQcSlot", Members)!.GetValue(page)!;
+            var mute = FlyoutControl<CheckBox>("SpeakerMute");
+            var route = FlyoutControl<ComboBox>("SpeakerRoute");
+            var originalMute = mute.IsChecked;
+            var originalRoute = route.SelectedIndex;
+            var files = new List<string>();
+            string priorMovie = "";
+            bool caseSensitive = false;
+            var checkFile = page.GetType().GetMethod("CheckFileAsync", Members)!;
+            Task OpenQcFile(string path) => (Task)checkFile.Invoke(page, [path])!;
+            var status = (InfoBar)page.FindName("Status");
+            bool slotHeld = false;
+            try
+            {
+                // Hold the real QC queue deterministically until the second encoder is receiving samples.
+                slotHeld = slot.Wait(0);
+                if (!slotHeld) throw new InvalidOperationException("Unexpected pending QC at startup.");
+                for (int index = 0; index < 2; index++)
+                {
+                    route.SelectedIndex = 0;
+                    if (mute.IsChecked == true) Press(mute);
+                    // The generated signal carries six distinct tones together in these intervals.
+                    await Until(() => Frame() is var frame && frame >= 0 && (frame / 150) % 2 == 1 &&
+                        frame % 150 < 100 && frame % 270 is >= 90 and < 230, "multi-tone signal");
+                    Button("RecordButton");
+                    await Until(() => Field<TestSignalRecording>("recording")?.VideoFrames > 5, "first encoded packets");
+                    if (format.IsEnabled) throw new InvalidOperationException("Format changed during recording.");
+                    var clip = Field<TestSignalRecording>("recording")!;
+                    if (index == 0)
+                    {
+                        priorMovie = Path.ChangeExtension(clip.Path, ".mov");
+                        File.Copy(Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_PRIOR_MOV")!, priorMovie);
+                    }
+                    if (index == 1)
+                    {
+                        if (File.Exists(Path.ChangeExtension(files[0], ".capture.json")))
+                            throw new InvalidOperationException("QC gate did not hold the first clip.");
+                        slot.Release();
+                        slotHeld = false;
+                    }
+                    Button(index == 0 ? "ScopesButton" : "SpectrumButton");
+                    route.SelectedIndex = 3;
+                    Press(mute);
+                    if (route.SelectedIndex != 3 || mute.IsChecked != true)
+                        throw new InvalidOperationException("The speaker controls did not apply the selected route and mute.");
+                    await Until(() => clip.VideoFrames >= 24, "recording on muted 7/8 monitor route");
+                    Button("RecordButton");
+                    await Until(() => record.IsEnabled && Field<TestSignalRecording>("recording") is null, "finalization");
+                    files.Add((await clip.Completion).Path);
+                    if (index == 0)
+                    {
+                        Press((ToggleButton)page.FindName("QcTab"));
+                        await OpenQcFile(files[0]);
+                        if (status.Title != "Recorded clip" ||
+                            File.Exists(Path.ChangeExtension(files[0], ".capture.json")))
+                            throw new InvalidOperationException("Opening the queued published clip started a second QC check.");
+                        var alias = Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_DIRECTORY_ALIAS")!;
+                        await OpenQcFile(Path.Combine(alias, Path.GetFileName(files[0])));
+                        if (status.Title != "Recorded clip" || File.Exists(Path.ChangeExtension(files[0], ".capture.json")))
+                            throw new InvalidOperationException("The aliased output directory bypassed the recording QC queue.");
+                        await OpenQcFile(Path.Combine(alias, Path.GetFileName(priorMovie)));
+                        if (status.Title != "QC report names in use")
+                            throw new InvalidOperationException("The aliased older MOV could overwrite the recording report.");
+                        await OpenQcFile(priorMovie);
+                        if (status.Title != "QC report names in use" || File.Exists(Path.ChangeExtension(priorMovie, ".capture.json")))
+                            throw new InvalidOperationException("The older MOV was confused with the queued recording.");
+                        var alternate = Path.Combine(Evidence, Path.GetFileNameWithoutExtension(files[0]).ToUpperInvariant() + Path.GetExtension(files[0]));
+                        caseSensitive = !File.Exists(alternate);
+                        if (caseSensitive) File.Copy(files[0], alternate);
+                        await OpenQcFile(alternate);
+                        if (caseSensitive ? !File.Exists(Path.ChangeExtension(alternate, ".capture.json")) : status.Title != "Recorded clip")
+                            throw new InvalidOperationException("The QC check did not respect the volume's filename casing.");
+                        Press((ToggleButton)page.FindName("MonitorTab"));
+                    }
+                    if (Field<TestSignalMonitorSession>("session") != receiver)
+                        throw new InvalidOperationException("The recording or layout transition reopened the receiver.");
+                    Button("SplitButton");
+                    int stoppedAt = Frame();
+                    var meter = Control<ProgressBar>("LeftMeter");
+                    await Until(() => Frame() > stoppedAt && meter.Value < 0.05, "silent 7/8 meter after stop");
+                    route.SelectedIndex = 0;
+                    await Until(() => meter.Value > 0.3, "PCM level returning on 1/2 after stop");
+                }
+                await Until(() => files.All(path => File.Exists(Path.ChangeExtension(path, ".capture.json"))), "both QC reports");
+                Press((ToggleButton)page.FindName("QcTab"));
+                await OpenQcFile(priorMovie);
+                var priorReport = Path.ChangeExtension(priorMovie, null) + "-qc2.capture.json";
+                using (var priorQc = JsonDocument.Parse(File.ReadAllText(priorReport)))
+                    if (priorQc.RootElement.GetProperty("file").GetString() != priorMovie ||
+                        priorQc.RootElement.GetProperty("qc").GetProperty("decoded").GetProperty("videoFrames").GetInt32() != 5)
+                        throw new InvalidOperationException("Retrying the older MOV did not check its own five frames.");
+                Press((ToggleButton)page.FindName("MonitorTab"));
+                Control<TextBox>("OutputDirectory").Text = Directory.CreateDirectory(Path.Combine(Evidence, "report-conflict")).FullName;
+                Button("RecordButton");
+                await Until(() => Field<TestSignalRecording>("recording")?.VideoFrames >= 3, "report conflict clip");
+                var conflicting = Field<TestSignalRecording>("recording")!;
+                Action<NativeContainerAttempt> reserveReport = attempt =>
+                {
+                    if (attempt.Status == NativeContainerStatus.Selected)
+                        File.WriteAllText(Path.ChangeExtension(conflicting.Path, attempt.Container.ToLowerInvariant()) + ".encoding.json", "prior report");
+                };
+                conflicting.GetType().GetEvent("ContainerAttempted", Members)!.GetAddMethod(true)!.Invoke(conflicting, [reserveReport]);
+                Button("RecordButton");
+                await Until(() => conflicting.Completion.IsFaulted && record.IsEnabled, "late report conflict");
+                var savedWithReportError = conflicting.PublishedPath ?? throw new InvalidOperationException("Lost published clip path.");
+                Press((ToggleButton)page.FindName("QcTab"));
+                var history = (ItemsControl)page.FindName("ClipHistoryItems");
+                await Until(() => history.ItemsSource is System.Collections.IEnumerable rows && rows.Cast<object>().Any(row =>
+                    Equals(row.GetType().GetProperty("Path")!.GetValue(row), savedWithReportError) &&
+                    row.GetType().GetProperty("Status")!.GetValue(row) is string historyStatus && historyStatus.Contains(".checkpoint.json")),
+                    "published clip and checkpoint in failed history entry");
+                if (!File.Exists(savedWithReportError) || File.ReadAllText(savedWithReportError + ".encoding.json") != "prior report")
+                    throw new InvalidOperationException("The collision changed the published media or earlier encoding report.");
+                File.WriteAllText(Path.Combine(Evidence, "window.json"), JsonSerializer.Serialize(new { files, frameAfterStop = Frame(), savedWithReportError, priorMovie, caseSensitive }));
+            }
+            finally
+            {
+                if (slotHeld) slot.Release();
+                route.SelectedIndex = originalRoute;
+                if (mute.IsChecked != originalMute) Press(mute);
+            }
+        }
+        catch (Exception ex) { SaveError(ex); }
+        finally { window.Close(); }
+    }
+}

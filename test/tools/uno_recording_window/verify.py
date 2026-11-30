@@ -1,0 +1,90 @@
+"""Exercise the two-clip encoded recording flow in a published Uno desktop window."""
+
+from array import array
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def check_clip(movie):
+    def load(path):
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+
+    report = load(movie.with_suffix(".capture.json"))
+    encoding = load(Path(str(movie) + ".encoding.json"))
+    capture, qc = report["capture"], report["qc"]
+    assert Path(report["file"]) == movie and qc["status"] == "Passed", report
+    assert capture.get("captureError") is None and not capture["missingVideoFrames"] and not capture["noInputFrames"], capture
+    assert encoding["error"] is None and encoding["queueRejectedPackets"] == 0, encoding
+    probe = subprocess.check_output(["ffprobe", "-v", "error", "-count_frames", "-show_streams", "-of", "json", movie])
+    video, audio = json.loads(probe)["streams"]
+    assert video["codec_name"] == "ffv1" and audio["codec_name"] == "pcm_s16le" and audio["channels"] == 8
+    assert all(abs(float(stream["start_time"])) <= .001 for stream in (video, audio))
+    frames = int(video["nb_read_frames"])
+    assert frames == capture["expected"]["videoFrames"] == qc["decoded"]["videoFrames"] == encoding["captureVideoPackets"]
+    pcm = array("h")
+    pcm.frombytes(subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-map", "0:a:0", "-f", "s16le", "-"]))
+    if sys.byteorder == "big":
+        pcm.byteswap()
+    assert len(pcm) == 8 * capture["expected"]["audioSampleFrames"] == 8 * qc["decoded"]["audioSampleFrames"]
+    # Find a full active 0.1 s window on each modulated channel. Count upward
+    # zero crossings of the actual PCM so swapped routes cannot pass this check.
+    carriers = []
+    for channel, expected in enumerate((440, 660, 880, 1100, 330, 550, 0, 0)):
+        samples = pcm[channel::8]
+        if expected == 0:
+            assert not any(samples), f"unexpected PCM on channel {channel + 1}"
+            carriers.append(0)
+            continue
+        observed = []
+        for i in range(0, len(samples) - 4799, 4800):
+            block = samples[i:i + 4800]
+            observed.append(10 * sum(x <= 0 < y for x, y in zip(block, block[1:])))
+        assert observed and abs(max(observed) - expected) <= 10, (channel, expected, observed)
+        carriers.append(max(observed))
+    return dict(file=movie.name, video_frames=frames, pcm_sample_frames=len(pcm) // 8, channels_hz=carriers)
+
+
+def main(app, evidence):
+    evidence.mkdir(parents=True, exist_ok=False)
+    runtime = app.parent
+    if not (runtime / "Uno.UI.dll").is_file():
+        runtime = runtime.parent / "Resources"
+    assert (runtime / "Uno.UI.dll").is_file(), runtime
+    with tempfile.TemporaryDirectory(dir=evidence.parent) as folder:
+        hook = Path(folder) / "WindowCheck.dll"
+        alias = Path(folder) / "recordings-alias"
+        try:
+            alias.symlink_to(evidence, target_is_directory=True)
+        except OSError as error:
+            if os.name != "nt" or error.winerror not in (5, 1314):
+                raise
+            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                            "New-Item -ItemType Junction -Path $env:QC_ALIAS -Target $env:QC_TARGET -ErrorAction Stop | Out-Null"],
+                           env=dict(os.environ, QC_ALIAS=str(alias), QC_TARGET=str(evidence)), check=True)
+        prior = Path(folder) / "prior.mov"
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=s=96x64:r=25",
+                        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "0.2", "-c:v", "mpeg4",
+                        "-c:a", "pcm_s16le", str(prior)], check=True)
+        subprocess.run(["dotnet", "build", Path(__file__).with_name("WindowCheck.csproj"), "-c", "Release",
+                        "-o", folder, f"-p:UnoRuntimeDirectory={runtime}"], check=True)
+        env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook), CAPTURERACK_WINDOW_CHECK=str(evidence),
+                   CAPTURERACK_WINDOW_PRIOR_MOV=str(prior), CAPTURERACK_WINDOW_DIRECTORY_ALIAS=str(alias))
+        with (evidence / "window.log").open("wb") as log:
+            subprocess.run([app], env=env, stdout=log, stderr=subprocess.STDOUT, timeout=210, check=True)
+    error = evidence / "error.txt"
+    if error.exists():
+        raise AssertionError(error.read_text())
+    state = json.loads((evidence / "window.json").read_text())
+    paths = [Path(name) for name in state["files"]]
+    assert len(set(paths)) == len(paths) == 2 and all(p.parent == evidence for p in paths)
+    checks = [check_clip(path) for path in paths]
+    (evidence / "verified.json").write_text(json.dumps(checks, indent=2))
+    print(checks)
+
+
+if __name__ == "__main__":
+    main(*(Path(arg).resolve() for arg in sys.argv[1:]))

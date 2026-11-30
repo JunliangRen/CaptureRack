@@ -22,7 +22,7 @@ internal static class NativeRecordingContainer
             foreach (var extension in Extensions(preferTransportStream)[..^1])
             {
                 var target = Path.ChangeExtension(mkvPath, extension);
-                if (File.Exists(target) || protectEncodingReport && File.Exists(target + ".encoding.json"))
+                if (Path.Exists(target) || protectEncodingReport && Path.Exists(target + ".encoding.json"))
                 {
                     Report(extension, NativeContainerStatus.PathExists);
                     continue;
@@ -61,7 +61,7 @@ internal static class NativeRecordingContainer
 
                     using (var output = new FileStream(candidate, FileMode.Open, FileAccess.Write))
                         output.Flush(flushToDisk: true);
-                    Windows.WindowsFile.MoveWriteThrough(candidate, target);
+                    RecordingFile.Publish(candidate, target);
                     TryDelete(stagingPath);
                     Report(extension, NativeContainerStatus.Selected);
                     return target;
@@ -77,9 +77,9 @@ internal static class NativeRecordingContainer
         else
             Report(".mkv", NativeContainerStatus.ToolsUnavailable);
 
-        if (protectEncodingReport && File.Exists(mkvPath + ".encoding.json"))
+        if (protectEncodingReport && Path.Exists(mkvPath + ".encoding.json"))
             throw new IOException($"The encoding report already exists for {mkvPath}.");
-        Windows.WindowsFile.MoveWriteThrough(stagingPath, mkvPath);
+        RecordingFile.Publish(stagingPath, mkvPath);
         Report(".mkv", NativeContainerStatus.Selected);
         return mkvPath;
     }

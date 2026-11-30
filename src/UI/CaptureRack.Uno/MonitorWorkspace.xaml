@@ -30,12 +30,18 @@
             </ComboBox>
             <Grid x:Name="DirectoryControls" Grid.Column="1" ColumnSpacing="4" VerticalAlignment="Bottom">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBox x:Name="OutputDirectory" Header="Output folder" PlaceholderText="Choose or enter a folder"
+                <ComboBox x:Name="RecordingFormat" Header="Recording format" AutomationProperties.Name="Recording format"
+                          SelectedIndex="0" Width="132" SelectionChanged="RecordingFormat_SelectionChanged">
+                    <ComboBoxItem Content="Raw MOV" />
+                    <ComboBoxItem Content="FFV1 + PCM" />
+                </ComboBox>
+                <TextBox x:Name="OutputDirectory" Grid.Column="1" Header="Output folder" PlaceholderText="Choose or enter a folder"
                          TextChanged="Directory_TextChanged" />
-                <Button x:Name="ChooseDirectory" Grid.Column="1" Content="Browse…" VerticalAlignment="Bottom"
+                <Button x:Name="ChooseDirectory" Grid.Column="2" Content="Browse…" VerticalAlignment="Bottom"
                         Click="ChooseDirectory_Click" />
             </Grid>
             <Button x:Name="RecordButton" Grid.Column="2" Content="Record MOV" Width="132" IsEnabled="False"

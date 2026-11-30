@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Text.Json;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording.Matroska;
-using CaptureRack.Recording.Windows;
 
 namespace CaptureRack.Recording;
 
@@ -23,6 +22,7 @@ internal sealed class LiveEncodedRecording : IDisposable
     private readonly Timer watchdog;
     private long writeStarted;
     private bool finished;
+    private bool checkpointCreated;
     private bool interruptedCheckpointPending;
     private string? interruption;
     private long videoPackets, audioPackets, durablePosition;
@@ -65,10 +65,10 @@ internal sealed class LiveEncodedRecording : IDisposable
         this.audio = audio;
         this.beforeEncoderWrite = beforeEncoderWrite;
         this.beforeDiskWrite = beforeDiskWrite;
-        if (File.Exists(path) || File.Exists(checkpoint) || File.Exists(path + ".encoding.json"))
+        if (Path.Exists(path) || Path.Exists(checkpoint) || Path.Exists(path + ".encoding.json"))
             throw new IOException($"The recording destination already exists: {path}.");
-        var installed = QcReports.FindTools();
-        tools = (ffmpeg ?? installed.FfmpegPath, ffprobe ?? installed.FfprobePath);
+        var (installedEncoder, installedProbe) = QcReports.FindTools();
+        tools = (ffmpeg ?? installedEncoder, ffprobe ?? installedProbe);
         var executable = tools.FfmpegPath ??
             throw new InvalidOperationException("Software encoding requires FFmpeg.");
         var codecArgs = options.Arguments(video.FieldOrder, audio?.Bits, audio?.Channels, audio?.SampleRate ?? 48000);
@@ -199,7 +199,7 @@ internal sealed class LiveEncodedRecording : IDisposable
             }, protectEncodingReport: true).GetAwaiter().GetResult();
             published = true;
             WriteCheckpoint(durablePosition);
-            WindowsFile.MoveWriteThrough(checkpoint, PublishedPath + ".encoding.json");
+            RecordingFile.Publish(checkpoint, PublishedPath + ".encoding.json");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -351,7 +351,13 @@ internal sealed class LiveEncodedRecording : IDisposable
                 journal.Write(state);
                 journal.Flush(flushToDisk: true);
             }
-            File.Move(pending, checkpoint, overwrite: true);
+            if (checkpointCreated)
+                File.Move(pending, checkpoint, overwrite: true);
+            else
+            {
+                RecordingFile.Publish(pending, checkpoint);
+                checkpointCreated = true;
+            }
         }
         finally
         {

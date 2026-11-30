@@ -43,7 +43,7 @@ public sealed class TestSignalTests
             for (var i = 1; i <= 80; i++)
             {
                 // The producer controls synthetic time. Reserve room for the next video/audio pair.
-                while (recorder.PendingRawPackets > 4)
+                while (recorder.PendingPackets > 4)
                     await Task.Delay(5, delivery.Token);
                 session.Emit(i);
                 if (i != 45)

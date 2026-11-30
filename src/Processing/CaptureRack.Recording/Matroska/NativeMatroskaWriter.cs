@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using CaptureRack.Recording.QuickTime;
 
 namespace CaptureRack.Recording.Matroska;
 
@@ -235,5 +236,28 @@ internal sealed class NativeMatroskaWriter
 }
 
 internal sealed record NativeVideoTrack(byte[] BitmapHeader, int Width, int Height, long FrameTicks, uint? FieldOrder,
-    byte[]? ColourSpace, bool Mpeg2 = false);
+    byte[]? ColourSpace, bool Mpeg2 = false)
+{
+    internal static NativeVideoTrack FromQuickTime(QuickTimeVideoFormat format)
+    {
+        var bitmap = new byte[40];
+        BinaryPrimitives.WriteInt32LittleEndian(bitmap, bitmap.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(4), format.Width);
+        BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(8), format.Height);
+        BinaryPrimitives.WriteInt16LittleEndian(bitmap.AsSpan(12), 1);
+        BinaryPrimitives.WriteInt16LittleEndian(bitmap.AsSpan(14), format.FourCc == 0x76323130 ? (short)20 : (short)16); // v210
+        BinaryPrimitives.WriteUInt32BigEndian(bitmap.AsSpan(16), format.FourCc);
+        BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(20), format.SampleBytes);
+        uint? order = format.FieldDominance switch
+        {
+            0x75707072 => 1, // 'uppr'
+            0x6c6f7772 => 6, // 'lowr'
+            0x70726f67 => 0, // 'prog'
+            _ => null
+        };
+        var frameTicks = (long)Math.Round(format.FrameDuration * (double)TimeSpan.TicksPerSecond / format.TimeScale);
+        return new(bitmap, format.Width, format.Height, frameTicks, order, null);
+    }
+}
+
 internal sealed record NativePcmTrack(int SampleRate, int Channels, int Bits, int BlockAlign);

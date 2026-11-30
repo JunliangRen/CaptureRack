@@ -8,10 +8,16 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Capture/CaptureRack.Core/CaptureRack.Core.csproj" />
-    <ProjectReference Include="../CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" Condition="'$(TargetFramework)' == 'net11.0-windows'" />
-    <Compile Include="QuickTime/**/*.cs" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <ProjectReference Include="../CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
+    <InternalsVisibleTo Include="CaptureRack.Monitoring" />
+    <InternalsVisibleTo Include="CaptureRack.Monitoring.UT" />
     <InternalsVisibleTo Include="CaptureRack.DirectShow" />
     <InternalsVisibleTo Include="CaptureRack.DeckLink" />
     <InternalsVisibleTo Include="CaptureRack.UT" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <Compile Include="QuickTime/**/*.cs;Matroska/**/*.cs" />
+    <Compile Include="EncodedPacketTimeline.cs;LiveEncodedRecording.cs;LiveEncodingDiagnostics.cs;LiveMatroskaRecovery.cs" />
+    <Compile Include="NativeRecordingContainer.cs;RecordingFile.cs;Windows/WindowsFile.cs" />
   </ItemGroup>
 </Project>

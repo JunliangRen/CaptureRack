@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using CaptureRack.Recording.Matroska;
-using CaptureRack.Recording.Windows;
 
 namespace CaptureRack.Recording;
 
@@ -256,7 +255,7 @@ public sealed class LiveMatroskaRecovery
         var target = Path.GetFullPath(outputPath);
         if (!Path.GetExtension(target).Equals(".mkv", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("The recovered output must end in .mkv.", nameof(outputPath));
-        if (string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(source, target, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             throw new IOException("Choose a different path for the recovered MKV.");
         if (Path.Exists(target))
             throw new IOException($"The recovery destination already exists: {target}.");
@@ -284,7 +283,7 @@ public sealed class LiveMatroskaRecovery
                 output.Flush(flushToDisk: true);
             }
             cancellation.ThrowIfCancellationRequested();
-            WindowsFile.MoveWriteThrough(temporary, target);
+            RecordingFile.Publish(temporary, target);
             return recovery.CompletePrefix;
         }
         finally

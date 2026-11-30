@@ -114,6 +114,7 @@ public sealed partial class MainPage : Page
             try
             {
                 var clip = await handle.Completion;
+                entry = entry with { Path = clip.Path };
                 Publish(entry with { Status = clip.Capture.CaptureError ?? "Queued for QC" });
                 await clipQcSlot.WaitAsync();
                 try
@@ -127,7 +128,7 @@ public sealed partial class MainPage : Page
             }
             catch (Exception ex)
             {
-                Publish(entry with { Status = ex.Message });
+                Publish(entry with { Path = handle.PublishedPath ?? entry.Path, Status = ex.Message });
             }
         });
         clipChecks.Add((opening, check));
@@ -298,17 +299,11 @@ public sealed partial class MainPage : Page
 
     private async Task CheckFileAsync(string path)
     {
-        if (OfflineFileQc.Identify(path) is null)
+        var kind = OfflineFileQc.Identify(path);
+        if (kind is null)
             throw new ArgumentException("Choose a .mov, .mp4, .mkv, .dv, .ts, .ts192, or .m2t file.");
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var known = clipHistory.Entries.FirstOrDefault(entry => string.Equals(path, entry.Path, comparison));
-        // The MOV can become selectable before the dispatcher renders its history row.
-        if (clipChecks.Any(work => !work.Check.IsCompleted && work.Opening.IsCompletedSuccessfully &&
-            string.Equals(path, work.Opening.Result.Path, comparison)))
-        {
-            ShowStatus("Recorded clip", known?.Status ?? "Queued for QC");
+        if (kind == OfflineFileKind.Media && await ShowPendingRecordingAsync(Path.GetFullPath(path)))
             return;
-        }
         var check = new OfflineFileQc(path);
         using var cancellation = new CancellationTokenSource();
         runningQc = cancellation;
@@ -378,6 +373,33 @@ public sealed partial class MainPage : Page
             Progress.Visibility = Visibility.Collapsed;
             CancelButton.Visibility = Visibility.Collapsed;
         }
+    }
+
+    private async Task<bool> ShowPendingRecordingAsync(string selectedPath)
+    {
+        var pending = QcRecordingPathMatch.Independent;
+        foreach (var work in clipChecks.Where(work => !work.Check.IsCompleted && work.Opening.IsCompletedSuccessfully).ToArray())
+        {
+            var handle = work.Opening.Result;
+            var clip = handle.Completion;
+            if (clip.IsFaulted || clip.IsCanceled) continue;
+            var saved = clip.IsCompletedSuccessfully ? clip.Result.Path : null;
+            var match = await QcRecordingPaths.CompareAsync(selectedPath, handle.Path, saved);
+            if (closing) return true;
+            if (match == QcRecordingPathMatch.PublishedMedia)
+            {
+                var row = clipHistory.Entries.FirstOrDefault(entry => entry.Path == saved);
+                ShowStatus("Recorded clip", row?.Status ?? "Queued for QC");
+                return true;
+            }
+            if (!work.Check.IsCompleted && match != QcRecordingPathMatch.Independent)
+                pending = match;
+        }
+        if (pending == QcRecordingPathMatch.SharedReportNames)
+            ShowStatus("QC report names in use", "A recording with this filename stem uses the same capture log and FrameMD5 names. Open this file again after recording QC finishes.");
+        else if (pending == QcRecordingPathMatch.Unresolved)
+            ShowStatus("Could not compare recording paths", "Open this file again after recording QC finishes.");
+        return pending != QcRecordingPathMatch.Independent || closing;
     }
 
     private static InfoBarSeverity ToInfoBarSeverity(QcSeverity severity) => severity switch

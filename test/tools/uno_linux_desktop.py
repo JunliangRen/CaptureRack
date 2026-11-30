@@ -201,7 +201,9 @@ def frame_number(image, *, wrapped=False):
     ImageOps.invert(header).resize((header.width * 3, header.height * 3)).save(text, format="PNG")
     result = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "11" if wrapped else "7"], input=text.getvalue(),
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8, check=True)
-    match = re.search(rb"Frame\s*([0-9]+)", result.stdout, re.IGNORECASE)
+    # The status immediately to the left may itself end in "input frame 9...".
+    # The live counter occupies the rightmost end of its rendered line.
+    match = re.search(rb"\bFrame\s*([0-9]+)[ \t]*$", result.stdout, re.IGNORECASE | re.MULTILINE)
     return int(match[1]) if match else None
 
 
@@ -446,7 +448,8 @@ def verify_monitor(ui, app, endpoint):
     for movie in sorted(clips.glob("*.mov")):
         checks[movie.name] = inspect_clip(movie)
         assert checks[movie.name]["no_input"] == checks[movie.name]["missing"] == 0
-        assert json.loads(movie.with_suffix(".capture.json").read_text())["file"] == str(movie)
+        report = json.loads(movie.with_suffix(".capture.json").read_text())
+        assert report["file"] == str(movie) and report["capture"]["captureError"] is None, report
     assert children() == first_workers, "Recording reopened the preview filter"
     (ui.evidence / "recordings.json").write_text(json.dumps(
         dict(clips=checks, frame_during_second=during, frame_after_stop=after, first_qc_held=True,

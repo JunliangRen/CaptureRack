@@ -1,6 +1,5 @@
 using CaptureRack.Audio;
 using System.Buffers;
-using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
@@ -37,7 +36,7 @@ internal sealed class MovRecording : IDisposable
 
     public long VideoTimeScale => mode.TimeScale;
     internal bool IsSoftware { get; }
-    internal int PendingRawPackets => packets.Count;
+    internal int PendingPackets => encodedPackets?.Reader.Count ?? packets.Count;
 
     public MovRecording(string outputPath, VideoMode mode, CapturePixelFormat format, CaptureAudioFormat audioFormat,
         RecordingEncoding? encoding = null, Action? beforeWrite = null, uint audioChannels = CaptureAudio.Channels)
@@ -63,7 +62,7 @@ internal sealed class MovRecording : IDisposable
         {
             if (IsSoftware)
             {
-                var video = EncodedInput(mode, format, rowBytes);
+                var video = NativeVideoTrack.FromQuickTime(mode.ToMovieFormat(format, checked(rowBytes * mode.Height)));
                 var audio = new NativePcmTrack(48000, (int)audioChannels, (int)audioFormat, audioFrameBytes);
                 encodedPackets = Channel.CreateBounded<Packet>(new BoundedChannelOptions(16) { SingleReader = true });
                 liveEncoder = new LiveEncodedRecording(path, encoding!, video, audio, beforeEncoderWrite: beforeWrite);
@@ -197,37 +196,13 @@ internal sealed class MovRecording : IDisposable
         return result;
     }
 
-    private static NativeVideoTrack EncodedInput(VideoMode mode, CapturePixelFormat format, int pitch)
-    {
-        var bitmap = new byte[40];
-        BinaryPrimitives.WriteInt32LittleEndian(bitmap, bitmap.Length);
-        BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(4), mode.Width);
-        BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(8), mode.Height);
-        BinaryPrimitives.WriteInt16LittleEndian(bitmap.AsSpan(12), 1);
-        BinaryPrimitives.WriteInt16LittleEndian(bitmap.AsSpan(14), format == CapturePixelFormat.V210 ? (short)20 : (short)16);
-        BinaryPrimitives.WriteUInt32BigEndian(bitmap.AsSpan(16), (uint)format);
-        BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(20), checked(pitch * mode.Height));
-        uint? order = mode.FieldDominance switch
-        {
-            0x75707072 => 1, // 'uppr'
-            0x6c6f7772 => 6, // 'lowr'
-            0x70726f67 => 0, // 'prog'
-            _ => null
-        };
-        var frameTicks = (long)Math.Round(mode.FrameDuration * (double)TimeSpan.TicksPerSecond / mode.TimeScale);
-        return new(bitmap, mode.Width, mode.Height, frameTicks, order, null);
-    }
-
     private async Task<RecordingResult> WriteEncoded(LiveEncodedRecording live, CapturePixelFormat format)
     {
         using (live)
         {
-            long? origin = null;
+            var timeline = new EncodedPacketTimeline();
             long audioSamples = 0;
             int videoFrames = 0;
-            long previousVideo = -1, previousAudio = -1;
-            long videoEnd = 0, audioEnd = 0;
-            long videoOffset = 0, audioOffset = 0;
             await foreach (var packet in live.CaptureDiagnostics.ReadAllAsync(encodedPackets!.Reader, static packet => packet.Length)
                 .ConfigureAwait(false))
             {
@@ -235,20 +210,7 @@ internal sealed class MovRecording : IDisposable
                 {
                     var isVideo = packet.AudioSamples == 0;
                     var scale = isVideo ? mode.TimeScale : 48000;
-                    var timestamp = (long)((decimal)packet.Time * TimeSpan.TicksPerSecond / scale);
-                    var duration = (long)((decimal)(isVideo ? packet.Duration : packet.AudioSamples) * TimeSpan.TicksPerSecond / scale);
-                    origin ??= timestamp;
-                    ref var previous = ref (isVideo ? ref previousVideo : ref previousAudio);
-                    ref var end = ref (isVideo ? ref videoEnd : ref audioEnd);
-                    ref var offset = ref (isVideo ? ref videoOffset : ref audioOffset);
-                    var start = Math.Max(0, timestamp - origin.Value + offset);
-                    if (start <= previous)
-                    {
-                        offset += end - start;
-                        start = end;
-                    }
-                    previous = start;
-                    end = start + duration;
+                    var (start, end) = timeline.ClipTime(isVideo, packet.Time, isVideo ? packet.Duration : packet.AudioSamples, scale);
                     live.Write(isVideo, start, end, packet.Bytes.AsSpan(0, packet.Length));
                     if (isVideo) videoFrames++;
                     else audioSamples += packet.AudioSamples;

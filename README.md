@@ -8,8 +8,8 @@ CaptureRack is a .NET 11 video capture and preservation tool. The Windows deskto
 | --- | --- | --- |
 | Windows x64 | [Native WinUI 3](../../actions/workflows/windows.yml?query=branch%3Amain+is%3Asuccess) | DeckLink, DirectShow, FireWire, Domesday Duplicator and RTL-SDR capture, real-time recording, and offline QC. |
 | Windows ARM64 | [Native WinUI 3](../../actions/workflows/windows.yml?query=branch%3Amain+is%3Asuccess) | Offline QC. DeckLink capture is unavailable. |
-| Linux x64 (X11) | [Uno Desktop prototype](../../actions/workflows/uno-linux.yml) | Test-signal scopes, raw MOV recording, RF file playback and offline media, TS and DV checks. Build from source with the .NET 11 SDK. |
-| macOS ARM64 | [Uno Desktop prototype](../../actions/workflows/uno-macos.yml?query=branch%3Amain+is%3Asuccess) | Test-signal scopes, raw MOV recording, RF file playback, offline media, TS and DV checks, QC log viewing and structural JSON export |
+| Linux x64 (X11) | [Uno Desktop prototype](../../actions/workflows/uno-linux.yml) | Test-signal scopes, raw MOV and FFV1 + PCM recording, RF file playback and offline media, TS and DV checks. Build from source with the .NET 11 SDK. |
+| macOS ARM64 | [Uno Desktop prototype](../../actions/workflows/uno-macos.yml?query=branch%3Amain+is%3Asuccess) | Test-signal scopes, raw MOV and FFV1 + PCM recording, RF file playback, offline media, TS and DV checks, QC log viewing and structural JSON export |
 
 Open a successful run and download the matching package from **Artifacts**. The Windows artifacts contain the app and managed command-line probe. Run `Probe/CaptureRack.Probe.exe firewire` to access the FireWire commands. The macOS artifact contains the Apple Silicon test app.
 
@@ -291,9 +291,11 @@ Select **Monitor → Test signal**, choose **Normal**, **Timing faults**, or **M
 
 For RF measurements from a recording, select **Monitor → RF file playback**. Open or drop a mono S16/RAW, CU8 I/Q, RF FLAC or LDF file. **RF spectrum** shows frequency content. **Oscilloscope** shows up to 256 consecutive samples, with separate I and Q traces for CU8. Pause and move the slider to examine a particular sample window or use **Replay** at the end. Native Windows and Uno share the playback position, level measurements and instrument scales. The displayed sample rate sets the frequency and time scales. FLAC and LDF need FFmpeg and FFprobe. File playback is read-only.
 
-Under **Settings → Audio output**, follow the system default or select a named device. Open **Speakers** to unmute or adjust the listening volume. The eight-channel test signal also offers four stereo pairs and a stereo downmix. The meters show the selected mix before listening volume and mute. The MOV keeps every source channel. A missing speaker output is retried automatically.
+Under **Settings → Audio output**, follow the system default or select a named device. Open **Speakers** to unmute or adjust the listening volume. The eight-channel test signal also offers four stereo pairs and a stereo downmix. The meters show the selected mix before listening volume and mute. Both recording formats keep every source channel. A missing speaker output is retried automatically.
 
-To record the test signal, choose or enter an **Output folder** and select **Record MOV** after the first picture arrives. **Stop recording** saves that clip and leaves preview running. Start another clip immediately, even while the previous one is being checked. Each clip has its own frame, sample and signal-loss counts. In **Quality control → Recorded clips**, select **View report** beside the clip you want.
+To record the test signal, choose an **Output folder** and a **Recording format**. **Raw MOV** (default) writes uncompressed 10-bit v210 and PCM. **FFV1 + PCM** uses FFmpeg for lossless video and preserves all PCM channels. After the first picture arrives, select **Record MOV** or **Record FFV1**. For FFV1 the app tries MOV and MP4 in order and keeps MKV if neither candidate preserves the media signature. The encoding report beside the saved file lists the attempts. **Stop recording** saves that clip and leaves preview running. Start another clip immediately, even while the previous one is being checked. Each clip has its own frame, sample and signal-loss counts. In **Quality control → Recorded clips**, select **View report** beside the clip you want.
+
+The **Timing faults** scenario deliberately resets the input audio clock. For a clip that starts just after the 100 ms reset, raw MOV places the first video frame 100 ms after the first PCM sample. FFV1 + PCM starts both tracks at zero in this case. Uno follows the corresponding Windows writer for each format.
 
 To check an existing file, select **Quality control** and **Open file…**.
 
@@ -371,7 +373,7 @@ With a Domesday Duplicator 3.2 connected, obtain its instance ID with `CaptureRa
 | i.LINK DV and HDV / D-VHS | Windows x64 | HM-DHX2 physical TS192 capture. DV/HDV format coverage from simulated sources |
 | Built-in test-signal monitoring | Native Windows x64 and Uno on Windows x64, Linux X11 x64 and macOS ARM64 | Desktop checks cover Focus, Studio split and Scopes, Y waveform, RGB parade, vectorscope, stereo levels, QC navigation, signal loss and recovery, restart and active close. |
 | RF file monitoring | Native Windows x64 and Uno Desktop | Known carriers verify the displayed FFT across paused inspection, seek and replay. Portable tests cover mono and I/Q, raw and compressed files, clip counts and exact sample positions. |
-| Built-in test-signal MOV recording | Native Windows x64 and Uno Desktop | Normal, timing-fault and eight-channel fixtures check raw v210 video, PCM audio, packet timestamps and per-clip QC against the native Windows writer. |
+| Built-in test-signal recording | Native Windows x64 and Uno Desktop | Raw MOV and FFV1 + PCM. Fixtures compare decoded 10-bit frames, per-channel PCM, field order, timestamps and per-clip QC with the native Windows recording path. |
 | Offline QC | Windows x64 / ARM64, Linux x64 X11 and macOS ARM64 Uno | Portable tests cover file routing, QC results and report contents. Desktop acceptance exercises the system picker, file drops, cancellation and report export. ARM64 live hardware validation is separate |
 
 [Versioned hardware and engineering evidence through v0.7.0](docs/validation/through-v0.7.0.md)

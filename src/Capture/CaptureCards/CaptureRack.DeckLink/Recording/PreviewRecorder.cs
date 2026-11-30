@@ -15,9 +15,9 @@ public sealed class PreviewRecorder
     private ExceptionDispatchInfo? finishError;
     private AudioMonitorRoute audioMonitorRoute = AudioMonitorRoute.Default;
 
-    internal int PendingRawPackets
+    internal int PendingPackets
     {
-        get { lock (gate) return recording?.PendingRawPackets ?? 0; }
+        get { lock (gate) return recording?.PendingPackets ?? 0; }
     }
 
     internal void Connect(CaptureCallback input)

@@ -126,6 +126,8 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private void Directory_TextChanged(object sender, TextChangedEventArgs e) => UpdateCommands();
 
+    private void RecordingFormat_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateCommands();
+
     private async void ChooseDirectory_Click(object sender, RoutedEventArgs e)
     {
         pickingOutput = true;
@@ -169,9 +171,15 @@ public sealed partial class MonitorWorkspace : UserControl
                 if (!Path.IsPathFullyQualified(directory))
                     throw new ArgumentException("Enter an absolute output folder.");
                 var audioTag = Scenario.SelectedIndex == 2 ? "16bit-8ch-PCM" : "16bit-PCM";
+                var output = RecordingFormat.SelectedIndex == 1 ? RecordingOutput.Ffv1 : RecordingOutput.Native;
                 var localTime = DateTime.Now;
-                var start = Task.Run(() => active.StartRecording(RecordingPaths.BuildMovPath(directory,
-                    "TestSignal", localTime, "10bit-Uncompressed", audioTag)));
+                var start = Task.Run(() =>
+                {
+                    var path = output == RecordingOutput.Ffv1
+                        ? Path.Combine(directory, $"{RecordingPaths.BuildPrefix("TestSignal", localTime)}_{TestSignalRecording.Ffv1Pcm.FileTag}.mkv")
+                        : RecordingPaths.BuildMovPath(directory, "TestSignal", localTime, "10bit-Uncompressed", audioTag);
+                    return active.StartRecording(path, output);
+                });
                 RecordingStarted?.Invoke(start);
                 var handle = await start;
                 if (closed) return;
@@ -243,9 +251,9 @@ public sealed partial class MonitorWorkspace : UserControl
             Scenario.IsEnabled = commands.Idle;
             SourceAvailabilityChanged?.Invoke();
         }
-        RecordButton.Content = recording == null ? "Record MOV" : "Stop recording";
+        RecordButton.Content = recording != null ? "Stop recording" : RecordingFormat.SelectedIndex == 1 ? "Record FFV1" : "Record MOV";
         RecordButton.IsEnabled = commands.Recording.Enabled;
-        OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
+        RecordingFormat.IsEnabled = OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
     }
 
     private void SelectLayout_Click(object sender, RoutedEventArgs e)
@@ -275,9 +283,10 @@ public sealed partial class MonitorWorkspace : UserControl
         Grid.SetRow(StatusFields, wrapStatus ? 1 : 0);
         Grid.SetColumn(StatusFields, wrapStatus ? 0 : 1);
         Grid.SetColumnSpan(StatusFields, wrapStatus ? 2 : 1);
-        Grid.SetColumn(DirectoryControls, stacked ? 0 : 1);
-        Grid.SetColumnSpan(DirectoryControls, stacked ? 4 : 1);
-        Grid.SetRow(DirectoryControls, stacked ? 1 : 0);
+        var wrapOutput = ActualWidth < 900;
+        Grid.SetColumn(DirectoryControls, wrapOutput ? 0 : 1);
+        Grid.SetColumnSpan(DirectoryControls, wrapOutput ? 4 : 1);
+        Grid.SetRow(DirectoryControls, wrapOutput ? 1 : 0);
         var split = layout.ShowsSplitDivider;
         WaveColumn.Width = new GridLength(split && !stacked ? 2 : 0, GridUnitType.Star);
         WaveRow.Height = new GridLength(split && stacked ? 2 : 0, GridUnitType.Star);

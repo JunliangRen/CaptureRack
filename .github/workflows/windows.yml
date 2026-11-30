@@ -38,6 +38,14 @@ jobs:
         run: ./tools/install-ci-ffmpeg.ps1 -Architecture ${{ matrix.arch }}
       - name: Run .NET unit tests
         run: dotnet test test/CaptureRack.UT/CaptureRack.UT.csproj -c Release
+      - name: Compare native test-signal MOV and FFV1 recordings
+        env:
+          CAPTURERACK_TEST_SIGNAL_QC: '1'
+          CAPTURERACK_VALIDATION_OUTPUT: ${{ github.workspace }}/bin/native-lossless-recordings
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet test test/CaptureRack.UT/CaptureRack.UT.csproj -c Release --no-build --filter FullyQualifiedName~DeckLinkLosslessFixtureTests
+          python test/tools/verify_test_signal_lossless.py "$env:CAPTURERACK_VALIDATION_OUTPUT/raw" "$env:CAPTURERACK_VALIDATION_OUTPUT/ffv1" --output bin/validation-lossless/decoded.json
       - name: Run portable monitoring tests
         run: dotnet test test/CaptureRack.Monitoring.UT -c Release
       - name: Run offline stream QC tests

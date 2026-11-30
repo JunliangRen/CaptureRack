@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(UnoRuntimeDirectory)/Uno.UI.dll;$(UnoRuntimeDirectory)/Uno.WinRT.dll;$(UnoRuntimeDirectory)/Uno.UI.Dispatching.dll;$(UnoRuntimeDirectory)/Uno.Xaml.dll;$(UnoRuntimeDirectory)/Uno.Foundation.dll;$(UnoRuntimeDirectory)/CaptureRack.Monitoring.dll;$(UnoRuntimeDirectory)/CaptureRack.QualityControl.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using CaptureRack.Audio;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.TestSignals;
+using CaptureRack.Recording;
 
 namespace CaptureRack.Monitoring.Session;
 
@@ -64,13 +65,23 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
 
     public TestSignalRecording StartRecording(string outputPath) => StartRecording(outputPath, 16, null);
 
-    internal TestSignalRecording StartRecording(string outputPath, int capacity, Func<string, Stream>? openStaging)
+    public TestSignalRecording StartRecording(string outputPath, RecordingOutput output) => output switch
+    {
+        RecordingOutput.Native => StartRecording(outputPath),
+        RecordingOutput.Ffv1 => StartRecording(16, () => TestSignalRecording.OpenEncoded(outputPath, scenario)),
+        _ => throw new ArgumentOutOfRangeException(nameof(output))
+    };
+
+    internal TestSignalRecording StartRecording(string outputPath, int capacity, Func<string, Stream>? openStaging) =>
+        StartRecording(capacity, () => TestSignalRecording.Open(outputPath, openStaging));
+
+    internal TestSignalRecording StartRecording(int capacity, Func<TestSignalRecording.Destination> open)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
         lock (gate)
             EnsureReady();
         // Opening a destination can block. Keep filesystem calls outside the receiver lock.
-        var file = TestSignalRecording.Open(outputPath, openStaging);
+        var file = open();
         try
         {
             lock (gate)
@@ -83,12 +94,11 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
         {
             try
             {
-                file.Stream.Dispose();
-                File.Delete(file.Staging);
+                file.DiscardUnstarted();
             }
             catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
             {
-                throw new IOException($"Could not start the MOV: {ex.Message} Could not clean up '{file.Staging}': {cleanup.Message}", ex);
+                throw new IOException($"Could not start the recording: {ex.Message} Could not clean up '{file.Staging}': {cleanup.Message}", ex);
             }
             throw;
         }

@@ -4,7 +4,7 @@ namespace CaptureRack.Recording;
 
 internal sealed class LiveEncodingDiagnostics
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private long queueBytes, queuePeakBytes, queueRejectedPackets, queueRejectedVideoPackets;
     private int queuePackets, queuePeakPackets;
     private long capturedVideoPackets, estimatedMissingFrames, captureDiscontinuities, comparableVideoIntervals;

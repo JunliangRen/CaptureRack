@@ -43,7 +43,7 @@ public sealed class RecordingTimingTests
                 Emit(0);
                 Assert.True(entered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
                 for (byte index = 1; index <= 16; index++) Emit(index);
-                Assert.Equal(16, recorder.PendingRawPackets);
+                Assert.Equal(16, recorder.PendingPackets);
                 Assert.Contains("Storage did not keep up", Assert.Throws<IOException>(() => Emit(17)).Message);
             }
             finally { release.Set(); }
