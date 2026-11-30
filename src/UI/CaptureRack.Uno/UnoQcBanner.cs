@@ -8,9 +8,9 @@ internal sealed record UnoQcBanner(string Title, string Detail, QcSeverity Sever
     private const string FieldFlagsSuffix = " decoded frames did not expose field flags.";
     public IReadOnlyList<string> Warnings { get; private init; } = [];
 
-    internal static UnoQcBanner From(OfflineQcResult result)
+    internal static UnoQcBanner From(OfflineQcResult result, QcCaptureLog? capture = null)
     {
-        var outcome = QcOutcome.From(result);
+        var outcome = QcOutcome.From(result, capture);
         var title = TitleFor(outcome.TitleKey);
         if (result is not OfflineQcResult.Media media)
             return new(title, DetailFor(outcome.Detail.Key), outcome.Severity);

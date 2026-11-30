@@ -1,7 +1,7 @@
+using CaptureRack.Recording.QuickTime;
 using CaptureRack.Audio;
 using System.Buffers.Binary;
 using CaptureRack.DeckLink;
-using CaptureRack.DeckLink.Recording;
 using Xunit;
 
 namespace CaptureRack.UT;
@@ -14,13 +14,22 @@ public sealed class RecordingTimingTests
     private static readonly int VideoBytes = Stride * Mode.Height;
 
     [Theory]
+    [InlineData(typeof(VideoSignal))]
+    [InlineData(typeof(CaptureEvent))]
+    [InlineData(typeof(CaptureEventKind))]
+    public void PreviouslyCompiledDeckLinkReferencesResolveTheSharedType(Type movedType)
+    {
+        Assert.Same(movedType, Type.GetType($"{movedType.FullName}, CaptureRack.DeckLink", throwOnError: true));
+    }
+
+    [Theory]
     [InlineData(1501, 0)]
     [InlineData(1502, 1)]
     [InlineData(2002, 1)]
     [InlineData(3003, 2)]
     public void CountsPlausibleForwardGaps(long delta, long missing)
     {
-        var timeline = new FrameTimeline(Mode);
+        var timeline = new FrameTimeline(Mode.FrameDuration, Mode.TimeScale);
         timeline.Observe(10_000, false);
         timeline.Observe(10_000 + delta, false);
         Assert.Equal(missing, timeline.MissingFrames);
@@ -29,7 +38,7 @@ public sealed class RecordingTimingTests
     [Fact]
     public void ResynchronizesAfterVideoClockRollbackWithoutInventingADrop()
     {
-        var timeline = new FrameTimeline(Mode);
+        var timeline = new FrameTimeline(Mode.FrameDuration, Mode.TimeScale);
         foreach (var timestamp in new long[] { 0, 1001, 0, 2002, 4004 })
             timeline.Observe(timestamp, false);
 
@@ -41,7 +50,7 @@ public sealed class RecordingTimingTests
     [Fact]
     public void VideoClockDiscontinuitiesDoNotOverflowTheTimeline()
     {
-        var timeline = new FrameTimeline(Mode);
+        var timeline = new FrameTimeline(Mode.FrameDuration, Mode.TimeScale);
         timeline.Observe(long.MinValue, false);
         timeline.Observe(long.MaxValue, false);
         Assert.Equal(0, timeline.MissingFrames);
@@ -52,7 +61,7 @@ public sealed class RecordingTimingTests
     public void KeepsEveryPacketAcrossAudioAndVideoTimeDiscontinuities()
     {
         using var stream = new MemoryStream();
-        var movie = new QuickTimeMovie(stream, Mode, CapturePixelFormat.V210, VideoBytes, CaptureAudioFormat.Pcm16);
+        var movie = new QuickTimeMovie(stream, Mode.ToMovieFormat(CapturePixelFormat.V210, VideoBytes), 16);
         var received = new List<byte>();
         var video = new long[] { 0, 1001, 0, 2002, 4004 };
         var audio = new long[] { 0, 1603, 3206, 6408, 8000, 25 };
@@ -134,7 +143,7 @@ public sealed class RecordingTimingTests
     public void FinalizesAUsableTrackWhenTheOtherTrackIsAbsent(bool video)
     {
         using var stream = new MemoryStream();
-        var movie = new QuickTimeMovie(stream, Mode, CapturePixelFormat.V210, VideoBytes, CaptureAudioFormat.Pcm16);
+        var movie = new QuickTimeMovie(stream, Mode.ToMovieFormat(CapturePixelFormat.V210, VideoBytes), 16);
         if (video)
             movie.WriteVideo(new byte[VideoBytes], 9000, Mode.FrameDuration);
         else

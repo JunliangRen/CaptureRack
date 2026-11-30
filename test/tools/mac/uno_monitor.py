@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -82,6 +84,72 @@ class Desktop:
         raise AssertionError(f"Cannot read the frame number: {self.words}")
 
 
+def record_two_clips(ui, out, overrides, receiver_pid):
+    clips = out / "clips"
+    clips.mkdir()
+    gate, entered = out / "pause-qc", out / "qc-entered"
+    gate.touch()
+    probe = overrides / "ffprobe"
+    real_probe = shutil.which("ffprobe")
+    assert real_probe
+    # Hold a real post-recording QC in its probe stage until the second writer is active.
+    probe.write_text("#!/bin/sh\n" +
+                     f"if test -e {shlex.quote(str(gate))}; then\n"
+                     f"touch {shlex.quote(str(entered))}\n"
+                     f"while test -e {shlex.quote(str(gate))}; do sleep .1; done\nfi\n"
+                     f'exec {shlex.quote(real_probe)} "$@"\n')
+    probe.chmod(0o755)
+    ui.click("record-folder", "Choose or enter a folder")
+    command(ui.helper, "paste-path", clips)
+    ui.click("start-first", "Record MOV")
+    ui.wait("first-active", "Stop recording")
+    ui.click("stop-first", "Stop recording")
+    deadline = time.monotonic() + 20
+    while not entered.is_file():
+        if time.monotonic() >= deadline:
+            raise AssertionError("The first clip never reached background QC")
+        time.sleep(.1)
+    first = next(clips.glob("*.mov"))
+    ui.click("start-second", "Record MOV")
+    ui.wait("second-during-qc", "Stop recording")
+    assert gate.exists() and not first.with_suffix(".capture.json").exists()
+    assert receiver_pid in ffmpeg_children(ui.process)
+    gate.unlink()
+    ui.click("stop-second", "Stop recording")
+    ui.wait("preview-after-recording", "Input present")
+    assert receiver_pid in ffmpeg_children(ui.process)
+    ui.click("show-qc", "Quality control")
+    ui.wait("recorded-history", "Recorded clips")
+    deadline = time.monotonic() + 150
+    while True:
+        ui.wait("recorded-results", "Recorded clips")
+        if sum("qc passed" in word["text"].casefold() for word in ui.words) >= 2:
+            break
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"Recorded clip results unavailable: {ui.words}")
+        time.sleep(.3)
+    movies = sorted(clips.glob("*.mov"))
+    assert len(movies) == 2 and movies[0] == first, movies
+    checks = []
+    for movie in movies:
+        report = json.loads(movie.with_suffix(".capture.json").read_text(encoding="utf-8-sig"))
+        assert Path(report["file"]) == movie
+        capture, qc = report["capture"], report["qc"]
+        video, audio = capture["expected"]["videoFrames"], capture["expected"]["audioSampleFrames"]
+        assert qc["status"] == "Passed" and video > 0 and audio > 0
+        assert (qc["decoded"]["videoFrames"], qc["decoded"]["audioSampleFrames"]) == (video, audio)
+        assert capture["missingVideoFrames"] == capture["noInputFrames"] == 0
+        assert Path(qc["artifacts"]["frameMd5"]).is_file() and Path(qc["artifacts"]["qcToolsReport"]).is_file()
+        checks.append(dict(file=movie.name, frames=video, pcm_sample_frames=audio))
+    ui.click("select-recorded-report", "View report")
+    ui.wait("opened-recorded-report", "View QC log")
+    probe.unlink()
+    ui.click("return-recorded", "Monitor")
+    ui.wait("returned-recorded", "Input present")
+    assert receiver_pid in ffmpeg_children(ui.process)
+    return checks
+
+
 def main():
     app, out = (Path(p).resolve() for p in sys.argv[1:])
     out.mkdir(parents=True, exist_ok=True)
@@ -135,6 +203,7 @@ def main():
         while not ImageChops.difference(first.crop(digits), ui.shot("next-frame").crop(digits)).getbbox():
             if time.monotonic() > deadline:
                 raise AssertionError("Decoded picture stayed frozen while running")
+        recordings = record_two_clips(ui, out, overrides, original_workers[0])
         ui.click("to-qc", "Quality control")
         ui.wait("qc-active", "Open file")
         ui.click("return", "Monitor")
@@ -187,13 +256,25 @@ def main():
         assert states[0] % 120 in range(45,57) and states[1] > states[0], states
         child_pids = ffmpeg_children(process)
         assert child_pids and original_workers != child_pids, "Restart did not create a fresh FFmpeg filter"
+        ui.click("record-before-close", "Record MOV")
+        ui.wait("active-close", "Stop recording")
         command(ui.helper, "click", left + 14, round(bounds["Y"]) + 14)  # Native close button.
         process.wait(timeout=15)
         assert process.returncode == 0, process.returncode
         for pid in child_pids:
             assert subprocess.run(["ps", "-p", pid], capture_output=True).returncode != 0, f"FFmpeg {pid} survived close"
+        saved = {clip["file"] for clip in recordings}
+        closed, = [movie for movie in (out / "clips").glob("*.mov") if movie.name not in saved]
+        interrupted = json.loads(closed.with_suffix(".capture.json").read_text(encoding="utf-8-sig"))
+        written = interrupted["capture"]["expected"]["videoFrames"]
+        decoded = command("ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
+                          "stream=nb_read_frames", "-of", "json", closed)
+        counted = int(json.loads(decoded)["streams"][0]["nb_read_frames"])
+        assert interrupted["qc"]["status"] == "Cancelled" and counted == written > 0
+        assert not list(closed.parent.glob("*.partial"))
         result = dict(frames=[frame1, frame2, frame3], meter_lengths=meters, waveform_pixels=traces,
-                      loss_and_relock=states, deinterlacing_fallback="displayed and cleared", released_workers=child_pids)
+                      loss_and_relock=states, deinterlacing_fallback="displayed and cleared", released_workers=child_pids,
+                      recordings=recordings, active_close=dict(file=closed.name, frames=written, qc="Cancelled"))
         (out / "results.json").write_text(json.dumps(result, indent=2))
         print(result)
     finally:

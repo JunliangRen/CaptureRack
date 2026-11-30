@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="CaptureRack.Monitoring" />
     <InternalsVisibleTo Include="CaptureRack.Recording" />
     <InternalsVisibleTo Include="CaptureRack.UT" />
   </ItemGroup>

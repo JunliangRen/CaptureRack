@@ -146,14 +146,18 @@ public sealed class PreviewFeed : IDisposable
     /// <summary>Copies a borrowed raw frame into the pending preview slot before returning.</summary>
     /// <remarks>The caller must keep the source address and its declared extent valid during this call.</remarks>
     public void Offer(IntPtr bytes, int width, int height, int stride, ulong size, bool noInput,
-        CapturePixelFormat format, uint fieldDominance = 0)
+        CapturePixelFormat format, uint fieldDominance = 0) =>
+        Offer(bytes, width, height, stride, size, noInput, format, fieldDominance, null);
+
+    internal void Offer(IntPtr bytes, int width, int height, int stride, ulong size, bool noInput,
+        CapturePixelFormat format, uint fieldDominance, object? sourceTag)
     {
         var minimumStride = format == CapturePixelFormat.V210 ? ((width + 5L) / 6) * 16 : ((width + 1L) / 2) * 4;
         if (width <= 0 || height <= 0 || stride < minimumStride ||
             (ulong)stride * (ulong)height > size)
             return;
 
-        incoming.Offer(bytes, width, height, stride, noInput, format, fieldDominance);
+        incoming.Offer(bytes, width, height, stride, noInput, format, fieldDominance, sourceTag);
     }
 
     // Called by a single decoder worker after it owns a decoded progressive or interlaced frame.
@@ -197,7 +201,7 @@ public sealed class PreviewFeed : IDisposable
         input.SignalWidth = converted.SignalWidth = signalWidth > 0 ? signalWidth : input.Width;
         input.SignalHeight = converted.SignalHeight = signalHeight > 0 ? signalHeight : input.Height;
         converted.DisplayAspectRatio = displayAspectRatio;
-        converted.SourceTag = sourceTag;
+        converted.SourceTag = sourceTag ?? input.SourceTag;
         converted.SignalFormat = signalFormat;
         converted.NoInput = input.NoInput;
         converted.Format = input.Format;
@@ -392,7 +396,7 @@ public sealed class PreviewFeed : IDisposable
         public long SkippedFrames => Interlocked.Read(ref skippedFrames);
 
         public void Offer(IntPtr bytes, int width, int height, int stride, bool noInput,
-            CapturePixelFormat format, uint fieldDominance)
+            CapturePixelFormat format, uint fieldDominance, object? sourceTag = null)
         {
             if (!Monitor.TryEnter(gate))
             {
@@ -408,6 +412,7 @@ public sealed class PreviewFeed : IDisposable
                 slot.SignalHeight = height;
                 slot.NoInput = noInput;
                 slot.Format = format;
+                slot.SourceTag = sourceTag;
                 slot.FieldDominance = fieldDominance;
                 Marshal.Copy(bytes, slot.Pixels, 0, checked(stride * height));
                 if (ready)

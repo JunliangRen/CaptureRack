@@ -1,6 +1,7 @@
 using CaptureRack.Core;
+using CaptureRack.DeckLink;
 
-namespace CaptureRack.DeckLink.Recording;
+namespace CaptureRack.Recording.QuickTime;
 
 internal sealed class AudioTimestampTracker
 {

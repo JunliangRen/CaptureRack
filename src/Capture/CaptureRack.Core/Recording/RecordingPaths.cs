@@ -1,0 +1,46 @@
+using System.Globalization;
+
+namespace CaptureRack.Recording;
+
+public static class RecordingPaths
+{
+    // All three desktop hosts produce names that can also be stored on Windows.
+    private const string InvalidChars = """<>:"/\|?*""";
+
+    public static string SanitizeLabel(string? rawLabel)
+    {
+        if (string.IsNullOrWhiteSpace(rawLabel))
+            return "";
+
+        var chars = rawLabel.Trim().ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (InvalidChars.Contains(chars[i]) || char.IsControl(chars[i]))
+                chars[i] = '_';
+        }
+        var cleaned = new string(chars).Trim(' ', '.', '_');
+        if (cleaned.Length > 48)
+            cleaned = cleaned[..48].TrimEnd(' ', '.', '_');
+        return cleaned;
+    }
+
+    public static string BuildPrefix(string? rawLabel, DateTime? localTime, string capturePrefix = "CaptureRack")
+    {
+        var timestamp = localTime?.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture)
+            ?? "YYYYMMDD_HHmmss_fff";
+        var label = SanitizeLabel(rawLabel);
+        return label.Length == 0 ? $"{capturePrefix}_{timestamp}" : $"{label}_{capturePrefix}_{timestamp}";
+    }
+
+    public static string BuildMovPath(string directory, string? rawLabel, DateTime localTime,
+        string videoTag, string audioTag, Func<string, bool>? fileExists = null)
+    {
+        var exists = fileExists ?? File.Exists;
+        var prefix = BuildPrefix(rawLabel, localTime);
+        var formats = $"{videoTag}_{audioTag}";
+        var path = Path.Combine(directory, $"{prefix}_{formats}.mov");
+        for (var suffix = 2; exists(path); suffix++)
+            path = Path.Combine(directory, $"{prefix}_{suffix}_{formats}.mov");
+        return path;
+    }
+}

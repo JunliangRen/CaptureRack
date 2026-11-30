@@ -22,7 +22,7 @@ internal sealed class CaptureCallback(PreviewFeed? preview, CapturePixelFormat p
     private TimeSpan Elapsed => signalClock?.Invoke() ?? Stopwatch.GetElapsedTime(started);
     private TimeSpan recordingStart;
     private TimeSpan lastVideoObservation;
-    private readonly FrameTimeline? timeline = preview is null ? null : new(mode);
+    private readonly FrameTimeline? timeline = preview is null ? null : new(mode.FrameDuration, mode.TimeScale);
     private readonly uint audioChannels = audioChannels;
     private StereoMonitor? audioMonitor = preview is null ? null : new(audioFormat, CaptureAudio.SampleRate, channels: (int)audioChannels);
     private AudioMonitorRoute monitorRoute = AudioMonitorRoute.Default;
@@ -78,7 +78,7 @@ internal sealed class CaptureCallback(PreviewFeed? preview, CapturePixelFormat p
                 recordingBaseline = stats.Clone();
                 recordingModeChanged = false;
                 recordingError = null;
-                recordingTimeline = new FrameTimeline(mode, keepSignalHistory: true);
+                recordingTimeline = new FrameTimeline(mode.FrameDuration, mode.TimeScale, keepSignalHistory: true);
                 recordingStart = Elapsed;
                 if (stats.Signal != VideoSignal.Unknown)
                     recordingTimeline.ObserveSignal(TimeSpan.Zero, stats.Signal == VideoSignal.NoInput);

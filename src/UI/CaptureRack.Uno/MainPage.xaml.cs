@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.QualityControl;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -11,6 +12,13 @@ using Windows.Storage.Pickers;
 
 namespace CaptureRack.Uno;
 
+internal sealed record RecordedClipEntry(Guid Id, string Path, string Status, QcResult? Report = null, UnoQcBanner? Banner = null)
+{
+    public string FileName => System.IO.Path.GetFileName(Path);
+    public string ReportPath => Report?.CaptureLog ?? Path;
+    public bool HasReport => Report != null;
+}
+
 public sealed partial class MainPage : Page
 {
     private CancellationTokenSource? runningQc;
@@ -18,7 +26,94 @@ public sealed partial class MainPage : Page
     private TsFileReport? lastTsReport;
     private DvFileReport? lastDvReport;
 
-    public MainPage() => InitializeComponent();
+    private readonly QcHistory<RecordedClipEntry> clipHistory = new(entry => entry.Id);
+    private readonly List<(Task<TestSignalRecording> Opening, Task Check)> clipChecks = [];
+    private readonly CancellationTokenSource clipQcCancellation = new();
+    private readonly SemaphoreSlim clipQcSlot = new(1);
+    private bool closing;
+
+    public MainPage()
+    {
+        InitializeComponent();
+        MonitorContent.RecordingStarted += ObserveNewRecording;
+    }
+
+    private void UpdateClip(RecordedClipEntry row)
+    {
+        clipHistory.Record(row);
+        ClipHistoryPanel.Visibility = Visibility.Visible;
+        ClipHistoryItems.ItemsSource = clipHistory.Entries.ToArray();
+    }
+
+    private void ObserveNewRecording(Task<TestSignalRecording> opening)
+    {
+        var dispatcher = DispatcherQueue;
+        void Publish(RecordedClipEntry row) => dispatcher.TryEnqueue(() =>
+        {
+            if (!closing) UpdateClip(row);
+        });
+
+        // Publication and QC finish on workers, including when the window closes during a clip.
+        clipChecks.RemoveAll(work => work.Check.IsCompleted);
+        var check = Task.Run(async () =>
+        {
+            TestSignalRecording handle;
+            try { handle = await opening; }
+            catch (Exception) { return; } // The start command presents the opening error.
+            var entry = new RecordedClipEntry(Guid.NewGuid(), handle.Path, "Recording");
+            Publish(entry);
+            try
+            {
+                var clip = await handle.Completion;
+                Publish(entry with { Status = clip.Capture.CaptureError ?? "Queued for QC" });
+                await clipQcSlot.WaitAsync();
+                try
+                {
+                    Publish(entry with { Status = "Checking recording" });
+                    var result = await clip.RunQcAsync(clipQcCancellation.Token);
+                    var banner = UnoQcBanner.From(new OfflineQcResult.Media(result), clip.Capture);
+                    Publish(WithReport(entry, result, banner));
+                }
+                finally { clipQcSlot.Release(); }
+            }
+            catch (Exception ex)
+            {
+                Publish(entry with { Status = ex.Message });
+            }
+        });
+        clipChecks.Add((opening, check));
+    }
+
+    private static RecordedClipEntry WithReport(RecordedClipEntry entry, QcResult result, UnoQcBanner banner)
+    {
+        var title = banner.Severity == QcSeverity.Warning && result.Status == QcStatus.Passed
+            ? "QC passed with warnings" : banner.Title;
+        return entry with { Status = $"{title} · {result.Summary}", Report = result, Banner = banner };
+    }
+
+    private void ViewClipReport_Click(object sender, RoutedEventArgs e)
+    {
+        if (runningQc is null && sender is FrameworkElement { DataContext: RecordedClipEntry { Report: not null } row })
+            ShowClipReport(row);
+    }
+
+    private void ShowClipReport(RecordedClipEntry row)
+    {
+        var report = row.Report!;
+        lastTsReport = null;
+        lastDvReport = null;
+        TsResults.Visibility = Visibility.Collapsed;
+        TsSaveStatus.IsOpen = false;
+        InputName.Text = row.FileName;
+        InputPath.Text = row.Path;
+        InputPath.Visibility = Visibility.Visible;
+        ReportText.Text = "";
+        ReportText.Visibility = Visibility.Collapsed;
+        ViewLogButton.Content = "View QC log";
+        var banner = row.Banner!;
+        ShowMediaReport(report, banner.Warnings);
+        ShowStatus(row.Status, report.CaptureLog, ToInfoBarSeverity(banner.Severity));
+    }
 
     private void SelectWorkspace_Click(object sender, RoutedEventArgs e)
     {
@@ -39,8 +134,15 @@ public sealed partial class MainPage : Page
 
     internal void Close()
     {
+        closing = true;
+        MonitorContent.RecordingStarted -= ObserveNewRecording;
         runningQc?.Cancel();
+        clipQcCancellation.Cancel();
         MonitorContent.Close();
+        // QC writes a terminal report even for a cancelled check. It never awaits the UI dispatcher.
+        Task.WhenAll(clipChecks.Select(work => work.Check)).GetAwaiter().GetResult();
+        clipQcCancellation.Dispose();
+        clipQcSlot.Dispose();
     }
 
     private void Page_DragOver(object sender, DragEventArgs e)
@@ -125,9 +227,19 @@ public sealed partial class MainPage : Page
     {
         if (OfflineFileQc.Identify(path) is null)
             throw new ArgumentException("Choose a .mov, .mp4, .mkv, .dv, .ts, .ts192, or .m2t file.");
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var known = clipHistory.Entries.FirstOrDefault(entry => string.Equals(path, entry.Path, comparison));
+        // The MOV can become selectable before the dispatcher renders its history row.
+        if (clipChecks.Any(work => !work.Check.IsCompleted && work.Opening.IsCompletedSuccessfully &&
+            string.Equals(path, work.Opening.Result.Path, comparison)))
+        {
+            ShowStatus("Recorded clip", known?.Status ?? "Queued for QC");
+            return;
+        }
         var check = new OfflineFileQc(path);
         using var cancellation = new CancellationTokenSource();
         runningQc = cancellation;
+        ClipHistoryItems.IsEnabled = false;
         lastResult = null;
         lastTsReport = null;
         lastDvReport = null;
@@ -183,21 +295,24 @@ public sealed partial class MainPage : Page
                     ShowDvReport(dv.Report);
                     break;
             }
-            ShowStatus(banner.Title, banner.Detail, banner.Severity switch
-            {
-                QcSeverity.Success => InfoBarSeverity.Success,
-                QcSeverity.Warning => InfoBarSeverity.Warning,
-                _ => InfoBarSeverity.Error
-            });
+            ShowStatus(banner.Title, banner.Detail, ToInfoBarSeverity(banner.Severity));
         }
         finally
         {
             runningQc = null;
+            ClipHistoryItems.IsEnabled = true;
             Progress.IsIndeterminate = false;
             Progress.Visibility = Visibility.Collapsed;
             CancelButton.Visibility = Visibility.Collapsed;
         }
     }
+
+    private static InfoBarSeverity ToInfoBarSeverity(QcSeverity severity) => severity switch
+    {
+        QcSeverity.Success => InfoBarSeverity.Success,
+        QcSeverity.Warning => InfoBarSeverity.Warning,
+        _ => InfoBarSeverity.Error
+    };
 
     private void ShowMediaReport(QcResult result, IReadOnlyList<string> warnings)
     {

@@ -347,39 +347,21 @@ public static class AnalogInputOptionsBuilder
 
 public static class RecordingFileNaming
 {
-    private static readonly char[] InvalidChars = Path.GetInvalidFileNameChars();
+    public static string SanitizeLabel(string? rawLabel) => RecordingPaths.SanitizeLabel(rawLabel);
 
-    public static string SanitizeLabel(string? rawLabel)
-    {
-        if (string.IsNullOrWhiteSpace(rawLabel))
-            return "";
-
-        var chars = rawLabel.Trim().ToCharArray();
-        for (var i = 0; i < chars.Length; i++)
-        {
-            if (Array.IndexOf(InvalidChars, chars[i]) >= 0 || char.IsControl(chars[i]))
-                chars[i] = '_';
-        }
-        var cleaned = new string(chars).Trim(' ', '.', '_');
-        if (cleaned.Length > 48)
-            cleaned = cleaned[..48].TrimEnd(' ', '.', '_');
-        return cleaned;
-    }
-
-    public static string BuildPrefix(string? rawLabel, DateTime localTime) =>
-        BuildPrefix(rawLabel, localTime, "CaptureRack");
+    public static string BuildPrefix(string? rawLabel, DateTime localTime) => RecordingPaths.BuildPrefix(rawLabel, localTime);
 
     public static string BuildFireWireName(string? rawLabel, DateTime? localTime) =>
         BuildFireWireName(rawLabel, localTime, new(TsLayout.Ts192));
 
     public static string BuildFireWireName(string? rawLabel, DateTime? localTime,
         CaptureRack.DirectShow.Windows.FireWire.MsTape.FireWireMediaFormat format) =>
-        BuildPrefix(rawLabel, localTime, $"CaptureRack_{format.FilePrefix}") + format.Extension;
+        RecordingPaths.BuildPrefix(rawLabel, localTime, $"CaptureRack_{format.FilePrefix}") + format.Extension;
 
     public static string BuildDirectShowPreviewName(string? rawLabel, string? videoTag, int? audioBitsPerSample,
         IReadOnlyList<string>? outputExtensions)
     {
-        var prefix = BuildPrefix(rawLabel, localTime: null, "CaptureRack");
+        var prefix = RecordingPaths.BuildPrefix(rawLabel, localTime: null, "CaptureRack");
         var video = string.IsNullOrWhiteSpace(videoTag) ? "Video" : videoTag;
         var audio = audioBitsPerSample is > 0 ? $"_{audioBitsPerSample}bit-PCM" : "";
         return $"{prefix}_DirectShow_{video}{audio}{PreviewExtensions(outputExtensions)}";
@@ -396,25 +378,9 @@ public static class RecordingFileNaming
         return ext + suffix;
     }
 
-    private static string BuildPrefix(string? rawLabel, DateTime? localTime, string capturePrefix)
-    {
-        var timestamp = localTime?.ToString("yyyyMMdd_HHmmss_fff", System.Globalization.CultureInfo.InvariantCulture)
-            ?? "YYYYMMDD_HHmmss_fff";
-        var label = SanitizeLabel(rawLabel);
-        return label.Length == 0 ? $"{capturePrefix}_{timestamp}" : $"{label}_{capturePrefix}_{timestamp}";
-    }
-
     public static string BuildMovPath(string directory, string? rawLabel, DateTime localTime,
-        string videoTag, string audioTag, Func<string, bool>? fileExists = null)
-    {
-        var exists = fileExists ?? File.Exists;
-        var prefix = BuildPrefix(rawLabel, localTime);
-        var formats = $"{videoTag}_{audioTag}";
-        var path = Path.Combine(directory, $"{prefix}_{formats}.mov");
-        for (var suffix = 2; exists(path); suffix++)
-            path = Path.Combine(directory, $"{prefix}_{suffix}_{formats}.mov");
-        return path;
-    }
+        string videoTag, string audioTag, Func<string, bool>? fileExists = null) =>
+        RecordingPaths.BuildMovPath(directory, rawLabel, localTime, videoTag, audioTag, fileExists);
 }
 
 public enum QcEntryKind { Mov, TransportStream, Dv, RfRamp }

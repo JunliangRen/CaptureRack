@@ -11,8 +11,14 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <Grid ColumnSpacing="8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <ComboBox x:Name="Scenario" Header="Test signal" Width="156" HorizontalAlignment="Left" SelectedIndex="0">
@@ -20,19 +26,34 @@
                 <ComboBoxItem Content="Timing faults" />
                 <ComboBoxItem Content="Multichannel" />
             </ComboBox>
-            <Button x:Name="PreviewButton" Grid.Column="1" Content="Start preview" Width="122" VerticalAlignment="Bottom"
+            <Grid x:Name="DirectoryControls" Grid.Column="1" ColumnSpacing="4" VerticalAlignment="Bottom">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="OutputDirectory" Header="Output folder" PlaceholderText="Choose or enter a folder"
+                         TextChanged="Directory_TextChanged" />
+                <Button x:Name="ChooseDirectory" Grid.Column="1" Content="Browse…" VerticalAlignment="Bottom"
+                        Click="ChooseDirectory_Click" />
+            </Grid>
+            <Button x:Name="RecordButton" Grid.Column="2" Content="Record MOV" Width="132" IsEnabled="False"
+                    VerticalAlignment="Bottom" Click="Record_Click" />
+            <Button x:Name="PreviewButton" Grid.Column="3" Content="Start preview" Width="122" VerticalAlignment="Bottom"
                     Style="{StaticResource AccentButtonStyle}" Click="Preview_Click" />
         </Grid>
         <Grid Grid.Row="1" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" Spacing="4">
                 <ToggleButton x:Name="FocusButton" Content="Focus" IsChecked="True" Click="SelectLayout_Click" />
                 <ToggleButton x:Name="SplitButton" Content="Studio split" Click="SelectLayout_Click" />
             </StackPanel>
-            <TextBlock x:Name="FrameNumber" Grid.Column="1" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Right" />
+            <TextBlock x:Name="ClipStatus" Grid.Column="1" VerticalAlignment="Center" FontSize="12"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock x:Name="FrameNumber" Grid.Column="2" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Right" />
         </Grid>
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>

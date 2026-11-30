@@ -8,6 +8,8 @@ on:
       - 'src/Capture/CaptureRack.Core/**'
       - 'src/Processing/CaptureRack.QualityControl/**'
       - 'src/Processing/CaptureRack.Monitoring/**'
+      - 'src/Processing/CaptureRack.Recording/**'
+      - 'test/tools/verify_test_signal_movies.py'
       - 'test/CaptureRack.QualityControl.UT/**'
       - 'test/CaptureRack.Monitoring.UT/**'
       - 'test/tools/mac/**'
@@ -43,7 +45,12 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/uno-monitor-tools"
           "$RUNNER_TEMP/uno-monitor-tools/bin/python" -m pip install Pillow
       - name: Verify portable monitoring on Apple Silicon
+        env:
+          CAPTURERACK_TEST_SIGNAL_QC: '1'
+          CAPTURERACK_VALIDATION_OUTPUT: ${{ github.workspace }}/bin/uno-macos/reference
         run: dotnet test test/CaptureRack.Monitoring.UT/CaptureRack.Monitoring.UT.csproj -c Release --logger "trx;LogFileName=monitoring.trx" --results-directory bin/uno-macos/test-results -- xUnit.Culture=invariant
+      - name: Verify recorded MOV packets and timestamps
+        run: python3 test/tools/verify_test_signal_movies.py bin/uno-macos/reference/test-signal-recording --output bin/uno-macos/test-results/recording.json
       - name: Archive and launch the restored app bundle
         run: |
           shopt -s nullglob
@@ -92,6 +99,8 @@ jobs:
             bin/uno-macos/monitor/*.png
             bin/uno-macos/monitor/*.json
             bin/uno-macos/monitor/app.log
+            bin/uno-macos/monitor/clips/*.capture.json
+            bin/uno-macos/test-results/recording.json
             bin/uno-macos/test-results/monitoring.trx
       - uses: actions/upload-artifact@v6
         with:

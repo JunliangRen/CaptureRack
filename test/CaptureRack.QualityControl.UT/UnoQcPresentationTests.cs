@@ -24,6 +24,27 @@ public sealed class UnoQcPresentationTests
     }
 
     [Theory]
+    [InlineData(0, null, QcSeverity.Success)]
+    [InlineData(2, null, QcSeverity.Warning)]
+    [InlineData(0, "Recording queue filled", QcSeverity.Warning)]
+    public void FinishedSegmentKeepsCaptureDiagnosticsWhenItsFileDecodes(long missingFrames, string? error, QcSeverity severity)
+    {
+        var capture = new QcCaptureLog("Test source", "", "", "", "", DateTimeOffset.UnixEpoch,
+            DateTimeOffset.UnixEpoch.AddSeconds(1), new(30, 48_048, "bt", 16, "v210", 720, 486),
+            30, 0, missingFrames, 0, 30, null, null, [])
+        { CaptureError = error };
+        var media = new OfflineQcResult.Media(new QcResult(QcStatus.Passed, "Decoded 30 video frames.",
+            "clip.capture.json", "clip.framemd5", "clip.mov.qctools.xml.gz", QcReports.CaptureWarnings(capture)));
+        var banner = UnoQcBanner.From(media, capture);
+        Assert.Equal("QC passed", banner.Title);
+        Assert.Equal(media.Report.Summary, banner.Detail);
+        Assert.Equal(severity, banner.Severity);
+        Assert.Equal(media.Report.Warnings, banner.Warnings);
+        if (error is not null)
+            Assert.Contains(banner.Warnings, text => text.Contains(error, StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(false, false, "No audio samples were captured.")]
     [InlineData(false, true, "The file has no audio track.")]
     [InlineData(true, false, "No video frames were captured.")]

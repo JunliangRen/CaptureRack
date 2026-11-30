@@ -16,6 +16,7 @@ from contextlib import ExitStack, contextmanager
 
 from PIL import Image, ImageChops, ImageOps
 from uno_monitor_pixels import chart_span, meter_lengths, trace_pixels
+from verify_test_signal_movies import inspect_clip
 
 import gi
 gi.require_version("Atspi", "2.0")
@@ -121,11 +122,23 @@ class Desktop:
         wait("GTK file chooser", lambda: mouse("getactivewindow") != self.app)
         self.click_word("picker-bookmark", "Samples")
         try:
-            row = wait("visible GTK file row " + path.name, lambda: visible_file_row(path.name))
+            row = wait("visible GTK file row " + path.name, lambda: visible_control(
+                (path.name,), (Atspi.Role.TABLE_CELL, Atspi.Role.TABLE_ROW, Atspi.Role.LIST_ITEM)))
         finally:
             command("import", "-window", "root", self.evidence / "picker-file-list.png")
         mouse("mousemove", row.x + row.width // 2, row.y + row.height // 2, "click", "--repeat", 2, 1)
         wait("return from GTK file chooser", lambda: mouse("getactivewindow") == self.app)
+
+    def choose_output_folder(self):
+        wait("GTK output folder chooser", lambda: mouse("getactivewindow") != self.app)
+        self.click_word("record-folder-chooser", "Recordings")
+        try:
+            button = wait("GTK directory confirmation", lambda: visible_control(
+                ("Submit", "Select", "Open"), (Atspi.Role.PUSH_BUTTON,), enabled=True))
+            mouse("mousemove", button.x + button.width // 2, button.y + button.height // 2, "click", 1)
+            wait("return from GTK output folder chooser", lambda: mouse("getactivewindow") == self.app)
+        finally:
+            command("import", "-window", "root", self.evidence / "record-folder-selected.png")
 
     def drop(self, path):
         with process([sys.executable, "-B", __file__, "--drag", str(path)]):
@@ -145,15 +158,16 @@ class Desktop:
         return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def visible_file_row(name):
+def visible_control(names, roles, *, enabled=False):
     context = GLib.MainContext.default()
     while context.pending():
         context.iteration(False)
     nodes = [Atspi.get_desktop(0)]
     while nodes:
         node = nodes.pop()
-        if node.get_role() in (Atspi.Role.TABLE_CELL, Atspi.Role.TABLE_ROW, Atspi.Role.LIST_ITEM):
-            if node.get_name() == name and node.get_state_set().contains(Atspi.StateType.SHOWING):
+        if node.get_role() in roles and node.get_name() in names:
+            state = node.get_state_set()
+            if state.contains(Atspi.StateType.SHOWING) and (not enabled or state.contains(Atspi.StateType.SENSITIVE)):
                 rect = node.get_extents(Atspi.CoordType.SCREEN)
                 if rect.width > 0 and rect.height > 0:
                     return rect
@@ -218,6 +232,9 @@ def verify_monitor(ui, app):
 
     ui.click_word("monitor-tab", "Monitor")
     ui.word("monitor-idle", "Stopped")
+    clips = ui.evidence / "clips"
+    mouse("mousemove", "--window", ui.app, 694, 116, "click", 1)
+    ui.choose_output_folder()
     preview()
     _, frame1 = shot("monitor-focus", bars, lambda n: n >= 0)
     ui.click_word("monitor-to-split", "split")
@@ -243,6 +260,43 @@ def verify_monitor(ui, app):
     ui.word("monitor-return-layout", "waveform")
     _, returned = shot("monitor-resumed", bars, lambda n: n > newer)
     assert children() == first_workers, "Navigating to QC reopened the receiver"
+
+    def record():
+        mouse("mousemove", "--window", ui.app, 809, 116, "click", 1)
+
+    def writing():
+        return any(path.stat().st_size > 4 * 1024 * 1024 for path in clips.glob("*.partial"))
+
+    record()
+    wait("first MOV receiving samples", writing)
+    record()
+    wait("first clip in QC", (ui.evidence / "record-qc-started").is_file)
+    first_clip, = clips.glob("*.mov")
+    assert not first_clip.with_suffix(".capture.json").exists()
+    try:
+        record()
+        wait("second MOV receiving samples while first QC is held", writing)
+        _, during = shot("record-second", bars, lambda n: n > returned)
+        record()
+        wait("both MOVs finalized", lambda: len(list(clips.glob("*.mov"))) == 2)
+    finally:
+        (ui.evidence / "release-record-qc").touch()
+    _, after = shot("record-preview-continues", lambda im: bars(im) and meters(im) == levels and
+                    trace_pixels(im, trace_area) > 25, lambda n: n > during)
+    mouse("mousemove", "--window", ui.app, 352, 30, "click", 1)
+    ui.word("record-history", "clips")
+    wait("both capture reports", lambda: len(list(clips.glob("*.capture.json"))) == 2, seconds=60)
+    ui.click_word("record-reports", "View")
+    ui.word("record-open-report", "log")
+    checks = {}
+    for movie in sorted(clips.glob("*.mov")):
+        checks[movie.name] = inspect_clip(movie)
+        assert checks[movie.name]["no_input"] == checks[movie.name]["missing"] == 0
+        assert json.loads(movie.with_suffix(".capture.json").read_text())["file"] == str(movie)
+    assert children() == first_workers, "Recording reopened the preview filter"
+    (ui.evidence / "recordings.json").write_text(json.dumps(
+        dict(clips=checks, frame_during_second=during, frame_after_stop=after, first_qc_held=True), indent=2))
+    mouse("mousemove", "--window", ui.app, 301, 30, "click", 1)
     preview()
     ui.word("monitor-stopped-state", "Stopped")
     shot("monitor-stopped", lambda im: not bars(im) and not meters(im))
@@ -278,23 +332,29 @@ def verify(executable, fixtures, evidence):
     evidence.mkdir(parents=True, exist_ok=False)
     media = evidence / "fixtures"
     media.mkdir()
+    clips = evidence / "clips"
+    clips.mkdir()
     for filename in ("continuity.ts", "truncated.dv"):
         shutil.copyfile(fixtures / filename, media / filename)
     clean = media / "clean.MoV"
     shutil.copyfile(fixtures / "clean.mov", clean)
     shutil.copyfile(clean, media / "cancel.mov")
-    # Delay only the cancellation input. All completed QC operations use real FFmpeg.
+    # Completed checks use the installed FFmpeg tools. Cancellation and overlapping clips use explicit probe gates.
     tool = shutil.which("ffprobe")
     if not tool:
         raise RuntimeError("Missing ffprobe")
     wrapper = evidence / "ffprobe"
     started = evidence / "probe-started"
+    # Hold the first recorded clip inside real QC until the second is written, then forward to the real probe.
     wrapper.write_text("#!/bin/sh\ncase \"$*\" in *'/cancel.mov'*) touch " + shlex.quote(str(started)) +
-                       " && exec sleep 45;; esac\nexec " + shlex.quote(tool) + ' "$@"\n', encoding="utf-8")
+                       " && exec sleep 45;;\n*" + shlex.quote(str(clips) + "/") + "*) touch " +
+                       shlex.quote(str(evidence / "record-qc-started")) + "\nwhile [ ! -e " +
+                       shlex.quote(str(evidence / "release-record-qc")) + ' ]; do sleep .1; done;;\nesac\nexec ' +
+                       shlex.quote(tool) + ' "$@"\n', encoding="utf-8")
     wrapper.chmod(0o755)
     config = evidence / "desktop-config"
     (config / "gtk-3.0").mkdir(parents=True)
-    (config / "gtk-3.0/bookmarks").write_text(media.as_uri() + " Samples\n", encoding="utf-8")
+    (config / "gtk-3.0/bookmarks").write_text(media.as_uri() + " Samples\n" + clips.as_uri() + " Recordings\n", encoding="utf-8")
     (config / "xdg-desktop-portal").mkdir()
     (config / "xdg-desktop-portal/portals.conf").write_text("[preferred]\ndefault=gtk\n", encoding="utf-8")
     env = dict(os.environ, PATH=str(evidence) + ":" + os.environ["PATH"], XDG_CONFIG_HOME=str(config),

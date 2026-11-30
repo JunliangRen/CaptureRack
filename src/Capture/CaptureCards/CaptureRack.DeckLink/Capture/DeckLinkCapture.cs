@@ -1,8 +1,9 @@
-using CaptureRack.Audio;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using CaptureRack.Audio;
 using CaptureRack.DeckLink.Capture;
+using CaptureRack.Recording.QuickTime;
 
 namespace CaptureRack.DeckLink;
 
@@ -780,10 +781,10 @@ public sealed record VideoMode(uint Id, string Name, int Width, int Height, long
 {
     public double FramesPerSecond => (double)TimeScale / FrameDuration;
     public bool IsInterlaced => PreviewFeed.IsInterlaced(FieldDominance);
+    internal QuickTimeVideoFormat ToMovieFormat(CapturePixelFormat format, int sampleBytes) =>
+        new(Width, Height, FrameDuration, TimeScale, FieldDominance, (uint)format, sampleBytes);
     internal long PreviewFieldInterval => TimeScale > 0 && FrameDuration > 0
         ? (long)Math.Round(Stopwatch.Frequency * ((double)FrameDuration / TimeScale / 2))
         : 0;
     public string Description => $"{Name}  ·  {Width} × {Height}  ·  {FramesPerSecond:0.###} fps";
 }
-
-public enum VideoSignal { Unknown, NoInput, Present }

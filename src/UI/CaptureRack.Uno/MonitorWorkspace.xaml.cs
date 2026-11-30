@@ -1,12 +1,16 @@
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using CaptureRack.App;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.Monitoring.Video;
+using CaptureRack.Recording;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Storage.Pickers;
 
 namespace CaptureRack.Uno;
 
@@ -20,6 +24,11 @@ public sealed partial class MonitorWorkspace : UserControl
     private VideoScopes? visibleScopes;
     private string? filterError;
     private WorkspaceLayoutMode requestedLayout = WorkspaceLayoutMode.Focus;
+    private TestSignalRecording? recording;
+    private bool recordingTransition;
+    private bool pickingOutput;
+    private bool canRecord;
+    internal event Action<Task<TestSignalRecording>>? RecordingStarted;
     private bool presented;
     private bool stopping;
     private bool closed;
@@ -91,8 +100,100 @@ public sealed partial class MonitorWorkspace : UserControl
         ShowFilterError(null);
     }
 
+    private void Directory_TextChanged(object sender, TextChangedEventArgs e) => UpdateCommands();
+
+    private async void ChooseDirectory_Click(object sender, RoutedEventArgs e)
+    {
+        pickingOutput = true;
+        UpdateCommands();
+        try
+        {
+            var picker = new FolderPicker();
+            picker.FileTypeFilter.Add("*");
+            var folder = await picker.PickSingleFolderAsync();
+            if (!closed && folder is not null)
+                OutputDirectory.Text = folder.Path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
+            InvalidOperationException or NotSupportedException or NotImplementedException or COMException or Win32Exception)
+        {
+            if (!closed) ShowClipStatus($"Could not choose folder. {ex.Message}");
+        }
+        finally
+        {
+            pickingOutput = false;
+            if (!closed) UpdateCommands();
+        }
+    }
+
+    private async void Record_Click(object sender, RoutedEventArgs e)
+    {
+        if (closed || stopping || recordingTransition || session is not { } active)
+            return;
+        recordingTransition = true;
+        UpdateCommands();
+        try
+        {
+            if (recording is { } current)
+            {
+                ShowClipStatus($"Saving {Path.GetFileName(current.Path)}");
+                await active.StopRecordingAsync();
+            }
+            else
+            {
+                var directory = OutputDirectory.Text;
+                if (!Path.IsPathFullyQualified(directory))
+                    throw new ArgumentException("Enter an absolute output folder.");
+                var audioTag = Scenario.SelectedIndex == 2 ? "16bit-8ch-PCM" : "16bit-PCM";
+                var localTime = DateTime.Now;
+                var start = Task.Run(() => active.StartRecording(RecordingPaths.BuildMovPath(directory,
+                    "TestSignal", localTime, "10bit-Uncompressed", audioTag)));
+                RecordingStarted?.Invoke(start);
+                var handle = await start;
+                if (closed) return;
+                recording = handle;
+                ShowClipStatus($"Recording {Path.GetFileName(handle.Path)}");
+                _ = ObserveRecordingAsync(handle);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!closed) ShowClipStatus($"Recording failed. {ex.Message}");
+        }
+        finally
+        {
+            recordingTransition = false;
+            if (!closed) UpdateCommands();
+        }
+    }
+
+    private async Task ObserveRecordingAsync(TestSignalRecording handle)
+    {
+        string status;
+        try
+        {
+            var clip = await handle.Completion;
+            status = clip.Capture.CaptureError is { } error
+                ? $"Recording interrupted. {error} · {clip.Path}"
+                : $"Saved {Path.GetFileName(clip.Path)}";
+        }
+        catch (Exception ex) { status = $"Recording failed. {ex.Message}"; }
+        if (closed || !ReferenceEquals(recording, handle)) return;
+        recording = null;
+        ShowClipStatus(status);
+        UpdateCommands();
+    }
+
+    private void ShowClipStatus(string text)
+    {
+        ClipStatus.Text = text;
+        ToolTipService.SetToolTip(ClipStatus, text);
+    }
+
     private void UpdateCommands()
     {
+        if (RecordButton is null || OutputDirectory is null) return;
+        canRecord = session?.CanStartRecording == true;
         var commands = new WorkspaceCommandState
         {
             Input = WorkspaceInputKind.Capture,
@@ -100,11 +201,23 @@ public sealed partial class MonitorWorkspace : UserControl
             SourceReady = true,
             Closing = closed,
             PreviewActive = session != null,
+            PreviewReady = canRecord,
+            SourceCanRecord = canRecord,
+            CanRecordAudio = true,
+            HasRecorder = true,
+            SupportsRecording = true,
+            PickingOutput = pickingOutput,
+            RecordingActive = recording != null,
+            RecordingTransition = recordingTransition,
+            HasOutputPath = !string.IsNullOrWhiteSpace(OutputDirectory.Text),
             PreviewStop = stopping ? PreviewStopState.Stopping : PreviewStopState.Available
         }.Evaluate();
         PreviewButton.Content = session == null ? "Start preview" : "Stop preview";
         PreviewButton.IsEnabled = commands.PreviewOrPlayback.Enabled;
         Scenario.IsEnabled = commands.Idle;
+        RecordButton.Content = recording == null ? "Record MOV" : "Stop recording";
+        RecordButton.IsEnabled = commands.Recording.Enabled;
+        OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
     }
 
     private void SelectLayout_Click(object sender, RoutedEventArgs e)
@@ -121,6 +234,9 @@ public sealed partial class MonitorWorkspace : UserControl
         FocusButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Focus;
         SplitButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Split;
         var stacked = ActualWidth < 680;
+        Grid.SetColumn(DirectoryControls, stacked ? 0 : 1);
+        Grid.SetColumnSpan(DirectoryControls, stacked ? 4 : 1);
+        Grid.SetRow(DirectoryControls, stacked ? 1 : 0);
         WaveColumn.Width = new GridLength(layout.ShowsLuma && !stacked ? 2 : 0, GridUnitType.Star);
         WaveRow.Height = new GridLength(layout.ShowsLuma && stacked ? 2 : 0, GridUnitType.Star);
         Grid.SetColumn(WavePanel, stacked ? 0 : 1);
@@ -164,6 +280,8 @@ public sealed partial class MonitorWorkspace : UserControl
     {
         if (!presented || stopping || session is not { } active)
             return;
+        if (canRecord != active.CanStartRecording)
+            UpdateCommands();
         if (active.TryTakeLatest(ref frame) && frame != null)
         {
             PaintPixels(Picture, frame.Pixels, frame.Width, frame.Height);

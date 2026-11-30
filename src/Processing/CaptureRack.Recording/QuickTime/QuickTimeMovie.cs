@@ -1,22 +1,21 @@
-using CaptureRack.Audio;
 using System.Buffers.Binary;
 using System.Text;
 using CaptureRack.Core;
-using CaptureRack.DeckLink.Monitoring;
-using CaptureRack.DeckLink.Recording;
+using CaptureRack.DeckLink;
 
-namespace CaptureRack.DeckLink;
+namespace CaptureRack.Recording.QuickTime;
 
-// QuickTime sample tables reference the SDK payloads written to mdat. See Apple TN2162.
-internal sealed class QuickTimeMovie
+public readonly record struct QuickTimeVideoFormat(int Width, int Height, long FrameDuration, long TimeScale,
+    uint FieldDominance, uint FourCc, int SampleBytes);
+
+/// <summary>Writes uncompressed video and 48 kHz interleaved PCM to a caller-owned, seekable MOV stream.</summary>
+public sealed class QuickTimeMovie
 {
-    private const uint AudioRate = CaptureAudio.SampleRate;
+    private const uint AudioRate = 48000;
     private const uint MovieRate = 1_000_000;
     private readonly Stream stream;
-    private readonly VideoMode mode;
-    private readonly CapturePixelFormat format;
-    private readonly int videoSampleSize;
-    private readonly CaptureAudioFormat audioFormat;
+    private readonly QuickTimeVideoFormat mode;
+    private readonly int audioBits;
     private readonly uint audioChannels;
     private readonly int audioFrameBytes;
     private readonly long mediaDataOffset;
@@ -34,6 +33,7 @@ internal sealed class QuickTimeMovie
     private long videoInvalidDurations;
     private RecordingTimestampIssue? firstVideoCorrection;
     private long firstAudioTime;
+    private bool finalizationStarted;
 
     public int VideoFrames => videoOffsets.Count;
     public long AudioSamples { get; private set; }
@@ -41,19 +41,24 @@ internal sealed class QuickTimeMovie
         audioTiming.Resets, audioTiming.ApparentGapSamples, audioTiming.ApparentOverlapSamples,
         audioTiming.MaximumOffsetSamples, firstVideoCorrection, audioTiming.FirstIssue);
 
-    public QuickTimeMovie(Stream stream, VideoMode mode, CapturePixelFormat format, int videoSampleSize,
-        CaptureAudioFormat audioFormat, uint audioChannels = CaptureAudio.Channels)
+    public QuickTimeMovie(Stream stream, QuickTimeVideoFormat video, int audioBits, uint audioChannels = 2)
     {
+        ArgumentNullException.ThrowIfNull(stream);
+        if (!stream.CanSeek || !stream.CanWrite)
+            throw new ArgumentException("MOV output must be writable and seekable.", nameof(stream));
+        if (video.Width is <= 0 or > ushort.MaxValue || video.Height is <= 0 or > ushort.MaxValue ||
+            video.FrameDuration is <= 0 or > uint.MaxValue || video.TimeScale is <= 0 or > uint.MaxValue || video.SampleBytes <= 0)
+            throw new ArgumentOutOfRangeException(nameof(video));
+        if (audioBits is not (16 or 32))
+            throw new ArgumentOutOfRangeException(nameof(audioBits));
+        ArgumentOutOfRangeException.ThrowIfZero(audioChannels);
+
         this.stream = stream;
-        if (mode.FrameDuration is <= 0 or > uint.MaxValue)
-            throw new ArgumentOutOfRangeException(nameof(mode), "The video mode requires a valid MOV sample duration.");
-        this.mode = mode;
+        mode = video;
         videoTiming = new FrameTimestampTracker(mode.FrameDuration);
-        this.format = format;
-        this.videoSampleSize = videoSampleSize;
-        this.audioFormat = audioFormat;
+        this.audioBits = audioBits;
         this.audioChannels = audioChannels;
-        audioFrameBytes = CaptureAudio.BytesPerFrame(audioFormat, audioChannels);
+        audioFrameBytes = checked((int)audioChannels * (audioBits / 8));
         Atom("ftyp", () =>
         {
             Tag("qt  ");
@@ -67,9 +72,19 @@ internal sealed class QuickTimeMovie
         U64(0);
     }
 
+    /// <summary>Stores the high signed word of each interleaved PCM32 sample in little-endian PCM16.</summary>
+    public static void CopyPcm16(ReadOnlySpan<int> source, Span<byte> destination)
+    {
+        if (destination.Length != checked(source.Length * sizeof(short)))
+            throw new ArgumentException("The output must hold exactly one 16-bit word per input sample.", nameof(destination));
+        for (int i = 0; i < source.Length; i++)
+            BinaryPrimitives.WriteInt16LittleEndian(destination[(i * sizeof(short))..], (short)(source[i] >> 16));
+    }
+
     public void WriteVideo(ReadOnlySpan<byte> data, long time, long duration, VideoSignal signal = VideoSignal.Unknown)
     {
-        if (data.Length != videoSampleSize)
+        EnsureWritable();
+        if (data.Length != mode.SampleBytes)
             throw new InvalidOperationException("Invalid video sample size.");
 
         var interval = videoTiming.Observe(time);
@@ -99,10 +114,11 @@ internal sealed class QuickTimeMovie
 
     public void WriteAudio(ReadOnlySpan<byte> data, long time, int samples, VideoSignal signal = VideoSignal.Unknown)
     {
+        EnsureWritable();
         if (samples <= 0 || data.Length != checked(samples * audioFrameBytes))
-            throw new InvalidOperationException("Invalid stereo PCM sample size.");
+            throw new InvalidOperationException("Invalid interleaved PCM sample size.");
         if (AudioSamples + samples > uint.MaxValue)
-            throw new InvalidOperationException("The MOV stereo PCM sample table reached its maximum duration.");
+            throw new InvalidOperationException("The MOV PCM sample table reached its maximum duration.");
         if (audioOffsets.Count == 0)
             firstAudioTime = time;
         audioTiming.Observe(time, samples, signal);
@@ -114,11 +130,19 @@ internal sealed class QuickTimeMovie
         AudioSamples += samples;
     }
 
+    private void EnsureWritable()
+    {
+        if (finalizationStarted)
+            throw new InvalidOperationException("MOV finalization has already started.");
+    }
+
     public void Finish()
     {
+        EnsureWritable();
         if (VideoFrames == 0 && AudioSamples == 0)
             throw new InvalidOperationException("No MOV was saved because the capture did not deliver video or PCM.");
 
+        finalizationStarted = true;
         if (VideoFrames > 0)
             AddVideoDuration(lastVideoDuration);
         var end = stream.Position;
@@ -278,7 +302,7 @@ internal sealed class QuickTimeMovie
             Atom("stsz", () =>
             {
                 Header(0);
-                U32(video ? (uint)videoSampleSize : (uint)audioFrameBytes);
+                U32(video ? (uint)mode.SampleBytes : (uint)audioFrameBytes);
                 U32(video ? (uint)VideoFrames : checked((uint)AudioSamples));
             });
             Atom("co64", () =>
@@ -294,8 +318,9 @@ internal sealed class QuickTimeMovie
 
     private void WriteVideoEntry()
     {
-        var tag = DeckLinkCapture.FormatFourCc((uint)format);
-        Atom(tag, () =>
+        var tag = mode.FourCc;
+        var name = Encoding.ASCII.GetString([(byte)(tag >> 24), (byte)(tag >> 16), (byte)(tag >> 8), (byte)tag]);
+        Atom(name, () =>
         {
             Zero(6);
             U16(1);
@@ -311,13 +336,13 @@ internal sealed class QuickTimeMovie
             U32(0);
             U16(1);
             U8(4);
-            Tag(tag);
+            Tag(name);
             Zero(27);
             U16(24);
             U16(ushort.MaxValue);
             Atom("fiel", () =>
             {
-                // Spatially woven fields, tagged by the DeckLink mode's temporal order.
+                // Spatially woven fields, tagged by the input mode's temporal order.
                 var detail = mode.FieldDominance switch
                 {
                     0x6C6F7772 => (byte)14, // lowr
@@ -357,7 +382,7 @@ internal sealed class QuickTimeMovie
 
     private void WriteAudioEntry()
     {
-        var extended = audioFormat == CaptureAudioFormat.Pcm32 || audioChannels > 2;
+        var extended = audioBits == 32 || audioChannels > 2;
         Atom(extended ? "lpcm" : "sowt", () =>
         {
             Zero(6);
@@ -377,7 +402,7 @@ internal sealed class QuickTimeMovie
                 U64(BitConverter.DoubleToUInt64Bits(AudioRate));
                 U32(audioChannels);
                 U32(0x7F000000);
-                U32((uint)audioFormat);
+                U32((uint)audioBits);
                 U32(0xC); // Signed integer | packed.
                 U32((uint)audioFrameBytes);
                 U32(1);

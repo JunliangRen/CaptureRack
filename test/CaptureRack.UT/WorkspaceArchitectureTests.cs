@@ -1,3 +1,4 @@
+using CaptureRack.Recording.QuickTime;
 using CaptureRack.Audio;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -892,7 +893,7 @@ public sealed class WorkspaceArchitectureTests
         var videoBytes = new byte[MovRecording.StoredRowBytes(mode.Width, CapturePixelFormat.Uyvy) * mode.Height];
 
         using var stereoStream = new MemoryStream();
-        var stereoMov = new QuickTimeMovie(stereoStream, mode, CapturePixelFormat.Uyvy, videoBytes.Length, CaptureAudioFormat.Pcm16, audioChannels: 2);
+        var stereoMov = new QuickTimeMovie(stereoStream, mode.ToMovieFormat(CapturePixelFormat.Uyvy, videoBytes.Length), 16, audioChannels: 2);
         stereoMov.WriteVideo(videoBytes, 0, mode.FrameDuration);
         stereoMov.WriteAudio(new byte[100 * CaptureAudio.BytesPerFrame(CaptureAudioFormat.Pcm16, 2)], 0, 100);
         stereoMov.Finish();
@@ -900,7 +901,7 @@ public sealed class WorkspaceArchitectureTests
         Assert.Contains("sowt", stereoText);
 
         using var multiStream = new MemoryStream();
-        var multiMov = new QuickTimeMovie(multiStream, mode, CapturePixelFormat.Uyvy, videoBytes.Length, CaptureAudioFormat.Pcm16, audioChannels: 8);
+        var multiMov = new QuickTimeMovie(multiStream, mode.ToMovieFormat(CapturePixelFormat.Uyvy, videoBytes.Length), 16, audioChannels: 8);
         multiMov.WriteVideo(videoBytes, 0, mode.FrameDuration);
         multiMov.WriteAudio(new byte[100 * CaptureAudio.BytesPerFrame(CaptureAudioFormat.Pcm16, 8)], 0, 100);
         multiMov.Finish();

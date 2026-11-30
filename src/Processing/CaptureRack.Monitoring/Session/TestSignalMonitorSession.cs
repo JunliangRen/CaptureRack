@@ -9,15 +9,22 @@ namespace CaptureRack.Monitoring.Session;
 public sealed class TestSignalMonitorSession : IAsyncDisposable
 {
     private readonly Lock gate = new();
+    private readonly Lock displayGate = new();
     private readonly ManualResetEventSlim stop = new();
     private readonly PreviewFeed feed = new();
     private StereoLevels? audioLevels;
-    private bool stopped;
+    private readonly TestSignalScenario scenario;
+    private TestSignalRecording? recording;
+    private bool readableFrame;
+    private bool noInput;
+    private TimeSpan lastElapsed;
+    private volatile bool stopped;
 
     private TestSignalMonitorSession(TestSignalScenario scenario, bool renderScopes)
     {
+        this.scenario = scenario;
         feed.RenderScopes = renderScopes;
-        Completion = Task.Factory.StartNew(() => Run(scenario), CancellationToken.None,
+        Completion = Task.Factory.StartNew(Run, CancellationToken.None,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
@@ -25,6 +32,59 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
         new(scenario, renderScopes);
 
     public Task Completion { get; }
+
+    public bool CanStartRecording
+    {
+        get
+        {
+            lock (gate)
+                return !stopped && readableFrame && (recording is null || recording.Completion.IsCompleted);
+        }
+    }
+
+    public TestSignalRecording StartRecording(string outputPath) => StartRecording(outputPath, 16, null);
+
+    internal TestSignalRecording StartRecording(string outputPath, int capacity, Func<string, Stream>? openStaging)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
+        lock (gate)
+            EnsureReady();
+        // Opening a destination can block. Keep filesystem calls outside the receiver lock.
+        var file = TestSignalRecording.Open(outputPath, openStaging);
+        try
+        {
+            lock (gate)
+            {
+                EnsureReady();
+                return recording = new TestSignalRecording(file, scenario, lastElapsed, noInput, capacity);
+            }
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                file.Stream.Dispose();
+                File.Delete(file.Staging);
+            }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException($"Could not start the MOV: {ex.Message} Could not clean up '{file.Staging}': {cleanup.Message}", ex);
+            }
+            throw;
+        }
+    }
+
+    private void EnsureReady()
+    {
+        if (stopped || !readableFrame || recording is { Completion.IsCompleted: false })
+            throw new InvalidOperationException("A running preview with a readable frame and no active recording is required.");
+    }
+
+    public Task<TestSignalRecordedClip> StopRecordingAsync()
+    {
+        lock (gate)
+            return recording?.Complete() ?? throw new InvalidOperationException("There is no recording to stop.");
+    }
 
     public bool RenderScopes
     {
@@ -38,7 +98,7 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
     /// <summary>Copies or paints scope pixels synchronously while the display buffer is owned by the visitor.</summary>
     public void VisitScopes(Action<VideoScopes> visitor)
     {
-        lock (gate)
+        lock (displayGate)
         {
             if (!stopped && RenderScopes)
                 feed.VisitScopes(visitor);
@@ -47,18 +107,11 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
 
     public bool TryTakeLatest(ref PreviewFrame? frame)
     {
-        lock (gate)
+        lock (displayGate)
             return !stopped && feed.TryTakeLatest(ref frame);
     }
 
-    public StereoLevels? AudioLevels
-    {
-        get
-        {
-            lock (gate)
-                return stopped ? null : Volatile.Read(ref audioLevels);
-        }
-    }
+    public StereoLevels? AudioLevels => stopped ? null : Volatile.Read(ref audioLevels);
 
     public Task StopAsync()
     {
@@ -75,14 +128,18 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
 
     public ValueTask DisposeAsync() => new(StopAsync());
 
-    private void Run(TestSignalScenario scenario)
+    private void Run()
     {
+        string? failure = null;
+        Task? previewWorker = null;
         try
         {
             var signal = new TestSignalGenerator(scenario);
             var meter = new StereoMonitor(CaptureAudioFormat.Pcm32, TestSignalGenerator.SampleRate, channels: signal.Channels);
             var frameSeconds = (double)TestSignalGenerator.FrameDuration / TestSignalGenerator.TimeScale;
             var fieldInterval = (long)Math.Round(Stopwatch.Frequency * frameSeconds / 2);
+            previewWorker = Task.Factory.StartNew(() => ConvertPictures(fieldInterval), CancellationToken.None,
+                TaskCreationOptions.LongRunning, TaskScheduler.Default);
             var clock = Stopwatch.StartNew();
             for (long index = 0; !stop.IsSet; index++)
             {
@@ -90,34 +147,72 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
                 if (delay > TimeSpan.Zero && stop.Wait(delay))
                     break;
 
+                if (previewWorker.IsFaulted)
+                    previewWorker.GetAwaiter().GetResult();
                 signal.Render(index);
+                lock (gate)
+                {
+                    lastElapsed = signal.Elapsed;
+                    if (signal.HasVideo)
+                    {
+                        readableFrame = true;
+                        noInput = signal.NoInput;
+                    }
+                    recording?.Offer(signal);
+                }
                 var samples = signal.AudioSamples;
                 for (var offset = 0; offset < samples.Length; offset += signal.Channels)
                     meter.AddFrame(samples.Slice(offset, signal.Channels));
                 Volatile.Write(ref audioLevels, meter.ReadMeterLevels());
                 if (signal.HasVideo)
-                    PublishPicture(signal, fieldInterval);
+                    OfferPicture(signal);
             }
+        }
+        catch (Exception ex)
+        {
+            failure = ex.Message;
+            throw;
         }
         finally
         {
+            Task<TestSignalRecordedClip>? finishing;
             lock (gate)
             {
                 stopped = true;
+                finishing = recording?.Complete(failure);
                 stop.Dispose();
             }
-            feed.Dispose();
+            try { previewWorker?.GetAwaiter().GetResult(); }
+            finally
+            {
+                feed.Dispose();
+                // The segment's Completion reports any file error. Closing a receiver also waits for its writer.
+                if (finishing is not null)
+                {
+                    try { finishing.GetAwaiter().GetResult(); }
+                    catch (Exception) when (finishing.IsFaulted) { }
+                }
+            }
         }
     }
 
-    private unsafe void PublishPicture(TestSignalGenerator signal, long fieldInterval)
+    private void ConvertPictures(long fieldInterval)
+    {
+        while (!stopped)
+        {
+            feed.WaitForInput(TimeSpan.FromMilliseconds(35));
+            if (!stopped)
+                feed.ConvertLatest(10, fieldInterval, displayAspectRatio: 4d / 3);
+        }
+    }
+
+    private unsafe void OfferPicture(TestSignalGenerator signal)
     {
         var bytes = signal.VideoBytes;
         // Offer copies the generator's reusable raw buffer before this pin expires.
         fixed (byte* data = bytes)
             feed.Offer((IntPtr)data, TestSignalGenerator.Width, TestSignalGenerator.Height,
                 TestSignalGenerator.RowBytes, (ulong)bytes.Length, signal.NoInput,
-                CapturePixelFormat.V210, TestSignalGenerator.FieldDominance);
-        feed.ConvertLatest(10, fieldInterval, displayAspectRatio: 4d / 3, sourceTag: signal.FrameIndex);
+                CapturePixelFormat.V210, TestSignalGenerator.FieldDominance, signal.FrameIndex);
     }
 }

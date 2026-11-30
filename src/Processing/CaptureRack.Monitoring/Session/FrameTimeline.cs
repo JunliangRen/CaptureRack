@@ -1,5 +1,4 @@
 using CaptureRack.Core;
-using CaptureRack.DeckLink.Monitoring;
 
 namespace CaptureRack.DeckLink;
 
@@ -15,13 +14,13 @@ public sealed record CaptureEvent(TimeSpan Elapsed, string Description)
         $"{(int)Elapsed.TotalHours:00}:{Elapsed.Minutes:00}:{Elapsed.Seconds:00}.{Elapsed.Milliseconds:000}";
 }
 
-internal sealed class FrameTimeline(VideoMode mode, bool keepSignalHistory = false)
+internal sealed class FrameTimeline(long frameDuration, long timeScale, bool keepSignalHistory = false)
 {
     private const int MaxEvents = 200;
     private readonly Queue<CaptureEvent> events = new();
     private IReadOnlyList<CaptureEvent>? snapshot;
     private long? firstTime;
-    private readonly FrameTimestampTracker timestamps = new(mode.FrameDuration);
+    private readonly FrameTimestampTracker timestamps = new(frameDuration);
     private bool? previousNoInput;
     private TimeSpan? lossStarted;
     private bool startedUnlocked;
@@ -45,7 +44,7 @@ internal sealed class FrameTimeline(VideoMode mode, bool keepSignalHistory = fal
     public void Observe(long time, bool noInput, TimeSpan? observedElapsed = null)
     {
         firstTime ??= time;
-        var elapsedTicks = ((decimal)time - firstTime.Value) * TimeSpan.TicksPerSecond / mode.TimeScale;
+        var elapsedTicks = ((decimal)time - firstTime.Value) * TimeSpan.TicksPerSecond / timeScale;
         var elapsed = observedElapsed ?? TimeSpan.FromTicks((long)Math.Clamp(elapsedTicks, 0, TimeSpan.MaxValue.Ticks));
 
         if (timestamps.Observe(time) is { } interval)

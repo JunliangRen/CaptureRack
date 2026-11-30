@@ -7,6 +7,7 @@ using System.Threading.Channels;
 using CaptureRack.Core;
 using CaptureRack.Recording;
 using CaptureRack.Recording.Matroska;
+using CaptureRack.Recording.QuickTime;
 
 namespace CaptureRack.DeckLink;
 
@@ -123,11 +124,8 @@ internal sealed class MovRecording : IDisposable
             }
             else if (inputFormat == CaptureAudioFormat.Pcm32 && audioFormat == CaptureAudioFormat.Pcm16)
             {
-                // Retain the high signed word from each SDK PCM sample.
-                var target = MemoryMarshal.Cast<byte, short>(data.AsSpan(0, length));
-                var source = new ReadOnlySpan<int>((void*)bytes, target.Length);
-                for (var sample = 0; sample < target.Length; sample++)
-                    target[sample] = (short)(source[sample] >> 16);
+                var source = new ReadOnlySpan<int>((void*)bytes, length / sizeof(short));
+                QuickTimeMovie.CopyPcm16(source, data.AsSpan(0, length));
             }
             else
             {
@@ -278,7 +276,8 @@ internal sealed class MovRecording : IDisposable
     {
         using (stream)
         {
-            var movie = new QuickTimeMovie(stream, mode, format, checked(rowBytes * mode.Height), audioFormat, audioChannels);
+            var movie = new QuickTimeMovie(stream, mode.ToMovieFormat(format, checked(rowBytes * mode.Height)),
+                (int)audioFormat, audioChannels);
             foreach (var packet in packets.GetConsumingEnumerable())
             {
                 try

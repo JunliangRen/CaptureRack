@@ -41,6 +41,17 @@ case "click":
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         mouse(type, Double(args[2])!, Double(args[3])!)
     }
+case "paste-path":
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(args[2], forType: .string)
+    for code: CGKeyCode in [0, 9] { // Command+A, Command+V in the focused output folder field.
+        for down in [true, false] {
+            let key = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+            key?.flags = .maskCommand
+            key?.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+    }
 case "drag-up":
     let x = Double(args[2])!, y = Double(args[3])!, end = Double(args[4])!
     mouse(.mouseMoved, x, y)

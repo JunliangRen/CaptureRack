@@ -6,6 +6,8 @@ on:
     paths: &portable-paths
       - 'src/Capture/CaptureRack.Core/**'
       - 'src/Processing/CaptureRack.Monitoring/**'
+      - 'src/Processing/CaptureRack.Recording/**'
+      - 'test/tools/verify_test_signal_movies.py'
       - 'src/Processing/CaptureRack.QualityControl/**'
       - 'src/UI/CaptureRack.Uno/UnoQcBanner.cs'
       - 'test/CaptureRack.Monitoring.UT/**'
@@ -60,7 +62,12 @@ jobs:
           ffmpeg -nostdin -v error -f lavfi -i color=size=64x48:rate=25 -frames:v 3 -c:v ffv1 portable-probe.mkv
           test "$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 portable-probe.mkv | tr -d '\r')" = 3
       - name: Run portable monitoring tests
+        env:
+          CAPTURERACK_TEST_SIGNAL_QC: '1'
+          CAPTURERACK_VALIDATION_OUTPUT: ${{ github.workspace }}/bin/portable-recording
         run: dotnet test test/CaptureRack.Monitoring.UT -c Release --logger "trx;LogFileName=monitoring.trx" --results-directory bin/portable-results -- xUnit.Culture=invariant
+      - name: Compare recorded packets with native Windows
+        run: python test/tools/verify_test_signal_movies.py bin/portable-recording/test-signal-recording --output bin/portable-results/recording.json
       - name: Run portable QC tests
         env:
           CAPTURERACK_TEST_SIGNAL_QC: '1'
@@ -68,7 +75,9 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: portable-${{ matrix.runner }}
-          path: bin/portable-results/*.trx
+          path: |
+            bin/portable-results/*.trx
+            bin/portable-results/recording.json
           if-no-files-found: error
 
   verify:

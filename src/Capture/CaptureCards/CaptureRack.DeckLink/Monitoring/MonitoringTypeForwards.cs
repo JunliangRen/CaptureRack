@@ -11,3 +11,6 @@ using CaptureRack.DeckLink;
 [assembly: TypeForwardedTo(typeof(VideoScopes))]
 [assembly: TypeForwardedTo(typeof(VideoScopeWaveformMode))]
 [assembly: TypeForwardedTo(typeof(TestSignalScenario))]
+[assembly: TypeForwardedTo(typeof(CaptureEvent))]
+[assembly: TypeForwardedTo(typeof(CaptureEventKind))]
+[assembly: TypeForwardedTo(typeof(VideoSignal))]

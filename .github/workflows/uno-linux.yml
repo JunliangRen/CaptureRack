@@ -8,6 +8,8 @@ on:
       - 'src/Processing/CaptureRack.QualityControl/**'
       - 'src/Capture/CaptureRack.Core/**'
       - 'src/Processing/CaptureRack.Monitoring/**'
+      - 'src/Processing/CaptureRack.Recording/**'
+      - 'test/tools/verify_test_signal_movies.py'
       - 'test/tools/uno_monitor_pixels.py'
       - 'test/tools/create_uno_qc_fixtures.py'
       - 'test/tools/uno_linux_desktop.py'
@@ -59,3 +61,4 @@ jobs:
             bin/uno-linux-qc/*.png
             bin/uno-linux-qc/*.json
             bin/uno-linux-qc/fixtures/*.capture.json
+            bin/uno-linux-qc/clips/*.capture.json

@@ -1,13 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net11.0-windows</TargetFramework>
+    <TargetFrameworks>net11.0-windows;net11.0</TargetFrameworks>
+    <EnableDefaultCompileItems Condition="'$(TargetFramework)' == 'net11.0'">false</EnableDefaultCompileItems>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Capture/CaptureRack.Core/CaptureRack.Core.csproj" />
-    <ProjectReference Include="../CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
+    <ProjectReference Include="../CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" Condition="'$(TargetFramework)' == 'net11.0-windows'" />
+    <Compile Include="QuickTime/**/*.cs" Condition="'$(TargetFramework)' == 'net11.0'" />
     <InternalsVisibleTo Include="CaptureRack.DirectShow" />
     <InternalsVisibleTo Include="CaptureRack.DeckLink" />
     <InternalsVisibleTo Include="CaptureRack.UT" />
