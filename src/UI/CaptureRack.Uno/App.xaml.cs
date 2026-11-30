@@ -10,11 +10,13 @@ public sealed partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        var page = new MainPage();
         window = new Window
         {
             Title = "CaptureRack QC",
-            Content = new MainPage()
+            Content = page
         };
+        window.Closed += (_, _) => page.Close();
         window.Activate();
     }
 }

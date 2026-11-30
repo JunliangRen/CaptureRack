@@ -173,6 +173,19 @@ public sealed class CaptureSettingsTests
     }
 
     [Fact]
+    public void DisposingBobWeaverWaitsForItsFfmpegProcess()
+    {
+        var filter = new BobWeaver(16, 16, topFirst: true, doubleRate: false, System.Diagnostics.Stopwatch.Frequency / 50);
+        using var child = System.Diagnostics.Process.GetProcessById(filter.ProcessId);
+        using (filter)
+        {
+            filter.Write(new byte[16 * 16 * 4]);
+            Assert.False(child.HasExited);
+        }
+        Assert.True(child.HasExited);
+    }
+
+    [Fact]
     public void DecodedPreviewSharesBobWeaveCadenceAndScopes()
     {
         var pixels = Enumerable.Range(0, 8 * 8 * 4)

@@ -7,6 +7,8 @@ on:
       - 'src/UI/CaptureRack.Uno/**'
       - 'src/Processing/CaptureRack.QualityControl/**'
       - 'src/Capture/CaptureRack.Core/**'
+      - 'src/Processing/CaptureRack.Monitoring/**'
+      - 'test/tools/uno_monitor_pixels.py'
       - 'test/tools/create_uno_qc_fixtures.py'
       - 'test/tools/uno_linux_desktop.py'
       - 'global.json'
@@ -34,11 +36,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg xvfb xauth x11-utils xdotool openbox dbus-x11 \
-            xdg-desktop-portal xdg-desktop-portal-gtk python3-gi gir1.2-gtk-3.0 at-spi2-core gir1.2-atspi-2.0 imagemagick tesseract-ocr tesseract-ocr-eng \
+            xdg-desktop-portal xdg-desktop-portal-gtk python3-gi python3-pil procps gir1.2-gtk-3.0 at-spi2-core gir1.2-atspi-2.0 imagemagick tesseract-ocr tesseract-ocr-eng \
             libgl1-mesa-dri libice6 libsm6 fonts-dejavu-core
       - name: Publish desktop app for Linux
         run: dotnet publish src/UI/CaptureRack.Uno -c Release -r linux-x64 --no-self-contained -o bin/uno-linux-app
-      - name: Exercise X11 open, file drop, cancellation and report export
+      - name: Exercise X11 QC and live test-signal monitoring
         env:
           LC_ALL: C.UTF-8
           GDK_BACKEND: x11

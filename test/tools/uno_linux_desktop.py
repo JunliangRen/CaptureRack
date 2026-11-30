@@ -5,6 +5,7 @@ import csv
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import shutil
@@ -12,6 +13,9 @@ import subprocess
 import sys
 import time
 from contextlib import ExitStack, contextmanager
+
+from PIL import Image, ImageChops, ImageOps
+from uno_monitor_pixels import chart_span, meter_lengths, trace_pixels
 
 import gi
 gi.require_version("Atspi", "2.0")
@@ -124,7 +128,7 @@ class Desktop:
         wait("return from GTK file chooser", lambda: mouse("getactivewindow") == self.app)
 
     def drop(self, path):
-        with process([sys.executable, __file__, "--drag", str(path)]):
+        with process([sys.executable, "-B", __file__, "--drag", str(path)]):
             source = wait("GTK drag source", lambda: window("QC file drag"))
             mouse("windowmove", "--sync", source, 1115, 150)
             time.sleep(0.25)
@@ -160,6 +164,116 @@ def visible_file_row(name):
     return None
 
 
+def app_image(ui):
+    # Capture client pixels without window-manager borders. Desktop fixes the X11 client at 1024 x 965.
+    data = subprocess.check_output(["import", "-window", ui.app, "-depth", "8", "ppm:-"], timeout=10)
+    with Image.open(io.BytesIO(data)) as image:
+        return image.convert("RGB")
+
+
+def frame_number(image):
+    header = image.crop((image.width - 170, 138, image.width - 12, 183)).convert("L")
+    text = io.BytesIO()
+    ImageOps.invert(header).resize((header.width * 3, header.height * 3)).save(text, format="PNG")
+    result = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "7"], input=text.getvalue(),
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8, check=True)
+    match = re.search(rb"Frame\s*([0-9]+)", result.stdout, re.IGNORECASE)
+    return int(match[1]) if match else None
+
+
+def verify_monitor(ui, app):
+    def shot(name, condition, frame_matches=None):
+        def matches():
+            image = app_image(ui)
+            if not condition(image):
+                return None
+            number = frame_number(image) if frame_matches else None
+            if frame_matches and (number is None or not frame_matches(number)):
+                return None
+            image.save(ui.evidence / (name + ".png"))
+            return image, number
+        try:
+            return wait(name, matches, seconds=35)
+        except RuntimeError:
+            app_image(ui).save(ui.evidence / (name + "-failure.png"))
+            raise
+
+    def preview():
+        # The accent button is hard for OCR to recognize. Its right edge tracks the fixed client size.
+        mouse("mousemove", "--window", ui.app, 948, 116, "click", 1)
+
+    def bars(image):
+        return chart_span(image, image.height // 2, 16, image.width - 16)
+
+    def meters(image):
+        return meter_lengths(image, 50, image.width - 16, image.height - 65)
+
+    def children():
+        result = subprocess.run(["pgrep", "-P", str(app.pid), "-x", "ffmpeg"], text=True, capture_output=True, check=False)
+        return result.stdout.split()
+
+    def release(pids):
+        for pid in pids:
+            assert not Path("/proc", pid).exists(), f"FFmpeg worker {pid} survived"
+
+    ui.click_word("monitor-tab", "Monitor")
+    ui.word("monitor-idle", "Stopped")
+    preview()
+    _, frame1 = shot("monitor-focus", bars, lambda n: n >= 0)
+    ui.click_word("monitor-to-split", "split")
+    ui.word("monitor-split-label", "waveform")
+    trace_area = (635, 242, 994, 850)
+    split, frame2 = shot("monitor-split", lambda im: bars(im) and len(meters(im)) == 2 and
+                         trace_pixels(im, trace_area) > 25, lambda n: n > frame1)
+    levels = meters(split)
+    assert levels[0] > levels[1] > split.width / 4, levels
+    left, right = bars(split)
+    # Restrict the difference to the chart's six embedded digits, independent of the UI frame counter.
+    digits = (round(left + .30 * (right-left)), 614, round(left + .74 * (right-left)), 709)
+    _, newer = shot("monitor-new-picture",
+                    lambda im: bars(im) and ImageChops.difference(im.crop(digits), split.crop(digits)).getbbox(),
+                    lambda n: n > frame2)
+    first_workers = children()
+    assert first_workers, "Missing FFmpeg preview worker"
+
+    # Advance via the actual navigation buttons; the moving chart can confuse full-screen OCR.
+    mouse("mousemove", "--window", ui.app, 352, 30, "click", 1)
+    ui.word("monitor-qc-last-dv-report", "79")
+    mouse("mousemove", "--window", ui.app, 301, 30, "click", 1)
+    ui.word("monitor-return-layout", "waveform")
+    _, returned = shot("monitor-resumed", bars, lambda n: n > newer)
+    assert children() == first_workers, "Navigating to QC reopened the receiver"
+    preview()
+    ui.word("monitor-stopped-state", "Stopped")
+    shot("monitor-stopped", lambda im: not bars(im) and not meters(im))
+    release(first_workers)
+
+    ui.click_word("monitor-scenario", "Normal")
+    ui.click_word("monitor-choose-faults", "faults")
+    preview()
+    _, first_fault = shot("monitor-restart", bars, lambda n: n < 45)
+    # The fault is a twelve-frame blackout. The ballistic meters decay during it and recover on the tone.
+    def lost_signal(image):
+        if max(image.getpixel((310, 480))) > 8 or bars(image) or trace_pixels(image, trace_area) > 5:
+            return False
+        current = meters(image)
+        return len(current) == 2 and all(value < full - 6 for value, full in zip(current, levels))
+
+    loss, lost_index = shot("monitor-loss", lost_signal, lambda n: 45 <= n % 120 <= 56)
+    relock, restored = shot("monitor-restored", lambda im: bars(im) and meters(im) == levels and
+                            trace_pixels(im, trace_area) > 25, lambda n: n > lost_index)
+    last_workers = wait("FFmpeg after relock", children)
+    mouse("windowactivate", "--sync", ui.app, "key", "alt+F4")
+    assert app.wait(timeout=15) == 0
+    release(last_workers)
+    result = dict(focus=frame1, split=frame2, next_picture=newer, after_qc=returned,
+                  pcm_pixels=levels, waveform_pixels=trace_pixels(split, trace_area), restart=first_fault,
+                  loss_pcm_pixels=meters(loss), loss_waveform_pixels=trace_pixels(loss, trace_area), lost=lost_index,
+                  restored=restored, restored_waveform_pixels=trace_pixels(relock, trace_area), closed_workers=last_workers)
+    (ui.evidence / "monitor.json").write_text(json.dumps(result, indent=2))
+    print("Linux desktop test-signal monitor:", result, flush=True)
+
+
 def verify(executable, fixtures, evidence):
     evidence.mkdir(parents=True, exist_ok=False)
     media = evidence / "fixtures"
@@ -190,7 +304,7 @@ def verify(executable, fixtures, evidence):
         wait("window manager", lambda: "_NET_SUPPORTING_WM_CHECK(WINDOW)" in command("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"))
         command("dbus-update-activation-environment", "DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP", "GDK_BACKEND",
                 "XDG_CONFIG_HOME=" + env["XDG_CONFIG_HOME"], "XDG_DATA_HOME=" + env["XDG_DATA_HOME"])
-        stack.enter_context(process([str(executable)], env=env))
+        application = stack.enter_context(process([str(executable)], env=env))
         ui = Desktop(evidence)
         ui.word("ready", "Ready")
         ui.open(clean, browse=True)
@@ -220,6 +334,7 @@ def verify(executable, fixtures, evidence):
         ui.word("dv", "79")
         dv = ui.export(evidence / "dv.json", "dv-report")
         assert not dv["success"] and (dv["analysis"]["frames"], dv["analysis"]["trailing_bytes"]) == (1, 79), dv
+        verify_monitor(ui, application)
     print("Linux desktop QC passed: open, view log, cancel, file drops, both exported reports.", flush=True)
 
 

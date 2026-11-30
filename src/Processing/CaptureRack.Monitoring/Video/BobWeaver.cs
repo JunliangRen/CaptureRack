@@ -12,6 +12,7 @@ internal sealed class BobWeaver : IDisposable
     private readonly Timer watchdog;
     private readonly int frameBytes;
     public bool DoubleRate { get; }
+    internal int ProcessId => process.Id;
 
     public BobWeaver(int width, int height, bool topFirst, bool doubleRate, long fieldInterval)
     {
@@ -56,9 +57,15 @@ internal sealed class BobWeaver : IDisposable
 
     public void EndInput() => input.Close();
 
-    private void Kill()
+    private void Kill(bool waitForExit = false)
     {
-        try { if (!process.HasExited) process.Kill(); }
+        try
+        {
+            if (process.HasExited) return;
+            process.Kill();
+            // Kill is asynchronous. Let the child release its resources before the next preview starts.
+            if (waitForExit) process.WaitForExit(3000);
+        }
         catch (InvalidOperationException) { }
         catch (System.ComponentModel.Win32Exception) { }
     }
@@ -66,7 +73,7 @@ internal sealed class BobWeaver : IDisposable
     public void Dispose()
     {
         watchdog.Dispose();
-        Kill();
+        Kill(waitForExit: true);
         input.Dispose();
         output.Dispose();
         process.Dispose();

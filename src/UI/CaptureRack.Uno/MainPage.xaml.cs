@@ -20,9 +20,32 @@ public sealed partial class MainPage : Page
 
     public MainPage() => InitializeComponent();
 
+    private void SelectWorkspace_Click(object sender, RoutedEventArgs e)
+    {
+        bool monitor = sender == MonitorTab;
+        MonitorTab.IsChecked = monitor;
+        QcTab.IsChecked = !monitor;
+        PageTitle.Text = monitor ? "CaptureRack" : "CaptureRack QC";
+        PageSubtitle.Text = monitor ? "Signal monitoring" : "Offline Media Quality Control";
+        QcActions.Visibility = QcContent.Visibility = VisibleWhen(!monitor);
+        MonitorContent.Visibility = VisibleWhen(monitor);
+        MonitorContent.SetPresented(monitor);
+        if (monitor)
+            SetDropHighlight(false);
+    }
+
+    private void Shell_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        Brand.Visibility = VisibleWhen(e.NewSize.Width >= 620);
+
+    internal void Close()
+    {
+        runningQc?.Cancel();
+        MonitorContent.Close();
+    }
+
     private void Page_DragOver(object sender, DragEventArgs e)
     {
-        var accept = runningQc is null && OpenFileButton.IsEnabled &&
+        var accept = QcContent.Visibility == Visibility.Visible && runningQc is null && OpenFileButton.IsEnabled &&
             e.DataView.Contains(StandardDataFormats.StorageItems);
         e.AcceptedOperation = accept ? DataPackageOperation.Copy : DataPackageOperation.None;
         SetDropHighlight(accept);
@@ -33,7 +56,7 @@ public sealed partial class MainPage : Page
     private async void Page_Drop(object sender, DragEventArgs e)
     {
         SetDropHighlight(false);
-        if (runningQc is not null || !OpenFileButton.IsEnabled ||
+        if (QcContent.Visibility != Visibility.Visible || runningQc is not null || !OpenFileButton.IsEnabled ||
             !e.DataView.Contains(StandardDataFormats.StorageItems))
             return;
 

@@ -1,0 +1,208 @@
+"""Exercise the archived Apple Silicon app using its real window, pictures and PCM meters."""
+
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import subprocess
+import sys
+import time
+
+from PIL import Image, ImageChops
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from uno_monitor_pixels import chart_span, meter_lengths, trace_pixels
+
+
+def command(*args):
+    return subprocess.check_output([str(arg) for arg in args], text=True, timeout=30).strip()
+
+
+def ffmpeg_children(process):
+    result = subprocess.run(["pgrep", "-P", str(process.pid), "-i", "ffmpeg"], text=True, capture_output=True)
+    assert result.returncode in (0, 1), result.stderr
+    return result.stdout.split()
+
+
+class Desktop:
+    def __init__(self, folder, process):
+        self.folder = folder
+        self.process = process
+        self.helper = folder / "controls"
+        self.screen = tuple(float(value) for value in command(self.helper, "screen").split())
+        self.words = []
+
+    def shot(self, name):
+        if self.process.poll() is not None:
+            raise RuntimeError(f"Application exited unexpectedly ({self.process.returncode})")
+        path = self.folder / f"{name}.png"
+        command("screencapture", "-x", "-D", "1", path)
+        with Image.open(path) as original:
+            # Use screen points both for OCR/clicks and measurements, including Retina hosts.
+            return original.convert("RGB").resize(tuple(round(v) for v in self.screen))
+
+    def locate(self, label):
+        label = label.casefold()
+        for item in self.words:
+            text = item["text"].strip().casefold()
+            if text == label:
+                return round(item["left"] + item["width"] / 2), round(item["y"])
+        for item in self.words:
+            text = item["text"].strip().casefold()
+            match = re.search(r"\b" + re.escape(label) + r"\b", text)
+            if match:
+                offset = (match.start() + len(label) / 2) / len(text)
+                return round(item["left"] + item["width"] * offset), round(item["y"])
+        return None
+
+    def wait(self, name, label, seconds=30):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            shot = self.shot(name)
+            self.words = json.loads(command(self.helper, "ocr", self.folder / f"{name}.png"))
+            (self.folder / f"{name}.json").write_text(json.dumps(self.words))
+            if self.locate(label):
+                return shot
+            if any("network" in item["text"].lower() for item in self.words):
+                deny = self.locate("Don’t Allow") or self.locate("Don't Allow")
+                if deny:
+                    command(self.helper, "click", *deny)
+            time.sleep(.12)
+        raise AssertionError(f"{label} absent on {name}: {self.words}")
+
+    def click(self, name, label):
+        self.wait(name, label)
+        command(self.helper, "click", *self.locate(label))
+
+    def frame_number(self):
+        for item in self.words:
+            if match := re.search(r"\bframe\s*([\d,]+)", item["text"], re.I):
+                return int(match[1].replace(",", ""))
+        raise AssertionError(f"Cannot read the frame number: {self.words}")
+
+
+def main():
+    app, out = (Path(p).resolve() for p in sys.argv[1:])
+    out.mkdir(parents=True, exist_ok=True)
+    command("swiftc", Path(__file__).with_name("monitor_controls.swift"), "-o", out / "controls")
+    executable = plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleExecutable"]
+    overrides = out / "tools"
+    overrides.mkdir(exist_ok=True)
+    failed_filter = overrides / "ffmpeg"
+    failed_filter.unlink(missing_ok=True)
+    env = dict(os.environ, PATH=str(overrides) + os.pathsep + os.environ["PATH"])
+    with (out / "app.log").open("wb") as log:
+        process = subprocess.Popen([app / "Contents/MacOS" / executable], env=env, stdout=log, stderr=subprocess.STDOUT)
+    ui = Desktop(out, process)
+    try:
+        time.sleep(1)
+        command(ui.helper, "front", process.pid)
+        ui.wait("startup", "Monitor")
+        initial = json.loads(command(ui.helper, "window", process.pid))
+        if initial["Y"] > 32:
+            # macOS can cascade the initial window partly below the hosted display.
+            command(ui.helper, "drag-up", initial["X"] + initial["Width"] / 2, initial["Y"] + 14, 42)
+        ui.click("qc-home", "Monitor")
+        ui.click("stopped", "Start preview")
+        focus = ui.wait("focus", "Input present", 45)
+        frame1 = ui.frame_number()
+        bounds = json.loads(command(ui.helper, "window", process.pid))
+        left = max(0, int(bounds["X"]))
+        right = min(focus.width, int(bounds["X"] + bounds["Width"]))
+        pcm = ui.locate("PCM")
+        assert pcm, ui.words
+        y = (pcm[1] + ui.locate("Focus")[1]) // 2
+        assert chart_span(focus, y, left, right), "Incorrect focus colour bars"
+        original_workers = ffmpeg_children(process)
+        assert original_workers, "No active FFmpeg filter"
+        ui.click("layout", "Studio split")
+        first = ui.wait("split", "Y waveform")
+        frame2 = ui.frame_number()
+        start, end = chart_span(first, y, left, right) or (0, 0)
+        assert frame2 > frame1 and end - start > 80, (frame1, frame2, start, end)
+        meters = meter_lengths(first, left, right, pcm[1])
+        assert len(meters) == 2 and meters[0] > meters[1] > (right-left) / 4, meters
+        wave_x, wave_y = ui.locate("Y waveform")
+        wave_bounds = (wave_x, wave_y + 20, right - 28, pcm[1] - 48)
+        deadline = time.monotonic() + 10
+        while (traces := trace_pixels(first, wave_bounds)) <= 25:
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"No luma trace found: {traces} bright green pixels")
+            first = ui.shot("split-ready")
+        digits = (round(start + (end-start)*.30), y, round(start + (end-start)*.70), pcm[1]-20)
+        deadline = time.monotonic() + 8
+        while not ImageChops.difference(first.crop(digits), ui.shot("next-frame").crop(digits)).getbbox():
+            if time.monotonic() > deadline:
+                raise AssertionError("Decoded picture stayed frozen while running")
+        ui.click("to-qc", "Quality control")
+        ui.wait("qc-active", "Open file")
+        ui.click("return", "Monitor")
+        resumed = ui.wait("resumed", "Input present")
+        frame3 = ui.frame_number()
+        assert frame3 > frame2 and ui.locate("Y waveform"), (frame2, frame3, ui.words)
+        assert ffmpeg_children(process) == original_workers, "Navigation reopened the preview worker"
+        # The adjacent warning can make Vision merge both text lines. Retain the glyphs
+        # of the independently recognized input badge for the same split-layout position.
+        bx, by = ui.locate("Input present")
+        badge = (bx - 39, by - 8, bx + 39, by + 8)
+        def badge_mask(image):
+            return image.crop(badge).convert("L").point(lambda value: 255 if value > 160 else 0)
+        expected_badge = badge_mask(resumed)
+        assert expected_badge.histogram()[255] > 60
+        ui.click("stop", "Stop preview")
+        blank = ui.wait("idle", "Stopped")
+        assert not chart_span(blank, y, left, right) and not meter_lengths(blank, left, right, pcm[1])
+        assert not ffmpeg_children(process), "Stopped preview retained its FFmpeg worker"
+        # This run starts a filter that exits immediately. The picture and its input state
+        # stay live while the screen tells the operator the deinterlacing fallback occurred.
+        failed_filter.write_text("#!/bin/sh\nexit 1\n")
+        failed_filter.chmod(0o755)
+        ui.click("start-fallback", "Start preview")
+        fallback = ui.wait("filter-error", "Showing interlaced video")
+        assert chart_span(fallback, y, left, right), "Interlaced fallback lost the colour bars"
+        assert ImageChops.difference(expected_badge, badge_mask(fallback)).histogram()[255] < 12, ui.words
+        ui.click("stop-fallback", "Stop preview")
+        ui.wait("fallback-stopped", "Stopped")
+        assert not ui.locate("Showing interlaced video")
+        failed_filter.unlink()
+        ui.click("scenario", "Normal")
+        ui.click("fault-menu", "Timing faults")
+        ui.click("restart", "Start preview")
+        ui.wait("fault-active", "Input present")
+        assert not ui.locate("Showing interlaced video")
+        # Capture the brief programmed loss without waiting for OCR between screen captures.
+        states = []
+        for target, name in [(False, "loss"), (True, "relock")]:
+            deadline = time.monotonic() + 35
+            while time.monotonic() < deadline:
+                sample = ui.shot(name)
+                if bool(chart_span(sample, y, left, right)) == target:
+                    ui.words = json.loads(command(ui.helper, "ocr", out / f"{name}.png"))
+                    if ui.locate("Input present" if target else "No signal"):
+                        states.append(ui.frame_number())
+                        break
+            else:
+                raise AssertionError(f"Missing {name}")
+        assert states[0] % 120 in range(45,57) and states[1] > states[0], states
+        child_pids = ffmpeg_children(process)
+        assert child_pids and original_workers != child_pids, "Restart did not create a fresh FFmpeg filter"
+        command(ui.helper, "click", left + 14, round(bounds["Y"]) + 14)  # Native close button.
+        process.wait(timeout=15)
+        assert process.returncode == 0, process.returncode
+        for pid in child_pids:
+            assert subprocess.run(["ps", "-p", pid], capture_output=True).returncode != 0, f"FFmpeg {pid} survived close"
+        result = dict(frames=[frame1, frame2, frame3], meter_lengths=meters, waveform_pixels=traces,
+                      loss_and_relock=states, deinterlacing_fallback="displayed and cleared", released_workers=child_pids)
+        (out / "results.json").write_text(json.dumps(result, indent=2))
+        print(result)
+    finally:
+        if process.poll() is None:
+            ui.shot("last-screen")
+            process.terminate()
+            process.wait(timeout=8)
+        print((out / "app.log").read_text(errors="replace")[-2500:])
+
+
+if __name__ == "__main__":
+    main()
