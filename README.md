@@ -1,6 +1,6 @@
 # CaptureRack
 
-CaptureRack is a .NET 11 video capture and preservation tool. The Windows desktop app uses native WinUI 3 and captures directly from the Blackmagic DeckLink API. The separate Uno Desktop prototype shares the built-in test signal and offline QC engine on Windows, Linux X11 and Apple Silicon Macs.
+CaptureRack is a .NET 11 video capture and preservation tool. The Windows desktop app uses native WinUI 3 and captures directly from the Blackmagic DeckLink API. The Uno Desktop prototype shares the test-signal generator, video scopes, RF file measurements and offline QC engine on Windows, Linux X11 and Apple Silicon Macs.
 
 ## Builds
 
@@ -8,8 +8,8 @@ CaptureRack is a .NET 11 video capture and preservation tool. The Windows deskto
 | --- | --- | --- |
 | Windows x64 | [Native WinUI 3](../../actions/workflows/windows.yml?query=branch%3Amain+is%3Asuccess) | DeckLink, DirectShow, FireWire, Domesday Duplicator and RTL-SDR capture, real-time recording, and offline QC. |
 | Windows ARM64 | [Native WinUI 3](../../actions/workflows/windows.yml?query=branch%3Amain+is%3Asuccess) | Offline QC. DeckLink capture is unavailable. |
-| Linux x64 (X11) | [Uno Desktop prototype](../../actions/workflows/uno-linux.yml) | Test-signal monitoring, raw MOV recording and offline media, TS and DV checks. Build from source with the .NET 11 SDK. |
-| macOS ARM64 | [Uno Desktop prototype](../../actions/workflows/uno-macos.yml?query=branch%3Amain+is%3Asuccess) | Test-signal monitoring, raw MOV recording, offline media, TS and DV checks, QC log viewing and structural JSON export |
+| Linux x64 (X11) | [Uno Desktop prototype](../../actions/workflows/uno-linux.yml) | Test-signal scopes, raw MOV recording, RF file playback and offline media, TS and DV checks. Build from source with the .NET 11 SDK. |
+| macOS ARM64 | [Uno Desktop prototype](../../actions/workflows/uno-macos.yml?query=branch%3Amain+is%3Asuccess) | Test-signal scopes, raw MOV recording, RF file playback, offline media, TS and DV checks, QC log viewing and structural JSON export |
 
 Open a successful run and download the matching package from **Artifacts**. The Windows artifacts contain the app and managed command-line probe. Run `Probe/CaptureRack.Probe.exe firewire` to access the FireWire commands. The macOS artifact contains the Apple Silicon test app.
 
@@ -285,7 +285,9 @@ The standalone project in `src/UI/CaptureRack.Uno/` uses Uno Skia Desktop. Openi
 dotnet run --project src/UI/CaptureRack.Uno/CaptureRack.Uno.csproj -c Release
 ```
 
-Select **Monitor**, choose **Normal**, **Timing faults**, or **Multichannel**, then **Start preview**. **Focus** shows the 4:3 picture and stereo meters. **Studio split** adds the Y waveform. FFmpeg with the `bwdif` filter provides deinterlacing. Switching layouts or visiting **Quality control** keeps the signal running. **Stop preview** ends the session and the next start resets the frame counter.
+Select **Monitor → Test signal**, choose **Normal**, **Timing faults**, or **Multichannel**, then **Start preview**. **Focus** shows the 4:3 picture and stereo meters. **Studio split** adds the waveform and vectorscope. **Scopes** gives the instruments the full picture area. Choose **Y waveform** or **RGB parade** and switch the vertical scale between code values and IRE. FFmpeg with the `bwdif` filter provides deinterlacing. Switching layouts or visiting **Quality control** keeps the signal running. **Stop preview** ends the session and the next start resets the frame counter.
+
+For RF measurements from a recording, select **Monitor → RF file playback**. Open or drop a mono S16/RAW, CU8 I/Q, RF FLAC or LDF file. The paused view measures the window at the selected sample. **Play**, the position slider and **Replay** operate on the source file. The ADC meters and input FFT use the same measurements as native Windows. The displayed sample rate sets the frequency and time scales. FLAC and LDF need FFmpeg and FFprobe. File playback is read-only.
 
 Under **Settings → Audio output**, follow the system default or select a named device. Open **Speakers** to unmute or adjust the listening volume. The eight-channel test signal also offers four stereo pairs and a stereo downmix. The meters show the selected mix before listening volume and mute. The MOV keeps every source channel. A missing speaker output is retried automatically.
 
@@ -365,7 +367,8 @@ With a Domesday Duplicator 3.2 connected, obtain its instance ID with `CaptureRa
 | RTL-SDR Blog V4, I/Q and mono Hi-Fi | Windows x64 | Physical short RAW/FLAC captures and VGA adjustment. Recorded Hi-Fi files replayed |
 | DeckLink and DirectShow | Windows x64 | Physical input and preview tests, simulated file counts and encoder faults. Eight-hour A/V drift baseline pending |
 | i.LINK DV and HDV / D-VHS | Windows x64 | HM-DHX2 physical TS192 capture. DV/HDV format coverage from simulated sources |
-| Built-in test-signal monitoring | Native Windows x64 and Uno on Windows x64, Linux X11 x64 and macOS ARM64 | Desktop checks cover Focus and Studio split, luma and stereo levels, QC navigation, signal loss and recovery, restart and active close. |
+| Built-in test-signal monitoring | Native Windows x64 and Uno on Windows x64, Linux X11 x64 and macOS ARM64 | Desktop checks cover Focus, Studio split and Scopes, Y waveform, RGB parade, vectorscope, stereo levels, QC navigation, signal loss and recovery, restart and active close. |
+| RF file monitoring | Native Windows x64 and Uno Desktop | Known carriers verify the displayed FFT across paused inspection, seek and replay. Portable tests cover mono and I/Q, raw and compressed files, clip counts and exact sample positions. |
 | Built-in test-signal MOV recording | Native Windows x64 and Uno Desktop | Normal, timing-fault and eight-channel fixtures check raw v210 video, PCM audio, packet timestamps and per-clip QC against the native Windows writer. |
 | Offline QC | Windows x64 / ARM64, Linux x64 X11 and macOS ARM64 Uno | Portable tests cover file routing, QC results and report contents. Desktop acceptance exercises the system picker, file drops, cancellation and report export. ARM64 live hardware validation is separate |
 

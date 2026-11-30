@@ -1,0 +1,78 @@
+<UserControl
+    x:Class="CaptureRack.Uno.RfFileWorkspace"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:instruments="using:CaptureRack.App.Controls">
+    <Grid Padding="16,12" RowSpacing="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="OpenButton" Content="Open RF file…" Click="Open_Click" VerticalAlignment="Center" />
+            <TextBlock x:Name="PlaybackPath" Grid.Column="1" VerticalAlignment="Center" FontSize="12"
+                       IsTextSelectionEnabled="True" TextTrimming="CharacterEllipsis" Text="Drop an RF file here"
+                       AutomationProperties.Name="RF file path" />
+            <Button Grid.Column="2" Content="Record MOV" IsEnabled="False" VerticalAlignment="Center"
+                    AutomationProperties.HelpText="File playback is read-only." />
+        </Grid>
+        <Grid Grid.Row="1" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <NumberBox x:Name="SampleRate" Header="Sample rate (MSPS)"
+                       Width="150" SmallChange="1" IsEnabled="False" ValueChanged="SampleRate_Changed" />
+            <TextBlock x:Name="State" Grid.Column="1" Text="No RF file" VerticalAlignment="Bottom" Margin="0,0,0,8"
+                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        </Grid>
+        <Grid Grid.Row="2" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <instruments:RfPeakMeter x:Name="MeterA" />
+            <instruments:RfPeakMeter x:Name="MeterB" Grid.Column="1" Visibility="Collapsed" />
+            <Border Grid.Column="2" CornerRadius="4" Background="{StaticResource UnoStudioPanelBrush}"
+                    BorderThickness="1" BorderBrush="{StaticResource UnoStudioHairlineBrush}" Padding="8">
+                <Grid RowSpacing="4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="RF spectrum" FontSize="13" FontWeight="SemiBold" />
+                    <instruments:RfSpectrumPlot x:Name="SpectrumPlot" Grid.Row="1" ShowFrame="True"
+                                                IdleText="Waiting for RF samples" AutomationProperties.Name="RF FFT" />
+                </Grid>
+            </Border>
+        </Grid>
+        <TextBlock x:Name="Reading" Grid.Row="3" FontSize="12" TextWrapping="Wrap" />
+        <Grid Grid.Row="4" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="PlayButton" Width="84" Content="Play" Click="Play_Click" IsEnabled="False"
+                    VerticalAlignment="Center" />
+            <Slider x:Name="Progress" Grid.Column="1" IsEnabled="False" Minimum="0" Maximum="1"
+                    StepFrequency="1" IsThumbToolTipEnabled="False" ValueChanged="Seek_Changed"
+                    AutomationProperties.Name="RF playback position" />
+            <TextBlock x:Name="Time" Grid.Column="2" MinWidth="125" TextAlignment="Right" VerticalAlignment="Center"
+                       FontFamily="monospace" FontSize="12">
+                <ToolTipService.ToolTip>
+                    <ToolTip x:Name="SampleNumbers" Opened="SampleNumbers_Opened" />
+                </ToolTipService.ToolTip>
+            </TextBlock>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -8,7 +8,12 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <controls:XamlControlsResources />
+                <ResourceDictionary Source="ms-appx:///Styles/StudioTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="StudioMonoTextStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="monospace" />
+                <Setter Property="FontSize" Value="13" />
+            </Style>
             <SolidColorBrush x:Key="UnoStudioBgBrush" Color="#111317" />
             <SolidColorBrush x:Key="UnoStudioPanelBrush" Color="#161920" />
             <SolidColorBrush x:Key="UnoStudioCardBrush" Color="#1C2029" />

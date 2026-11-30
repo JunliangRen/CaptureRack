@@ -8,12 +8,31 @@ namespace CaptureRack.SignalCapture;
 
 public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool IsIq, int ContainerRate = 0, uint CenterFrequency = 0, bool IsHifiRecording = false)
 {
+    internal const int DefaultRtlSampleRate = 1_024_000;
+    public const double MinimumRateMsps = 1d / 1_000_000;
+    public const double MaximumRateMsps = int.MaxValue / 1_000_000d;
     public static readonly string[] Extensions = [".flac", ".ldf", ".s16", ".raw", ".cu8"];
+    public double RateMsps => Rate / 1_000_000d;
     public bool SupportsHifi => !IsIq && Rate is 8_000_000 or 8_192_000 or 10_000_000;
     public bool SupportsVideo => !IsIq && Rate is 20_000_000 or 40_000_000;
 
-    public static RfPlaybackFile Open(string path, string? ffprobe)
+    public RfPlaybackFile WithRateMsps(double value)
     {
+        if (value is not (>= MinimumRateMsps and <= MaximumRateMsps)) return this;
+        int rate = checked((int)Math.Round(value * 1_000_000));
+        return rate == Rate ? this : this with { Rate = rate };
+    }
+
+    // Slider values are in seconds. At low rates valid sample counts can exceed
+    // both TimeSpan's duration and the integer range for total seconds.
+    public static string FormatPlaybackTime(double seconds) =>
+        $"{(long)(seconds / 3600):00}:{(int)(seconds / 60 % 60):00}:{(int)(seconds % 60):00}.{(int)(seconds * 10 % 10)}";
+
+    public static RfPlaybackFile Open(string path, string? ffprobe) => Open(path, ffprobe, CancellationToken.None);
+
+    public static RfPlaybackFile Open(string path, string? ffprobe, CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
         string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
         if (!Extensions.Contains(ext)) throw new InvalidDataException("Unsupported RF file format.");
         var match = Regex.Match(System.IO.Path.GetFileName(path), @"(\d+(?:\.\d+)?)msps", RegexOptions.RightToLeft | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -26,14 +45,10 @@ public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool Is
         {
             long bytes = new FileInfo(path).Length;
             if (bytes == 0 || bytes % 2 != 0) throw new InvalidDataException("Incomplete RF sample file.");
-            return new(path, bytes / 2, namedRate > 0 ? namedRate : ext == ".cu8" ? RfRecording.DefaultRtlSampleRate : 40_000_000, ext == ".cu8", CenterFrequency: center, IsHifiRecording: hifiName);
+            return new(path, bytes / 2, namedRate > 0 ? namedRate : ext == ".cu8" ? DefaultRtlSampleRate : 40_000_000, ext == ".cu8", CenterFrequency: center, IsHifiRecording: hifiName);
         }
 
-        using var probe = Start(ffprobe, ["-v","error","-select_streams","a:0","-show_streams","-show_format","-of","json",path]);
-        var errors = probe.StandardError.ReadToEndAsync();
-        using var json = JsonDocument.Parse(probe.StandardOutput.BaseStream);
-        probe.WaitForExit();
-        if (probe.ExitCode != 0) throw new IOException(errors.GetAwaiter().GetResult());
+        using var json = Probe(path, ffprobe, stop);
         var streams = json.RootElement.GetProperty("streams");
         if (streams.GetArrayLength() == 0) throw new InvalidDataException("Missing RF stream.");
         var stream = streams[0];
@@ -70,6 +85,22 @@ public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool Is
         return new(path, samples, rate, channels == 2, containerRate, center, hifi);
     }
 
+    private static JsonDocument Probe(string path, string? ffprobe, CancellationToken stop)
+    {
+        using var probe = Start(ffprobe, ["-v", "error", "-select_streams", "a:0", "-show_streams", "-show_format", "-of", "json", path]);
+        using var registration = stop.Register(() => Terminate(probe));
+        try
+        {
+            var errors = probe.StandardError.ReadToEndAsync(stop);
+            var output = probe.StandardOutput.ReadToEnd();
+            probe.WaitForExit();
+            stop.ThrowIfCancellationRequested();
+            if (probe.ExitCode != 0) throw new IOException(errors.GetAwaiter().GetResult());
+            return JsonDocument.Parse(output);
+        }
+        finally { Reap(probe); }
+    }
+
     private static Process Start(string? executable, string[] args)
     {
         var info = new ProcessStartInfo(executable ?? throw new IOException("FFmpeg and FFprobe are required for RF FLAC playback."))
@@ -78,47 +109,61 @@ public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool Is
         return Process.Start(info) ?? throw new IOException("Cannot start RF file reader.");
     }
 
-    public void Play(long first, string? ffmpeg, Action<RfMeasurement> report, Action<byte[],int,long>? offer, CancellationToken stop)
+    public void Play(long first, string? ffmpeg, Action<RfMeasurement> report, Action<byte[], int, long>? offer, CancellationToken stop) =>
+        Read(first, Samples, ffmpeg, report, offer, paced: true, stop);
+
+    internal static int ReadBlockFrames(int rate) => Math.Clamp(rate / 50, 2, 262144) / 2;
+
+    // A paused seek inspects just one consecutive FFT window without advancing the playhead.
+    public RfMeasurement? ReadWindow(long first, string? ffmpeg, CancellationToken stop)
+    {
+        RfMeasurement? window = null;
+        Read(first, first + Math.Min(4096, Samples - first), ffmpeg, m => window = m, null, paced: false, stop);
+        return window;
+    }
+
+    private void Read(long first, long end, string? ffmpeg, Action<RfMeasurement> report,
+        Action<byte[], int, long>? offer, bool paced, CancellationToken stop)
     {
         if (first < 0 || first > Samples) throw new ArgumentOutOfRangeException(nameof(first));
         if (first == Samples) return;
-        using var process = ContainerRate == 0 ? null : Start(ffmpeg, ["-nostdin","-v","error","-xerror","-ss",
-            ((decimal)first / ContainerRate).ToString("0.#########", CultureInfo.InvariantCulture), "-i",Path,"-map","0:a:0",
-            "-f",IsIq ? "u8" : "s16le","pipe:1"]);
-        var errors = process?.StandardError.ReadToEndAsync();
-        void Terminate()
-        {
-            if (process is null) return;
-            try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { }
-        }
-        using var registration = stop.Register(Terminate);
+        stop.ThrowIfCancellationRequested();
+        using var process = ContainerRate == 0 ? null : Start(ffmpeg, ["-nostdin", "-v", "error", "-xerror", "-ss",
+            ((decimal)first / ContainerRate).ToString("0.#########", CultureInfo.InvariantCulture), "-i", Path, "-map", "0:a:0",
+            "-f", IsIq ? "u8" : "s16le", "pipe:1"]);
+        var errors = process?.StandardError.ReadToEndAsync(stop);
+        using var registration = stop.Register(() => Terminate(process));
         try
         {
             using Stream input = process?.StandardOutput.BaseStream ?? File.OpenRead(Path);
             if (process is null) input.Position = checked(first * 2);
-            var a = new RfRecording.LevelWindow();
-            var b = new RfRecording.LevelWindow();
-            var buffer = new byte[Math.Clamp(Rate / 50, 2, 262144) & ~1];
+            var a = new RfLevelWindow();
+            var b = new RfLevelWindow();
+            int framesPerBlock = ReadBlockFrames(Rate);
+            var buffer = new byte[(int)Math.Min(framesPerBlock, end - first) * 2];
             var clock = Stopwatch.StartNew();
-            var meterClock = new RfRecording.MeterClock();
+            var meterClock = new RfMeterClock();
             long pos = first;
-            while (pos < Samples)
+            while (pos < end)
             {
                 stop.ThrowIfCancellationRequested();
-                int count = (int)Math.Min(buffer.Length / 2, Samples - pos) * 2;
+                int count = (int)Math.Min(buffer.Length / 2, end - pos) * 2;
                 input.ReadExactly(buffer, 0, count);
-                if (IsIq) { a.AddIq(buffer.AsSpan(0,count), 0); b.AddIq(buffer.AsSpan(0,count), 1); }
-                else a.AddDdd(MemoryMarshal.Cast<byte,short>(buffer.AsSpan(0,count)));
-                offer?.Invoke(buffer,count,pos);
+                if (IsIq) { a.AddIq(buffer.AsSpan(0, count), 0); b.AddIq(buffer.AsSpan(0, count), 1); }
+                else a.AddDdd(MemoryMarshal.Cast<byte, short>(buffer.AsSpan(0, count)));
+                offer?.Invoke(buffer, count, pos);
                 pos += count / 2;
-                int wait = (int)Math.Max(0, (pos-first)*1000d/Rate - clock.Elapsed.TotalMilliseconds);
-                if (wait > 0 && stop.WaitHandle.WaitOne(wait)) stop.ThrowIfCancellationRequested();
-                if (meterClock.IsDue() || pos == Samples)
+                if (paced)
+                {
+                    int wait = (int)Math.Max(0, (pos - first) * 1000d / Rate - clock.Elapsed.TotalMilliseconds);
+                    if (wait > 0 && stop.WaitHandle.WaitOne(wait)) stop.ThrowIfCancellationRequested();
+                }
+                if (pos == end || paced && meterClock.IsDue())
                 {
                     report(new(pos, IsIq ? 128 : 512, a.Take(), IsIq ? b.Take() : null));
                 }
             }
-            if (process is not null)
+            if (process is not null && paced)
             {
                 // Drain the pipe before waiting, including any container rounding at EOF.
                 input.CopyTo(Stream.Null);
@@ -127,6 +172,23 @@ public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool Is
             }
         }
         catch (Exception) when (stop.IsCancellationRequested) { throw new OperationCanceledException(stop); }
-        finally { Terminate(); }
+        finally { Reap(process); }
+    }
+
+    private static void Terminate(Process? process)
+    {
+        if (process is null) return;
+        try { if (!process.HasExited) process.Kill(); }
+        catch (InvalidOperationException) { }
+        catch (System.ComponentModel.Win32Exception) when (process.HasExited) { }
+    }
+
+    private static void Reap(Process? process)
+    {
+        if (process is null) return;
+        Terminate(process);
+        // Kill is asynchronous. Even an interrupted pipe read must release the file before a new reader opens.
+        if (!process.WaitForExit(5000))
+            throw new IOException("The RF file reader did not exit.");
     }
 }

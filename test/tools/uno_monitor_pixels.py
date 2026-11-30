@@ -40,3 +40,20 @@ def trace_pixels(image, bounds):
     waveform = image.crop(bounds)
     return sum(count for count, (r, g, b) in waveform.getcolors(waveform.width * waveform.height)
                if g > 135 and g > r + 15 and g > b + 8)
+
+
+def parade_traces(image, bounds):
+    """Count the independently coloured traces on a scopes-only waveform, excluding its controls."""
+    area = image.crop(bounds)
+    totals = [0, 0, 0]
+    for count, rgb in area.getcolors(area.width * area.height):
+        for channel in range(3):
+            if rgb[channel] > 155 and all(rgb[channel] > rgb[i] + 23 for i in range(3) if i != channel):
+                totals[channel] += count
+    return totals
+
+
+def chroma_points(image, bounds):
+    area = image.crop(bounds)
+    return sum(count for count, (r, g, b) in area.getcolors(area.width * area.height)
+               if g > 115 and g >= b - 5 and min(g, b) > r + 12)

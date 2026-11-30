@@ -2,14 +2,6 @@ using System.Buffers.Binary;
 
 namespace CaptureRack.SignalCapture;
 
-public sealed record FifoReading(DateTimeOffset TimeUtc, byte Latch, byte Status, int UsedWords, int PeakWords,
-    int LifetimePeakWords, int OverflowEvents, int DroppedWords, int PacketsRead, int NearFullUnits,
-    int DepthWords, int PacketWords, int NearFullWords, int RunPeakWords, long TotalNearFullUnits, bool CoverageLimited)
-{
-    public long? ObservedDroppedSamples { get; init; }
-    public long NearFullSamples => TotalNearFullUnits * 256;
-}
-
 // One instance per protocol-v1 collection. Only the acquisition thread reads or updates it.
 internal class DomesdayFifoTelemetry
 {

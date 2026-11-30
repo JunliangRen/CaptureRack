@@ -36,6 +36,7 @@ public sealed record VideoScopes(byte[] LumaWaveform, byte[] Vectorscope, bool N
     public int InputBits { get; init; }
     public double? LumaOutsideLegalFraction { get; init; }
     public VideoScopeWaveformMode WaveformMode { get; init; } = VideoScopeWaveformMode.Luma;
+    public bool IreScale { get; init; }
     internal VideoScopes? SecondField { get; init; }
     internal long SecondFieldDueAt { get; init; }
 
@@ -168,7 +169,8 @@ public sealed record VideoScopes(byte[] LumaWaveform, byte[] Vectorscope, bool N
                 LumaScaleBits = lumaScaleBits,
                 InputBits = inputBits,
                 LumaOutsideLegalFraction = !measureLuma || frame.NoInput || decoded ? null : MeasureLumaExcursions(frame),
-                WaveformMode = mode
+                WaveformMode = mode,
+                IreScale = ireScale
             };
         }
 

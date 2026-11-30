@@ -109,6 +109,12 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
     public void SetScopeDisplaySize(double waveformWidth, double waveformHeight, double vectorSide, double scale) =>
         feed.SetScopeDisplaySize(waveformWidth, waveformHeight, vectorSide, scale);
 
+    public void SetScopeDisplayMode(VideoScopeWaveformMode mode, bool ireScale)
+    {
+        feed.ScopeWaveformMode = mode;
+        feed.ScopeIreScale = ireScale;
+    }
+
     /// <summary>Copies or paints scope pixels synchronously while the display buffer is owned by the visitor.</summary>
     public void VisitScopes(Action<VideoScopes> visitor)
     {

@@ -51,6 +51,7 @@
             <StackPanel Orientation="Horizontal" Spacing="4">
                 <ToggleButton x:Name="FocusButton" Content="Focus" IsChecked="True" Click="SelectLayout_Click" />
                 <ToggleButton x:Name="SplitButton" Content="Studio split" Click="SelectLayout_Click" />
+                <ToggleButton x:Name="ScopesButton" Content="Scopes" Click="SelectLayout_Click" />
                 <Button x:Name="SpeakerButton" Content="Speakers">
                     <Button.Flyout>
                         <Flyout Closed="SpeakerFlyout_Closed">
@@ -79,7 +80,7 @@
                 <RowDefinition Height="3*" />
                 <RowDefinition x:Name="WaveRow" Height="0" />
             </Grid.RowDefinitions>
-            <Border Background="#090B0F" BorderBrush="{StaticResource UnoStudioHairlineBrush}" BorderThickness="1" CornerRadius="4">
+            <Border x:Name="PicturePanel" Background="#090B0F" BorderBrush="{StaticResource UnoStudioHairlineBrush}" BorderThickness="1" CornerRadius="4">
                 <Grid x:Name="PictureArea" SizeChanged="PictureArea_SizeChanged">
                     <Image x:Name="Picture" AutomationProperties.Name="Test signal picture" Stretch="Fill"
                            HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -94,14 +95,50 @@
             </Border>
             <Border x:Name="WavePanel" Grid.Column="1" Visibility="Collapsed" Padding="8" CornerRadius="4"
                     Background="{StaticResource UnoStudioPanelBrush}" BorderBrush="{StaticResource UnoStudioHairlineBrush}" BorderThickness="1">
-                <Grid RowSpacing="6">
+                <Grid RowSpacing="4" ColumnSpacing="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition x:Name="VectorColumn" Width="0" />
+                    </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
+                        <RowDefinition x:Name="VectorRow" Height="*" />
                     </Grid.RowDefinitions>
-                    <TextBlock Text="Y waveform" FontWeight="SemiBold" />
-                    <Grid Grid.Row="1" Background="#090B0F">
-                        <Image x:Name="Waveform" Stretch="Fill" SizeChanged="Waveform_SizeChanged" AutomationProperties.Name="Luma waveform" />
+                    <Grid RowSpacing="4">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <ComboBox x:Name="WaveformMode" Width="148" SelectedIndex="0" AutomationProperties.Name="Waveform display"
+                                      SelectionChanged="ScopeOption_SelectionChanged">
+                                <ComboBoxItem Content="Y waveform" />
+                                <ComboBoxItem Content="RGB parade" />
+                            </ComboBox>
+                            <ComboBox x:Name="WaveformScale" Width="90" SelectedIndex="0" AutomationProperties.Name="Waveform scale"
+                                      SelectionChanged="ScopeOption_SelectionChanged">
+                                <ComboBoxItem Content="Code" />
+                                <ComboBoxItem Content="IRE" />
+                            </ComboBox>
+                        </StackPanel>
+                        <Grid Grid.Row="1" ColumnSpacing="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Canvas x:Name="WaveAxis" Width="40" />
+                            <Image x:Name="Waveform" Grid.Column="1" Stretch="Fill" SizeChanged="Scope_SizeChanged"
+                                   AutomationProperties.Name="Luma waveform" />
+                        </Grid>
+                    </Grid>
+                    <Grid x:Name="VectorPanel" Grid.Row="1" RowSpacing="4">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="Vectorscope" FontWeight="SemiBold" />
+                        <Image x:Name="VectorPlot" Grid.Row="1" Stretch="Uniform" SizeChanged="Scope_SizeChanged"
+                               AutomationProperties.Name="Chroma vectorscope" />
                     </Grid>
                 </Grid>
             </Border>

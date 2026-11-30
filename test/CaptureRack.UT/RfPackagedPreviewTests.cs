@@ -87,7 +87,7 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
     public async Task SecamCassetteFilesProduceColourAndFullRasterFields(string name, bool mesecam)
     {
         var path = Path.Combine(Environment.GetEnvironmentVariable("CAPTURERACK_SECAM_FIXTURES")!, name);
-        var file = RfPlaybackFile.Open(path, null) with { Rate = 20_000_000 };
+        var file = RfPlaybackFile.Open(path, null, TestContext.Current.CancellationToken) with { Rate = 20_000_000 };
         var type = mesecam ? RfPreviewType.MesecamVhs : RfPreviewType.SecamVhs;
         var decoder = new RfPreviewDecoder(RfDecoderOptions.Create(type, file.Rate, false, false, 0, 0), null)
         {
@@ -134,7 +134,7 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
     {
         const int rate = 40_000_000;
         var path = Path.Combine(Environment.GetEnvironmentVariable("CAPTURERACK_TAPE_FIXTURES")!, name + ".s16");
-        var source = RfPlaybackFile.Open(path, null);
+        var source = RfPlaybackFile.Open(path, null, TestContext.Current.CancellationToken);
         var file = source with { Rate = rate, Samples = Math.Min(source.Samples, 4L * rate) };
         var type = profile == 0 ? RfPreviewType.SVhs : hifi ? RfPreviewType.BetamaxHifi : RfPreviewType.Betamax;
         var audio = new RfPreviewAudio();
@@ -233,7 +233,7 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
     public async Task PalDigitalDiscReacquiresPictureSignalPlanesAndStereoPcm(string name, int rate)
     {
         var path = Path.Combine(Environment.GetEnvironmentVariable("CAPTURERACK_PAL_LD_FIXTURES")!, name);
-        var file = RfPlaybackFile.Open(path, null) with { Rate = rate };
+        var file = RfPlaybackFile.Open(path, null, TestContext.Current.CancellationToken) with { Rate = rate };
         var options = RfDecoderOptions.Create(RfPreviewType.LaserDisc, rate, true, false, 0, 1);
         var audio = new RfPreviewAudio();
         var decoder = new RfPreviewDecoder(options, audio, "LD PCM");

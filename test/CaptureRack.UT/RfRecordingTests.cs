@@ -14,7 +14,7 @@ public class RfRecordingTests
         var samples = new short[1280];
         samples[32] = short.MinValue;
         samples[1279] = 32704;
-        var window = new RfRecording.LevelWindow();
+        var window = new RfLevelWindow();
         window.AddDdd(samples.AsSpan(0, 50));
         window.AddDdd(samples.AsSpan(50));
         var hit = window.Take();
@@ -29,8 +29,8 @@ public class RfRecordingTests
     [Fact]
     public void LateMeterReportsKeepTheirCadenceWithoutReplayingMissedWindows()
     {
-        var clock = new RfRecording.MeterClock(0);
-        long interval = (long)Math.Round(Stopwatch.Frequency / (double)RfRecording.MeterClock.ReportsPerSecond);
+        var clock = new RfMeterClock(0);
+        long interval = (long)Math.Round(Stopwatch.Frequency / (double)RfMeterClock.ReportsPerSecond);
         Assert.False(clock.IsDue(interval - 1));
         Assert.True(clock.IsDue(interval + interval / 2));
         Assert.True(clock.IsDue(2 * interval));
@@ -170,7 +170,7 @@ public class RfRecordingTests
     [Fact]
     public void BipolarMeterCountsRailsIndependentlyAcrossDisplayWindows()
     {
-        var meter = new RfRecording.LevelWindow();
+        var meter = new RfLevelWindow();
         meter.AddDdd([short.MinValue, -64, 0]);
         var negative = meter.Take();
         Assert.Equal((1L, 0L, -512, 0), (negative.NegativeClips, negative.PositiveClips, negative.Min, negative.Max));
@@ -182,15 +182,15 @@ public class RfRecordingTests
     [Fact]
     public void SpectrumWindowUsesContiguousAdcAndIqSamplesAcrossCallbacks()
     {
-        var adc = new RfRecording.LevelWindow();
+        var adc = new RfLevelWindow();
         adc.AddDdd([64, 128]);
         adc.AddDdd([192, 256]);
         Assert.Equal(new[] { 1, 2, 3, 4 }, adc.Take().Trace);
         adc.AddDdd([-64]);
         Assert.Equal(new[] { -1 }, adc.Take().Trace);
 
-        var i = new RfRecording.LevelWindow();
-        var q = new RfRecording.LevelWindow();
+        var i = new RfLevelWindow();
+        var q = new RfLevelWindow();
         byte[] pairs = [128, 127, 129, 126];
         for (int block = 0; block < 2050; block++)
         {

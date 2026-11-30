@@ -183,7 +183,9 @@ public sealed partial class RfSpectrumPlot : Canvas
         {
             grid.Children.Add(new Line { X1 = x, Y1 = y, X2 = x2, Y2 = y2, Stroke = rule, StrokeThickness = 1 });
             var label = new TextBlock { Text = text, Foreground = ink, FontSize = 10, FontFamily = MonoFont };
+#if WINDOWS
             Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(label, FontNumeralAlignment.Tabular);
+#endif
             label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             if (horizontal)
             {

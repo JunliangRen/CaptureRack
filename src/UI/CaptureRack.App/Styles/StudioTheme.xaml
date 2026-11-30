@@ -142,21 +142,6 @@
         <GradientStop Color="#00E53935" Offset="1.0" />
     </LinearGradientBrush>
 
-    <!-- Typography Styles (Native 13-14px WinUI 3 CJK-friendly crisp scale) -->
-    <Style x:Key="StudioMonoTextStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
-        <Setter Property="FontSize" Value="13" />
-        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
-    </Style>
-
-    <Style x:Key="StudioTimecodeTextStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
-        <Setter Property="FontSize" Value="15" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
-        <Setter Property="CharacterSpacing" Value="20" />
-    </Style>
-
     <Style x:Key="StudioSectionHeadingStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="SemiBold" />

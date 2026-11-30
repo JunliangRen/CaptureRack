@@ -1,0 +1,351 @@
+using System.Globalization;
+using CaptureRack.Core;
+using CaptureRack.Monitoring.Rf;
+using CaptureRack.Monitoring.Session;
+using CaptureRack.SignalCapture;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Globalization.NumberFormatting;
+using Windows.Storage;
+
+namespace CaptureRack.Uno;
+
+public sealed partial class RfFileWorkspace : UserControl
+{
+    private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1d / 60) };
+    private readonly DispatcherTimer seekDebounce = new() { Interval = TimeSpan.FromMilliseconds(65) };
+    private readonly CancellationTokenSource lifetime = new();
+    private RfFileMonitorSession? session;
+    private RfPlaybackFile? file;
+    private RfFftFrame? displayedSpectrum;
+    private RfFileMonitorSnapshot? displayedState;
+    private long? displayedPosition;
+    private long displayedEpoch = -1;
+    private long nextTextUpdate;
+    private long? pendingSeek;
+    private bool seeking;
+    private bool dragging;
+    private bool updating;
+    private bool working;
+    private bool presented;
+    private bool closed;
+    private string? notice;
+
+    public RfFileWorkspace()
+    {
+        InitializeComponent();
+        SampleRate.Minimum = RfPlaybackFile.MinimumRateMsps;
+        SampleRate.Maximum = RfPlaybackFile.MaximumRateMsps;
+        ((DecimalFormatter)SampleRate.NumberFormatter).FractionDigits = 6;
+        clock.Tick += Paint;
+        seekDebounce.Tick += CommitSeek;
+        Progress.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => dragging = true), true);
+        Progress.AddHandler(PointerReleasedEvent, new PointerEventHandler(EndDrag), true);
+        Progress.AddHandler(PointerCaptureLostEvent, new PointerEventHandler(EndDrag), true);
+        MeterA.ApplyLanguage(MeterLabel, CultureInfo.CurrentCulture);
+        MeterB.ApplyLanguage(MeterLabel, CultureInfo.CurrentCulture);
+    }
+
+    private static string MeterLabel(string key) => key switch
+    {
+        "RfLevelMeterHint" => "Short-window peaks and held sample extrema",
+        "RfClipPositiveTooltip" => "{0:N0} positive clips",
+        "RfClipNegativeTooltip" => "{0:N0} negative clips",
+        _ => key
+    };
+
+    internal event Action? SourceAvailabilityChanged;
+    internal bool CanSwitchSource { get; private set; } = true;
+    internal bool CanOpenFile => !closed && !working && !seeking && pendingSeek == null;
+
+    internal void SetPresented(bool visible)
+    {
+        presented = visible;
+        if (session != null)
+            session.RenderSpectrum = visible;
+        if (visible && session != null)
+        {
+            displayedState = null;
+            nextTextUpdate = 0;
+            clock.Start();
+        }
+        else
+            clock.Stop();
+    }
+
+    private async void Open_Click(object sender, RoutedEventArgs e) =>
+        await OpenAsync(async () => (await DesktopFilePicker.PickAsync(RfPlaybackFile.Extensions))?.Path);
+
+    internal Task OpenDroppedAsync(DataPackageView data) => OpenAsync(async () =>
+    {
+        var items = await data.GetStorageItemsAsync();
+        return items.OfType<StorageFile>().FirstOrDefault(item =>
+            RfPlaybackFile.Extensions.Contains(Path.GetExtension(item.Path), StringComparer.OrdinalIgnoreCase))?.Path
+            ?? throw new InvalidDataException("Choose an RF FLAC, LDF, S16, RAW or CU8 file.");
+    });
+
+    private async Task OpenAsync(Func<Task<string?>> choose)
+    {
+        if (!CanOpenFile) return;
+        working = true;
+        UpdateCommands();
+        try
+        {
+            string? path = await choose();
+            if (closed || path == null) return;
+            notice = "Opening RF file…";
+            State.Text = notice;
+            var token = lifetime.Token;
+            var source = await Task.Run(() =>
+            {
+                var probe = Path.GetExtension(path).ToLowerInvariant() is ".flac" or ".ldf"
+                    ? FfmpegTools.FindTool("ffprobe") : null;
+                return RfPlaybackFile.Open(path, probe, token);
+            }, token);
+            if (!closed) await SetFileAsync(source, 0);
+        }
+        catch (Exception ex) { notice = $"Could not open RF file. {ex.GetBaseException().Message}"; }
+        finally
+        {
+            working = false;
+            if (!closed) RefreshNow();
+        }
+    }
+
+    private async Task SetFileAsync(RfPlaybackFile source, long position)
+    {
+        var ffmpeg = source.ContainerRate == 0 ? null : FfmpegTools.FindTool("ffmpeg")
+            ?? throw new IOException("FFmpeg is required to read RF FLAC files.");
+        if (session != null) await session.DisposeAsync();
+        if (closed) return;
+        file = source;
+        session = new RfFileMonitorSession(source, ffmpeg) { RenderSpectrum = presented };
+        displayedEpoch = -1;
+        displayedPosition = null;
+        PlaybackPath.Text = source.Path;
+        ToolTipService.SetToolTip(PlaybackPath, source.Path);
+        MeterB.Visibility = source.IsIq ? Visibility.Visible : Visibility.Collapsed;
+        updating = true;
+        try
+        {
+            SampleRate.Value = source.RateMsps;
+            Progress.Maximum = source.Samples;
+            Progress.SmallChange = Math.Max(1, source.Rate / 100);
+            Progress.LargeChange = source.Rate;
+            Progress.Value = position;
+        }
+        finally { updating = false; }
+        notice = null;
+        ResetInstruments();
+        await session.SeekAsync(position);
+    }
+
+    private async void SampleRate_Changed(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    {
+        if (updating || working || seeking || session is not { } active || file is not { } source ||
+            active.Snapshot.IsPlaying) return;
+        var edited = source.WithRateMsps(args.NewValue);
+        updating = true;
+        try { sender.Value = edited.RateMsps; }
+        finally { updating = false; }
+        if (edited == source) return;
+        working = true;
+        UpdateCommands();
+        try { await SetFileAsync(edited, active.Snapshot.Position); }
+        catch (Exception ex) { notice = ex.GetBaseException().Message; }
+        finally
+        {
+            working = false;
+            if (!closed) RefreshNow();
+        }
+    }
+
+    private async void Play_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanOpenFile || session is not { } active) return;
+        working = true;
+        notice = null;
+        UpdateCommands();
+        try
+        {
+            if (active.Snapshot.IsPlaying) await active.PauseAsync();
+            else active.Play();
+        }
+        catch (Exception ex) { notice = ex.GetBaseException().Message; }
+        finally
+        {
+            working = false;
+            if (!closed) RefreshNow();
+        }
+    }
+
+    private void Seek_Changed(object sender, RangeBaseValueChangedEventArgs args)
+    {
+        if (updating || closed || working || file == null) return;
+        pendingSeek = Math.Clamp((long)Math.Round(args.NewValue), 0, file.Samples);
+        ShowPosition(pendingSeek.Value);
+        seekDebounce.Stop();
+        if (dragging) seekDebounce.Start();
+        else CommitSeek(null, EventArgs.Empty);
+    }
+
+    private void EndDrag(object sender, PointerRoutedEventArgs args)
+    {
+        dragging = false;
+        CommitSeek(null, EventArgs.Empty);
+    }
+
+    private async void CommitSeek(object? sender, object e)
+    {
+        seekDebounce.Stop();
+        if (closed || seeking || session is not { } active || pendingSeek == null) return;
+        seeking = true;
+        notice = null;
+        UpdateCommands();
+        try
+        {
+            while (!closed && pendingSeek is { } position)
+            {
+                pendingSeek = null;
+                await active.SeekAsync(position);
+            }
+        }
+        catch (Exception ex) { notice = ex.GetBaseException().Message; }
+        finally
+        {
+            seeking = false;
+            if (!closed) RefreshNow();
+        }
+    }
+
+    private void UpdateCommands()
+    {
+        var state = session?.Snapshot;
+        bool playing = state?.IsPlaying == true;
+        var commands = new WorkspaceCommandState
+        {
+            Input = WorkspaceInputKind.RfFile,
+            SettingsReady = true,
+            SourceReady = session != null,
+            Loading = working || seeking || pendingSeek != null,
+            Closing = closed,
+            PreviewActive = playing,
+            PreviewStop = PreviewStopState.Available
+        }.Evaluate();
+        if (CanSwitchSource != commands.Idle)
+        {
+            CanSwitchSource = commands.Idle;
+            SourceAvailabilityChanged?.Invoke();
+        }
+        OpenButton.IsEnabled = CanOpenFile;
+        PlayButton.IsEnabled = CanOpenFile && commands.PreviewOrPlayback.Enabled;
+        PlayButton.Content = playing ? "Pause" : file != null && state?.Position == file.Samples ? "Replay" : "Play";
+        SampleRate.IsEnabled = commands.Idle && file != null;
+        Progress.IsEnabled = !working && !closed && file != null;
+    }
+
+    private void RefreshNow()
+    {
+        UpdateCommands();
+        if (session == null)
+        {
+            State.Text = notice ?? "No RF file";
+            return;
+        }
+        if (presented)
+        {
+            nextTextUpdate = 0;
+            displayedState = null;
+            clock.Start();
+            Paint(null, EventArgs.Empty);
+        }
+    }
+
+    private void Paint(object? sender, object e)
+    {
+        if (closed || !presented || session is not { } active || file is not { } source) return;
+        var state = active.Snapshot;
+        if (displayedEpoch != state.Epoch)
+        {
+            ResetInstruments();
+            displayedEpoch = state.Epoch;
+            nextTextUpdate = 0;
+        }
+        if (active.TakeMeterReading() is { } reading)
+        {
+            MeterA.Show(source.IsIq ? "I" : "ADC", reading.A, reading.FullScale, false);
+            if (reading.B != null) MeterB.Show("Q", reading.B, reading.FullScale, false);
+        }
+        MeterA.StepBallistics();
+        if (source.IsIq) MeterB.StepBallistics();
+        var (spectrum, spectrumPending) = active.ReadSpectrum();
+        if (spectrum != null && spectrum != displayedSpectrum)
+        {
+            SpectrumPlot.Show(spectrum.Levels, spectrum.StartHz, spectrum.EndHz);
+            displayedSpectrum = spectrum;
+        }
+        long now = Environment.TickCount64;
+        if (state != displayedState && (!state.IsPlaying || now >= nextTextUpdate))
+        {
+            displayedState = state;
+            nextTextUpdate = now + 100;
+            UpdateCommands();
+            if (!seeking && !dragging && pendingSeek == null) ShowPosition(state.Position);
+            State.Text = notice ?? state.Error ?? (state.IsPlaying ? "Playing" : state.Position == source.Samples ? "End of file" : "Paused");
+            if (state.Measurement is { } m)
+            {
+                string summary = LevelsText(source.IsIq ? "I" : "ADC", m.A);
+                if (m.B != null) summary += $"    {LevelsText("Q", m.B)}";
+                Reading.Text = summary;
+            }
+        }
+        if (!state.IsPlaying && !working && !seeking && pendingSeek == null && !spectrumPending)
+            clock.Stop();
+    }
+
+    private static string LevelsText(string name, RfLevels levels) =>
+        $"{name}   min {levels.Min}   max {levels.Max}   clips +{levels.PositiveClips:N0} / −{levels.NegativeClips:N0}";
+
+    private void ShowPosition(long position)
+    {
+        if (file == null || position == displayedPosition) return;
+        displayedPosition = position;
+        updating = true;
+        try { Progress.Value = position; }
+        finally { updating = false; }
+        Time.Text = $"{RfPlaybackFile.FormatPlaybackTime((double)position / file.Rate)} / " +
+            RfPlaybackFile.FormatPlaybackTime((double)file.Samples / file.Rate);
+        if (SampleNumbers.IsOpen) UpdateSampleNumbers();
+    }
+
+    private void SampleNumbers_Opened(object sender, RoutedEventArgs e) => UpdateSampleNumbers();
+
+    private void UpdateSampleNumbers()
+    {
+        if (file != null) SampleNumbers.Content = $"{displayedPosition:N0} / {file.Samples:N0} samples";
+    }
+
+    private void ResetInstruments()
+    {
+        MeterA.Reset();
+        MeterB.Reset();
+        SpectrumPlot.Clear();
+        displayedSpectrum = null;
+        Reading.Text = "";
+    }
+
+    internal void Close()
+    {
+        closed = true;
+        lifetime.Cancel();
+        clock.Stop();
+        seekDebounce.Stop();
+        pendingSeek = null;
+        session?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        session = null;
+        lifetime.Dispose();
+    }
+}

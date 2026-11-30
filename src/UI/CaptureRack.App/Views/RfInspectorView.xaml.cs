@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Globalization.NumberFormatting;
 
 namespace CaptureRack.App.Views;
 
@@ -62,11 +63,16 @@ public sealed partial class RfInspectorView : UserControl
     public RfInspectorView()
     {
         InitializeComponent();
+        FileRate.Minimum = RfPlaybackFile.MinimumRateMsps;
+        FileRate.Maximum = RfPlaybackFile.MaximumRateMsps;
+        ((DecimalFormatter)FileRate.NumberFormatter).FractionDigits = 6;
         RfOpenFile.Click += (_, _) => OpenPlaybackRequested?.Invoke();
         FileRate.ValueChanged += (_, _) =>
         {
-            if (restoring || PlaybackFile is not { } file || !double.IsFinite(FileRate.Value)) return;
-            PlaybackFile = file with { Rate = (int)Math.Round(FileRate.Value * 1e6) };
+            if (restoring || PlaybackFile is not { } file) return;
+            PlaybackFile = file.WithRateMsps(FileRate.Value);
+            FileRate.Value = PlaybackFile.RateMsps;
+            if (PlaybackFile == file) return;
             Update();
         };
         PreviewOptions.Changed += () =>
@@ -197,7 +203,7 @@ public sealed partial class RfInspectorView : UserControl
         restoring = true;
         try
         {
-            FileRate.Value = file.Rate / 1e6;
+            FileRate.Value = file.RateMsps;
         }
         finally
         {

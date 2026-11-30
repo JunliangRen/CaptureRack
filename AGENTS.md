@@ -4,7 +4,7 @@ This is the repository handoff for coding agents. Start with the current Git sta
 
 ## Working conventions
 
-- Target .NET 11. The production Windows app uses native WinUI 3 and XAML. Uno Desktop has a separate build entry point for test-signal monitoring, MOV recording and offline QC.
+- Target .NET 11. The production Windows app uses native WinUI 3 and XAML. Uno Desktop has a separate build entry point for test-signal monitoring, MOV recording, RF file monitoring and offline QC.
 - When adding features or fixing bugs, consider reuse across native WinUI 3 on Windows and future Uno Desktop clients on Linux and macOS. Where behavior is common, prefer one implementation in the appropriate portable .NET project, with unit tests that can run without a UI or device. Keep UI framework calls, OS APIs and hardware access in the relevant frontend or platform backend.
 - Save text files with CRLF in the working tree. Preserve existing package names, namespaces, CLI commands, and settings compatibility through directory moves. Tests live under `test/`.
 - For commits, follow the user's Git identity using the repository-local author name and locally configured email. Keep GitHub usernames, machine-specific paths, private sample data, and credentials out of tracked files. Push or publish when the user requests it.
@@ -14,7 +14,7 @@ This is the repository handoff for coding agents. Start with the current Git sta
 | Project | Source directory | Responsibility |
 | --- | --- | --- |
 | CaptureRack.App | `src/UI/CaptureRack.App` | Native Windows UI, capture settings, DeckLink monitoring and recording, MOV QC |
-| CaptureRack.Uno | `src/UI/CaptureRack.Uno` | Uno Skia Desktop for test-signal monitoring, MOV recording, offline media, TS and DV QC, report viewing and export |
+| CaptureRack.Uno | `src/UI/CaptureRack.Uno` | Uno Skia Desktop for test-signal monitoring, MOV recording, RF file monitoring, offline media, TS and DV QC, report viewing and export |
 | CaptureRack.Probe | `src/CaptureRack.Probe` | Windows command-line entry for DeckLink, FireWire, signal diagnostics, and QC |
 | CaptureRack.Core | `src/Capture/CaptureRack.Core` | Portable capture contracts, backend registry and desktop preferences |
 | CaptureRack.DeckLink | `src/Capture/CaptureCards/CaptureRack.DeckLink` | Blackmagic COM interop, capture, monitoring and the DeckLink MOV adapter |
@@ -39,6 +39,8 @@ This is the repository handoff for coding agents. Start with the current Git sta
 - `ITransportController` in `TransportControl.cs` models supported commands and observed state separately from host capture. An accepted command and an observed state change are distinct outcomes. Device control providers for AV/C, JLIP, and other RS-232 protocols are planned.
 
 ## Development and verification
+
+Native WinUI and Uno share RF file parsing, sample windows, peak and clip measurements and FFT calibration in CaptureRack.Monitoring. A paused RF-only seek measures up to 4,096 samples at the playhead. Reset the meter history and pending spectrum when changing position. Windows and Linux reproduced all eight negative rail hits in the same 57,278,464-sample Domesday recording. The desktop acceptance fixtures use generated carriers and color bars to check the displayed RF FFT, RGB parade and vectorscope. Keep private recordings local.
 
 The Windows solution maps its Any CPU configuration to x64 for App and Probe. The libraries and tests use Any CPU. MSBuild verified the Debug and Release mappings and built the Release solution. The shared CaptureRack.App launch profile starts the WinUI project.
 

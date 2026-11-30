@@ -24,9 +24,9 @@ public sealed class RfPreviewSession(RfRecording request)
     internal void Run(Action<Action<byte[], int>, CancellationToken> read, Action<RfMeasurement> report,
         CancellationToken stop, Action<byte[], int, long>? previewSamples = null)
     {
-        var a = new RfRecording.LevelWindow();
-        var b = new RfRecording.LevelWindow();
-        var clock = new RfRecording.MeterClock();
+        var a = new RfLevelWindow();
+        var b = new RfLevelWindow();
+        var clock = new RfMeterClock();
         bool iq = request.Rtl is not null;
         void Consume(byte[] bytes, int size)
         {

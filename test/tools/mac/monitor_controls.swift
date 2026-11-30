@@ -41,10 +41,19 @@ case "click":
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         mouse(type, Double(args[2])!, Double(args[3])!)
     }
-case "escape":
+case "escape", "return":
     for down in [true, false] {
-        CGEvent(keyboardEventSource: source, virtualKey: 53, keyDown: down)?.post(tap: .cghidEventTap)
+        let code: CGKeyCode = args[1] == "return" ? 36 : 53
+        let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+        event?.post(tap: .cghidEventTap)
         Thread.sleep(forTimeInterval: 0.05)
+    }
+case "next-item", "previous-item":
+    for key: CGKeyCode in [args[1] == "next-item" ? 125 : 126, 36] {
+        for down in [true, false] {
+            CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)?.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.05)
+        }
     }
 case "paste-path":
     NSPasteboard.general.clearContents()

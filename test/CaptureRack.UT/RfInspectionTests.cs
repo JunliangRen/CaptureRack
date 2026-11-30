@@ -5,6 +5,17 @@ namespace CaptureRack.UT;
 
 public class RfInspectionTests
 {
+    [Theory]
+    [InlineData("RfPlaybackFile")]
+    [InlineData("RfLevels")]
+    [InlineData("RfMeasurement")]
+    [InlineData("FifoReading")]
+    public void ExistingSignalCaptureTypeNamesStillResolveToTheSharedAssembly(string name)
+    {
+        var type = Type.GetType($"CaptureRack.SignalCapture.{name}, CaptureRack.SignalCapture", throwOnError: true);
+        Assert.Equal("CaptureRack.Monitoring", type!.Assembly.GetName().Name);
+    }
+
     [Fact]
     public void RawPlaybackUsesRecorderRateAfterTapeLabel()
     {
@@ -12,7 +23,7 @@ public class RfInspectionTests
         try
         {
             File.WriteAllBytes(file, [0, 0, 64, 0]);
-            var input = CaptureRack.SignalCapture.RfPlaybackFile.Open(file, null);
+            var input = CaptureRack.SignalCapture.RfPlaybackFile.Open(file, null, TestContext.Current.CancellationToken);
             Assert.Equal(40_000_000, input.Rate);
             long position = -1;
             input.Play(1, null, _ => { }, (buffer, length, first) =>

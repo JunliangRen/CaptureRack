@@ -57,10 +57,12 @@ public sealed partial class RfPeakMeter : UserControl
         if (previousPositive != ballistics.VisiblePositiveClips || previousNegative != ballistics.VisibleNegativeClips)
             RefreshClipBadges();
         if (newPos && previousPositive == 0)
-            StudioFeedback.PulseElement(High);
+            Pulse(High);
         if (newNeg && previousNegative == 0)
-            StudioFeedback.PulseElement(Low);
+            Pulse(Low);
     }
+
+    partial void Pulse(UIElement indicator);
 
     public void StepBallistics()
     {

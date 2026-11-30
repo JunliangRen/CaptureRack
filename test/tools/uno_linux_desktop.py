@@ -15,8 +15,9 @@ import time
 from contextlib import ExitStack, contextmanager
 
 from PIL import Image, ImageChops, ImageOps
-from uno_monitor_pixels import chart_span, meter_lengths, trace_pixels
+from uno_monitor_pixels import chart_span, chroma_points, meter_lengths, parade_traces, trace_pixels
 from verify_test_signal_movies import inspect_clip
+from uno_rf_playback import create_carriers, require_carrier
 from speaker.verify_loopback import check_output, test_outputs
 
 import gi
@@ -30,6 +31,12 @@ def command(*args):
 
 def mouse(*args):
     return command("xdotool", *args)
+
+
+def active_window():
+    # X11 can briefly have no active window while the GTK portal maps its picker.
+    result = subprocess.run(["xdotool", "getactivewindow"], text=True, capture_output=True, timeout=10)
+    return result.stdout.strip() if result.returncode == 0 else None
 
 
 def wait(description, probe, seconds=20):
@@ -103,7 +110,7 @@ class Desktop:
         return point
 
     def submit_path(self, path, *, save=False):
-        wait("GTK file chooser", lambda: mouse("getactivewindow") != self.app)
+        wait("GTK file chooser", lambda: (active := active_window()) and active != self.app)
         mouse("key", "ctrl+a" if save else "ctrl+l")
         time.sleep(0.2)
         mouse("type", "--clearmodifiers", path)
@@ -111,9 +118,9 @@ class Desktop:
         mouse("key", "Return")
         # GTK may first resolve the typed path before it enables acceptance.
         time.sleep(0.45)
-        if mouse("getactivewindow") != self.app:
+        if (active := active_window()) and active != self.app:
             mouse("key", "Return")
-        wait("return from GTK file chooser", lambda: mouse("getactivewindow") == self.app)
+        wait("return from GTK file chooser", lambda: active_window() == self.app)
 
     def open(self, path, *, browse=False):
         mouse("mousemove", "--window", self.app, 909, 31, "click", 1)
@@ -121,7 +128,7 @@ class Desktop:
             self.submit_path(path)
             return
         # Open a GTK bookmark. The mixed-case filename must actually be visible in the list.
-        wait("GTK file chooser", lambda: mouse("getactivewindow") != self.app)
+        wait("GTK file chooser", lambda: (active := active_window()) and active != self.app)
         self.click_word("picker-bookmark", "Samples")
         try:
             row = wait("visible GTK file row " + path.name, lambda: visible_control(
@@ -129,16 +136,16 @@ class Desktop:
         finally:
             command("import", "-window", "root", self.evidence / "picker-file-list.png")
         mouse("mousemove", row.x + row.width // 2, row.y + row.height // 2, "click", "--repeat", 2, 1)
-        wait("return from GTK file chooser", lambda: mouse("getactivewindow") == self.app)
+        wait("return from GTK file chooser", lambda: active_window() == self.app)
 
     def choose_output_folder(self):
-        wait("GTK output folder chooser", lambda: mouse("getactivewindow") != self.app)
+        wait("GTK output folder chooser", lambda: (active := active_window()) and active != self.app)
         self.click_word("record-folder-chooser", "Recordings")
         try:
             button = wait("GTK directory confirmation", lambda: visible_control(
                 ("Submit", "Select", "Open"), (Atspi.Role.PUSH_BUTTON,), enabled=True))
             mouse("mousemove", button.x + button.width // 2, button.y + button.height // 2, "click", 1)
-            wait("return from GTK output folder chooser", lambda: mouse("getactivewindow") == self.app)
+            wait("return from GTK output folder chooser", lambda: active_window() == self.app)
         finally:
             command("import", "-window", "root", self.evidence / "record-folder-selected.png")
 
@@ -197,7 +204,83 @@ def frame_number(image):
     return int(match[1]) if match else None
 
 
+def verify_rf_file(ui):
+    # The source selector is on the right of the monitor header (the test
+    # scenario below it also has a "Test signal" label).
+    mouse("mousemove", "--window", ui.app, 905, 30, "click", 1, "key", "End", "Return")
+    ui.click_word("rf-open", "Open")
+    ui.submit_path(create_carriers(ui.evidence))
+    ui.word("rf-opened", "Paused")
+    heading = ui.word("rf-plot", "spectrum")
+    reading = ui.word("rf-reading", "min")
+    top = int(heading["top"]) + int(heading["height"]) + 2
+    bottom = int(reading["top"]) - 2
+    geometry = dict(line.split("=", 1) for line in mouse("getwindowgeometry", "--shell", ui.app).splitlines())
+    plot = (int(heading["left"]) - 12, top, int(geometry["X"]) + int(geometry["WIDTH"]) - 12, bottom)
+
+    def carrier(name, expected):
+        def shot():
+            path = ui.evidence / (name + ".png")
+            command("import", "-window", "root", path)
+            with Image.open(path) as image:
+                return image.convert("RGB")
+        return require_carrier(shot, plot, expected)
+
+    initial = carrier("rf-first-carrier", .25)
+    play = ui.click_word("rf-play", "Play")
+    ui.click_word("rf-pause", "Pause")
+    ui.word("rf-paused", "Paused")
+    # Click in the second half of the real slider, then jump to EOF by key.
+    mouse("mousemove", 662, play[1], "click", 1)
+    moved = carrier("rf-second-carrier", .5)
+    mouse("key", "End")
+    ui.click_word("rf-end", "Replay")
+    replay = carrier("rf-replayed", .25)
+    ui.click_word("rf-stop", "Pause")
+    ui.word("rf-return-paused", "Paused")
+    # Read back the visible NumberBox text. A correct FFT alone cannot detect
+    # a clamped editor or a decimal formatter displaying a 1 Hz rate as zero.
+    high_rate = ui.evidence / "rate_125.123456msps.s16"
+    high_rate.write_bytes(bytes(8192))
+    ui.click_word("rf-open-rate", "Open")
+    ui.submit_path(high_rate)
+    ui.word("rf-rate-loaded", "Paused")
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gtk
+    clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+
+    def check_editor(expected):
+        def matches():
+            mouse("mousemove", "--window", ui.app, 72, 154, "click", 1, "key", "ctrl+a", "ctrl+c")
+            return clipboard.wait_for_text() == expected
+        try:
+            wait("visible RF rate " + expected, matches)
+        except RuntimeError:
+            app_image(ui).save(ui.evidence / "rf-rate-failure.png")
+            raise
+
+    check_editor("125.123456")
+    mouse("type", "0.000001")
+    mouse("key", "Return", "Tab")
+    check_editor("0.000001")
+    app_image(ui).save(ui.evidence / "rf-rate-edited.png")
+    mouse("mousemove", "--window", ui.app, 905, 30, "click", 1, "key", "Home", "Return")
+    ui.word("rf-return-test", "Normal")
+    (ui.evidence / "rf-playback.json").write_text(json.dumps(
+        dict(opened=initial, seek=moved, replay=replay), indent=2))
+
+
 def verify_monitor(ui, app, endpoint):
+    prefs = ui.evidence / "desktop-data" / "CaptureRack" / "Uno" / "preferences.json"
+
+    def preferences_match(**expected):
+        try:
+            saved = json.loads(prefs.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError:
+            return False  # Disk persistence runs asynchronously when a flyout closes.
+        return all(saved.get(key) == value for key, value in expected.items())
+
     def shot(name, condition, frame_matches=None):
         def matches():
             image = app_image(ui)
@@ -234,12 +317,14 @@ def verify_monitor(ui, app, endpoint):
 
     ui.click_word("monitor-tab", "Monitor")
     ui.word("monitor-idle", "Stopped")
+    verify_rf_file(ui)
     ui.click_word("speaker-settings", "Settings")
     ui.click_word("speaker-devices", "default")
     # The private server has A then B. Keyboard selection also works when OCR splits the sink name.
     mouse("key", "End", "Return")
-    ui.word("speaker-pinned", "Refresh")
+    app_image(ui).save(ui.evidence / "speaker-pinned.png")
     mouse("key", "Escape")
+    wait("pinned speaker device " + endpoint, lambda: preferences_match(DeviceId=endpoint))
     clips = ui.evidence / "clips"
     mouse("mousemove", "--window", ui.app, 694, 116, "click", 1)
     ui.choose_output_folder()
@@ -250,9 +335,9 @@ def verify_monitor(ui, app, endpoint):
     playing = check_output(endpoint, (440, 660), (3277, 2333))
     app_image(ui).save(ui.evidence / "speaker-playing.png")
     mouse("key", "Escape")
-    ui.click_word("monitor-to-split", "split")
-    ui.word("monitor-split-label", "waveform")
-    trace_area = (635, 242, 994, 850)
+    split_button = ui.click_word("monitor-to-split", "split")
+    ui.word("monitor-split-label", "Vectorscope")
+    trace_area = (693, 245, 994, 474)  # Top of the Y plot. Exclude legal black and the separate vector plot.
     split, frame2 = shot("monitor-split", lambda im: bars(im) and len(meters(im)) == 2 and
                          trace_pixels(im, trace_area) > 25, lambda n: n > frame1)
     levels = meters(split)
@@ -266,12 +351,30 @@ def verify_monitor(ui, app, endpoint):
     first_workers = children()
     assert first_workers, "Missing FFmpeg preview worker"
 
+    # In the scopes layout the two plots occupy separate columns and no decoded picture is visible.
+    scopes_button = ui.click_word("standalone-scopes", "Scopes")
+    # The fixed-size client positions both selectors above the charts. The
+    # graph lines otherwise affect full-screen OCR of the selected labels.
+    def select_scopes(key):
+        for x in (92, 219):
+            mouse("mousemove", "--window", ui.app, x, 211, "click", 1, "key", key, "Return")
+
+    select_scopes("End")
+    wait("window selected RGB parade and IRE", lambda: preferences_match(ScopeWaveformMode="RgbParade", ScopeLumaScale="Ire"))
+    rgb_area = (20, 247, 505, 850)
+    vector_area = (524, 247, 997, 850)
+    shot("rgb-and-chroma", lambda im: not bars(im) and min(parade_traces(im, rgb_area)) > 10
+         and chroma_points(im, vector_area) >= 2, lambda n: n > newer)
+    assert children() == first_workers, "Changing instruments reopened the receiver"
+    select_scopes("Home")
+    mouse("mousemove", *split_button, "click", 1)
+
     # Advance via the actual navigation buttons; the moving chart can confuse full-screen OCR.
     mouse("mousemove", "--window", ui.app, 352, 30, "click", 1)
     ui.word("monitor-qc-last-dv-report", "79")
     during_qc = check_output(endpoint, (440, 660), (3277, 2333))
     mouse("mousemove", "--window", ui.app, 301, 30, "click", 1)
-    ui.word("monitor-return-layout", "waveform")
+    ui.word("monitor-return-layout", "Vectorscope")
     _, returned = shot("monitor-resumed", bars, lambda n: n > newer)
     assert children() == first_workers, "Navigating to QC reopened the receiver"
 
@@ -283,6 +386,8 @@ def verify_monitor(ui, app, endpoint):
 
     record()
     wait("first MOV receiving samples", writing)
+    mouse("mousemove", *scopes_button, "click", 1)
+    shot("record-first-scopes", lambda im: not bars(im) and chroma_points(im, vector_area) >= 2)
     record()
     wait("first clip in QC", (ui.evidence / "record-qc-started").is_file)
     first_clip, = clips.glob("*.mov")
@@ -290,6 +395,7 @@ def verify_monitor(ui, app, endpoint):
     try:
         record()
         wait("second MOV receiving samples while first QC is held", writing)
+        mouse("mousemove", *split_button, "click", 1)
         _, during = shot("record-second", bars, lambda n: n > returned)
         # Use the two previously observed controls. OCR over the moving chart can take many seconds.
         mouse("mousemove", *speaker_button, "click", 1, "sleep", ".3", "mousemove", *mute_button, "click", 1)

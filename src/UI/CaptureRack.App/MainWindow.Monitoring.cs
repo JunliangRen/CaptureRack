@@ -1,5 +1,6 @@
 using CaptureRack.Audio;
 using CaptureRack.Monitoring.Session;
+using CaptureRack.Monitoring.Video;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -390,36 +391,33 @@ public sealed partial class MainWindow
     {
         var height = LumaAxis.ActualHeight;
         const double labelHeight = 12;
-        var luma = scopeWaveformMode == VideoScopeWaveformMode.Luma;
-        var ire = luma && scopeLumaScale == ScopeLumaScaleMode.Ire;
-        var showCodeGuides = luma && scopeLumaScale == ScopeLumaScaleMode.Code && scopes is not null;
-        var bits = scopes?.LumaScaleBits ?? 8;
+        var axis = new VideoScopeAxis(scopeWaveformMode, scopeLumaScale == ScopeLumaScaleMode.Ire, scopes?.LumaScaleBits);
+        var showCodeGuides = axis.ShowsCodeReferences;
         // Give full-range ticks and reference codes separate columns when the axis is short.
         var extraColumn = showCodeGuides && height < 300;
         var tickX = extraColumn ? -36 : 0;
         var width = new GridLength(extraColumn ? 72 : 38);
         if (LumaAxisColumn.Width != width)
             LumaAxisColumn.Width = width;
-        double Row(double value) => VideoScopes.LumaIreYFraction(bits, value) * height;
         void Position(TextBlock label, double y, double x = 0) =>
             label.Translation = new Vector3((float)x, (float)Math.Clamp(y - labelHeight / 2, 0, Math.Max(0, height - labelHeight)), 0);
 
-        Position(LumaScaleTop, ire ? Row(100) : 0, tickX);
-        Position(LumaScaleHigh, ire ? Row(75) : height / 4, tickX);
-        Position(LumaScaleMid, ire ? Row(50) : height / 2, tickX);
-        Position(LumaScaleLow, ire ? Row(25) : height * 3 / 4, tickX);
-        Position(LumaScaleZero, ire ? Row(0) : height, tickX);
+        Position(LumaScaleTop, axis.Tick(4).FromTop * height, tickX);
+        Position(LumaScaleHigh, axis.Tick(3).FromTop * height, tickX);
+        Position(LumaScaleMid, axis.Tick(2).FromTop * height, tickX);
+        Position(LumaScaleLow, axis.Tick(1).FromTop * height, tickX);
+        Position(LumaScaleZero, axis.Tick(0).FromTop * height, tickX);
         LumaCodeWhite.Visibility = LumaCodeBlack.Visibility = showCodeGuides ? Visibility.Visible : Visibility.Collapsed;
-        LumaScaleSetup.Visibility = ire || showCodeGuides ? Visibility.Visible : Visibility.Collapsed;
-        var setup = Row(VideoScopes.SetupIre);
-        var black = Row(0);
+        LumaScaleSetup.Visibility = axis.ShowsSetup ? Visibility.Visible : Visibility.Collapsed;
+        var setup = axis.Reference(VideoScopes.SetupIre).FromTop * height;
+        var black = axis.Reference(0).FromTop * height;
         if (showCodeGuides)
         {
-            Position(LumaCodeWhite, Row(100));
+            Position(LumaCodeWhite, axis.Reference(100).FromTop * height);
             Position(LumaCodeBlack, black);
             Position(LumaScaleSetup, setup, black - setup < labelHeight ? -16 : 0);
         }
-        else if (ire)
+        else if (axis.ShowsSetup)
         {
             Position(LumaScaleSetup, setup, black - setup < labelHeight ? -10 : 0);
         }
@@ -428,38 +426,20 @@ public sealed partial class MainWindow
     private void RenderScopeScaleAxis(VideoScopes? scopes)
     {
         PositionLumaAxis(scopes);
-        if (scopeLumaScale == ScopeLumaScaleMode.Ire)
+        var axis = new VideoScopeAxis(scopeWaveformMode, scopeLumaScale == ScopeLumaScaleMode.Ire, scopes?.LumaScaleBits);
+        if (axis.ShowsSetup)
         {
-            LumaScaleSetup.Text = VideoScopes.SetupIre.ToString("0.#", settingsCulture);
-            LumaScaleTop.Text = "100";
-            LumaScaleHigh.Text = "75";
-            LumaScaleMid.Text = "50";
-            LumaScaleLow.Text = "25";
-            LumaScaleZero.Text = "0";
-            return;
+            string Reference(double ire) => axis.Reference(ire).Value.ToString("0.#", settingsCulture);
+            LumaCodeWhite.Text = Reference(100);
+            LumaScaleSetup.Text = Reference(VideoScopes.SetupIre);
+            LumaCodeBlack.Text = Reference(0);
         }
-
-        LumaScaleZero.Text = "0";
-        if (scopes is null)
-        {
-            LumaScaleTop.Text = LumaScaleHigh.Text = LumaScaleMid.Text = LumaScaleLow.Text = "—";
-            return;
-        }
-
-        var maximum = scopeWaveformMode == VideoScopeWaveformMode.RgbParade
-            ? 255 : (1 << scopes.LumaScaleBits) - 1;
-        if (scopeWaveformMode == VideoScopeWaveformMode.Luma)
-        {
-            string Code(double ire) => VideoScopes.LumaCodeAtIre(scopes.LumaScaleBits, ire).ToString("0.#", settingsCulture);
-            LumaCodeWhite.Text = Code(100);
-            LumaScaleSetup.Text = Code(VideoScopes.SetupIre);
-            LumaCodeBlack.Text = Code(0);
-        }
-        var quarter = (maximum + 1) / 4;
-        LumaScaleTop.Text = maximum.ToString(settingsCulture);
-        LumaScaleHigh.Text = (quarter * 3).ToString(settingsCulture);
-        LumaScaleMid.Text = (quarter * 2).ToString(settingsCulture);
-        LumaScaleLow.Text = quarter.ToString(settingsCulture);
+        string Tick(int quarter) => axis.Tick(quarter).Value?.ToString("0", settingsCulture) ?? "—";
+        LumaScaleTop.Text = Tick(4);
+        LumaScaleHigh.Text = Tick(3);
+        LumaScaleMid.Text = Tick(2);
+        LumaScaleLow.Text = Tick(1);
+        LumaScaleZero.Text = Tick(0);
     }
 
     private void RenderScopeLabels(VideoScopes scopes)

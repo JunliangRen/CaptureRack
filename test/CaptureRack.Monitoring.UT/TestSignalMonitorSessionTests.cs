@@ -87,6 +87,40 @@ public sealed class TestSignalMonitorSessionTests
     }
 
     [Fact]
+    public async Task ChangingBothScopeSelectorsPreservesChromaTargetsAndTheRunningReceiver()
+    {
+        await using var session = TestSignalMonitorSession.Start(TestSignalScenario.Normal);
+        var first = await WaitForFrameAsync(session);
+        session.SetScopeDisplaySize(256, 128, 128, 1);
+        session.RenderScopes = true;
+        var luma = await WaitForScopesAsync(session, 256, 128);
+        Assert.Equal(129, luma.Raster.VectorSize);
+        // Native v210 bars: neutral (Cb,Cr)=(512,512), yellow=(176,568), blue=(848,456).
+        foreach (var (x, y) in new[] { (64, 64), (22, 57), (106, 71) })
+            Assert.InRange(luma.Vectorscope[(y * 129 + x) * 4 + 1], (byte)200, byte.MaxValue);
+
+        foreach (var (mode, ire) in new[]
+        {
+            (VideoScopeWaveformMode.Luma, true), (VideoScopeWaveformMode.RgbParade, true),
+            (VideoScopeWaveformMode.RgbParade, false), (VideoScopeWaveformMode.Luma, false)
+        })
+        {
+            session.SetScopeDisplayMode(mode, ire);
+            var updated = await WaitForScopesAsync(session, 256, 128, s => s.WaveformMode == mode && s.IreScale == ire);
+            Assert.Equal(luma.Vectorscope, updated.Vectorscope);
+            if (mode == VideoScopeWaveformMode.RgbParade)
+            {
+                // First bar has equal R/G/B at approximately 191, in three independent columns.
+                Assert.True(updated.LumaWaveform[(32 * 256 + 5) * 4 + 2] > 200);
+                Assert.True(updated.LumaWaveform[(32 * 256 + 90) * 4 + 1] > 200);
+                Assert.True(updated.LumaWaveform[(32 * 256 + 175) * 4] > 200);
+            }
+        }
+        var last = await WaitForFrameAsync(session);
+        Assert.True(Assert.IsType<long>(last.SourceTag) > Assert.IsType<long>(first.SourceTag));
+    }
+
+    [Fact]
     public async Task LosingAndRegainingSignalPublishesBlackAndSilenceThenRestoresThem()
     {
         await using var session = TestSignalMonitorSession.Start(TestSignalScenario.TimingFaults, renderScopes: true);
@@ -142,7 +176,8 @@ public sealed class TestSignalMonitorSessionTests
         return frame!;
     }
 
-    private static async Task<VideoScopes> WaitForScopesAsync(TestSignalMonitorSession session, int width, int height)
+    private static async Task<VideoScopes> WaitForScopesAsync(TestSignalMonitorSession session, int width, int height,
+        Func<VideoScopes, bool>? matches = null)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         limit.CancelAfter(Timeout);
@@ -151,8 +186,8 @@ public sealed class TestSignalMonitorSessionTests
             VideoScopes? snapshot = null;
             session.VisitScopes(scopes =>
             {
-                if (scopes.Raster.WaveWidth == width && scopes.Raster.WaveHeight == height)
-                    snapshot = scopes with { LumaWaveform = [.. scopes.LumaWaveform] };
+                if (scopes.Raster.WaveWidth == width && scopes.Raster.WaveHeight == height && (matches is null || matches(scopes)))
+                    snapshot = scopes with { LumaWaveform = [.. scopes.LumaWaveform], Vectorscope = [.. scopes.Vectorscope] };
             });
             if (snapshot is not null)
                 return snapshot;

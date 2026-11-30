@@ -58,6 +58,12 @@
                     <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click"
                             CornerRadius="4" Padding="13,5" Visibility="Collapsed" />
                 </StackPanel>
+                <ComboBox x:Name="MonitorSource" Grid.Column="1" Width="150" SelectedIndex="0"
+                          HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"
+                          AutomationProperties.Name="Monitor source" SelectionChanged="MonitorSource_Changed">
+                    <ComboBoxItem Content="Test signal" />
+                    <ComboBoxItem Content="RF file playback" />
+                </ComboBox>
             </Grid>
         </Border>
 
@@ -199,5 +205,6 @@
             </StackPanel>
         </ScrollViewer>
         <local:MonitorWorkspace x:Name="MonitorContent" Grid.Row="1" Visibility="Collapsed" />
+        <local:RfFileWorkspace x:Name="RfContent" Grid.Row="1" Visibility="Collapsed" />
     </Grid>
 </Page>

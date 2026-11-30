@@ -177,7 +177,7 @@ public static unsafe class RtlSdrProbe
             Check(ReadInt(receiver, "rtlsdr_reset_buffer"), "Reset RTL-SDR buffer");
             var read = (delegate* unmanaged[Cdecl]<nint, byte*, int, int*, int>)Required("rtlsdr_read_sync");
             // Keep transfers USB packet-aligned and short enough for live peak measurements.
-            int packets = Math.Clamp((int)(settings.SampleRateHz / (RfRecording.MeterClock.ReportsPerSecond * 256)), 1, 128);
+            int packets = Math.Clamp((int)(settings.SampleRateHz / (RfMeterClock.ReportsPerSecond * 256)), 1, 128);
             var buffer = new byte[65536];
             var applied = configured.AppliedVgaIndex;
             bool settling = true;

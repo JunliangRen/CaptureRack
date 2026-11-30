@@ -30,6 +30,8 @@ public sealed partial class MonitorWorkspace : UserControl
     private bool pickingOutput;
     private bool canRecord;
     internal event Action<Task<TestSignalRecording>>? RecordingStarted;
+    internal event Action? SourceAvailabilityChanged;
+    internal bool CanSwitchSource => Scenario.IsEnabled;
     private bool presented;
     private bool stopping;
     private bool closed;
@@ -38,6 +40,9 @@ public sealed partial class MonitorWorkspace : UserControl
     {
         InitializeComponent();
         LoadSpeakerPreferences();
+        WaveformMode.SelectedIndex = SpeakerPreferences.ScopeWaveformMode == "RgbParade" ? 1 : 0;
+        WaveformScale.SelectedIndex = SpeakerPreferences.ScopeLumaScale == "Ire" ? 1 : 0;
+        scopeControlsReady = true;
         clock.Tick += Paint;
     }
 
@@ -103,7 +108,8 @@ public sealed partial class MonitorWorkspace : UserControl
     {
         frame = null;
         visibleScopes = null;
-        Picture.Source = Waveform.Source = null;
+        Picture.Source = Waveform.Source = VectorPlot.Source = null;
+        RefreshScopeAxis();
         FrameNumber.Text = "";
         meter.Reset();
         LeftMeter.Value = RightMeter.Value = 0;
@@ -224,7 +230,11 @@ public sealed partial class MonitorWorkspace : UserControl
         }.Evaluate();
         PreviewButton.Content = session == null ? "Start preview" : "Stop preview";
         PreviewButton.IsEnabled = commands.PreviewOrPlayback.Enabled;
-        Scenario.IsEnabled = commands.Idle;
+        if (Scenario.IsEnabled != commands.Idle)
+        {
+            Scenario.IsEnabled = commands.Idle;
+            SourceAvailabilityChanged?.Invoke();
+        }
         RecordButton.Content = recording == null ? "Record MOV" : "Stop recording";
         RecordButton.IsEnabled = commands.Recording.Enabled;
         OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
@@ -232,7 +242,8 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private void SelectLayout_Click(object sender, RoutedEventArgs e)
     {
-        requestedLayout = sender == SplitButton ? WorkspaceLayoutMode.Split : WorkspaceLayoutMode.Focus;
+        requestedLayout = sender == ScopesButton ? WorkspaceLayoutMode.Scopes :
+            sender == SplitButton ? WorkspaceLayoutMode.Split : WorkspaceLayoutMode.Focus;
         RefreshLayout();
     }
 
@@ -243,19 +254,28 @@ public sealed partial class MonitorWorkspace : UserControl
         var layout = Presentation.Arrange(requestedLayout, SplitSecondaryInstrument.Vector);
         FocusButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Focus;
         SplitButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Split;
+        ScopesButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Scopes;
         var stacked = ActualWidth < 680;
         Grid.SetColumn(DirectoryControls, stacked ? 0 : 1);
         Grid.SetColumnSpan(DirectoryControls, stacked ? 4 : 1);
         Grid.SetRow(DirectoryControls, stacked ? 1 : 0);
-        WaveColumn.Width = new GridLength(layout.ShowsLuma && !stacked ? 2 : 0, GridUnitType.Star);
-        WaveRow.Height = new GridLength(layout.ShowsLuma && stacked ? 2 : 0, GridUnitType.Star);
-        Grid.SetColumn(WavePanel, stacked ? 0 : 1);
-        Grid.SetRow(WavePanel, stacked ? 1 : 0);
-        WavePanel.Margin = stacked ? new Thickness(0, 8, 0, 0) : new Thickness(8, 0, 0, 0);
+        var split = layout.ShowsSplitDivider;
+        WaveColumn.Width = new GridLength(split && !stacked ? 2 : 0, GridUnitType.Star);
+        WaveRow.Height = new GridLength(split && stacked ? 2 : 0, GridUnitType.Star);
+        Grid.SetColumn(WavePanel, split && !stacked ? 1 : 0);
+        Grid.SetRow(WavePanel, split && stacked ? 1 : 0);
+        WavePanel.Margin = !split ? default : stacked ? new Thickness(0, 8, 0, 0) : new Thickness(8, 0, 0, 0);
+        PicturePanel.Visibility = layout.ShowsPreview ? Visibility.Visible : Visibility.Collapsed;
         WavePanel.Visibility = layout.ShowsLuma ? Visibility.Visible : Visibility.Collapsed;
+        var sideBySide = layout.Mode == WorkspaceLayoutMode.Scopes && !stacked;
+        VectorColumn.Width = new GridLength(sideBySide ? 1 : 0, GridUnitType.Star);
+        VectorRow.Height = new GridLength(sideBySide ? 0 : 1, GridUnitType.Star);
+        Grid.SetColumn(VectorPanel, sideBySide ? 1 : 0);
+        Grid.SetRow(VectorPanel, sideBySide ? 0 : 1);
         AudioPanel.Visibility = Presentation.ShowsAudioMeter(ActualWidth, false) ? Visibility.Visible : Visibility.Collapsed;
         if (session is { } active)
         {
+            active.SetScopeDisplayMode(SelectedScopeMode, IreScale);
             active.RenderScopes = presented && layout.ShowsLuma;
             UpdateWaveformSize();
         }
@@ -268,14 +288,6 @@ public sealed partial class MonitorWorkspace : UserControl
         var bounds = PreviewGeometry.FitSurface(e.NewSize.Width, e.NewSize.Height, aspect, 0);
         Picture.Width = bounds.Width;
         Picture.Height = bounds.Height;
-    }
-
-    private void Waveform_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateWaveformSize();
-
-    private void UpdateWaveformSize()
-    {
-        if (session is { RenderScopes: true } active && Waveform.ActualWidth > 0 && Waveform.ActualHeight > 0)
-            active.SetScopeDisplaySize(Waveform.ActualWidth, Waveform.ActualHeight, 64, XamlRoot?.RasterizationScale ?? 1);
     }
 
     private void UpdateClock()
@@ -295,10 +307,12 @@ public sealed partial class MonitorWorkspace : UserControl
             UpdateCommands();
         if (active.TryTakeLatest(ref frame) && frame != null)
         {
-            PaintPixels(Picture, frame.Pixels, frame.Width, frame.Height);
+            if (PicturePanel.Visibility == Visibility.Visible)
+                PaintPixels(Picture, frame.Pixels, frame.Width, frame.Height);
             InputState.Text = frame.NoInput ? "No signal" : "Input present";
             ShowFilterError(frame.FilterError);
-            FrameNumber.Text = $"Frame {frame.SourceTag}";
+            FrameNumber.Text = frame.NoInput && PicturePanel.Visibility == Visibility.Collapsed
+                ? $"No signal · Frame {frame.SourceTag}" : $"Frame {frame.SourceTag}";
         }
         if (active.RenderScopes)
             active.VisitScopes(PaintScope);
@@ -318,14 +332,6 @@ public sealed partial class MonitorWorkspace : UserControl
         filterError = error;
         FilterWarning.Text = error is null ? "" : $"BWDIF unavailable. Showing interlaced video. {error}";
         FilterWarning.Visibility = error is null ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    private void PaintScope(VideoScopes scopes)
-    {
-        if (ReferenceEquals(visibleScopes, scopes))
-            return;
-        PaintPixels(Waveform, scopes.LumaWaveform, scopes.Raster.WaveWidth, scopes.Raster.WaveHeight);
-        visibleScopes = scopes;
     }
 
     private static void PaintPixels(Image target, byte[] pixels, int width, int height)

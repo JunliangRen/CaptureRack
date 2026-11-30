@@ -1,5 +1,6 @@
 """Exercise the archived Apple Silicon app using its real window, pictures and PCM meters."""
 
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -9,21 +10,24 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 from PIL import Image, ImageChops
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from uno_monitor_pixels import chart_span, meter_lengths, trace_pixels
+from uno_monitor_pixels import chart_span, chroma_points, meter_lengths, parade_traces, trace_pixels
 from speaker.verify_loopback import check_output, test_outputs
+from uno_rf_playback import create_carriers, require_carrier
 
 
 def command(*args):
     return subprocess.check_output([str(arg) for arg in args], text=True, timeout=30).strip()
 
 
-def ffmpeg_children(process):
-    result = subprocess.run(["pgrep", "-P", str(process.pid), "-i", "ffmpeg"], text=True, capture_output=True)
+def ffmpeg_children(process, *, whole_group=False):
+    scope = "-g" if whole_group else "-P"
+    result = subprocess.run(["pgrep", scope, str(process.pid), "-i", "ffmpeg"], text=True, capture_output=True)
     assert result.returncode in (0, 1), result.stderr
     return result.stdout.split()
 
@@ -59,13 +63,14 @@ class Desktop:
                 return round(item["left"] + item["width"] * offset), round(item["y"])
         return None
 
-    def wait(self, name, label, seconds=30):
+    def wait(self, name, label, seconds=30, *, row=None):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             shot = self.shot(name)
             self.words = json.loads(command(self.helper, "ocr", self.folder / f"{name}.png"))
             (self.folder / f"{name}.json").write_text(json.dumps(self.words))
-            if self.locate(label):
+            location = self.locate(label)
+            if location and (row is None or abs(location[1] - row) < 8):
                 return shot
             if any("network" in item["text"].lower() for item in self.words):
                 deny = self.locate("Don’t Allow") or self.locate("Don't Allow")
@@ -85,7 +90,61 @@ class Desktop:
         raise AssertionError(f"Cannot read the frame number: {self.words}")
 
 
-def record_two_clips(ui, out, overrides, receiver_pid, endpoint):
+def verify_rf_file(ui, out, profile, files):
+    ui.wait("rf-source", "Test signal")
+    source = min((word for word in ui.words if "test signal" in word["text"].casefold()),
+                 key=lambda word: word["y"])
+    command(ui.helper, "click", round(source["left"] + source["width"] / 2), round(source["y"]))
+    ui.click("rf-source-list", "RF file playback")
+    samples = out / "Signals"
+    samples.mkdir()
+    path = create_carriers(samples)
+    # The native open panel can resolve Documents through the app's isolated
+    # home or through the system file-picker service. Use the real picker in
+    # either case and remove only the temporary fixtures created by this run.
+    for documents in {profile / "Documents", Path.home() / "Documents"}:
+        documents.mkdir(exist_ok=True)
+        fixture = files.enter_context(tempfile.NamedTemporaryFile(
+            dir=documents, prefix="Carrier ", suffix=" 0.128msps.s16"))
+        with path.open("rb") as source:
+            shutil.copyfileobj(source, fixture)
+        fixture.flush()
+    ui.click("rf-open", "Open RF file")
+    ui.wait("rf-picker", "Cancel")
+    ui.click("rf-file-row", "Carrier")
+    command(ui.helper, "return")
+    ui.wait("rf-opened", "Paused")
+    ui.wait("rf-reading", "min")
+    top = ui.locate("RF spectrum")[1] + 12
+    bottom = ui.locate("min")[1] - 12
+    bounds = json.loads(command(ui.helper, "window", ui.process.pid))
+    left, width = bounds["X"], bounds["Width"]
+    plot = (ui.locate("RF spectrum")[0] - 26, top, round(left + width) - 12, bottom)
+
+    def carrier(name, expected):
+        return require_carrier(lambda: ui.shot(name), plot, expected)
+
+    initial = carrier("rf-first-carrier", .25)
+    ui.click("rf-play", "Play")
+    ui.click("rf-pause", "Pause")
+    ui.wait("rf-paused", "Paused")
+    transport_y = ui.locate("Play")[1]
+    command(ui.helper, "click", round(left + width * .65), transport_y)
+    moved = carrier("rf-second-carrier", .5)
+    # The clock occupies the right side. Seek near the end, then let the
+    # reader deliver its actual last sample and offer Replay.
+    command(ui.helper, "click", round(left + width - 194), transport_y)
+    ui.click("rf-play-to-end", "Play")
+    ui.click("rf-end", "Replay")
+    replay = carrier("rf-replayed", .25)
+    ui.click("rf-stop", "Pause")
+    ui.wait("rf-return-paused", "Paused")
+    ui.click("rf-return", "RF file playback")
+    ui.click("rf-return-test", "Test signal")
+    (out / "rf-playback.json").write_text(json.dumps(dict(opened=initial, seek=moved, replay=replay), indent=2))
+
+
+def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
     clips = out / "clips"
     clips.mkdir()
     gate, entered = out / "pause-qc", out / "qc-entered"
@@ -114,6 +173,11 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint):
     command(ui.helper, "paste-path", clips)
     ui.click("start-first", "Record MOV")
     ui.wait("first-active", "Stop recording")
+    ui.click("first-to-scopes", "Scopes")
+    # Split also has a vectorscope, below its waveform. In Scopes it sits
+    # beside the waveform on the same row as the two selectors.
+    ui.wait("first-vectorscope", "Vectorscope", row=scopes_row)
+    assert ui.locate("Stop recording"), "Recording stopped during the layout switch"
     ui.click("stop-first", "Stop recording")
     deadline = time.monotonic() + 20
     while not entered.is_file():
@@ -125,6 +189,8 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint):
     ui.wait("second-during-qc", "Stop recording")
     assert gate.exists() and not first.with_suffix(".capture.json").exists()
     assert receiver_pid in ffmpeg_children(ui.process)
+    ui.click("second-to-split", "Studio split")
+    ui.wait("second-preview", "Input present")
     ui.click("speaker-during-record", "Speakers")
     ui.click("speaker-mute", "Mute")
     muted = check_output(endpoint, (0, 0), (0, 0))
@@ -181,7 +247,8 @@ def main(endpoint):
     env = dict(os.environ, PATH=str(overrides) + os.pathsep + os.environ["PATH"],
                HOME=str(profile), CFFIXED_USER_HOME=str(profile))
     with (out / "app.log").open("wb") as log:
-        process = subprocess.Popen([app / "Contents/MacOS" / executable], env=env, stdout=log, stderr=subprocess.STDOUT)
+        process = subprocess.Popen([app / "Contents/MacOS" / executable], env=env, stdout=log,
+                                   stderr=subprocess.STDOUT, start_new_session=True)
     ui = Desktop(out, process)
     try:
         time.sleep(1)
@@ -192,6 +259,8 @@ def main(endpoint):
             # macOS can cascade the initial window partly below the hosted display.
             command(ui.helper, "drag-up", initial["X"] + initial["Width"] / 2, initial["Y"] + 14, 42)
         ui.click("qc-home", "Monitor")
+        with ExitStack() as rf_files:
+            verify_rf_file(ui, out, profile, rf_files)
         ui.click("stopped", "Start preview")
         focus = ui.wait("focus", "Input present", 45)
         frame1 = ui.frame_number()
@@ -204,15 +273,16 @@ def main(endpoint):
         assert chart_span(focus, y, left, right), "Incorrect focus colour bars"
         original_workers = ffmpeg_children(process)
         assert original_workers, "No active FFmpeg filter"
+        assert set(original_workers) <= set(ffmpeg_children(process, whole_group=True))
         ui.click("layout", "Studio split")
-        first = ui.wait("split", "Y waveform")
+        first = ui.wait("split", "Vectorscope")
         frame2 = ui.frame_number()
         start, end = chart_span(first, y, left, right) or (0, 0)
         assert frame2 > frame1 and end - start > 80, (frame1, frame2, start, end)
         meters = meter_lengths(first, left, right, pcm[1])
         assert len(meters) == 2 and meters[0] > meters[1] > (right-left) / 4, meters
-        wave_x, wave_y = ui.locate("Y waveform")
-        wave_bounds = (wave_x, wave_y + 20, right - 28, pcm[1] - 48)
+        _, wave_y = ui.locate("Code")
+        wave_bounds = (round(left + (right-left) * .66), wave_y + 20, right - 28, ui.locate("Vectorscope")[1] - 10)
         deadline = time.monotonic() + 10
         while (traces := trace_pixels(first, wave_bounds)) <= 25:
             if time.monotonic() >= deadline:
@@ -223,13 +293,40 @@ def main(endpoint):
         while not ImageChops.difference(first.crop(digits), ui.shot("next-frame").crop(digits)).getbbox():
             if time.monotonic() > deadline:
                 raise AssertionError("Decoded picture stayed frozen while running")
-        recordings, speakers = record_two_clips(ui, out, overrides, original_workers[0], endpoint)
+        ui.click("standalone-scopes", "Scopes")
+        ui.wait("scope-controls", "Code")
+        scale_x, scale_y = ui.locate("Code")
+        command(ui.helper, "click", scale_x - 92, scale_y)
+        command(ui.helper, "next-item")
+        ui.click("choose-scale", "Code")
+        command(ui.helper, "next-item")
+        # Read the scale on the actual instrument. macOS may store app
+        # preferences outside the temporary HOME used by the test process.
+        current = ui.wait("parade-ire", "100")
+        assert ui.locate("75") and ui.locate("25"), "The IRE tick labels did not appear"
+        plot_top = max(ui.locate("Vectorscope")[1], scale_y) + 25
+        middle = (left + right) // 2
+        wave_bounds = (left + 20, plot_top, middle - 8, pcm[1] - 48)
+        vector_bounds = (middle + 8, plot_top, right - 24, pcm[1] - 48)
+        deadline = time.monotonic() + 10
+        while min(parade_traces(current, wave_bounds)) <= 10 or chroma_points(current, vector_bounds) < 2:
+            if time.monotonic() > deadline:
+                raise AssertionError("RGB parade or vectorscope did not render the test bars")
+            current = ui.shot("rgb-and-chroma")
+        assert not chart_span(current, y, left, right)
+        assert ffmpeg_children(process) == original_workers
+        command(ui.helper, "click", scale_x - 92, scale_y)
+        command(ui.helper, "previous-item")
+        command(ui.helper, "click", scale_x, scale_y)
+        command(ui.helper, "previous-item")
+        ui.click("restore-split", "Studio split")
+        recordings, speakers = record_two_clips(ui, out, overrides, original_workers[0], endpoint, scale_y)
         ui.click("to-qc", "Quality control")
         ui.wait("qc-active", "Open file")
         ui.click("return", "Monitor")
         resumed = ui.wait("resumed", "Input present")
         frame3 = ui.frame_number()
-        assert frame3 > frame2 and ui.locate("Y waveform"), (frame2, frame3, ui.words)
+        assert frame3 > frame2 and ui.locate("Vectorscope"), (frame2, frame3, ui.words)
         assert ffmpeg_children(process) == original_workers, "Navigation reopened the preview worker"
         # The adjacent warning can make Vision merge both text lines. Retain the glyphs
         # of the independently recognized input badge for the same split-layout position.
@@ -274,15 +371,26 @@ def main(endpoint):
             else:
                 raise AssertionError(f"Missing {name}")
         assert states[0] % 120 in range(45,57) and states[1] > states[0], states
-        child_pids = ffmpeg_children(process)
-        assert child_pids and original_workers != child_pids, "Restart did not create a fresh FFmpeg filter"
+        # Timing faults tear down the filter at each loss. OCR runs after
+        # capturing the relock image and can finish during the next loss.
+        deadline = time.monotonic() + 10
+        while not (child_pids := ffmpeg_children(process)):
+            if time.monotonic() >= deadline:
+                raise AssertionError("No deinterlacing worker returned after signal recovery")
+            time.sleep(.1)
+        assert set(original_workers).isdisjoint(child_pids), "Restart reused a previous FFmpeg process"
         ui.click("record-before-close", "Record MOV")
         ui.wait("active-close", "Stop recording")
         command(ui.helper, "click", left + 14, round(bounds["Y"]) + 14)  # Native close button.
         process.wait(timeout=15)
         assert process.returncode == 0, process.returncode
-        for pid in child_pids:
-            assert subprocess.run(["ps", "-p", pid], capture_output=True).returncode != 0, f"FFmpeg {pid} survived close"
+        # A further gap during recording can replace the worker we observed.
+        # The dedicated process group also finds a replacement orphaned by exit.
+        deadline = time.monotonic() + 5
+        while survivors := ffmpeg_children(process, whole_group=True):
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"FFmpeg processes survived window close: {survivors}")
+            time.sleep(.1)
         saved = {clip["file"] for clip in recordings}
         closed, = [movie for movie in (out / "clips").glob("*.mov") if movie.name not in saved]
         interrupted = json.loads(closed.with_suffix(".capture.json").read_text(encoding="utf-8-sig"))
@@ -293,6 +401,7 @@ def main(endpoint):
         assert interrupted["qc"]["status"] == "Cancelled" and counted == written > 0
         assert not list(closed.parent.glob("*.partial"))
         result = dict(frames=[frame1, frame2, frame3], meter_lengths=meters, waveform_pixels=traces,
+                      parade_pixels=parade_traces(current, wave_bounds), chroma_pixels=chroma_points(current, vector_bounds),
                       loss_and_relock=states, deinterlacing_fallback="displayed and cleared", released_workers=child_pids,
                       recordings=recordings, speaker=speakers, active_close=dict(file=closed.name, frames=written, qc="Cancelled"))
         (out / "results.json").write_text(json.dumps(result, indent=2))

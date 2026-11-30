@@ -59,6 +59,12 @@ public sealed class RfFftAnalyzer
             return latest;
     }
 
+    internal (RfFftFrame? Frame, bool Pending) ReadState()
+    {
+        lock (gate)
+            return (latest, running);
+    }
+
     public void Reset()
     {
         lock (gate)

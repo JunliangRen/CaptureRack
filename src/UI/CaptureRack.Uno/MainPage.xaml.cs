@@ -38,6 +38,8 @@ public sealed partial class MainPage : Page
     {
         InitializeComponent();
         MonitorContent.RecordingStarted += ObserveNewRecording;
+        MonitorContent.SourceAvailabilityChanged += UpdateSourceAvailability;
+        RfContent.SourceAvailabilityChanged += UpdateSourceAvailability;
     }
 
     private async void Settings_Opened(object sender, object e) => await RefreshSpeakerDevicesAsync();
@@ -170,11 +172,31 @@ public sealed partial class MainPage : Page
         PageTitle.Text = monitor ? "CaptureRack" : "CaptureRack QC";
         PageSubtitle.Text = monitor ? "Signal monitoring" : "Offline Media Quality Control";
         QcActions.Visibility = QcContent.Visibility = VisibleWhen(!monitor);
-        MonitorContent.Visibility = VisibleWhen(monitor);
-        MonitorContent.SetPresented(monitor);
+        MonitorSource.Visibility = VisibleWhen(monitor);
+        UpdateMonitorPresentation();
         if (monitor)
             SetDropHighlight(false);
     }
+
+    private void MonitorSource_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (MonitorContent != null && RfContent != null)
+            UpdateMonitorPresentation();
+    }
+
+    private void UpdateMonitorPresentation()
+    {
+        bool monitor = MonitorTab.IsChecked == true;
+        bool rf = MonitorSource.SelectedIndex == 1;
+        MonitorContent.Visibility = VisibleWhen(monitor && !rf);
+        RfContent.Visibility = VisibleWhen(monitor && rf);
+        MonitorContent.SetPresented(monitor && !rf);
+        RfContent.SetPresented(monitor && rf);
+        UpdateSourceAvailability();
+    }
+
+    private void UpdateSourceAvailability() => MonitorSource.IsEnabled = MonitorSource.SelectedIndex == 1
+        ? RfContent.CanSwitchSource : MonitorContent.CanSwitchSource;
 
     private void Shell_SizeChanged(object sender, SizeChangedEventArgs e) =>
         Brand.Visibility = VisibleWhen(e.NewSize.Width >= 620);
@@ -183,6 +205,9 @@ public sealed partial class MainPage : Page
     {
         closing = true;
         MonitorContent.RecordingStarted -= ObserveNewRecording;
+        MonitorContent.SourceAvailabilityChanged -= UpdateSourceAvailability;
+        RfContent.SourceAvailabilityChanged -= UpdateSourceAvailability;
+        RfContent.Close();
         runningQc?.Cancel();
         clipQcCancellation.Cancel();
         MonitorContent.Close();
@@ -194,10 +219,11 @@ public sealed partial class MainPage : Page
 
     private void Page_DragOver(object sender, DragEventArgs e)
     {
-        var accept = QcContent.Visibility == Visibility.Visible && runningQc is null && OpenFileButton.IsEnabled &&
-            e.DataView.Contains(StandardDataFormats.StorageItems);
+        bool qc = QcContent.Visibility == Visibility.Visible && runningQc is null && OpenFileButton.IsEnabled;
+        bool rf = RfContent.Visibility == Visibility.Visible && RfContent.CanOpenFile;
+        var accept = (qc || rf) && e.DataView.Contains(StandardDataFormats.StorageItems);
         e.AcceptedOperation = accept ? DataPackageOperation.Copy : DataPackageOperation.None;
-        SetDropHighlight(accept);
+        SetDropHighlight(accept && qc);
     }
 
     private void Page_DragLeave(object sender, DragEventArgs e) => SetDropHighlight(false);
@@ -205,6 +231,11 @@ public sealed partial class MainPage : Page
     private async void Page_Drop(object sender, DragEventArgs e)
     {
         SetDropHighlight(false);
+        if (RfContent.Visibility == Visibility.Visible && RfContent.CanOpenFile && e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            await RfContent.OpenDroppedAsync(e.DataView);
+            return;
+        }
         if (QcContent.Visibility != Visibility.Visible || runningQc is not null || !OpenFileButton.IsEnabled ||
             !e.DataView.Contains(StandardDataFormats.StorageItems))
             return;
@@ -249,12 +280,7 @@ public sealed partial class MainPage : Page
         OpenFileButton.IsEnabled = false;
         try
         {
-            var picker = new FileOpenPicker();
-            // Linux portal globs are case-sensitive, and macOS has no UTI for extensions such as .ts192.
-            // Both pickers show all files and let the shared case-insensitive check validate the selection.
-            foreach (var extension in OperatingSystem.IsWindows() ? OfflineFileQc.SupportedExtensions : ["*"])
-                picker.FileTypeFilter.Add(extension);
-            var file = await picker.PickSingleFileAsync();
+            var file = await DesktopFilePicker.PickAsync(OfflineFileQc.SupportedExtensions);
             if (file is not null)
                 await CheckFileAsync(file.Path);
         }

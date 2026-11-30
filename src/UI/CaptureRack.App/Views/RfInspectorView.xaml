@@ -58,7 +58,7 @@
 
                 <StackPanel x:Name="FileRatePanel" Visibility="Collapsed">
                     <TextBlock x:Name="FileRateLabel" Style="{StaticResource StudioFieldLabelStyle}" />
-                    <NumberBox x:Name="FileRate" Minimum="0.001" Maximum="100" SmallChange="1"
+                    <NumberBox x:Name="FileRate" SmallChange="1"
                                CornerRadius="3" SpinButtonPlacementMode="Compact" />
                 </StackPanel>
 
