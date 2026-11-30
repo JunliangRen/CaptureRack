@@ -1,4 +1,5 @@
 #if REALTIME_RF
+using CaptureRack.Monitoring.Rf;
 using VHSDecode.Preview;
 
 namespace CaptureRack.App;

@@ -1,4 +1,5 @@
 using CaptureRack.Monitoring.Video;
+using CaptureRack.Monitoring.Rf;
 using CaptureRack.Audio;
 using System.Diagnostics;
 using System.Numerics;
@@ -27,8 +28,6 @@ namespace CaptureRack.App;
 
 public sealed partial class MainWindow : Window
 {
-    private enum WorkspaceLayoutMode { Focus, Split, Scopes, Spectrum, Events }
-    private enum SplitSecondaryInstrument { Vector, Spectrum, Events }
     private enum ActiveAppPage { Capture, QcCenter, Settings }
 
     private static readonly DeckLinkBackend DeckLink = new CaptureBackendRegistry(new DeckLinkBackend())
@@ -530,23 +529,20 @@ public sealed partial class MainWindow : Window
 
     private void ApplyModuleCapabilities()
     {
-        var caps = ActiveWorkspaceCapabilities;
+        var presentation = ActivePresentation;
+        var caps = presentation.Capabilities;
         ArrangeStageOptions();
-        var liveStage = HasLiveCapture;
-        LayoutSegmentTrack.Visibility = (liveStage && (caps.SupportsVideoPreview || caps.SupportsAudioSpectrum || caps.SupportsEvents)) || IsRfActive
-            ? Visibility.Visible : Visibility.Collapsed;
-        StageSignalBadge.Visibility = liveStage || IsRfActive ? Visibility.Visible : Visibility.Collapsed;
-        LayoutFocusBtn.Visibility = liveStage && caps.SupportsVideoPreview ? Visibility.Visible : Visibility.Collapsed;
-        LayoutSplitBtn.Visibility = liveStage && caps.SupportsVideoPreview && caps.SupportsVideoScopes ? Visibility.Visible : Visibility.Collapsed;
-        LayoutScopesBtn.Visibility = liveStage && caps.SupportsVideoScopes ? Visibility.Visible : Visibility.Collapsed;
-        LayoutSpectrumBtn.Visibility = liveStage && caps.SupportsAudioSpectrum ? Visibility.Visible : Visibility.Collapsed;
-        LayoutEventsBtn.Visibility = liveStage && caps.SupportsEvents ? Visibility.Visible : Visibility.Collapsed;
-        if (IsRfActive)
-            LayoutSegmentTrack.Visibility = LayoutFocusBtn.Visibility = LayoutSplitBtn.Visibility = LayoutScopesBtn.Visibility = LayoutSpectrumBtn.Visibility = Visibility.Visible;
+        LayoutSegmentTrack.Visibility = presentation.ShowsLayoutSelector ? Visibility.Visible : Visibility.Collapsed;
+        StageSignalBadge.Visibility = HasLiveCapture || IsRfActive ? Visibility.Visible : Visibility.Collapsed;
+        LayoutFocusBtn.Visibility = presentation.OffersLayout(WorkspaceLayoutMode.Focus) ? Visibility.Visible : Visibility.Collapsed;
+        LayoutSplitBtn.Visibility = presentation.OffersLayout(WorkspaceLayoutMode.Split) ? Visibility.Visible : Visibility.Collapsed;
+        LayoutScopesBtn.Visibility = presentation.OffersLayout(WorkspaceLayoutMode.Scopes) ? Visibility.Visible : Visibility.Collapsed;
+        LayoutSpectrumBtn.Visibility = presentation.OffersLayout(WorkspaceLayoutMode.Spectrum) ? Visibility.Visible : Visibility.Collapsed;
+        LayoutEventsBtn.Visibility = presentation.OffersLayout(WorkspaceLayoutMode.Events) ? Visibility.Visible : Visibility.Collapsed;
         monitorOptionsBar.ApplyCapabilities(caps, LiveMediaSource?.HasDeinterlace ?? true,
             matrix: !IsRfActive && LiveMediaSource is null, reserveRfControls: IsRfActive);
         UpdateNtsc480GuideLayout();
-        SplitSpectrumBtn.Visibility = IsRfActive || caps.SupportsAudioSpectrum ? Visibility.Visible : Visibility.Collapsed;
+        SplitSpectrumBtn.Visibility = presentation.OffersSplitSpectrum ? Visibility.Visible : Visibility.Collapsed;
         SplitEventsBtn.Visibility = caps.SupportsEvents ? Visibility.Visible : Visibility.Collapsed;
         ApplyWorkspaceLayout();
         RfMeasureButton.Visibility = IsRfActive ? Visibility.Visible : Visibility.Collapsed;
@@ -811,28 +807,27 @@ public sealed partial class MainWindow : Window
 
     private void ApplyWorkspaceLayout()
     {
-        var layout = EffectiveWorkspaceLayout;
+        var arrangement = ActivePresentation.Arrange(workspaceLayout, splitSecondary);
+        var layout = arrangement.Mode;
         ApplySegmentState(LayoutFocusBtn, layout == WorkspaceLayoutMode.Focus);
         ApplySegmentState(LayoutSplitBtn, layout == WorkspaceLayoutMode.Split);
         ApplySegmentState(LayoutScopesBtn, layout == WorkspaceLayoutMode.Scopes);
         ApplySegmentState(LayoutSpectrumBtn, layout == WorkspaceLayoutMode.Spectrum);
         ApplySegmentState(LayoutEventsBtn, layout == WorkspaceLayoutMode.Events);
 
-        var rfNoVideo = IsRfActive && !RfHasVideoOutput;
         RfMeterRack.Visibility = IsRfActive ? Visibility.Visible : Visibility.Collapsed;
-        var showRfOscilloscope = IsRfActive && layout is WorkspaceLayoutMode.Split or WorkspaceLayoutMode.Spectrum or WorkspaceLayoutMode.Scopes;
+        var showRfOscilloscope = arrangement.ShowsRfOscilloscope;
         SetRowHeight(RfAdcRow, showRfOscilloscope ? new GridLength(1, GridUnitType.Star) : new GridLength(0));
         bool revealScope = showRfOscilloscope && RfStage.Visibility != Visibility.Visible;
         RfStage.Visibility = showRfOscilloscope ? Visibility.Visible : Visibility.Collapsed;
         if (revealScope) RefreshSignalScope();
-        var showPreview = (layout is WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split) && !(rfNoVideo && layout == WorkspaceLayoutMode.Split);
-        var showInstruments = layout != WorkspaceLayoutMode.Focus;
-        var showSplitDivider = layout == WorkspaceLayoutMode.Split && showPreview;
+        var showPreview = arrangement.ShowsPreview;
+        var showInstruments = arrangement.ShowsInstruments;
 
         PreviewMonitorHousing.Visibility = showPreview ? Visibility.Visible : Visibility.Collapsed;
-        SplitResizeHandle.Visibility = showSplitDivider ? Visibility.Visible : Visibility.Collapsed;
+        SplitResizeHandle.Visibility = arrangement.ShowsSplitDivider ? Visibility.Visible : Visibility.Collapsed;
         InstrumentsHost.Visibility = showInstruments ? Visibility.Visible : Visibility.Collapsed;
-        SetRowHeight(VideoInstrumentsRow, showInstruments ? new GridLength(rfNoVideo ? 1.2 : 2, GridUnitType.Star) : new GridLength(0));
+        SetRowHeight(VideoInstrumentsRow, showInstruments ? new GridLength(arrangement.RfWithoutPicture ? 1.2 : 2, GridUnitType.Star) : new GridLength(0));
         var deckSpacing = showRfOscilloscope && showInstruments ? 8 : 0;
         if (InstrumentsDeckContainer.RowSpacing != deckSpacing)
             InstrumentsDeckContainer.RowSpacing = deckSpacing;
@@ -859,7 +854,7 @@ public sealed partial class MainWindow : Window
 
         if (showInstruments)
         {
-            var twoColumns = !rfNoVideo && layout is WorkspaceLayoutMode.Split or WorkspaceLayoutMode.Scopes;
+            var twoColumns = arrangement.ShowsLuma;
             LumaCard.Visibility = twoColumns ? Visibility.Visible : Visibility.Collapsed;
             SetColumnWidth(InstrumentCol0, twoColumns ? new GridLength(56, GridUnitType.Star) : new GridLength(0));
             SetColumnWidth(InstrumentCol1, twoColumns ? new GridLength(44, GridUnitType.Star) : new GridLength(1, GridUnitType.Star));
@@ -867,19 +862,9 @@ public sealed partial class MainWindow : Window
             if (InstrumentsHost.ColumnSpacing != hostSpacing)
                 InstrumentsHost.ColumnSpacing = hostSpacing;
 
-            SplitRightSwitcher.Visibility = !rfNoVideo && layout == WorkspaceLayoutMode.Split
+            SplitRightSwitcher.Visibility = arrangement.ShowsInstrumentSwitcher
                 ? Visibility.Visible : Visibility.Collapsed;
-
-            var secondary = rfNoVideo
-                ? SplitSecondaryInstrument.Spectrum
-                : layout switch
-                {
-                    WorkspaceLayoutMode.Scopes => SplitSecondaryInstrument.Vector,
-                    WorkspaceLayoutMode.Spectrum => SplitSecondaryInstrument.Spectrum,
-                    WorkspaceLayoutMode.Events => SplitSecondaryInstrument.Events,
-                    _ => EffectiveSplitInstrument
-                };
-            ApplySecondaryInstrument(secondary);
+            ApplySecondaryInstrument(arrangement.PanelInstrument);
         }
 
         UpdateMonitorLayout();

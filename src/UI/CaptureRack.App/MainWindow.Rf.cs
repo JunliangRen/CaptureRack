@@ -5,6 +5,7 @@ using CaptureRack.Monitoring.Video;
 using CaptureRack.Audio;
 using CaptureRack.Core;
 using CaptureRack.Monitoring.Rf;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.QualityControl;
 using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
@@ -20,7 +21,7 @@ public sealed partial class MainWindow
     private bool rfFileSound = true;
     private bool IsRfHifiFile => IsRfActive && rfInspector.PreviewOptions.PreviewType == RfPreviewType.VhsHifi;
     private bool RfHasAudio => IsRfActive && rfInspector.PreviewOptions.HasAudio;
-    private bool RfHasVideoOutput => IsRfActive && !IsRfHifiFile && rfInspector.PreviewOptions.PreviewType != RfPreviewType.RfOnly;
+    private bool RfHasVideoOutput => IsRfActive && rfInspector.PreviewOptions.PreviewType.HasPicture();
     private string RfErrorMessage(Exception ex) => ex is DomesdayIdentityException identity ? identity.Localize(L) : ex.Message;
     private bool IsRfActive => activeModule.Descriptor.Category == CaptureBackendCategory.SignalCapture;
     private readonly RfCaptureSession rfSession = new();
@@ -178,7 +179,7 @@ public sealed partial class MainWindow
 
     private void UpdateAudioMeterVisibility(double width)
     {
-        bool enabled = IsRfActive ? rfAudio is not null : HasLiveCapture && ActiveWorkspaceCapabilities.SupportsAudioMeters && width >= 680;
+        bool enabled = ActivePresentation.ShowsAudioMeter(width, rfAudioAvailable: rfAudio is not null);
         StereoMeter.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -883,7 +884,7 @@ public sealed partial class MainWindow
         string? decoderError = null;
 #endif
         TimeSpan DesiredTimerInterval() => TimeSpan.FromMilliseconds(
-            rfInspector.PreviewOptions.PreviewType is RfPreviewType.RfOnly or RfPreviewType.VhsHifi
+            !rfInspector.PreviewOptions.PreviewType.HasPicture()
                 ? 1000d / 60
                 : UsesDoubleRatePreview ? 1000d / 90 : 1000d / 60);
 
@@ -965,7 +966,7 @@ public sealed partial class MainWindow
                     var type = rfInspector.PreviewOptions.PreviewType;
                     timer.Interval = DesiredTimerInterval();
                     presented = 0;
-                    bool keepVideoFrame = preservePreview && type is not (RfPreviewType.RfOnly or RfPreviewType.VhsHifi) && previewBitmap is not null;
+                    bool keepVideoFrame = preservePreview && type.HasPicture() && previewBitmap is not null;
                     if (!keepVideoFrame)
                     {
                         rfGuide = null;

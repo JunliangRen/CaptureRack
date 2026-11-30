@@ -33,6 +33,41 @@ public sealed class LiveEncodingTests
     }
 
     [Fact]
+    public void OldRecordingTypeNamesAndNumericSettingsResolveThroughTheWindowsAssembly()
+    {
+        foreach (var type in new[] { typeof(RecordingOutput), typeof(RecordingAudioCodec), typeof(RecordingEncoding) })
+            Assert.Same(type, Type.GetType($"{type.FullName}, CaptureRack.Recording", throwOnError: true));
+
+        const string settings = """{"DeckLink":{},"RecordingEncoding":{"Output":6,"VideoKbps":null,"Level":null,"Deinterlace":false,"AudioCodec":2}}""";
+        using var input = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(settings));
+        var profile = CaptureSettingsStore.Read(input);
+        Assert.Equal(new RecordingEncoding(RecordingOutput.ProRes422Lt, AudioCodec: RecordingAudioCodec.Aac320), profile.RecordingEncoding);
+        using var document = JsonDocument.Parse(CaptureSettingsStore.Serialize(profile));
+        var saved = document.RootElement.GetProperty("RecordingEncoding");
+        Assert.Equal(6, saved.GetProperty("Output").GetInt32());
+        Assert.Equal(2, saved.GetProperty("AudioCodec").GetInt32());
+        Assert.Equal("Encoded_ProRes422LT_AAC320", saved.GetProperty("FileTag").GetString());
+    }
+
+    [Theory]
+    [InlineData(RecordingAudioCodec.Aac320, 1, 48000)]
+    [InlineData(RecordingAudioCodec.Aac320, 9, 48000)]
+    [InlineData(RecordingAudioCodec.Mp2384, 8, 48000)]
+    [InlineData(RecordingAudioCodec.Mp2384, 2, 96000)]
+    public void EncoderRejectsUnsupportedExplicitLossyAudioAndAcceptsTrackFallback(RecordingAudioCodec codec,
+        int channels, int sampleRate)
+    {
+        var requested = new RecordingEncoding(RecordingOutput.ProRes422, AudioCodec: codec);
+        Assert.Throws<NotSupportedException>(() => requested.Arguments(1, 32, channels, sampleRate));
+        Assert.DoesNotContain("-c:a", requested.Arguments(1, null, channels, sampleRate));
+
+        var (selected, _) = RecordingEncodingRules.ReadSelection(requested.Output, codec, channels, sampleRate, null, null, false);
+        Assert.Equal(RecordingAudioCodec.Pcm, selected.AudioCodec);
+        Assert.Contains("copy", selected.Arguments(1, 32, channels, sampleRate));
+        Assert.Equal(selected.FileTagForAudioChannels(channels), selected.FileTagForAudioChannels(0));
+    }
+
+    [Fact]
     public async Task QueuePeakNeverCountsAPacketThatTheConsumerHasRemoved()
     {
         const int packets = 40_000, packetBytes = 17;

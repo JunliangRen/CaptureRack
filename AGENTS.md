@@ -56,6 +56,10 @@ Software recording selects video and audio codecs independently. After a clean s
 
 The WinUI file picker and QC center use OfflineFileQc to route MOV, MP4, MKV, TS, TS192, M2T and DV to the existing analyzers. Windows x64 before-and-after checks of all seven formats matched displayed severity, warnings, decode counts and stream reports. QcOutcome supplies severity and localizable messages. QcHistory replaces entries by ID and keeps the newest 30 by default. QcReportFiles resolves paths on demand so reports created after a recording become available.
 
+CaptureRack.Monitoring resolves the source's available picture and audio tracks, offered layouts, split instruments and meter visibility. The host supplies the selected source, negotiated tracks, RF monitoring state and window width. Keep the operator's requested layout when a source temporarily needs a fallback.
+
+CaptureRack.Core owns the recording profile, codec limits, bitrate validation, capacity estimates and low-space presentation. The Windows host supplies the selected or negotiated media format, available disk space and native device rates. Preserve the preferred audio codec across track changes, including while the active recording falls back to PCM. Keep the existing recording type names and assembly forwards for binary clients.
+
 WorkspaceCommandState translates a snapshot of the source and session into command availability and disabled-reason keys. The WinUI toolbar, fullscreen controls and keyboard command handlers share those decisions. Foreground QC and queued RF file verification have separate state. Windows x64 testing with a Domesday Duplicator 3.2 confirmed two 40 MSPS ramp FLAC recordings on one receiver session, with the second started during file verification of the first and meters advancing after stop.
 
 Keep WinUI preview, speaker playback and recording queues independent. Preserve capture buffers before returning from borrowed sample callbacks. Treat preview skips, recording loss and unavailable telemetry as distinct observations. Report software recording failures and preserve interrupted media for QC.

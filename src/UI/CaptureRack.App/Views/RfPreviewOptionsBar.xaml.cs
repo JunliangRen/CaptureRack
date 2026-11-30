@@ -1,3 +1,4 @@
+using CaptureRack.Monitoring.Rf;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -49,8 +50,7 @@ public sealed partial class RfPreviewOptionsBar : UserControl
     internal int Threads => double.IsFinite(ThreadBudget.Value) ? (int)Math.Clamp(Math.Round(ThreadBudget.Value), 1, 64) : Math.Min(4, Environment.ProcessorCount);
     internal int Ac3DelayMs => double.IsFinite(Ac3Delay.Value) ? (int)Math.Clamp(Math.Round(Ac3Delay.Value), int.MinValue, int.MaxValue) : 128;
     internal int BetaProfileIndex => Math.Max(0, BetaProfile.SelectedIndex);
-    internal bool HasAudio => PreviewType is RfPreviewType.VhsHifi or RfPreviewType.BetamaxHifi ||
-        PreviewType == RfPreviewType.LaserDisc && LdAudioIndex != 4;
+    internal bool HasAudio => PreviewType.HasAudio(LdAudioIndex);
     private int StandardIndex => (PreviewTypeBox.SelectedIndex == 4 ? VhsStandard : VideoStandard).SelectedIndex;
     internal bool PalPreview => StandardIndex == 1;
     internal bool HasNtscPicture => FullscreenRenderPolicy.IsNtscRfPicture(PreviewType, StandardIndex);
@@ -359,7 +359,7 @@ public sealed partial class RfPreviewOptionsBar : UserControl
             Ac3Delay.Visibility = ld && LdAudioIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
             BetaMonitorAudio.Visibility = beta && BetaProfileIndex is 1 or 3 or 4 ? Visibility.Visible : Visibility.Collapsed;
             BetaMonitorAudio.IsEnabled = enabled;
-            bool showFieldAndRegion = !hifiFile && canDecode && PreviewType is not (RfPreviewType.RfOnly or RfPreviewType.VhsHifi);
+            bool showFieldAndRegion = !hifiFile && canDecode && PreviewType.HasPicture();
             bool showCvbs = PreviewType == RfPreviewType.VideoOnly;
 
             FieldViewPanel.Visibility = showFieldAndRegion ? Visibility.Visible : Visibility.Collapsed;

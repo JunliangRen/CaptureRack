@@ -1,4 +1,5 @@
 using CaptureRack.Monitoring.Video;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.Audio;
 using CaptureRack.DeckLink;
 using Microsoft.UI.Xaml;

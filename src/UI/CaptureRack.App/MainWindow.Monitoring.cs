@@ -1,4 +1,5 @@
 using CaptureRack.Audio;
+using CaptureRack.Monitoring.Session;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -279,13 +280,8 @@ public sealed partial class MainWindow
 
     private void UpdateMeterBallistics() => StereoMeter.StepBallistics();
 
-    private SplitSecondaryInstrument GetDisplayedSecondaryInstrument() => EffectiveWorkspaceLayout switch
-    {
-        WorkspaceLayoutMode.Scopes => SplitSecondaryInstrument.Vector,
-        WorkspaceLayoutMode.Spectrum => SplitSecondaryInstrument.Spectrum,
-        WorkspaceLayoutMode.Events => SplitSecondaryInstrument.Events,
-        _ => EffectiveSplitInstrument
-    };
+    private SplitSecondaryInstrument GetDisplayedSecondaryInstrument() =>
+        ActivePresentation.Arrange(workspaceLayout, splitSecondary).SelectedInstrument;
 
     private void UpdateSecondaryInstrumentHeader(SplitSecondaryInstrument instrument)
     {

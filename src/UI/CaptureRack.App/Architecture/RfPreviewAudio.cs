@@ -2,8 +2,6 @@ using CaptureRack.Audio;
 
 namespace CaptureRack.App;
 
-internal enum RfPreviewType { RfOnly, VideoOnly, BetamaxHifi, LaserDisc, Vhs, Betamax, VhsHifi, SVhs, SecamVhs, MesecamVhs }
-
 internal sealed record RfAudioReading(long Generation, string? Track, bool Locked, StereoLevels? Levels);
 
 // One sink per preview selection. Track tokens prevent delayed PCM or lock events

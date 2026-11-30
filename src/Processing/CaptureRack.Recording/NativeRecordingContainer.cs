@@ -8,9 +8,8 @@ namespace CaptureRack.Recording;
 
 internal static class NativeRecordingContainer
 {
-    internal static string[] Extensions(bool preferTransportStream) => preferTransportStream
-        ? [".ts", ".mov", ".mp4", ".mkv"]
-        : [".mov", ".mp4", ".mkv"];
+    internal static string[] Extensions(bool preferTransportStream) =>
+        RecordingEncoding.ContainerExtensionsFor(preferTransportStream);
 
     internal static async Task<string> FinalizeAsync(string stagingPath, string mkvPath, bool preferTransportStream,
         (string? FfmpegPath, string? FfprobePath) tools, Action<NativeContainerAttempt>? progress = null, bool protectEncodingReport = false)

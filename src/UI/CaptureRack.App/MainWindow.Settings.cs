@@ -1,5 +1,6 @@
 using CaptureRack.Core.Settings;
 using CaptureRack.Monitoring.Video;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.Audio;
 using System.Globalization;
 using System.Resources;
@@ -645,94 +646,64 @@ public sealed partial class MainWindow
         }
         else
         {
-            var free = LocalFormat("StorageCapacity", (space.AvailableBytes / (double)(1L << 30)).ToString("N1", settingsCulture));
-            var softwareOutput = SupportsSoftwareOutput && SelectedRecordingOutput != RecordingOutput.Native;
-            string estimate;
-            var hasSoftwareEstimate = softwareOutput && (IsDeckLinkActive || IsTestSignalActive || IsDirectShowActive);
-            if (!HasLiveCapture || (LiveMediaSource is not null && !hasSoftwareEstimate))
+            var capacity = GetRecordingCapacity(space.AvailableBytes, selectedMode, mode);
+            (InspectorStorageStatus.Text, StorageStatus.Text) = capacity.Format(L, settingsCulture);
+            if (capacity.MeasureVolume(space.TotalBytes) is { } volume)
             {
-                estimate = free;
-            }
-            else if (softwareOutput)
-            {
-                var encoding = ReadRecordingEncoding(validate: false);
-                var (validKbps, parsedKbps) = EncodingUxHelper.ValidateBitrateText(RecordingBitrateBox?.Text);
-                int? estW = null, estH = null;
-                double? estFps = null;
-                if (IsDirectShowActive)
-                {
-                    (estW, estH, estFps) = directShowCapabilitiesView.RecordingVideoGeometry;
-                }
-                else if (selectedMode is not null)
-                {
-                    estW = selectedMode.Width;
-                    estH = selectedMode.Height;
-                    estFps = selectedMode.FrameDuration > 0 ? (double)selectedMode.TimeScale / selectedMode.FrameDuration : null;
-                }
-                var audioChannels = (uint)Math.Max(0, RecordingAudioChannels);
-                var audioFormat = IsDirectShowActive
-                    ? (directShowCapabilitiesView.RecordingAudioBitsPerSample > 16 ? CaptureAudioFormat.Pcm32 : CaptureAudioFormat.Pcm16)
-                    : RecordingAudioFormat;
-                var audioSampleRate = IsDirectShowActive && directShowCapabilitiesView.RecordingAudioRate > 0
-                    ? directShowCapabilitiesView.RecordingAudioRate : 48_000;
-                var swBps = RecordingEncoding.HasVideoBitrate(SelectedRecordingOutput) && !validKbps
-                    ? null
-                    : EncodingUxHelper.EstimateSoftwareBytesPerSecond(
-                        SelectedRecordingOutput, parsedKbps, audioChannels, audioFormat,
-                        encoding.AudioCodec, estW, estH, estFps, audioSampleRate);
-                estimate = swBps is > 0
-                    ? LocalFormat("StorageDuration", FormatRecordingTime(space.AvailableBytes / swBps.Value))
-                    : L("EncodingVariableBitrateNote");
-            }
-            else if (selectedMode is null)
-            {
-                estimate = L(mode is { Id: null } ? "StorageWaitingForAutoMode" : "StorageNeedsMode");
-            }
-            else
-            {
-                estimate = LocalFormat("StorageDuration", FormatRecordingTime(space.AvailableBytes /
-                    DeckLinkCapture.EstimateRecordingBytesPerSecond(selectedMode, RecordingVideoFormat, RecordingAudioFormat, ActiveDeckLinkAudioChannels)));
-            }
-            var showEstimate = (HasLiveCapture && LiveMediaSource is null) || hasSoftwareEstimate;
-            InspectorStorageStatus.Text = showEstimate ? $"{free} · {estimate}" : free;
-            StorageStatus.Text = showEstimate && (selectedMode is not null || softwareOutput) ? estimate : free;
-
-            var ddd = IsRfActive ? rfInspector.Selection : null;
-            bool low = false;
-            if (ddd?.Ddd is not null)
-            {
-                double seconds = ddd.EstimatedSecondsRemaining(space.AvailableBytes);
-                low = seconds < CaptureRack.SignalCapture.RfRecording.LowSpaceSeconds;
-                StorageStatus.Text = LocalFormat(low ? "RfLowSpace" : "StorageDuration", FormatRecordingTime(seconds));
-                InspectorStorageStatus.Text = $"{free} · {StorageStatus.Text}";
-            }
-
-            if (space.TotalBytes > 0)
-            {
-                var usedPct = Math.Clamp((1.0 - (double)space.AvailableBytes / space.TotalBytes) * 100.0, 0, 100);
-                var freePct = 100.0 - usedPct;
-                InspectorStorageBar.Value = FooterStorageBar.Value = usedPct;
+                InspectorStorageBar.Value = FooterStorageBar.Value = volume.UsedPercent;
                 InspectorStorageBar.Visibility = FooterStorageBar.Visibility = Visibility.Visible;
-                var barBrush = low || freePct < 5
-                    ? ThemeBrush("StudioDangerBrush")
-                    : freePct < 15
-                        ? ThemeBrush("StudioCautionBrush")
-                        : ThemeBrush("StudioAccentBrush");
+                var barBrush = ThemeBrush(volume.Warning switch
+                {
+                    SpaceWarning.Danger => "StudioDangerBrush",
+                    SpaceWarning.Caution => "StudioCautionBrush",
+                    _ => "StudioAccentBrush"
+                });
                 InspectorStorageBar.Foreground = FooterStorageBar.Foreground = barBrush;
             }
         }
         ToolTipService.SetToolTip(FooterStorageButton, directory.Length == 0 ? L("ChooseStorage") : $"{directory}\n{InspectorStorageStatus.Text}");
     }
 
-    private string FormatRecordingTime(double seconds)
+    private RecordingCapacity GetRecordingCapacity(ulong availableBytes, VideoMode? video, Views.DeckLinkModeOption? mode)
     {
-        var minutes = (long)Math.Floor(seconds / 60);
-        return minutes switch
+        if (IsRfActive && rfInspector.Selection is { Ddd: not null } rf)
+            return RecordingCapacity.WithLowTimeWarning(availableBytes, rf.EstimatedSecondsRemaining(availableBytes),
+                CaptureRack.SignalCapture.RfRecording.LowSpaceSeconds);
+        if (SupportsSoftwareOutput && SelectedRecordingOutput != RecordingOutput.Native)
+            return RecordingCapacity.ForSoftware(availableBytes, SoftwareRecordingBytesPerSecond(video));
+        if (!HasLiveCapture || LiveMediaSource is not null)
+            return RecordingCapacity.FreeSpaceOnly(availableBytes);
+        if (video is null)
+            return RecordingCapacity.MissingVideoMode(availableBytes, mode is { Id: null });
+        return RecordingCapacity.AtRate(availableBytes,
+            DeckLinkCapture.EstimateRecordingBytesPerSecond(video, RecordingVideoFormat, RecordingAudioFormat, ActiveDeckLinkAudioChannels));
+    }
+
+    private double? SoftwareRecordingBytesPerSecond(VideoMode? selectedMode)
+    {
+        var (encoding, bitrateValid) = ReadEncodingSelection();
+        if (!bitrateValid)
+            return null;
+        int? estW = null, estH = null;
+        double? estFps = null;
+        if (IsDirectShowActive)
         {
-            < 1 => L("UnderMinute"),
-            < 60 => LocalFormat("Minutes", minutes),
-            _ => LocalFormat("HoursMinutes", minutes / 60, minutes % 60)
-        };
+            (estW, estH, estFps) = directShowCapabilitiesView.RecordingVideoGeometry;
+        }
+        else if (selectedMode is not null)
+        {
+            estW = selectedMode.Width;
+            estH = selectedMode.Height;
+            estFps = selectedMode.FrameDuration > 0 ? (double)selectedMode.TimeScale / selectedMode.FrameDuration : null;
+        }
+        var audioChannels = (uint)Math.Max(0, RecordingAudioChannels);
+        var audioFormat = IsDirectShowActive
+            ? (directShowCapabilitiesView.RecordingAudioBitsPerSample > 16 ? CaptureAudioFormat.Pcm32 : CaptureAudioFormat.Pcm16)
+            : RecordingAudioFormat;
+        var audioSampleRate = IsDirectShowActive && directShowCapabilitiesView.RecordingAudioRate > 0
+            ? directShowCapabilitiesView.RecordingAudioRate : 48_000;
+        return RecordingEncodingRules.EstimateSoftwareBytesPerSecond(encoding.Output, encoding.VideoKbps,
+            audioChannels, (uint)audioFormat, encoding.AudioCodec, estW, estH, estFps, audioSampleRate);
     }
 
     private void RenderApiVersion()

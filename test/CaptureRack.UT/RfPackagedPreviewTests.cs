@@ -1,5 +1,6 @@
 #if REALTIME_RF
 using System.Runtime.CompilerServices;
+using CaptureRack.Monitoring.Rf;
 using CaptureRack.Monitoring.Video;
 using CaptureRack.App;
 using CaptureRack.DeckLink;

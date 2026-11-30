@@ -26,48 +26,16 @@ public sealed partial class MainWindow
         {
             var caps = activeModule.Descriptor.Capabilities;
             if (IsRfActive)
-                return caps with
-                {
-                    SupportsLocalAudioMonitor = RfHasAudio,
-                    SupportsVideoPreview = !IsRfHifiFile && rfInspector.PreviewOptions.PreviewType != RfPreviewType.RfOnly,
-                    SupportsVideoScopes = true,
-                    SupportsPreviewDisplayOptions = !IsRfHifiFile,
-                    SupportsEvents = false
-                };
-            return LiveMediaSource is { } media ? caps with
-            {
-                SupportsVideoPreview = media.HasPreview,
-                SupportsVideoScopes = media.HasPreview,
-                SupportsPreviewDisplayOptions = media.HasPreview,
-                SupportsAudioMeters = media.HasAudio,
-                SupportsAudioSpectrum = media.HasAudio,
-                SupportsLocalAudioMonitor = media.HasAudio
-            } : caps;
+                return caps.WithRfMode(rfInspector.PreviewOptions.PreviewType, rfInspector.PreviewOptions.LdAudioIndex);
+            return LiveMediaSource is { } media ? caps.WithDecodedTracks(media.HasPreview, media.HasAudio) : caps;
         }
     }
 
-    private WorkspaceLayoutMode EffectiveWorkspaceLayout
-    {
-        get
-        {
-            if (IsRfActive) return workspaceLayout == WorkspaceLayoutMode.Events ? WorkspaceLayoutMode.Split : workspaceLayout;
-            var caps = ActiveWorkspaceCapabilities;
-            return workspaceLayout switch
-            {
-                WorkspaceLayoutMode.Split or WorkspaceLayoutMode.Scopes when !caps.SupportsVideoScopes => WorkspaceLayoutMode.Focus,
-                WorkspaceLayoutMode.Spectrum when !caps.SupportsAudioSpectrum => WorkspaceLayoutMode.Focus,
-                WorkspaceLayoutMode.Events when !caps.SupportsEvents => WorkspaceLayoutMode.Focus,
-                _ => workspaceLayout
-            };
-        }
-    }
+    private WorkspacePresentation ActivePresentation => new(ActiveWorkspaceCapabilities, IsRfActive, HasLiveCapture);
 
-    private SplitSecondaryInstrument EffectiveSplitInstrument => splitSecondary switch
-    {
-        SplitSecondaryInstrument.Spectrum when !IsRfActive && !ActiveWorkspaceCapabilities.SupportsAudioSpectrum => SplitSecondaryInstrument.Vector,
-        SplitSecondaryInstrument.Events when !ActiveWorkspaceCapabilities.SupportsEvents => SplitSecondaryInstrument.Vector,
-        _ => splitSecondary
-    };
+    private WorkspaceLayoutMode EffectiveWorkspaceLayout => IsRfActive
+        ? WorkspacePresentation.ResolveRfLayout(workspaceLayout)
+        : ActivePresentation.ResolveLayout(workspaceLayout);
 
     private void DecodedMediaStateChanged(object? sender, EventArgs e)
     {

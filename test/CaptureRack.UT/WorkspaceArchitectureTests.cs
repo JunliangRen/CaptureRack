@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using CaptureRack.App;
 using CaptureRack.Core;
+using CaptureRack.Monitoring.Rf;
 using CaptureRack.DeckLink;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;

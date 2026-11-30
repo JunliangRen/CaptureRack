@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using CaptureRack.App;
 
 [assembly: TypeForwardedTo(typeof(TelemetryMetric))]
+[assembly: TypeForwardedTo(typeof(WorkspaceCapabilities))]
 [assembly: TypeForwardedTo(typeof(TelemetrySeverity))]
 [assembly: TypeForwardedTo(typeof(BroadcastMeterBallistics))]
 [assembly: TypeForwardedTo(typeof(AudioMeterDisplayMode))]

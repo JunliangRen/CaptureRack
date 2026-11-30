@@ -1,4 +1,5 @@
 using CaptureRack.Monitoring.Session;
+using CaptureRack.Monitoring.Rf;
 using CaptureRack.Monitoring.Video;
 using CaptureRack.Audio;
 using CaptureRack.Core;
@@ -7,17 +8,6 @@ using CaptureRack.QualityControl;
 using CaptureRack.Recording;
 
 namespace CaptureRack.App;
-
-public sealed record WorkspaceCapabilities(
-    bool SupportsVideoPreview,
-    bool SupportsVideoScopes,
-    bool SupportsAudioMeters,
-    bool SupportsAudioSpectrum,
-    bool SupportsEvents,
-    bool SupportsPreviewDisplayOptions,
-    bool SupportsLocalAudioMonitor,
-    bool SupportsTransportControl,
-    bool SupportsStandaloneAudioOverlay);
 
 public sealed record CaptureSourceDescriptor(
     string BackendId,
@@ -38,16 +28,7 @@ public interface ICaptureWorkspaceModule
 
 public sealed class DeckLinkWorkspaceModule : ICaptureWorkspaceModule
 {
-    public static readonly WorkspaceCapabilities DeckLinkCapabilities = new(
-        SupportsVideoPreview: true,
-        SupportsVideoScopes: true,
-        SupportsAudioMeters: true,
-        SupportsAudioSpectrum: true,
-        SupportsEvents: true,
-        SupportsPreviewDisplayOptions: true,
-        SupportsLocalAudioMonitor: true,
-        SupportsTransportControl: true,
-        SupportsStandaloneAudioOverlay: false);
+    public static readonly WorkspaceCapabilities DeckLinkCapabilities = WorkspaceCapabilities.DeckLink;
 
     public CaptureSourceDescriptor Descriptor { get; } = new(
         DeckLinkBackend.BackendId,
@@ -92,7 +73,7 @@ public sealed class TestSignalWorkspaceModule : ICaptureWorkspaceModule
 {
     public CaptureSourceDescriptor Descriptor { get; } = new(
         TestSignal.BackendId, CaptureBackendCategory.Video, "BackendTestSignalName", "BackendTestSignalDesc",
-        IsImplementedInUi: true, DeckLinkWorkspaceModule.DeckLinkCapabilities with { SupportsTransportControl = false },
+        IsImplementedInUi: true, WorkspaceCapabilities.TestSignal,
         IconGlyph: "\uE7F4");
 
     public IReadOnlyList<TelemetryMetric> BuildIdleTelemetry(Func<string, string> localize) =>
@@ -109,7 +90,7 @@ public sealed class DirectShowWorkspaceModule : ICaptureWorkspaceModule
         "BackendDirectShowName",
         "BackendDirectShowDesc",
         IsImplementedInUi: true,
-        new(true, true, true, true, false, true, true, false, false),
+        WorkspaceCapabilities.DecodedMedia,
         IconGlyph: "\uE722",
         CliCommandHint: "CaptureRack.Probe.exe directshow list");
 
@@ -156,7 +137,7 @@ public sealed class FireWireWorkspaceModule : ICaptureWorkspaceModule
         "BackendFireWireName",
         "BackendFireWireDesc",
         IsImplementedInUi: true,
-        new(true, true, true, true, false, true, true, false, false),
+        WorkspaceCapabilities.DecodedMedia,
         IconGlyph: "\uE88E",
         CliCommandHint: "CaptureRack.Probe.exe firewire list");
 
@@ -273,7 +254,7 @@ public sealed class WorkspaceModuleRegistry
             new PlannedWorkspaceModule(
                 new("windows.signalcapture", CaptureBackendCategory.SignalCapture,
                     "BackendRfName", "BackendRfDesc", IsImplementedInUi: true,
-                    new(false, false, false, true, true, false, false, true, true),
+                    WorkspaceCapabilities.Rf,
                     IconGlyph: "\uE959",
                     CliCommandHint: "CaptureRack.Probe.exe rf list"),
                 loc =>
@@ -285,7 +266,7 @@ public sealed class WorkspaceModuleRegistry
             new PlannedWorkspaceModule(
                 new("windows.audio", CaptureBackendCategory.Audio,
                     "BackendAudioName", "BackendAudioDesc", IsImplementedInUi: false,
-                    new(false, false, true, true, true, false, true, false, false),
+                    WorkspaceCapabilities.PlannedAudio,
                     IconGlyph: "\uE720"),
                 loc =>
                 [
@@ -807,90 +788,23 @@ public static class RfDeviceSelectionHelper
 
 public static class EncodingUxHelper
 {
-    public const int MinBitrateKbps = 1;
-    public const int MaxBitrateKbps = 1_000_000;
+    public const int MinBitrateKbps = RecordingEncodingRules.MinBitrateKbps;
+    public const int MaxBitrateKbps = RecordingEncodingRules.MaxBitrateKbps;
 
-    public static (bool IsValid, int? ParsedKbps) ValidateBitrateText(string? rawText)
-    {
-        var trimmed = rawText?.Trim() ?? "";
-        if (trimmed.Length == 0)
-            return (true, null);
-
-        if (int.TryParse(trimmed, System.Globalization.NumberStyles.None,
-            System.Globalization.CultureInfo.InvariantCulture, out var kbps) &&
-            kbps is >= MinBitrateKbps and <= MaxBitrateKbps)
-            return (true, kbps);
-
-        return (false, null);
-    }
+    public static (bool IsValid, int? ParsedKbps) ValidateBitrateText(string? rawText) =>
+        RecordingEncodingRules.ValidateBitrateText(rawText);
 
     public static bool RequiresProgressiveDeinterlaceWarning(
-        RecordingOutput output,
-        bool? sourceIsInterlaced,
-        bool softwareDeinterlaceEnabled) =>
-        output is RecordingOutput.H265 or RecordingOutput.Av1 &&
-        sourceIsInterlaced == true &&
-        !softwareDeinterlaceEnabled;
+        RecordingOutput output, bool? sourceIsInterlaced, bool softwareDeinterlaceEnabled) =>
+        RecordingEncodingRules.RequiresProgressiveDeinterlaceWarning(output, sourceIsInterlaced, softwareDeinterlaceEnabled);
 
     public static double? EstimateSoftwareBytesPerSecond(
-        RecordingOutput output,
-        int? videoKbps,
-        uint audioChannels,
-        CaptureAudioFormat audioFormat) =>
-        EstimateSoftwareBytesPerSecond(output, videoKbps, audioChannels, audioFormat,
-            audioCodec: null, width: null, height: null, framesPerSecond: null);
+        RecordingOutput output, int? videoKbps, uint audioChannels, CaptureAudioFormat audioFormat) =>
+        RecordingEncodingRules.EstimateSoftwareBytesPerSecond(output, videoKbps, audioChannels, (uint)audioFormat);
 
     public static double? EstimateSoftwareBytesPerSecond(
-        RecordingOutput output,
-        int? videoKbps,
-        uint audioChannels,
-        CaptureAudioFormat audioFormat,
-        RecordingAudioCodec? audioCodec,
-        int? width,
-        int? height,
-        double? framesPerSecond,
-        int audioSampleRateHz = 48_000)
-    {
-        double videoBytesPerSec;
-        if (RecordingEncoding.HasVideoBitrate(output))
-        {
-            videoKbps ??= RecordingEncoding.DefaultVideoKbps(output);
-            if (videoKbps < MinBitrateKbps)
-                return null;
-            videoBytesPerSec = videoKbps.Value * 1000.0 / 8.0;
-        }
-        else if (output is RecordingOutput.ProRes422 or RecordingOutput.ProRes422Lt)
-        {
-            // Apple ProRes nominal data rates scaled from 1920x1080 @ 29.97 fps (147 Mbps for 422, 102 Mbps for 422 LT).
-            var w = width is > 0 ? width.Value : 720;
-            var h = height is > 0 ? height.Value : 486;
-            var fps = framesPerSecond is > 0 ? framesPerSecond.Value : 29.97;
-            var baseMbps = output == RecordingOutput.ProRes422 ? 147.0 : 102.0;
-            var pixelRateRatio = (w * (double)h * fps) / (1920.0 * 1080.0 * 29.97);
-            var estimatedMbps = Math.Clamp(baseMbps * pixelRateRatio, 18.0, 1200.0);
-            videoBytesPerSec = estimatedMbps * 1_000_000.0 / 8.0;
-        }
-        else
-        {
-            return null;
-        }
-
-        double audioBytesPerSec;
-        if (audioChannels == 0)
-        {
-            audioBytesPerSec = 0;
-        }
-        else
-        {
-            var sampleRate = audioSampleRateHz > 0 ? audioSampleRateHz : 48_000;
-            audioBytesPerSec = audioCodec switch
-            {
-                RecordingAudioCodec.Aac320 => 320_000.0 / 8.0,
-                RecordingAudioCodec.Mp2384 => 384_000.0 / 8.0,
-                _ => sampleRate * (double)CaptureAudio.BytesPerFrame(audioFormat, Math.Max(1u, audioChannels))
-            };
-        }
-
-        return (videoBytesPerSec + audioBytesPerSec) * 1.03;
-    }
+        RecordingOutput output, int? videoKbps, uint audioChannels, CaptureAudioFormat audioFormat,
+        RecordingAudioCodec? audioCodec, int? width, int? height, double? framesPerSecond, int audioSampleRateHz = 48_000) =>
+        RecordingEncodingRules.EstimateSoftwareBytesPerSecond(output, videoKbps, audioChannels, (uint)audioFormat,
+            audioCodec, width, height, framesPerSecond, audioSampleRateHz);
 }

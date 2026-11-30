@@ -20,13 +20,12 @@ public sealed partial class MainWindow
     private int RecordingAudioChannels => IsDirectShowActive ? directShowCapabilitiesView.RecordingAudioChannels :
         IsTestSignalActive || IsDeckLinkActive && deckLinkInspector.SelectedAudioSource != null ? (int)ActiveDeckLinkAudioChannels : 0;
 
-    private bool CanEncodeAudio(RecordingAudioCodec codec) =>
-        RecordingEncoding.SupportsAudio(codec, RecordingAudioChannels, IsDirectShowActive ? directShowCapabilitiesView.RecordingAudioRate : 48000);
+    private int RecordingAudioSampleRate => IsDirectShowActive ? directShowCapabilitiesView.RecordingAudioRate : 48000;
 
     private bool HasInvalidSoftwareBitrate =>
         SupportsSoftwareOutput &&
         RecordingEncoding.HasVideoBitrate(SelectedRecordingOutput) &&
-        !EncodingUxHelper.ValidateBitrateText(RecordingBitrateBox?.Text).IsValid;
+        !RecordingEncodingRules.ValidateBitrateText(RecordingBitrateBox?.Text).IsValid;
 
     private void BindRecordingOutput()
     {
@@ -65,10 +64,7 @@ public sealed partial class MainWindow
         RecordingOutputPicker.SelectedIndex = output == RecordingOutput.Native ? 0 : 1;
         VideoCodecPicker.SelectedItem = VideoCodecPicker.Items.OfType<ComboBoxItem>()
             .FirstOrDefault(item => Equals(item.Tag, output.ToString())) ?? VideoCodecPicker.Items[0];
-        preferredAudioCodec = encoding?.AudioCodec ??
-            (output is RecordingOutput.Native or RecordingOutput.Ffv1 ? RecordingAudioCodec.Flac8 : RecordingAudioCodec.Pcm);
-        if (!Enum.IsDefined(preferredAudioCodec))
-            preferredAudioCodec = RecordingAudioCodec.Pcm;
+        preferredAudioCodec = RecordingEncodingRules.RestoreAudioPreference(output, encoding?.AudioCodec);
         RecordingBitrateBox.Text = encoding?.VideoKbps?.ToString(CultureInfo.InvariantCulture) ?? "";
         RecordingLevelBox.Text = encoding?.Level ?? "";
         RecordingDeinterlaceBox.IsChecked = encoding?.Deinterlace == true;
@@ -76,17 +72,17 @@ public sealed partial class MainWindow
         UpdateRecordingEncodingControls();
     }
 
+    private (RecordingEncoding Encoding, bool BitrateValid) ReadEncodingSelection(bool savePreference = false) =>
+        RecordingEncodingRules.ReadSelection(SelectedRecordingOutput, preferredAudioCodec, RecordingAudioChannels,
+            RecordingAudioSampleRate, RecordingBitrateBox?.Text, RecordingLevelBox?.Text,
+            RecordingDeinterlaceBox?.IsChecked == true, savePreference);
+
     private RecordingEncoding ReadRecordingEncoding(bool validate = true, bool savePreference = false)
     {
-        var output = SelectedRecordingOutput;
-        var audio = !savePreference && !CanEncodeAudio(preferredAudioCodec) ? RecordingAudioCodec.Pcm : preferredAudioCodec;
-        if (!RecordingEncoding.HasVideoBitrate(output))
-            return new(output, AudioCodec: audio);
-        var (isValid, parsed) = EncodingUxHelper.ValidateBitrateText(RecordingBitrateBox.Text);
-        if (!isValid && validate)
+        var (encoding, bitrateValid) = ReadEncodingSelection(savePreference);
+        if (validate && !bitrateValid)
             throw new ArgumentException(L("EncodingBadBitrate"));
-        var level = RecordingLevelBox.Text.Trim();
-        return new(output, parsed, level.Length == 0 ? null : level, RecordingDeinterlaceBox.IsChecked == true, audio);
+        return encoding;
     }
 
     private void RecordingOutputChanged(object sender, RoutedEventArgs e)
@@ -151,53 +147,50 @@ public sealed partial class MainWindow
             RecordingDeinterlaceBox.IsEnabled = BitratePresetAutoBtn.IsEnabled =
             BitratePreset15Btn.IsEnabled = BitratePreset25Btn.IsEnabled = BitratePreset50Btn.IsEnabled = editable;
         var selected = SelectedRecordingOutput;
-        bool software = selected != RecordingOutput.Native;
         int channels = RecordingAudioChannels;
-        int rate = IsDirectShowActive ? directShowCapabilitiesView.RecordingAudioRate : 48000;
-        var showVideoCodec = software;
-        var showAudioCodec = software && channels > 0;
-        VideoCodecPanel.Visibility = showVideoCodec ? Visibility.Visible : Visibility.Collapsed;
-        AudioCodecPanel.Visibility = showAudioCodec ? Visibility.Visible : Visibility.Collapsed;
+        int rate = RecordingAudioSampleRate;
+        var controls = new RecordingEncodingControls(selected, preferredAudioCodec, channels, rate);
+        VideoCodecPanel.Visibility = controls.ShowsVideoCodec ? Visibility.Visible : Visibility.Collapsed;
+        AudioCodecPanel.Visibility = controls.ShowsAudioCodec ? Visibility.Visible : Visibility.Collapsed;
 
         VideoCodecPicker.IsEnabled = AudioCodecPicker.IsEnabled = editable;
-        FlacCodecItem.IsEnabled = CanEncodeAudio(RecordingAudioCodec.Flac8);
-        AacCodecItem.IsEnabled = CanEncodeAudio(RecordingAudioCodec.Aac320);
-        Mp2CodecItem.IsEnabled = CanEncodeAudio(RecordingAudioCodec.Mp2384);
+        (FlacCodecItem.IsEnabled, var flacReason) = controls.AudioOption(RecordingAudioCodec.Flac8);
+        (AacCodecItem.IsEnabled, var aacReason) = controls.AudioOption(RecordingAudioCodec.Aac320);
+        (Mp2CodecItem.IsEnabled, var mp2Reason) = controls.AudioOption(RecordingAudioCodec.Mp2384);
 
-        var flacLabel = FlacCodecItem.IsEnabled || channels == 0 ? "FLAC 8" :
-            string.Format(L("EncodingMaxEightChannelsUnavailable"), "FLAC 8", channels);
+        var flacLabel = flacReason is not null
+            ? string.Format(L("EncodingMaxEightChannelsUnavailable"), "FLAC 8", channels) : "FLAC 8";
         if (!Equals(FlacCodecItem.Content, flacLabel))
             FlacCodecItem.Content = flacLabel;
 
-        var aacLabel = AacCodecItem.IsEnabled || channels == 0 ? "AAC-LC · 320 kb/s" :
-            channels is < 2 or > 8
-                ? string.Format(L("EncodingAacChannelsUnavailable"), channels)
-                : rate > 0
-                    ? string.Format(L("EncodingAudioRateUnavailable"), "AAC-LC · 320 kb/s", rate)
-                    : "AAC-LC · 320 kb/s";
+        var aacLabel = aacReason switch
+        {
+            RecordingAudioSupport.UnsupportedChannels => string.Format(L("EncodingAacChannelsUnavailable"), channels),
+            RecordingAudioSupport.UnsupportedSampleRate => string.Format(L("EncodingAudioRateUnavailable"), "AAC-LC · 320 kb/s", rate),
+            _ => "AAC-LC · 320 kb/s"
+        };
         if (!Equals(AacCodecItem.Content, aacLabel))
             AacCodecItem.Content = aacLabel;
 
-        var mp2Label = Mp2CodecItem.IsEnabled || channels == 0 ? "MP2 · 384 kb/s" :
-            channels != 2
-                ? string.Format(L("EncodingMp2Unavailable"), channels)
-                : rate > 0
-                    ? string.Format(L("EncodingAudioRateUnavailable"), "MP2 · 384 kb/s", rate)
-                    : "MP2 · 384 kb/s";
+        var mp2Label = mp2Reason switch
+        {
+            RecordingAudioSupport.UnsupportedChannels => string.Format(L("EncodingMp2Unavailable"), channels),
+            RecordingAudioSupport.UnsupportedSampleRate => string.Format(L("EncodingAudioRateUnavailable"), "MP2 · 384 kb/s", rate),
+            _ => "MP2 · 384 kb/s"
+        };
         if (!Equals(Mp2CodecItem.Content, mp2Label))
             Mp2CodecItem.Content = mp2Label;
 
-        var preferredSupported = CanEncodeAudio(preferredAudioCodec);
         updatingEncoding = true;
-        AudioCodecPicker.SelectedIndex = preferredSupported ? (int)preferredAudioCodec : 0;
+        AudioCodecPicker.SelectedIndex = (int)controls.SelectedAudio;
         updatingEncoding = false;
 
-        var showFallback = showAudioCodec && preferredAudioCodec != RecordingAudioCodec.Pcm && !preferredSupported;
+        var showFallback = controls.ShowsAudioFallback;
         AudioCodecFallbackHint.Visibility = showFallback ? Visibility.Visible : Visibility.Collapsed;
         if (showFallback)
             AudioCodecFallbackHint.Text = string.Format(L("EncodingAudioFallbackPcm"), channels);
 
-        var showParams = RecordingEncoding.HasVideoBitrate(selected);
+        var showParams = controls.ShowsVideoParameters;
         if (showParams)
         {
             var kbps = RecordingEncoding.DefaultVideoKbps(selected);
@@ -212,12 +205,12 @@ public sealed partial class MainWindow
         RecordingEncoderParameters.Visibility = showParams ? Visibility.Visible : Visibility.Collapsed;
 
         // Live inline bitrate validation
-        var (bitrateValid, _) = EncodingUxHelper.ValidateBitrateText(RecordingBitrateBox.Text);
+        var (bitrateValid, _) = RecordingEncodingRules.ValidateBitrateText(RecordingBitrateBox.Text);
         var showBitrateError = showParams && !bitrateValid;
         RecordingBitrateErrorBanner.Visibility = showBitrateError ? Visibility.Visible : Visibility.Collapsed;
 
         // Interlaced warning + one-click software deinterlace helper for H.265 / AV1
-        var warnInterlaced = showParams && EncodingUxHelper.RequiresProgressiveDeinterlaceWarning(
+        var warnInterlaced = showParams && RecordingEncodingRules.RequiresProgressiveDeinterlaceWarning(
             selected, CurrentSourceIsInterlaced(), RecordingDeinterlaceBox.IsChecked == true);
         RecordingInterlacedBanner.Visibility = warnInterlaced ? Visibility.Visible : Visibility.Collapsed;
         EnableDeinterlaceQuickButton.IsEnabled = editable;
