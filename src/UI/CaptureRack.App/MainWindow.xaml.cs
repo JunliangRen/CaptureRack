@@ -10,7 +10,6 @@ using CaptureRack.QualityControl;
 using CaptureRack.Recording;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
-using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
@@ -95,10 +94,6 @@ public sealed partial class MainWindow : Window
     private SplitSecondaryInstrument splitSecondary = SplitSecondaryInstrument.Vector;
     private bool inspectorPinned = true;
     private bool inspectorOverlayOpen;
-    private bool inspectorClosing;
-    private int inspectorAnimationGeneration;
-    private CompositionAnimation? inspectorSlideAnimation;
-    private CompositionAnimation? inspectorOpacityAnimation;
     private bool IsInspectorOpen => (lastWindowWidth >= 1180 && inspectorPinned) || inspectorOverlayOpen;
     private bool showSafeArea;
     private double lastWindowWidth = 1320;
@@ -117,11 +112,12 @@ public sealed partial class MainWindow : Window
         };
 
         rfSeekDebounce = DispatcherQueue.CreateTimer();
-        rfSeekDebounce.Interval = TimeSpan.FromMilliseconds(180);
+        rfSeekDebounce.Interval = TimeSpan.FromMilliseconds(65);
         rfSeekDebounce.IsRepeating = false;
         rfSeekDebounce.Tick += (_, _) => CommitDebouncedRfSeek();
 
         InitializeComponent();
+        InitializeRfSeekInput();
         Activated += MainWindow_Activated;
         Closed += OnWindowClosed;
         rfInspector.OpenPlaybackRequested += OpenRfPlaybackFile;
@@ -154,7 +150,6 @@ public sealed partial class MainWindow : Window
 #endif
             ConfigureRfAudioMeter();
             ApplyWorkspaceLayout();
-            UpdateConfigurationStatus();
             RenderCounts(null);
             UpdateRecordingFilenamePreview();
             UpdateControls();
@@ -317,10 +312,7 @@ public sealed partial class MainWindow : Window
 
     private void ConfigureWindowChrome()
     {
-        if (MicaController.IsSupported())
-            SystemBackdrop = new MicaBackdrop { Kind = MicaKind.BaseAlt };
-        else
-            RootShell.Background = ThemeBrush("StudioWindowBackgroundBrush");
+        RootShell.Background = ThemeBrush("StudioWindowBackgroundBrush");
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBarDragRegion);
@@ -371,8 +363,7 @@ public sealed partial class MainWindow : Window
         bar.ButtonHoverBackgroundColor = dark ? Windows.UI.Color.FromArgb(28, 255, 255, 255) : Windows.UI.Color.FromArgb(20, 0, 0, 0);
         bar.ButtonPressedBackgroundColor = dark ? Windows.UI.Color.FromArgb(44, 255, 255, 255) : Windows.UI.Color.FromArgb(32, 0, 0, 0);
         bar.ButtonInactiveForegroundColor = dark ? Windows.UI.Color.FromArgb(160, 180, 190, 206) : Windows.UI.Color.FromArgb(160, 82, 93, 113);
-        if (!MicaController.IsSupported())
-            RootShell.Background = ThemeBrush("StudioWindowBackgroundBrush");
+        RootShell.Background = ThemeBrush("StudioWindowBackgroundBrush");
     }
 
     private Brush ThemeBrush(string key) => StudioBrushes.Resolve(RootShell, key);
@@ -628,32 +619,8 @@ public sealed partial class MainWindow : Window
         UpdateAudioMeterVisibility(width);
     }
 
-    private void StopInspectorAnimations()
-    {
-        inspectorAnimationGeneration++;
-        inspectorClosing = false;
-        if (inspectorSlideAnimation is not null)
-        {
-            InspectorPanel.StopAnimation(inspectorSlideAnimation);
-            inspectorSlideAnimation = null;
-        }
-        if (inspectorOpacityAnimation is not null)
-        {
-            InspectorPanel.StopAnimation(inspectorOpacityAnimation);
-            inspectorOpacityAnimation = null;
-        }
-        InspectorPanel.Translation = Vector3.Zero;
-        InspectorPanel.Opacity = 1;
-        var scrimVisual = ElementCompositionPreview.GetElementVisual(InspectorScrim);
-        scrimVisual.StopAnimation(nameof(Visual.Opacity));
-        scrimVisual.Opacity = 1f;
-    }
-
     private void UpdateInspectorLayout()
     {
-        if (inspectorClosing || inspectorSlideAnimation is not null || inspectorOpacityAnimation is not null)
-            StopInspectorAnimations();
-
         var canDock = lastWindowWidth >= 1180;
         if (canDock && inspectorPinned)
         {
@@ -702,7 +669,6 @@ public sealed partial class MainWindow : Window
         if (activePage != ActiveAppPage.Capture)
             NavigateToPage(ActiveAppPage.Capture);
 
-        var wasOpen = IsInspectorOpen;
         var canDock = lastWindowWidth >= 1180;
         if (canDock)
         {
@@ -715,111 +681,7 @@ public sealed partial class MainWindow : Window
             inspectorOverlayOpen = !inspectorOverlayOpen;
         }
 
-        var willBeOpen = IsInspectorOpen;
-        if (wasOpen && !willBeOpen)
-        {
-            AnimateInspectorCloseAndHide();
-            return;
-        }
-
-        inspectorClosing = false;
-        inspectorAnimationGeneration++;
         UpdateInspectorLayout();
-        if (InspectorPanel.Visibility == Visibility.Visible)
-            AnimateInspectorSlideIn();
-    }
-
-    private void AnimateInspectorCloseAndHide()
-    {
-        if (inspectorClosing)
-            return;
-
-        if (!Controls.StudioFeedback.AnimationsEnabled || InspectorPanel.Visibility != Visibility.Visible)
-        {
-            StopInspectorAnimations();
-            UpdateInspectorLayout();
-            return;
-        }
-
-        StopInspectorAnimations();
-        inspectorClosing = true;
-        var generation = ++inspectorAnimationGeneration;
-        var compositor = CompositionTarget.GetCompositorForCurrentThread();
-        var easing = compositor.CreateCubicBezierEasingFunction(new Vector2(0.4f, 0.0f), new Vector2(1.0f, 1.0f));
-        var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-
-        var slide = compositor.CreateVector3KeyFrameAnimation();
-        slide.Target = nameof(UIElement.Translation);
-        slide.InsertKeyFrame(0f, Vector3.Zero);
-        slide.InsertKeyFrame(1f, new Vector3(24f, 0f, 0f), easing);
-        slide.Duration = TimeSpan.FromMilliseconds(140);
-
-        var opacity = compositor.CreateScalarKeyFrameAnimation();
-        opacity.Target = nameof(UIElement.Opacity);
-        opacity.InsertKeyFrame(0f, 1f);
-        opacity.InsertKeyFrame(1f, 0f, easing);
-        opacity.Duration = TimeSpan.FromMilliseconds(140);
-
-        inspectorSlideAnimation = slide;
-        inspectorOpacityAnimation = opacity;
-        InspectorPanel.StartAnimation(slide);
-        InspectorPanel.StartAnimation(opacity);
-
-        if (InspectorScrim.Visibility == Visibility.Visible)
-        {
-            var scrimVisual = ElementCompositionPreview.GetElementVisual(InspectorScrim);
-            var scrimFade = compositor.CreateScalarKeyFrameAnimation();
-            scrimFade.InsertKeyFrame(0f, 1f);
-            scrimFade.InsertKeyFrame(1f, 0f, easing);
-            scrimFade.Duration = TimeSpan.FromMilliseconds(140);
-            scrimVisual.StartAnimation(nameof(Visual.Opacity), scrimFade);
-        }
-
-        batch.Completed += (_, _) =>
-        {
-            if (closing || generation != inspectorAnimationGeneration)
-                return;
-            StopInspectorAnimations();
-            UpdateInspectorLayout();
-        };
-        batch.End();
-    }
-
-    private void AnimateInspectorSlideIn()
-    {
-        StopInspectorAnimations();
-        if (!Controls.StudioFeedback.AnimationsEnabled)
-            return;
-
-        var compositor = CompositionTarget.GetCompositorForCurrentThread();
-        var easing = compositor.CreateCubicBezierEasingFunction(new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1.0f));
-
-        var slide = compositor.CreateVector3KeyFrameAnimation();
-        slide.Target = nameof(UIElement.Translation);
-        slide.InsertKeyFrame(0f, new Vector3(28f, 0f, 0f));
-        slide.InsertKeyFrame(1f, Vector3.Zero, easing);
-        slide.Duration = TimeSpan.FromMilliseconds(210);
-
-        var opacity = compositor.CreateScalarKeyFrameAnimation();
-        opacity.Target = nameof(UIElement.Opacity);
-        opacity.InsertKeyFrame(0f, 0.2f);
-        opacity.InsertKeyFrame(1f, 1f, easing);
-        opacity.Duration = TimeSpan.FromMilliseconds(180);
-
-        inspectorSlideAnimation = slide;
-        inspectorOpacityAnimation = opacity;
-        InspectorPanel.StartAnimation(slide);
-        InspectorPanel.StartAnimation(opacity);
-
-        if (InspectorScrim.Visibility == Visibility.Visible)
-        {
-            var scrimVisual = ElementCompositionPreview.GetElementVisual(InspectorScrim);
-            var scrimFade = compositor.CreateScalarKeyFrameAnimation();
-            scrimFade.InsertKeyFrame(0f, 0f);
-            scrimFade.InsertKeyFrame(1f, 1f, easing);
-            scrimFade.Duration = TimeSpan.FromMilliseconds(180);
-            scrimVisual.StartAnimation(nameof(Visual.Opacity), scrimFade);
-        }
     }
 
     private void OpenInspectorFromFooter_Click(object sender, RoutedEventArgs e)
@@ -846,13 +708,13 @@ public sealed partial class MainWindow : Window
         inspectorPinned = false;
         inspectorOverlayOpen = false;
         SettingsChanged();
-        AnimateInspectorCloseAndHide();
+        UpdateInspectorLayout();
     }
 
     private void InspectorScrim_Tapped(object sender, TappedRoutedEventArgs e)
     {
         inspectorOverlayOpen = false;
-        AnimateInspectorCloseAndHide();
+        UpdateInspectorLayout();
     }
 
     private void CaptureModeButton_Click(object sender, RoutedEventArgs e) => NavigateToPage(ActiveAppPage.Capture);
@@ -882,17 +744,11 @@ public sealed partial class MainWindow : Window
         if (target == ActiveAppPage.Settings)
         {
             RefreshToolchainDiagnostics();
-            RevealWorkspacePanel(SettingsPage);
             RefreshAudioOutputs();
             SettingsPage.FocusBack();
         }
-        else if (target == ActiveAppPage.QcCenter)
+        else if (target == ActiveAppPage.Capture)
         {
-            RevealWorkspacePanel(QcCenterPage);
-        }
-        else
-        {
-            RevealWorkspacePanel(WorkspacePage);
             UpdateMonitorLayout();
         }
 
@@ -909,17 +765,23 @@ public sealed partial class MainWindow : Window
         ToolTipService.SetToolTip(OpenSettingsButton, locked ? L("NavigationLockedRecording") : L("Settings"));
         ApplySegmentState(CaptureModeButton, activePage == ActiveAppPage.Capture);
         ApplySegmentState(QcModeButton, activePage == ActiveAppPage.QcCenter);
-        OpenSettingsButton.Background = activePage == ActiveAppPage.Settings
+        var settingsBg = activePage == ActiveAppPage.Settings
             ? ThemeBrush("StudioSegmentActiveBrush")
             : StudioBrushes.Transparent;
+        if (!ReferenceEquals(OpenSettingsButton.Background, settingsBg))
+            OpenSettingsButton.Background = settingsBg;
     }
 
     private void ApplySegmentState(Button button, bool active)
     {
-        button.Background = ThemeBrush(active ? "StudioSegmentActiveBrush" : "StudioSegmentInactiveBrush");
-        button.BorderBrush = active ? ThemeBrush("StudioHairlineBrush") : StudioBrushes.Transparent;
-        button.Foreground = active ? ThemeBrush("StudioTextPrimaryBrush") : ThemeBrush("StudioTextSecondaryBrush");
-        button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+        var bg = ThemeBrush(active ? "StudioSegmentActiveBrush" : "StudioSegmentInactiveBrush");
+        var border = active ? ThemeBrush("StudioHairlineBrush") : StudioBrushes.Transparent;
+        var fg = active ? ThemeBrush("StudioTextPrimaryBrush") : ThemeBrush("StudioTextSecondaryBrush");
+        var weight = active ? FontWeights.SemiBold : FontWeights.Normal;
+        if (!ReferenceEquals(button.Background, bg)) button.Background = bg;
+        if (!ReferenceEquals(button.BorderBrush, border)) button.BorderBrush = border;
+        if (!ReferenceEquals(button.Foreground, fg)) button.Foreground = fg;
+        if (button.FontWeight.Weight != weight.Weight) button.FontWeight = weight;
     }
 
     private void LayoutModeButton_Click(object sender, RoutedEventArgs e)
@@ -930,15 +792,26 @@ public sealed partial class MainWindow : Window
 
     private void SetWorkspaceLayout(WorkspaceLayoutMode mode, bool saveIfDefaultable)
     {
-        var previous = EffectiveWorkspaceLayout;
         workspaceLayout = mode;
-        ApplyWorkspaceLayout(animateTransition: settingsReady && previous != EffectiveWorkspaceLayout);
+        ApplyWorkspaceLayout();
         SyncSettingsPageSelections();
         if (saveIfDefaultable && mode is WorkspaceLayoutMode.Split or WorkspaceLayoutMode.Focus)
             SettingsChanged();
     }
 
-    private void ApplyWorkspaceLayout(bool animateTransition = false)
+    private static void SetRowHeight(RowDefinition row, GridLength height)
+    {
+        if (row.Height != height)
+            row.Height = height;
+    }
+
+    private static void SetColumnWidth(ColumnDefinition col, GridLength width)
+    {
+        if (col.Width != width)
+            col.Width = width;
+    }
+
+    private void ApplyWorkspaceLayout()
     {
         var layout = EffectiveWorkspaceLayout;
         ApplySegmentState(LayoutFocusBtn, layout == WorkspaceLayoutMode.Focus);
@@ -950,7 +823,7 @@ public sealed partial class MainWindow : Window
         var rfNoVideo = IsRfActive && !RfHasVideoOutput;
         RfMeterRack.Visibility = IsRfActive ? Visibility.Visible : Visibility.Collapsed;
         var showRfOscilloscope = IsRfActive && layout is WorkspaceLayoutMode.Split or WorkspaceLayoutMode.Spectrum or WorkspaceLayoutMode.Scopes;
-        RfAdcRow.Height = showRfOscilloscope ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        SetRowHeight(RfAdcRow, showRfOscilloscope ? new GridLength(1, GridUnitType.Star) : new GridLength(0));
         bool revealScope = showRfOscilloscope && RfStage.Visibility != Visibility.Visible;
         RfStage.Visibility = showRfOscilloscope ? Visibility.Visible : Visibility.Collapsed;
         if (revealScope) RefreshSignalScope();
@@ -958,51 +831,43 @@ public sealed partial class MainWindow : Window
         var showInstruments = layout != WorkspaceLayoutMode.Focus;
         var showSplitDivider = layout == WorkspaceLayoutMode.Split && showPreview;
 
-        var wasPreviewVisible = PreviewMonitorHousing.Visibility == Visibility.Visible;
-        var wasInstrumentsVisible = InstrumentsHost.Visibility == Visibility.Visible;
         PreviewMonitorHousing.Visibility = showPreview ? Visibility.Visible : Visibility.Collapsed;
         SplitResizeHandle.Visibility = showSplitDivider ? Visibility.Visible : Visibility.Collapsed;
         InstrumentsHost.Visibility = showInstruments ? Visibility.Visible : Visibility.Collapsed;
-        VideoInstrumentsRow.Height = showInstruments ? new GridLength(rfNoVideo ? 1.2 : 2, GridUnitType.Star) : new GridLength(0);
-        InstrumentsDeckContainer.RowSpacing = showRfOscilloscope && showInstruments ? 8 : 0;
-
-        if (animateTransition)
-        {
-            if (showPreview && !wasPreviewVisible)
-                Controls.StudioFeedback.RevealSubtle(PreviewMonitorHousing, offsetY: 5f, durationMs: 140);
-            if (showInstruments && !wasInstrumentsVisible)
-                Controls.StudioFeedback.RevealSubtle(InstrumentsHost, offsetY: 6f, durationMs: 150);
-            if (revealScope)
-                Controls.StudioFeedback.RevealSubtle(RfStage, offsetY: 5f, durationMs: 140);
-        }
+        SetRowHeight(VideoInstrumentsRow, showInstruments ? new GridLength(rfNoVideo ? 1.2 : 2, GridUnitType.Star) : new GridLength(0));
+        var deckSpacing = showRfOscilloscope && showInstruments ? 8 : 0;
+        if (InstrumentsDeckContainer.RowSpacing != deckSpacing)
+            InstrumentsDeckContainer.RowSpacing = deckSpacing;
 
         if (!showInstruments)
         {
-            PreviewStageRow.Height = new GridLength(1, GridUnitType.Star);
-            SplitDividerRow.Height = new GridLength(0);
-            InstrumentsStageRow.Height = new GridLength(0);
+            SetRowHeight(PreviewStageRow, new GridLength(1, GridUnitType.Star));
+            SetRowHeight(SplitDividerRow, new GridLength(0));
+            SetRowHeight(InstrumentsStageRow, new GridLength(0));
         }
         else if (showPreview)
         {
             var ratio = Math.Clamp(splitPreviewRatio, 0.35, 0.82);
-            PreviewStageRow.Height = new GridLength(ratio, GridUnitType.Star);
-            SplitDividerRow.Height = GridLength.Auto;
-            InstrumentsStageRow.Height = new GridLength(1.0 - ratio, GridUnitType.Star);
+            SetRowHeight(PreviewStageRow, new GridLength(ratio, GridUnitType.Star));
+            SetRowHeight(SplitDividerRow, GridLength.Auto);
+            SetRowHeight(InstrumentsStageRow, new GridLength(1.0 - ratio, GridUnitType.Star));
         }
         else
         {
-            PreviewStageRow.Height = new GridLength(0);
-            SplitDividerRow.Height = new GridLength(0);
-            InstrumentsStageRow.Height = new GridLength(1, GridUnitType.Star);
+            SetRowHeight(PreviewStageRow, new GridLength(0));
+            SetRowHeight(SplitDividerRow, new GridLength(0));
+            SetRowHeight(InstrumentsStageRow, new GridLength(1, GridUnitType.Star));
         }
 
         if (showInstruments)
         {
             var twoColumns = !rfNoVideo && layout is WorkspaceLayoutMode.Split or WorkspaceLayoutMode.Scopes;
             LumaCard.Visibility = twoColumns ? Visibility.Visible : Visibility.Collapsed;
-            InstrumentCol0.Width = twoColumns ? new GridLength(56, GridUnitType.Star) : new GridLength(0);
-            InstrumentCol1.Width = twoColumns ? new GridLength(44, GridUnitType.Star) : new GridLength(1, GridUnitType.Star);
-            InstrumentsHost.ColumnSpacing = twoColumns ? 8 : 0;
+            SetColumnWidth(InstrumentCol0, twoColumns ? new GridLength(56, GridUnitType.Star) : new GridLength(0));
+            SetColumnWidth(InstrumentCol1, twoColumns ? new GridLength(44, GridUnitType.Star) : new GridLength(1, GridUnitType.Star));
+            var hostSpacing = twoColumns ? 8 : 0;
+            if (InstrumentsHost.ColumnSpacing != hostSpacing)
+                InstrumentsHost.ColumnSpacing = hostSpacing;
 
             SplitRightSwitcher.Visibility = !rfNoVideo && layout == WorkspaceLayoutMode.Split
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -1068,10 +933,6 @@ public sealed partial class MainWindow : Window
 
     private void ApplySecondaryInstrument(SplitSecondaryInstrument instrument)
     {
-        var previousVisible = VectorBody.Visibility == Visibility.Visible ? SplitSecondaryInstrument.Vector
-            : SpectrumBody.Visibility == Visibility.Visible ? SplitSecondaryInstrument.Spectrum
-            : SplitSecondaryInstrument.Events;
-
         ApplySegmentState(SplitVectorBtn, instrument == SplitSecondaryInstrument.Vector);
         ApplySegmentState(SplitSpectrumBtn, instrument == SplitSecondaryInstrument.Spectrum);
         ApplySegmentState(SplitEventsBtn, instrument == SplitSecondaryInstrument.Events);
@@ -1084,17 +945,6 @@ public sealed partial class MainWindow : Window
         EventsBody.Visibility = instrument == SplitSecondaryInstrument.Events ? Visibility.Visible : Visibility.Collapsed;
         EventsToolbar.Visibility = instrument == SplitSecondaryInstrument.Events && EffectiveWorkspaceLayout == WorkspaceLayoutMode.Events
             ? Visibility.Visible : Visibility.Collapsed;
-
-        if (previousVisible != instrument)
-        {
-            UIElement activeBody = instrument switch
-            {
-                SplitSecondaryInstrument.Spectrum => SpectrumBody,
-                SplitSecondaryInstrument.Events => EventsBody,
-                _ => VectorBody
-            };
-            Controls.StudioFeedback.RevealSubtle(activeBody, offsetY: 4f, durationMs: 130);
-        }
 
         UpdateSecondaryInstrumentHeader(instrument);
     }
@@ -1300,6 +1150,7 @@ public sealed partial class MainWindow : Window
 
     private void OutputPath_TextChanged(object sender, TextChangedEventArgs e)
     {
+        _ = VerifyOutputFolderAsync();
         LiveMediaInspector?.NotifyOutputFolderChanged();
         UpdateRecordingFilenamePreview();
         UpdateControls();
@@ -1451,7 +1302,11 @@ public sealed partial class MainWindow : Window
     {
         if (IsRfActive)
         {
-            if (rfSession.PreviewActive) rfSession.StopPreview();
+            if (rfSession.PreviewActive)
+            {
+                rfSession.StopPreview();
+                UpdateControls();
+            }
             else if (StartButton.IsEnabled && rfInspector.IsPlayback && rfInspector.PlaybackFile is { } file)
                 await StartRfPreviewAsync(null, file);
             else if (StartButton.IsEnabled && rfInspector.Selection is { } request) await StartRfPreviewAsync(request);
@@ -1484,7 +1339,24 @@ public sealed partial class MainWindow : Window
         {
             if (rfInspector.IsPlayback) return;
             if (rfSession.RecordingActive) { rfSession.StopRecording(); UpdateControls(); }
-            else if (rfInspector.Selection is { } selected) await RecordRfAsync(selected);
+            else if (rfInspector.Selection is { } selected)
+            {
+                var directory = OutputPath.Text.Trim();
+                var exists = Path.IsPathFullyQualified(directory) && await Task.Run(() => Directory.Exists(directory));
+                if (closing || !IsRfActive || rfInspector.IsPlayback || rfSession.RecordingActive)
+                    return;
+                verifiedOutputFolder = directory;
+                verifiedOutputFolderExists = exists;
+                if (!exists)
+                {
+                    SetStatus("ChooseOutput", "ExistingOutput", InfoBarSeverity.Warning);
+                    UpdateControls();
+                    if (!IsInspectorOpen)
+                        ToggleInspector();
+                    return;
+                }
+                await RecordRfAsync(selected);
+            }
             return;
         }
         if (LiveMediaSource is { } media)
@@ -1893,7 +1765,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        SavePendingSettings();
+        SavePendingSettings(synchronous: true);
         settingsSaveTimer.Stop();
         storageTimer.Stop();
         detectedModeTimer.Stop();
@@ -2478,29 +2350,6 @@ public sealed partial class MainWindow : Window
         SyncFullscreenPreviewWindow();
     }
 
-    private static void RevealWorkspacePanel(UIElement panel)
-    {
-        if (!Controls.StudioFeedback.AnimationsEnabled)
-            return;
-
-        var visual = ElementCompositionPreview.GetElementVisual(panel);
-        var compositor = visual.Compositor;
-        var easing = compositor.CreateCubicBezierEasingFunction(new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1.0f));
-
-        var fade = compositor.CreateScalarKeyFrameAnimation();
-        fade.InsertKeyFrame(0, 0.4f);
-        fade.InsertKeyFrame(1, 1f, easing);
-        fade.Duration = TimeSpan.FromMilliseconds(180);
-
-        var offset = compositor.CreateVector3KeyFrameAnimation();
-        offset.InsertKeyFrame(0, new Vector3(0f, 10f, 0f));
-        offset.InsertKeyFrame(1, Vector3.Zero, easing);
-        offset.Duration = TimeSpan.FromMilliseconds(180);
-
-        visual.StartAnimation(nameof(Visual.Opacity), fade);
-        visual.StartAnimation(nameof(Visual.Offset), offset);
-    }
-
     private static void PulseWarningChip(UIElement element)
     {
         if (!Controls.StudioFeedback.AnimationsEnabled)
@@ -2692,7 +2541,7 @@ public sealed partial class MainWindow : Window
                 captureStop is { IsCancellationRequested: false } && !string.IsNullOrWhiteSpace(OutputPath.Text)));
         RecordButtonHost.Visibility = RecordButton.Visibility = media?.SupportsRecording == false || fileMode ? Visibility.Collapsed : Visibility.Visible;
         RecordButton.IsEnabled = IsRfActive
-            ? !finishingMediaForClose && !fileMode && ((rfSession.RecordingActive && !rfSession.RecordingStopping) || ((idle || rfPreviewReady && (rfSession.PreviewActive && !rfSession.PreviewStopping)) && !rfSession.RecordingActive && !closing && qcStop is null && rfInspector.Ready && Directory.Exists(OutputPath.Text.Trim())))
+            ? !finishingMediaForClose && !fileMode && ((rfSession.RecordingActive && !rfSession.RecordingStopping) || ((idle || rfPreviewReady && (rfSession.PreviewActive && !rfSession.PreviewStopping)) && !rfSession.RecordingActive && !closing && qcStop is null && rfInspector.Ready && IsOutputFolderReady()))
             : recordEnabled;
         UpdateTransportActionTooltips(active, media, fileMode);
         CancelQcButton.IsEnabled = qcStop is { IsCancellationRequested: false };
@@ -2743,7 +2592,7 @@ public sealed partial class MainWindow : Window
                 recordTip = L("TooltipWaitForQc");
             else if (HasInvalidSoftwareBitrate)
                 recordTip = L("EncodingBadBitrate");
-            else if (string.IsNullOrWhiteSpace(OutputPath.Text) || (IsRfActive && !Directory.Exists(OutputPath.Text.Trim())))
+            else if (string.IsNullOrWhiteSpace(OutputPath.Text) || (IsRfActive && !IsOutputFolderReady()))
                 recordTip = L("ExistingOutput");
             else if (IsRfActive)
                 recordTip = rfInspector.Ready ? (rfSession.PreviewActive ? L("WaitingPreview") : null) : L("RfReadyHint");

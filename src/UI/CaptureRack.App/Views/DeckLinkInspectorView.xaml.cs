@@ -1,14 +1,11 @@
 using CaptureRack.Audio;
 using System.Globalization;
-using CaptureRack.App.Controls;
 using CaptureRack.DeckLink;
-using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Media;
 
 namespace CaptureRack.App.Views;
 
@@ -241,7 +238,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
             AnalogAudioDriverItem.Content = localize("AnalogDriverDefault");
             AnalogAudioProItem.Content = localize("AnalogAudioPro");
             AnalogAudioConsumerItem.Content = localize("AnalogAudioConsumer");
-            SyncAnalogUiFromState();
+            SyncAnalogUiFromState(forceRefresh: true);
 
             if (preserveActiveRouting && SelectedDevice is not null)
             {
@@ -375,10 +372,14 @@ public sealed partial class DeckLinkInspectorView : UserControl
 
     private void ApplySegmentState(Button button, bool active)
     {
-        button.Background = StudioBrushes.Resolve(this, active ? "StudioSegmentActiveBrush" : "StudioSegmentInactiveBrush");
-        button.BorderBrush = active ? StudioBrushes.Resolve(this, "StudioHairlineBrush") : StudioBrushes.Transparent;
-        button.Foreground = active ? StudioBrushes.Resolve(this, "StudioTextPrimaryBrush") : StudioBrushes.Resolve(this, "StudioTextSecondaryBrush");
-        button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+        var bg = StudioBrushes.Resolve(this, active ? "StudioSegmentActiveBrush" : "StudioSegmentInactiveBrush");
+        var border = active ? StudioBrushes.Resolve(this, "StudioHairlineBrush") : StudioBrushes.Transparent;
+        var fg = active ? StudioBrushes.Resolve(this, "StudioTextPrimaryBrush") : StudioBrushes.Resolve(this, "StudioTextSecondaryBrush");
+        var weight = active ? FontWeights.SemiBold : FontWeights.Normal;
+        if (!ReferenceEquals(button.Background, bg)) button.Background = bg;
+        if (!ReferenceEquals(button.BorderBrush, border)) button.BorderBrush = border;
+        if (!ReferenceEquals(button.Foreground, fg)) button.Foreground = fg;
+        if (button.FontWeight.Weight != weight.Weight) button.FontWeight = weight;
     }
 
     private void UpdateAnalogControlsState(bool idle)
@@ -419,15 +420,15 @@ public sealed partial class DeckLinkInspectorView : UserControl
             ? StudioBrushes.Resolve(this, "StudioSegmentActiveBrush") : StudioBrushes.Transparent;
     }
 
-    private void SyncAnalogUiFromState()
+    private void SyncAnalogUiFromState(bool forceRefresh = false)
     {
         var wasSyncing = syncing;
         syncing = true;
         try
         {
-            SelectComboTag(AnalogIrePicker, AnalogNtscIre, AnalogIreDriverItem);
-            SelectComboTag(AnalogComponentPicker, AnalogComponentLevel, AnalogComponentDriverItem);
-            SelectComboTag(AnalogAudioLevelPicker, AnalogAudioLevel, AnalogAudioDriverItem);
+            SelectComboTag(AnalogIrePicker, AnalogNtscIre, AnalogIreDriverItem, forceRefresh);
+            SelectComboTag(AnalogComponentPicker, AnalogComponentLevel, AnalogComponentDriverItem, forceRefresh);
+            SelectComboTag(AnalogAudioLevelPicker, AnalogAudioLevel, AnalogAudioDriverItem, forceRefresh);
             AnalogGainOverrideCheckBox.IsChecked = AnalogAudioGainOverride;
             AnalogGainLeftSlider.Value = Math.Clamp(AnalogAudioGainLeftDb, -12, 12);
             AnalogGainRightSlider.Value = Math.Clamp(AnalogAudioGainRightDb, -12, 12);
@@ -470,12 +471,15 @@ public sealed partial class DeckLinkInspectorView : UserControl
         _ => source.Name
     };
 
-    private static void SelectComboTag(ComboBox picker, string tag, ComboBoxItem fallback)
+    private static void SelectComboTag(ComboBox picker, string tag, ComboBoxItem fallback, bool forceRefresh = false)
     {
-        picker.SelectedIndex = -1;
-        picker.SelectedItem = picker.Items.OfType<ComboBoxItem>()
+        var target = picker.Items.OfType<ComboBoxItem>()
             .FirstOrDefault(item => string.Equals(item.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
             ?? fallback;
+        if (!forceRefresh && ReferenceEquals(picker.SelectedItem, target))
+            return;
+        picker.SelectedIndex = -1;
+        picker.SelectedItem = target;
     }
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e) =>
@@ -638,8 +642,6 @@ public sealed partial class DeckLinkInspectorView : UserControl
 
         var enabling = VancInputCheckBox.IsChecked == true;
         RestoreVancSettings(VancInput with { Enabled = enabling });
-        if (enabling && VancInputLines.Visibility == Visibility.Visible)
-            StudioFeedback.RevealSubtle(VancInputLines, offsetY: 4f, durationMs: 130);
         VancSettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -691,8 +693,6 @@ public sealed partial class DeckLinkInspectorView : UserControl
 
         AnalogAudioGainOverride = AnalogGainOverrideCheckBox.IsChecked == true;
         UpdateAnalogControlsState(isIdle);
-        if (AnalogAudioGainOverride && AnalogGainSlidersPanel.Visibility == Visibility.Visible)
-            StudioFeedback.RevealSubtle(AnalogGainSlidersPanel, offsetY: 4f, durationMs: 130);
         AnalogSettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 

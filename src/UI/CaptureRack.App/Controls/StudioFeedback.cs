@@ -14,66 +14,17 @@ internal static class StudioFeedback
 {
     private static readonly UISettings UiSettings = new();
     private static readonly ConditionalWeakTable<FontIcon, FlashState> ActiveFlashes = [];
-    private static readonly ConditionalWeakTable<UIElement, RevealAnimations> ActiveReveals = [];
 
     public static bool AnimationsEnabled => UiSettings.AnimationsEnabled;
 
-    public static void RevealSubtle(UIElement element, float offsetY = 6f, int durationMs = 140)
-    {
-        if (ActiveReveals.TryGetValue(element, out var previous))
-        {
-            element.StopAnimation(previous.Fade);
-            element.StopAnimation(previous.Translate);
-            element.Opacity = 1;
-            element.Translation = Vector3.Zero;
-            ActiveReveals.Remove(element);
-        }
-
-        if (!AnimationsEnabled)
-            return;
-
-        var compositor = CompositionTarget.GetCompositorForCurrentThread();
-        var easing = compositor.CreateCubicBezierEasingFunction(new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1.0f));
-
-        var fade = compositor.CreateScalarKeyFrameAnimation();
-        fade.Target = nameof(UIElement.Opacity);
-        fade.InsertKeyFrame(0f, 0.25f);
-        fade.InsertKeyFrame(1f, 1f, easing);
-        fade.Duration = TimeSpan.FromMilliseconds(durationMs);
-
-        var translate = compositor.CreateVector3KeyFrameAnimation();
-        translate.Target = nameof(UIElement.Translation);
-        translate.InsertKeyFrame(0f, new Vector3(0f, offsetY, 0f));
-        translate.InsertKeyFrame(1f, Vector3.Zero, easing);
-        translate.Duration = TimeSpan.FromMilliseconds(durationMs);
-
-        ActiveReveals.AddOrUpdate(element, new RevealAnimations(fade, translate));
-        element.StartAnimation(fade);
-        element.StartAnimation(translate);
-    }
-
-    public static void AnimateChevron(FontIcon chevron, bool expanded, bool immediate = false)
+    public static void AnimateChevron(FontIcon chevron, bool expanded)
     {
         var visual = ElementCompositionPreview.GetElementVisual(chevron);
         var halfWidth = (float)(chevron.ActualWidth > 0 ? chevron.ActualWidth / 2 : chevron.FontSize / 2);
         var halfHeight = (float)(chevron.ActualHeight > 0 ? chevron.ActualHeight / 2 : chevron.FontSize / 2);
         visual.CenterPoint = new Vector3(halfWidth, halfHeight, 0f);
-
-        var targetAngle = expanded ? 180f : 0f;
-        if (immediate || !AnimationsEnabled)
-        {
-            visual.StopAnimation(nameof(Visual.RotationAngleInDegrees));
-            visual.RotationAngleInDegrees = targetAngle;
-            return;
-        }
-
-        var compositor = visual.Compositor;
-        var easing = compositor.CreateCubicBezierEasingFunction(new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1.0f));
-        var rotate = compositor.CreateScalarKeyFrameAnimation();
-        rotate.InsertExpressionKeyFrame(0f, "this.StartingValue");
-        rotate.InsertKeyFrame(1f, targetAngle, easing);
-        rotate.Duration = TimeSpan.FromMilliseconds(150);
-        visual.StartAnimation(nameof(Visual.RotationAngleInDegrees), rotate);
+        visual.StopAnimation(nameof(Visual.RotationAngleInDegrees));
+        visual.RotationAngleInDegrees = expanded ? 180f : 0f;
     }
 
     public static void PulseElement(UIElement element, int durationMs = 280)
@@ -154,5 +105,4 @@ internal static class StudioFeedback
     }
 
     private sealed record FlashState(CancellationTokenSource Cancellation, bool HasLocalForeground, Brush? LocalForeground);
-    private sealed record RevealAnimations(CompositionAnimation Fade, CompositionAnimation Translate);
 }

@@ -27,6 +27,13 @@ public sealed partial class MainWindow
     private bool checkingStorage;
     private string? checkedFolder;
     private (ulong AvailableBytes, ulong TotalBytes)? diskSpace;
+    private string? verifiedOutputFolder;
+    private bool verifiedOutputFolderExists;
+    private int outputFolderCheckVersion;
+    private readonly Lock settingsSaveGate = new();
+    private CaptureSettings? queuedSettingsSave;
+    private bool savingSettingsInBackground;
+    private Task settingsSaveTask = Task.CompletedTask;
     private string activeTheme = "System";
 
     private void InitializeSettings()
@@ -111,12 +118,61 @@ public sealed partial class MainWindow
         ApplySettingsLanguage(language, settings.DeckLink.VideoFormat, settings.DeckLink.AudioFormat, settings.DeckLink.AudioChannels);
         RestoreRecordingEncoding(settings.RecordingEncoding);
         OutputPath.Text = settings.OutputFolder ?? "";
+        _ = VerifyOutputFolderAsync();
         RecordingLabelBox.Text = settings.RecordingLabel ?? "";
         UpdateRecordingFilenamePreview();
         if (loaded && settings.LanguageOverride != language)
-            SaveSettings(settings with { LanguageOverride = language });
+            EnqueueSettingsSave(settings with { LanguageOverride = language });
         settingsReady = true;
         loading = false;
+    }
+
+    private bool IsOutputFolderReady()
+    {
+        var directory = OutputPath.Text.Trim();
+        if (directory.Length == 0 || !Path.IsPathFullyQualified(directory))
+            return false;
+        if (string.Equals(verifiedOutputFolder, directory, StringComparison.Ordinal))
+            return verifiedOutputFolderExists;
+        _ = VerifyOutputFolderAsync();
+        return true;
+    }
+
+    private async Task VerifyOutputFolderAsync()
+    {
+        if (closing)
+            return;
+        var directory = OutputPath.Text.Trim();
+        if (directory.Length == 0 || !Path.IsPathFullyQualified(directory))
+        {
+            verifiedOutputFolder = directory;
+            verifiedOutputFolderExists = false;
+            return;
+        }
+        if (string.Equals(verifiedOutputFolder, directory, StringComparison.Ordinal))
+            return;
+
+        var version = ++outputFolderCheckVersion;
+        bool exists;
+        try
+        {
+            exists = await Task.Run(() => Directory.Exists(directory));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            exists = false;
+        }
+        if (closing || version != outputFolderCheckVersion)
+            return;
+        if (!string.Equals(directory, OutputPath.Text.Trim(), StringComparison.Ordinal))
+            return;
+
+        var changed = !string.Equals(verifiedOutputFolder, directory, StringComparison.Ordinal) ||
+            verifiedOutputFolderExists != exists;
+        verifiedOutputFolder = directory;
+        verifiedOutputFolderExists = exists;
+        if (changed && settingsReady)
+            UpdateControls();
     }
 
     private void ApplyThemeSelection(string? theme)
@@ -168,10 +224,14 @@ public sealed partial class MainWindow
         settingsSaveTimer.Start();
     }
 
-    private void SavePendingSettings()
+    private void SavePendingSettings(bool synchronous = false)
     {
         if (!settingsPending)
+        {
+            if (synchronous)
+                WaitForPendingSettingsWrite(discardQueued: false);
             return;
+        }
 
         settingsSaveTimer.Stop();
         settingsPending = false;
@@ -209,7 +269,7 @@ public sealed partial class MainWindow
             VancInput = deckLinkInspector.VancInput
         };
         var savedLayout = workspaceLayout == WorkspaceLayoutMode.Focus ? "Focus" : "Split";
-        SaveSettings(settings with
+        var updated = settings with
         {
             CaptureBackendId = activeModule.Descriptor.BackendId,
             DeckLink = deckLink,
@@ -236,10 +296,79 @@ public sealed partial class MainWindow
             AudioOutputDeviceId = CaptureRack.Audio.PlaybackDevices.SelectedId,
             AudioOutputDeviceName = audioOutputDeviceName,
             AudioMonitorVolume = audioMonitorVolume
-        });
+        };
+        if (synchronous)
+        {
+            WaitForPendingSettingsWrite(discardQueued: true);
+            SaveSettings(updated);
+        }
+        else
+        {
+            EnqueueSettingsSave(updated);
+        }
         UpdateConfigurationStatus();
         if (!closing && !string.Equals(checkedFolder, OutputPath.Text.Trim(), StringComparison.Ordinal))
             _ = RefreshStorageAsync();
+    }
+
+    private void EnqueueSettingsSave(CaptureSettings updated)
+    {
+        settings = updated;
+        settingsError = null;
+        lock (settingsSaveGate)
+        {
+            queuedSettingsSave = updated;
+            if (!savingSettingsInBackground)
+            {
+                savingSettingsInBackground = true;
+                settingsSaveTask = Task.Run(FlushSettingsSaveLoop);
+            }
+        }
+    }
+
+    private void FlushSettingsSaveLoop()
+    {
+        while (true)
+        {
+            CaptureSettings next;
+            lock (settingsSaveGate)
+            {
+                if (queuedSettingsSave is not { } snapshot)
+                {
+                    savingSettingsInBackground = false;
+                    return;
+                }
+                next = snapshot;
+                queuedSettingsSave = null;
+            }
+
+            try
+            {
+                CaptureSettingsStore.Save(next);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                var message = ex.Message;
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!closing)
+                        ShowSettingsError("SaveError", message);
+                });
+            }
+        }
+    }
+
+    private void WaitForPendingSettingsWrite(bool discardQueued)
+    {
+        Task active;
+        lock (settingsSaveGate)
+        {
+            if (discardQueued)
+                queuedSettingsSave = null;
+            active = settingsSaveTask;
+        }
+        try { active.GetAwaiter().GetResult(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     private void SaveSettings(CaptureSettings updated)
@@ -476,7 +605,13 @@ public sealed partial class MainWindow
             {
                 checkedFolder = directory;
                 diskSpace = result;
-                UpdateConfigurationStatus();
+                var prevExists = string.Equals(verifiedOutputFolder, directory, StringComparison.Ordinal) && verifiedOutputFolderExists;
+                verifiedOutputFolder = directory;
+                verifiedOutputFolderExists = result is not null;
+                if (prevExists != verifiedOutputFolderExists)
+                    UpdateControls();
+                else
+                    UpdateConfigurationStatus();
             }
         }
         finally

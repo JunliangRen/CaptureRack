@@ -122,8 +122,6 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, ILiveMedia
         detailsExpanded = !detailsExpanded;
         DetailsBody.Visibility = detailsExpanded ? Visibility.Visible : Visibility.Collapsed;
         Controls.StudioFeedback.AnimateChevron(DetailsChevron, detailsExpanded);
-        if (detailsExpanded)
-            Controls.StudioFeedback.RevealSubtle(DetailsBody, offsetY: 4f, durationMs: 120);
     }
 
     private string L(string key) => localize(key);

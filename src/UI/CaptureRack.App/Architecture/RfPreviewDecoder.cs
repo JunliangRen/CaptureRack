@@ -65,9 +65,18 @@ internal sealed class RfPreviewDecoder
 
     internal RealtimePreviewOptions Options { get; }
     private readonly int sourceRate;
+    private readonly Lock renderGate = new();
     private readonly bool synchronize;
 
     public void RenderPair(FieldPair pair, bool streaming = false)
+    {
+        lock (renderGate)
+        {
+            RenderPairCore(pair, streaming);
+        }
+    }
+
+    private void RenderPairCore(FieldPair pair, bool streaming)
     {
         bool full = FullRaster;
         var top = pair.Top;

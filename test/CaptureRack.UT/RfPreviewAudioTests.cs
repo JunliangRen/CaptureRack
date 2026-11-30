@@ -10,8 +10,8 @@ public class RfPreviewAudioTests
     {
         var sink = new RfPreviewAudio();
         var track = sink.SelectTrack("PCM", 1, 48000);
-        short[] tone = Enumerable.Range(0, 2048)
-            .Select(i => (short)(16000 * Math.Sin(2 * Math.PI * i / 16))).ToArray();
+        short[] tone = [.. Enumerable.Range(0, 2048)
+            .Select(i => (short)(16000 * Math.Sin(2 * Math.PI * i / 16)))];
         sink.SubmitPcm(track, tone);
         var bins = sink.Read(spectrum: true).Levels!.Spectrum!.ToArray();
         Assert.Equal(32, Array.IndexOf(bins, bins.Max()));
@@ -46,5 +46,36 @@ public class RfPreviewAudioTests
         Assert.Equal(1, mono.Levels!.ChannelCount);
         Assert.Equal(0.25, mono.Levels.LeftPeak);
         Assert.Equal(0, mono.Levels.TotalClips);
+    }
+
+    [Fact]
+    public async Task NonBlockingDisplayReadProducesSpectrumAndDropsStaleTrack()
+    {
+        var sink = new RfPreviewAudio();
+        var track = sink.SelectTrack("PCM", 1, 48000);
+        short[] tone = [.. Enumerable.Range(0, 2048)
+            .Select(i => (short)(16000 * Math.Sin(2 * Math.PI * i / 16)))];
+        sink.SubmitPcm(track, tone);
+
+        // Kick off background spectrum analysis while immediately returning peak levels.
+        var initial = sink.ReadForDisplay(spectrum: true);
+        Assert.True(initial.Locked);
+        Assert.NotNull(initial.Levels);
+
+        float[]? bins = null;
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline && bins is null)
+        {
+            sink.SubmitPcm(track, tone);
+            bins = sink.ReadForDisplay(spectrum: true).Levels?.Spectrum?.ToArray();
+            if (bins is null)
+                await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+
+        Assert.NotNull(bins);
+        Assert.Equal(32, Array.IndexOf(bins, bins.Max()));
+
+        sink.LoseLock(track);
+        Assert.Null(sink.ReadForDisplay(spectrum: true).Levels);
     }
 }

@@ -1,5 +1,4 @@
 using System.Globalization;
-using CaptureRack.App.Controls;
 using CaptureRack.DeckLink;
 using CaptureRack.Recording;
 using Microsoft.UI.Xaml;
@@ -11,11 +10,6 @@ namespace CaptureRack.App;
 public sealed partial class MainWindow
 {
     private bool updatingEncoding;
-    private bool videoCodecWasVisible;
-    private bool audioCodecWasVisible;
-    private bool encoderParamsWereVisible;
-    private bool bitrateErrorWasVisible;
-    private bool interlacedWarnWasVisible;
     private RecordingAudioCodec preferredAudioCodec = RecordingAudioCodec.Flac8;
 
     private bool SupportsSoftwareOutput => IsDeckLinkActive || IsDirectShowActive || IsTestSignalActive;
@@ -163,14 +157,7 @@ public sealed partial class MainWindow
         var showVideoCodec = software;
         var showAudioCodec = software && channels > 0;
         VideoCodecPanel.Visibility = showVideoCodec ? Visibility.Visible : Visibility.Collapsed;
-        if (showVideoCodec && !videoCodecWasVisible && settingsReady)
-            StudioFeedback.RevealSubtle(VideoCodecPanel, offsetY: 4f, durationMs: 120);
-        videoCodecWasVisible = showVideoCodec;
-
         AudioCodecPanel.Visibility = showAudioCodec ? Visibility.Visible : Visibility.Collapsed;
-        if (showAudioCodec && !audioCodecWasVisible && settingsReady)
-            StudioFeedback.RevealSubtle(AudioCodecPanel, offsetY: 4f, durationMs: 120);
-        audioCodecWasVisible = showAudioCodec;
 
         VideoCodecPicker.IsEnabled = AudioCodecPicker.IsEnabled = editable;
         FlacCodecItem.IsEnabled = CanEncodeAudio(RecordingAudioCodec.Flac8);
@@ -223,25 +210,16 @@ public sealed partial class MainWindow
             UpdateBitratePresetVisuals();
         }
         RecordingEncoderParameters.Visibility = showParams ? Visibility.Visible : Visibility.Collapsed;
-        if (showParams && !encoderParamsWereVisible && settingsReady)
-            StudioFeedback.RevealSubtle(RecordingEncoderParameters, offsetY: 4f, durationMs: 130);
-        encoderParamsWereVisible = showParams;
 
         // Live inline bitrate validation
         var (bitrateValid, _) = EncodingUxHelper.ValidateBitrateText(RecordingBitrateBox.Text);
         var showBitrateError = showParams && !bitrateValid;
         RecordingBitrateErrorBanner.Visibility = showBitrateError ? Visibility.Visible : Visibility.Collapsed;
-        if (showBitrateError && !bitrateErrorWasVisible && settingsReady)
-            StudioFeedback.RevealSubtle(RecordingBitrateErrorBanner, offsetY: 4f, durationMs: 120);
-        bitrateErrorWasVisible = showBitrateError;
 
         // Interlaced warning + one-click software deinterlace helper for H.265 / AV1
         var warnInterlaced = showParams && EncodingUxHelper.RequiresProgressiveDeinterlaceWarning(
             selected, CurrentSourceIsInterlaced(), RecordingDeinterlaceBox.IsChecked == true);
         RecordingInterlacedBanner.Visibility = warnInterlaced ? Visibility.Visible : Visibility.Collapsed;
-        if (warnInterlaced && !interlacedWarnWasVisible && settingsReady)
-            StudioFeedback.RevealSubtle(RecordingInterlacedBanner, offsetY: 4f, durationMs: 120);
-        interlacedWarnWasVisible = warnInterlaced;
         EnableDeinterlaceQuickButton.IsEnabled = editable;
 
         RecordingEncodingHint.Text = L(selected switch

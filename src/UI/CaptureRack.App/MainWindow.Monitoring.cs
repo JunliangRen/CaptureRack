@@ -28,6 +28,7 @@ public sealed partial class MainWindow
     private ScopeLumaScaleMode scopeLumaScale = ScopeLumaScaleMode.Code;
 
     private float[]? spectrumPeakHoldValues;
+    private IReadOnlyList<float>? lastPaintedSpectrum;
     private long lastSpectrumPaint;
     private long nextMonitorFrame;
     private static readonly long MonitorFrameTicks = (long)Math.Round(Stopwatch.Frequency / 60d);
@@ -88,6 +89,7 @@ public sealed partial class MainWindow
         visibleAudio = null;
         visibleScopes = null;
         spectrumPeakHoldValues = null;
+        lastPaintedSpectrum = null;
         lastSpectrumPaint = 0;
 
         EventList.ItemsSource = null;
@@ -523,7 +525,7 @@ public sealed partial class MainWindow
         }
         PaintSpectrumScale(visibleAudio?.SpectrumFloorDbfs);
         if (visibleAudio is { Spectrum: { } spectrum } audio)
-            PaintSpectrum(spectrum, audio.SpectrumFloorDbfs);
+            PaintSpectrum(spectrum, audio.SpectrumFloorDbfs, force: true);
     }
 
     private void PaintSpectrumScale(double? floorDbfs)
@@ -581,12 +583,20 @@ public sealed partial class MainWindow
     private static double SpectrumLevelY(double dbfs, double floorDbfs, double height) =>
         1 + Math.Clamp(dbfs / floorDbfs, 0, 1) * height;
 
-    private void PaintSpectrum(IReadOnlyList<float> spectrum, double floorDbfs)
+    private void PaintSpectrum(IReadOnlyList<float> spectrum, double floorDbfs, bool force = false)
     {
         var width = SpectrumPlot.ActualWidth - 2;
         var height = SpectrumPlot.ActualHeight - 2;
         if (width <= 0 || height <= 0 || spectrum.Count < 2)
             return;
+        if (!force && ReferenceEquals(lastPaintedSpectrum, spectrum))
+            return;
+
+        var now = Stopwatch.GetTimestamp();
+        if (!force && lastSpectrumPaint != 0 && Stopwatch.GetElapsedTime(lastSpectrumPaint, now).TotalMilliseconds < 32)
+            return;
+
+        lastPaintedSpectrum = spectrum;
 
         if (spectrumPeakHoldValues is null || spectrumPeakHoldValues.Length != spectrum.Count)
         {
@@ -594,7 +604,6 @@ public sealed partial class MainWindow
             Array.Fill(spectrumPeakHoldValues, (float)floorDbfs);
         }
 
-        var now = Stopwatch.GetTimestamp();
         var peakDecay = lastSpectrumPaint == 0 ? 0 : 5.4 * Stopwatch.GetElapsedTime(lastSpectrumPaint, now).TotalSeconds;
         lastSpectrumPaint = now;
         var tracePoints = new PointCollection();

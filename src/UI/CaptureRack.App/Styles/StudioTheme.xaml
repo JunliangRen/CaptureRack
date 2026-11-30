@@ -39,6 +39,9 @@
             <SolidColorBrush x:Key="StudioSegmentTrackBrush" Color="#101318" />
             <SolidColorBrush x:Key="StudioSegmentActiveBrush" Color="#28303E" />
             <SolidColorBrush x:Key="StudioSegmentInactiveBrush" Color="#0028303E" />
+            <SolidColorBrush x:Key="StudioHoverOverlayBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="StudioPressOverlayBrush" Color="#26FFFFFF" />
+            <SolidColorBrush x:Key="StudioPressBorderBrush" Color="#44FFFFFF" />
 
             <SolidColorBrush x:Key="StudioTextPrimaryBrush" Color="#F3F5F8" />
             <SolidColorBrush x:Key="StudioTextSecondaryBrush" Color="#9BA4B5" />
@@ -92,6 +95,9 @@
             <SolidColorBrush x:Key="StudioSegmentTrackBrush" Color="#ECEEF1" />
             <SolidColorBrush x:Key="StudioSegmentActiveBrush" Color="#FFFFFF" />
             <SolidColorBrush x:Key="StudioSegmentInactiveBrush" Color="#00FFFFFF" />
+            <SolidColorBrush x:Key="StudioHoverOverlayBrush" Color="#0C000000" />
+            <SolidColorBrush x:Key="StudioPressOverlayBrush" Color="#1C000000" />
+            <SolidColorBrush x:Key="StudioPressBorderBrush" Color="#38000000" />
 
             <SolidColorBrush x:Key="StudioTextPrimaryBrush" Color="#181A1F" />
             <SolidColorBrush x:Key="StudioTextSecondaryBrush" Color="#565C68" />
@@ -223,8 +229,8 @@
                                 </VisualState>
                                 <VisualState x:Name="Pressed">
                                     <VisualState.Setters>
-                                        <Setter Target="StateOverlay.Opacity" Value="1" />
-                                        <Setter Target="RootBorder.Opacity" Value="0.88" />
+                                        <Setter Target="PressedOverlay.Opacity" Value="1" />
+                                        <Setter Target="ContentShift.Y" Value="1" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="Disabled">
@@ -241,17 +247,24 @@
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="{TemplateBinding CornerRadius}"
                                 Padding="{TemplateBinding Padding}">
-                            <Border.BackgroundTransition>
-                                <BrushTransition Duration="0:0:0.12" />
-                            </Border.BackgroundTransition>
                             <ContentPresenter x:Name="ContentPresenter"
                                               Content="{TemplateBinding Content}"
                                               ContentTemplate="{TemplateBinding ContentTemplate}"
                                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                                <ContentPresenter.RenderTransform>
+                                    <TranslateTransform x:Name="ContentShift" />
+                                </ContentPresenter.RenderTransform>
+                            </ContentPresenter>
                         </Border>
                         <Border x:Name="StateOverlay"
-                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                Background="{ThemeResource StudioHoverOverlayBrush}"
+                                CornerRadius="{TemplateBinding CornerRadius}"
+                                Opacity="0" IsHitTestVisible="False" />
+                        <Border x:Name="PressedOverlay"
+                                Background="{ThemeResource StudioPressOverlayBrush}"
+                                BorderBrush="{ThemeResource StudioPressBorderBrush}"
+                                BorderThickness="1"
                                 CornerRadius="{TemplateBinding CornerRadius}"
                                 Opacity="0" IsHitTestVisible="False" />
                     </Grid>
@@ -289,12 +302,14 @@
                                 <VisualState x:Name="PointerOver">
                                     <VisualState.Setters>
                                         <Setter Target="StateOverlay.Opacity" Value="1" />
+                                        <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioTextMutedBrush}" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="Pressed">
                                     <VisualState.Setters>
-                                        <Setter Target="StateOverlay.Opacity" Value="1" />
-                                        <Setter Target="RootBorder.Opacity" Value="0.86" />
+                                        <Setter Target="PressedOverlay.Opacity" Value="1" />
+                                        <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioTextSecondaryBrush}" />
+                                        <Setter Target="ContentShift.Y" Value="1" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="Disabled">
@@ -315,10 +330,18 @@
                                               ContentTemplate="{TemplateBinding ContentTemplate}"
                                               Foreground="{TemplateBinding Foreground}"
                                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                                <ContentPresenter.RenderTransform>
+                                    <TranslateTransform x:Name="ContentShift" />
+                                </ContentPresenter.RenderTransform>
+                            </ContentPresenter>
                         </Border>
                         <Border x:Name="StateOverlay"
-                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                Background="{ThemeResource StudioHoverOverlayBrush}"
+                                CornerRadius="{TemplateBinding CornerRadius}"
+                                Opacity="0" IsHitTestVisible="False" />
+                        <Border x:Name="PressedOverlay"
+                                Background="{ThemeResource StudioPressOverlayBrush}"
                                 CornerRadius="{TemplateBinding CornerRadius}"
                                 Opacity="0" IsHitTestVisible="False" />
                     </Grid>
@@ -355,13 +378,13 @@
                                 <VisualState x:Name="PointerOver">
                                     <VisualState.Setters>
                                         <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioRecBrush}" />
-                                        <Setter Target="RootBorder.Opacity" Value="0.92" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="Pressed">
                                     <VisualState.Setters>
                                         <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioRecBrush}" />
-                                        <Setter Target="RootBorder.Opacity" Value="0.76" />
+                                        <Setter Target="RootBorder.Opacity" Value="0.78" />
+                                        <Setter Target="ContentShift.Y" Value="1" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="Disabled">
@@ -376,7 +399,11 @@
                                           ContentTemplate="{TemplateBinding ContentTemplate}"
                                           Foreground="{TemplateBinding Foreground}"
                                           HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                            <ContentPresenter.RenderTransform>
+                                <TranslateTransform x:Name="ContentShift" />
+                            </ContentPresenter.RenderTransform>
+                        </ContentPresenter>
                     </Border>
                 </ControlTemplate>
             </Setter.Value>
@@ -416,6 +443,7 @@
                                 <VisualState x:Name="Pressed">
                                     <VisualState.Setters>
                                         <Setter Target="RootBorder.Background" Value="{ThemeResource StudioRecPressedBrush}" />
+                                        <Setter Target="ContentShift.Y" Value="1" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="Disabled">
@@ -430,7 +458,11 @@
                                           ContentTemplate="{TemplateBinding ContentTemplate}"
                                           Foreground="{TemplateBinding Foreground}"
                                           HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                            <ContentPresenter.RenderTransform>
+                                <TranslateTransform x:Name="ContentShift" />
+                            </ContentPresenter.RenderTransform>
+                        </ContentPresenter>
                     </Border>
                 </ControlTemplate>
             </Setter.Value>

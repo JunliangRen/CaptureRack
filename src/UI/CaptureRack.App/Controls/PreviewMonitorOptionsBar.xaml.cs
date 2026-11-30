@@ -1,10 +1,8 @@
 using CaptureRack.Audio;
-using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Media;
 
 namespace CaptureRack.App.Controls;
 
@@ -96,9 +94,9 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
             PreviewDeinterlacePicker.IsEnabled = !deinterlaceLocked;
             if (deinterlaceLocked)
                 PreviewDeinterlacePicker.IsDropDownOpen = false;
-            SelectComboTag(PreviewDeinterlacePicker, deinterlaceLocked ? "Off" : deinterlaceTag, DeinterlaceBobWeaveItem);
-            SelectComboTag(PreviewAspectPicker, aspectTag, AspectAutoItem);
-            SelectComboTag(PreviewMatrixPicker, matrixTag, MatrixAutoItem);
+            SelectComboTag(PreviewDeinterlacePicker, deinterlaceLocked ? "Off" : deinterlaceTag, DeinterlaceBobWeaveItem, forceRefresh: false);
+            SelectComboTag(PreviewAspectPicker, aspectTag, AspectAutoItem, forceRefresh: false);
+            SelectComboTag(PreviewMatrixPicker, matrixTag, MatrixAutoItem, forceRefresh: false);
             SafeAreaCheckBox.IsChecked = safeArea;
             Ntsc480GuideCheckBox.IsChecked = ntsc480Guide;
             audioEnabled = audioMonitorEnabled;
@@ -172,6 +170,9 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
         Matrix709Item.Content = localize("MatrixBt709");
 
         SyncState(deinterlaceTag, deinterlaceLocked, aspectTag, matrixTag, safeArea, ntsc480Guide, audioMonitorEnabled, audioMonitorVolume);
+        RefreshComboDisplay(PreviewDeinterlacePicker);
+        RefreshComboDisplay(PreviewAspectPicker);
+        RefreshComboDisplay(PreviewMatrixPicker);
         RebuildAudioRouteItems(force: true);
     }
 
@@ -307,12 +308,34 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
         AutomationProperties.SetName(AudioMonitorMuteButton, tip);
     }
 
-    private static void SelectComboTag(ComboBox picker, string tag, ComboBoxItem fallback)
+    private static void SelectComboTag(ComboBox picker, string tag, ComboBoxItem fallback, bool forceRefresh = false)
     {
-        picker.SelectedIndex = -1;
-        picker.SelectedItem = picker.Items.OfType<ComboBoxItem>()
+        var target = picker.Items.OfType<ComboBoxItem>()
             .FirstOrDefault(item => string.Equals(item.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
             ?? fallback;
+        if (!forceRefresh && ReferenceEquals(picker.SelectedItem, target))
+            return;
+        picker.SelectedIndex = -1;
+        picker.SelectedItem = target;
+    }
+
+    private void RefreshComboDisplay(ComboBox picker)
+    {
+        var wasSyncing = syncing;
+        syncing = true;
+        try
+        {
+            var idx = picker.SelectedIndex;
+            if (idx >= 0)
+            {
+                picker.SelectedIndex = -1;
+                picker.SelectedIndex = idx;
+            }
+        }
+        finally
+        {
+            syncing = wasSyncing;
+        }
     }
 
     private void PreviewDeinterlacePicker_SelectionChanged(object sender, SelectionChangedEventArgs e)

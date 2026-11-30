@@ -17,7 +17,7 @@ public sealed partial class MainWindow
     private bool enteringFullscreen;
     private FullscreenPreviewWindow? fullscreenWindow;
     private readonly DispatcherQueueTimer previewHoverTimer;
-    private readonly ScalarTransition previewFullscreenFade = new() { Duration = TimeSpan.FromMilliseconds(160) };
+    private readonly ScalarTransition previewFullscreenFade = new() { Duration = TimeSpan.FromMilliseconds(60) };
     private bool previewHoverReady;
     private bool previewTouchControlsVisible;
 
@@ -106,7 +106,7 @@ public sealed partial class MainWindow
         if (activePage == ActiveAppPage.Capture && inspectorOverlayOpen)
         {
             inspectorOverlayOpen = false;
-            AnimateInspectorCloseAndHide();
+            UpdateInspectorLayout();
             args.Handled = true;
             return;
         }

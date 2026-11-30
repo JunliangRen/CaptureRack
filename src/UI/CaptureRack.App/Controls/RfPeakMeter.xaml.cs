@@ -15,6 +15,11 @@ public sealed partial class RfPeakMeter : UserControl
     private readonly RfPeakBallistics ballistics = new();
     private Func<string, string> localize = key => key;
     private CultureInfo culture = CultureInfo.InvariantCulture;
+    private double lastHigh = double.NaN;
+    private double lastLow = double.NaN;
+    private double lastHoldHigh = double.NaN;
+    private double lastHoldLow = double.NaN;
+    private double lastHoldHeight = double.NaN;
 
     public RfPeakMeter()
     {
@@ -35,18 +40,20 @@ public sealed partial class RfPeakMeter : UserControl
     public void Reset()
     {
         ballistics.Reset();
+        lastHigh = lastLow = lastHoldHigh = lastHoldLow = double.NaN;
         ApplyTransforms();
         RefreshClipBadges();
     }
 
-    public void Show(string channel, RfLevels levels, int scale)
+    public void Show(string channel, RfLevels levels, int scale, bool applyTransforms = true)
     {
         if (Channel.Text != channel) Channel.Text = channel;
         long previousPositive = ballistics.VisiblePositiveClips;
         long previousNegative = ballistics.VisibleNegativeClips;
         var (newPos, newNeg) = ballistics.UpdateInput(
             levels.Min, levels.Max, scale, levels.PositiveClips, levels.NegativeClips, levels.PositiveShortPeak, levels.NegativeShortPeak);
-        ApplyTransforms();
+        if (applyTransforms)
+            ApplyTransforms();
         if (previousPositive != ballistics.VisiblePositiveClips || previousNegative != ballistics.VisibleNegativeClips)
             RefreshClipBadges();
         if (newPos && previousPositive == 0)
@@ -67,14 +74,33 @@ public sealed partial class RfPeakMeter : UserControl
         var low = ballistics.NegativeNormalized * 100.0;
         var holdHigh = ballistics.PositivePeakHold * 100.0;
         var holdLow = ballistics.NegativePeakHold * 100.0;
+        var holdHeight = HoldLow.Height;
 
-        PositiveClip.Rect = new Windows.Foundation.Rect(0, 100 - high, 20, high);
-        NegativeClip.Rect = new Windows.Foundation.Rect(0, 0, 20, low);
-
-        HoldHigh.Opacity = holdHigh > 0.5 ? 0.94 : 0;
-        Canvas.SetTop(HoldHigh, 100 - holdHigh);
-        HoldLow.Opacity = holdLow > 0.5 ? 0.94 : 0;
-        Canvas.SetTop(HoldLow, 100 + holdLow - HoldLow.Height);
+        if (!(Math.Abs(high - lastHigh) < 0.02))
+        {
+            lastHigh = high;
+            PositiveClip.Rect = new Windows.Foundation.Rect(0, 100 - high, 20, high);
+        }
+        if (!(Math.Abs(low - lastLow) < 0.02))
+        {
+            lastLow = low;
+            NegativeClip.Rect = new Windows.Foundation.Rect(0, 0, 20, low);
+        }
+        if (!(Math.Abs(holdHigh - lastHoldHigh) < 0.02))
+        {
+            lastHoldHigh = holdHigh;
+            var opacity = holdHigh > 0.5 ? 0.94 : 0;
+            if (Math.Abs(HoldHigh.Opacity - opacity) > 1e-6) HoldHigh.Opacity = opacity;
+            Canvas.SetTop(HoldHigh, 100 - holdHigh);
+        }
+        if (!(Math.Abs(holdLow - lastHoldLow) < 0.02) || !(Math.Abs(holdHeight - lastHoldHeight) < 0.01))
+        {
+            lastHoldLow = holdLow;
+            lastHoldHeight = holdHeight;
+            var opacity = holdLow > 0.5 ? 0.94 : 0;
+            if (Math.Abs(HoldLow.Opacity - opacity) > 1e-6) HoldLow.Opacity = opacity;
+            Canvas.SetTop(HoldLow, 100 + holdLow - holdHeight);
+        }
     }
 
     private void MeterViewbox_SizeChanged(object sender, SizeChangedEventArgs e)

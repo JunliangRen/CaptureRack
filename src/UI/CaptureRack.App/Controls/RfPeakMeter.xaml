@@ -41,17 +41,23 @@
                                     <VisualState x:Name="Normal" />
                                     <VisualState x:Name="PointerOver">
                                         <VisualState.Setters>
-                                            <Setter Target="RootBorder.Opacity" Value="0.86" />
+                                            <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioTextMutedBrush}" />
                                         </VisualState.Setters>
                                     </VisualState>
                                     <VisualState x:Name="Pressed">
                                         <VisualState.Setters>
+                                            <Setter Target="RootBorder.BorderBrush" Value="{ThemeResource StudioTextSecondaryBrush}" />
                                             <Setter Target="RootBorder.Opacity" Value="0.72" />
+                                            <Setter Target="ContentShift.Y" Value="1" />
                                         </VisualState.Setters>
                                     </VisualState>
                                 </VisualStateGroup>
                             </VisualStateManager.VisualStateGroups>
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <ContentPresenter.RenderTransform>
+                                    <TranslateTransform x:Name="ContentShift" />
+                                </ContentPresenter.RenderTransform>
+                            </ContentPresenter>
                         </Border>
                     </ControlTemplate>
                 </Setter.Value>

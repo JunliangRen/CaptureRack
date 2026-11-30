@@ -23,8 +23,8 @@ internal sealed partial class FullscreenPreviewWindow : Window
     private static readonly SolidColorBrush TransparentBrush = new(Colors.Transparent);
 
     private readonly DispatcherQueueTimer idleTimer;
-    private readonly ScalarTransition miniBarFade = new() { Duration = TimeSpan.FromMilliseconds(160) };
-    private readonly Vector3Transition miniBarSlide = new() { Duration = TimeSpan.FromMilliseconds(180), Components = Vector3TransitionComponents.Y };
+    private readonly ScalarTransition miniBarFade = new() { Duration = TimeSpan.FromMilliseconds(60) };
+    private readonly Vector3Transition miniBarSlide = new() { Duration = TimeSpan.FromMilliseconds(60), Components = Vector3TransitionComponents.Y };
     private double aspectRatio = 4d / 3;
     private bool showSafeArea;
     private bool showNtsc480Guide;
@@ -36,10 +36,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
     private bool closingProgrammatically;
     private bool exitQueued;
     private bool recAnimationActive;
-    private bool pendingRevealAnimation;
     private string? lastSignalDotBrushKey;
-    private ScalarKeyFrameAnimation? revealOpacityAnimation;
-    private Vector3KeyFrameAnimation? revealScaleAnimation;
     private Point? lastPointerPosition;
 
     public Image PreviewImageControl => PreviewImage;
@@ -75,9 +72,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
 
     public void ShowWithFade()
     {
-        pendingRevealAnimation = StudioFeedback.AnimationsEnabled;
-        if (pendingRevealAnimation)
-            PreviewSurface.Opacity = 0;
+        PreviewSurface.Opacity = 1;
         Activate();
         UpdateSurfaceLayout();
         WakeMiniBar();
@@ -86,43 +81,20 @@ internal sealed partial class FullscreenPreviewWindow : Window
     public void MoveToDisplay(DisplayArea targetDisplay)
     {
         TargetDisplayId = targetDisplay.DisplayId;
-        var animate = StudioFeedback.AnimationsEnabled;
-        if (animate)
-        {
-            PreviewSurface.Opacity = 0;
-            pendingRevealAnimation = true;
-        }
+        PreviewSurface.Opacity = 1;
         AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
         AppWindow.MoveAndResize(targetDisplay.OuterBounds);
         AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
         UpdateSurfaceLayout();
-        if (pendingRevealAnimation)
-        {
-            pendingRevealAnimation = false;
-            StartRevealAnimation();
-        }
         WakeMiniBar();
     }
 
     public void CloseCleanly()
     {
         closingProgrammatically = true;
-        pendingRevealAnimation = false;
         AppWindow.Closing -= OnAppWindowClosing;
         idleTimer.Stop();
         SetRecordingTally(active: false);
-        try
-        {
-            if (revealOpacityAnimation is not null)
-                PreviewSurface.StopAnimation(revealOpacityAnimation);
-            if (revealScaleAnimation is not null)
-                PreviewSurface.StopAnimation(revealScaleAnimation);
-        }
-        catch (COMException)
-        {
-        }
-        revealOpacityAnimation = null;
-        revealScaleAnimation = null;
         PreviewImage.Source = null;
         try
         {
@@ -323,39 +295,6 @@ internal sealed partial class FullscreenPreviewWindow : Window
         PreviewSurface.Height = h;
         PreviewSurface.CenterPoint = new Vector3((float)(w / 2), (float)(h / 2), 0f);
         UpdateNtsc480GuideLayout();
-
-        if (pendingRevealAnimation)
-        {
-            pendingRevealAnimation = false;
-            StartRevealAnimation();
-        }
-    }
-
-    private void StartRevealAnimation()
-    {
-        PreviewSurface.Opacity = 1;
-        if (!StudioFeedback.AnimationsEnabled)
-            return;
-
-        var compositor = CompositionTarget.GetCompositorForCurrentThread();
-        var easing = compositor.CreateCubicBezierEasingFunction(new Vector2(0.1f, 0.9f), new Vector2(0.2f, 1.0f));
-
-        var opacity = compositor.CreateScalarKeyFrameAnimation();
-        opacity.Target = nameof(UIElement.Opacity);
-        opacity.InsertKeyFrame(0f, 0f);
-        opacity.InsertKeyFrame(1f, 1f, easing);
-        opacity.Duration = TimeSpan.FromMilliseconds(150);
-
-        var scale = compositor.CreateVector3KeyFrameAnimation();
-        scale.Target = nameof(UIElement.Scale);
-        scale.InsertKeyFrame(0f, new Vector3(0.985f, 0.985f, 1f));
-        scale.InsertKeyFrame(1f, Vector3.One, easing);
-        scale.Duration = TimeSpan.FromMilliseconds(170);
-
-        revealOpacityAnimation = opacity;
-        revealScaleAnimation = scale;
-        PreviewSurface.StartAnimation(opacity);
-        PreviewSurface.StartAnimation(scale);
     }
 
     private void UpdateOverlayVisibility()

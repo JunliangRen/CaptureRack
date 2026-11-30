@@ -26,6 +26,9 @@ public sealed partial class BroadcastMeterControl : UserControl
     private AudioMeterDisplayMode displayMode = AudioMeterDisplayMode.Auto;
     private double meterRailHeight;
     private double? displayedPhase;
+    private string? lastPreviewTrackStatus;
+    private bool lastPreviewTrackWaiting;
+    private int lastPreviewTrackChannels = -1;
     private Func<string, string> localize = key => key;
     private CultureInfo culture = CultureInfo.InvariantCulture;
 
@@ -58,6 +61,11 @@ public sealed partial class BroadcastMeterControl : UserControl
 
     public void SetPreviewTrackStatus(string? status, bool waiting = false)
     {
+        if (lastPreviewTrackStatus == status && lastPreviewTrackWaiting == waiting && lastPreviewTrackChannels == totalChannels)
+            return;
+        lastPreviewTrackStatus = status;
+        lastPreviewTrackWaiting = waiting;
+        lastPreviewTrackChannels = totalChannels;
         var text = status ?? "";
         var meters = waiting ? Visibility.Collapsed : Visibility.Visible;
         ClipIndicatorsGrid.Visibility = MeterRailsHost.Visibility = PeakReadouts.Visibility = meters;
@@ -84,6 +92,7 @@ public sealed partial class BroadcastMeterControl : UserControl
         channelLayout = AudioChannelLayout.Stereo;
         monitorRoute = AudioMonitorRoute.Default;
         displayedPhase = null;
+        lastPreviewTrackChannels = -1;
         RebuildMeterColumns([0, 1], force: false);
         for (var i = 0; i < strips.Count; i++)
         {
@@ -121,13 +130,25 @@ public sealed partial class BroadcastMeterControl : UserControl
         activityTracker.Observe(audio);
 
         RefreshVisibleChannels();
-        LeftLevel.Text = audio.LeftPeak > 0 ? (20 * Math.Log10(audio.LeftPeak)).ToString("0.0", culture) : "−∞";
-        PhaseReadout.Visibility = RightLevel.Visibility = totalChannels == 1 ? Visibility.Collapsed : Visibility.Visible;
-        RightLevel.Text = audio.RightPeak > 0 ? (20 * Math.Log10(audio.RightPeak)).ToString("0.0", culture) : "−∞";
-        AutomationProperties.SetName(LeftLevel, string.Format(culture, localize("PeakValue"), localize("LeftChannel"), LeftLevel.Text));
-        AutomationProperties.SetName(RightLevel, string.Format(culture, localize("PeakValue"), localize("RightChannel"), RightLevel.Text));
+        var leftText = audio.LeftPeak > 0 ? (20 * Math.Log10(audio.LeftPeak)).ToString("0.0", culture) : "−∞";
+        if (LeftLevel.Text != leftText)
+        {
+            LeftLevel.Text = leftText;
+            AutomationProperties.SetName(LeftLevel, string.Format(culture, localize("PeakValue"), localize("LeftChannel"), leftText));
+        }
+        var rightVis = totalChannels == 1 ? Visibility.Collapsed : Visibility.Visible;
+        if (PhaseReadout.Visibility != rightVis) PhaseReadout.Visibility = rightVis;
+        if (RightLevel.Visibility != rightVis) RightLevel.Visibility = rightVis;
+        var rightText = audio.RightPeak > 0 ? (20 * Math.Log10(audio.RightPeak)).ToString("0.0", culture) : "−∞";
+        if (RightLevel.Text != rightText)
+        {
+            RightLevel.Text = rightText;
+            AutomationProperties.SetName(RightLevel, string.Format(culture, localize("PeakValue"), localize("RightChannel"), rightText));
+        }
         displayedPhase = audio.PhaseCorrelation;
-        PhaseLevel.Text = audio.PhaseCorrelation?.ToString("+0.00;-0.00;0.00", culture) ?? "—";
+        var phaseText = audio.PhaseCorrelation?.ToString("+0.00;-0.00;0.00", culture) ?? "—";
+        if (PhaseLevel.Text != phaseText)
+            PhaseLevel.Text = phaseText;
         bool headerChanged = previousHeader != (culture, totalChannels, channelLayout, monitorRoute, visibleChannels);
         if (headerChanged) RefreshHeaderAndRouteControls();
         RefreshClipBadges(force: headerChanged);
@@ -504,9 +525,14 @@ public sealed partial class BroadcastMeterControl : UserControl
         {
             var level = ballistics.NormalizedLevel(strip.ChannelIndex);
             var peak = ballistics.NormalizedPeakHold(strip.ChannelIndex);
-            strip.MeterFill.ScaleY = level;
-            strip.PeakHoldBar.Opacity = peak > 0.01 ? 0.92 : 0;
-            strip.PeakHoldOffset.Y = -peak * meterRailHeight;
+            if (Math.Abs(strip.MeterFill.ScaleY - level) >= 0.0005)
+                strip.MeterFill.ScaleY = level;
+            var opacity = peak > 0.01 ? 0.92 : 0;
+            if (Math.Abs(strip.PeakHoldBar.Opacity - opacity) > 1e-6)
+                strip.PeakHoldBar.Opacity = opacity;
+            var offsetY = -peak * meterRailHeight;
+            if (Math.Abs(strip.PeakHoldOffset.Y - offsetY) >= 0.1)
+                strip.PeakHoldOffset.Y = offsetY;
         }
     }
 

@@ -11,6 +11,8 @@ public sealed partial class MainWindow
 {
     private SubclassProc? settingsWindowProc;
     private readonly List<nint> settingsInputWindows = [];
+    private nint mainWindowHandle;
+    private bool nativeWheelObserved;
 
     private ScrollView? hoveredWheelScroller;
 
@@ -31,10 +33,23 @@ public sealed partial class MainWindow
                 hoveredWheelScroller = null;
                 UpdateWheelFallbackState();
             };
+            scroller.SizeChanged += (_, _) =>
+            {
+                if (hoveredWheelScroller == scroller)
+                    UpdateWheelFallbackState();
+            };
+            if (scroller.Content is FrameworkElement content)
+            {
+                content.SizeChanged += (_, _) =>
+                {
+                    if (hoveredWheelScroller == scroller)
+                        UpdateWheelFallbackState();
+                };
+            }
         }
 
         // Mouse drivers can send the browser-back app command instead of a XAML pointer event.
-        var window = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        var window = mainWindowHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         SubclassProc procedure = SettingsWindowMessage;
         settingsWindowProc = procedure;
         RegisterSettingsInputWindow(window);
@@ -51,6 +66,11 @@ public sealed partial class MainWindow
 
     private void UpdateWheelFallbackState()
     {
+        if (nativeWheelObserved || hoveredWheelScroller is null || hoveredWheelScroller.ScrollableHeight <= 0)
+        {
+            StopSettingsWheelFallback();
+            return;
+        }
         var needsWheel = (hoveredWheelScroller == SettingsPage.Scroller && SettingsPage.Visibility == Visibility.Visible) ||
             (hoveredWheelScroller == QcCenterPage.Scroller && QcCenterPage.Visibility == Visibility.Visible) ||
             (hoveredWheelScroller == InspectorScroller && WorkspacePage.Visibility == Visibility.Visible &&
@@ -97,10 +117,17 @@ public sealed partial class MainWindow
         const uint mouseWheel = 0x020A;
         const uint pointerWheel = 0x024E;
         const uint rawInput = 0x00FF;
-        if ((message is mouseWheel or pointerWheel) &&
-            ScrollSettingsFromWindowMessage(wParam, lParam, message == pointerWheel))
-            return 0;
-        if (message == rawInput)
+        if (message is mouseWheel or pointerWheel)
+        {
+            if (!nativeWheelObserved)
+            {
+                nativeWheelObserved = true;
+                StopSettingsWheelFallback();
+            }
+            if (ScrollSettingsFromWindowMessage(wParam, lParam, message == pointerWheel))
+                return 0;
+        }
+        if (message == rawInput && settingsRawMouseRegistered)
             ReceiveSettingsRawWheel(lParam);
 
         return DefSubclassProc(window, message, wParam, lParam);
@@ -136,7 +163,7 @@ public sealed partial class MainWindow
         if (RootShell.XamlRoot is not { } root || AnyDropdownOpen())
             return null;
 
-        if (!ScreenToClient(WinRT.Interop.WindowNative.GetWindowHandle(this), ref point))
+        if (!ScreenToClient(mainWindowHandle != 0 ? mainWindowHandle : WinRT.Interop.WindowNative.GetWindowHandle(this), ref point))
             return null;
 
         var scale = root.RasterizationScale;

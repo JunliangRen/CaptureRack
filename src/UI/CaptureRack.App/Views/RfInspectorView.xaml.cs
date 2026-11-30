@@ -460,24 +460,8 @@ public sealed partial class RfInspectorView : UserControl
         if (restoring) return;
         var customFreq = FrequencyPreset.SelectedItem is Preset { Hertz: 0 };
         var customRate = RatePreset.SelectedItem is Preset { Hertz: 0 };
-        if (customFreq && Frequency.Visibility == Visibility.Collapsed)
-        {
-            Frequency.Visibility = Visibility.Visible;
-            StudioFeedback.RevealSubtle(Frequency, offsetY: 4f, durationMs: 120);
-        }
-        else if (!customFreq)
-        {
-            Frequency.Visibility = Visibility.Collapsed;
-        }
-        if (customRate && CustomRate.Visibility == Visibility.Collapsed)
-        {
-            CustomRate.Visibility = Visibility.Visible;
-            StudioFeedback.RevealSubtle(CustomRate, offsetY: 4f, durationMs: 120);
-        }
-        else if (!customRate)
-        {
-            CustomRate.Visibility = Visibility.Collapsed;
-        }
+        Frequency.Visibility = customFreq ? Visibility.Visible : Visibility.Collapsed;
+        CustomRate.Visibility = customRate ? Visibility.Visible : Visibility.Collapsed;
 
         var error = RtlSettingError;
         RtlSettingHint.Text = error is null ? "" : localize(error);
@@ -512,19 +496,13 @@ public sealed partial class RfInspectorView : UserControl
         DeviceBox.IsEnabled = Format.IsEnabled = RefreshButton.IsEnabled = RtlMode.IsEnabled =
             FrequencyPreset.IsEnabled = RatePreset.IsEnabled = Frequency.IsEnabled = CustomRate.IsEnabled = edit;
         RefreshButton.Visibility = playback ? Visibility.Collapsed : Visibility.Visible;
-        var wasPlaybackPanelVisible = PlaybackFilePanel.Visibility == Visibility.Visible;
         PlaybackFilePanel.Visibility = playback ? Visibility.Visible : Visibility.Collapsed;
-        if (playback && !wasPlaybackPanelVisible && initialized)
-            StudioFeedback.RevealSubtle(PlaybackFilePanel, offsetY: 4f, durationMs: 130);
         FileRatePanel.Visibility = playback && PlaybackFile is not null ? Visibility.Visible : Visibility.Collapsed;
         FileRate.IsEnabled = edit;
 
         // Collapse capture/tuning controls cleanly during file playback instead of leaving disabled boxes.
-        var wasTuningVisible = CaptureTuningCard.Visibility == Visibility.Visible;
         var showTuning = !playback && choice is not null;
         CaptureTuningCard.Visibility = showTuning ? Visibility.Visible : Visibility.Collapsed;
-        if (showTuning && !wasTuningVisible && initialized)
-            StudioFeedback.RevealSubtle(CaptureTuningCard, offsetY: 4f, durationMs: 130);
         FormatPanel.Visibility = playback ? Visibility.Collapsed : Visibility.Visible;
         Format.IsEnabled = edit && !playback;
         RtlOptions.Visibility = choice?.Rtl is null ? Visibility.Collapsed : Visibility.Visible;

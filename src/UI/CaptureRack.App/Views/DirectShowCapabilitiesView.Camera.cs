@@ -39,7 +39,7 @@ public sealed partial class DirectShowCapabilitiesView
         cameraControlsLoaded = false;
         cameraControlsExpanded = false;
         CameraControlsBody.Visibility = Visibility.Collapsed;
-        Controls.StudioFeedback.AnimateChevron(CameraControlsChevron, expanded: false, immediate: true);
+        Controls.StudioFeedback.AnimateChevron(CameraControlsChevron, expanded: false);
         CameraControlPicker.ItemsSource = null;
         CameraPendingBadge.Visibility = Visibility.Collapsed;
     }
@@ -169,12 +169,8 @@ public sealed partial class DirectShowCapabilitiesView
         cameraControlsExpanded = !cameraControlsExpanded;
         CameraControlsBody.Visibility = cameraControlsExpanded ? Visibility.Visible : Visibility.Collapsed;
         Controls.StudioFeedback.AnimateChevron(CameraControlsChevron, cameraControlsExpanded);
-        if (cameraControlsExpanded)
-        {
-            Controls.StudioFeedback.RevealSubtle(CameraControlsBody, offsetY: 4f, durationMs: 120);
-            if (!cameraControlsLoaded)
-                await AccessCameraControlsAsync();
-        }
+        if (cameraControlsExpanded && !cameraControlsLoaded)
+            await AccessCameraControlsAsync();
     }
 
     private async void RefreshCameraControlsClicked(object sender, RoutedEventArgs e) => await AccessCameraControlsAsync();

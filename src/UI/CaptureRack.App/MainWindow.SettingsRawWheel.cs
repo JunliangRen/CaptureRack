@@ -26,7 +26,7 @@ public sealed partial class MainWindow
         var mouse = new RawInputDevice
         {
             UsagePage = 1, Usage = 2,
-            Target = WinRT.Interop.WindowNative.GetWindowHandle(this)
+            Target = mainWindowHandle != 0 ? mainWindowHandle : WinRT.Interop.WindowNative.GetWindowHandle(this)
         };
         settingsRawMouseRegistered = RegisterRawInputDevices(ref mouse, 1, RawInputDevice.Size);
     }
