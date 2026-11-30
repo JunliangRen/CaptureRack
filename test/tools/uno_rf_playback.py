@@ -7,6 +7,52 @@ import time
 from PIL import ImageChops
 
 
+def create_iq_steps(directory):
+    """Four opposing I/Q levels at the start, then two constant levels after the midpoint."""
+    path = directory / "quadrature_0.128msps.cu8"
+    cycle = b"".join(bytes((128 + i, 128 + q)) * 64
+                     for i, q in zip((-96, -32, 32, 96), (72, 24, -24, -72)))
+    with path.open("wb") as stream:
+        stream.write(cycle * 500)
+        stream.write(bytes((192, 64)) * 128000)
+    return path
+
+
+def iq_trace_heights(image, bounds):
+    """Find the flat steps of each trace, in sample order, as fractions of the plot height."""
+    graph = image.convert("RGB").crop(bounds)
+    red, green, blue = graph.split()
+    result = []
+    for dominant, other in ((green, blue), (blue, green)):
+        mask = ImageChops.darker(ImageChops.subtract(dominant, red),
+                                 ImageChops.subtract(dominant, other)).point(lambda v: 255 if v > 14 else 0)
+        pixels = mask.tobytes()
+        steps = []
+        previous_row = -2
+        for y in range(graph.height):
+            row = pixels[y * graph.width:(y + 1) * graph.width]
+            if row.count(255) < graph.width * .10:
+                continue
+            if y > previous_row + 1:
+                steps.append(((row.index(255) + row.rindex(255)) / 2, y / graph.height))
+            previous_row = y
+        result.append([height for _, height in sorted(steps)])
+    return result
+
+
+def require_iq_window(screenshot, bounds, *, stepped):
+    expected = ([.8675, .6225, .3775, .1325], [.2244, .4081, .5919, .7756]) if stepped else ([.255], [.745])
+    deadline = time.monotonic() + 12
+    while True:
+        measured = iq_trace_heights(screenshot(), bounds)
+        if all(len(actual) == len(target) and all(abs(a - b) < .065 for a, b in zip(actual, target))
+               for actual, target in zip(measured, expected)):
+            return measured
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"Rendered I/Q trace heights {measured}, expected {expected}")
+        time.sleep(.12)
+
+
 def create_carriers(directory):
     # The peak moves from 1/4 to 1/2 of Nyquist at the midpoint. The sample
     # rates and amplitudes are deliberately small so CI needs no private media.

@@ -7,7 +7,9 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
 using Windows.Globalization.NumberFormatting;
 using Windows.Storage;
 
@@ -21,10 +23,12 @@ public sealed partial class RfFileWorkspace : UserControl
     private RfFileMonitorSession? session;
     private RfPlaybackFile? file;
     private RfFftFrame? displayedSpectrum;
+    private RfMeasurement? displayedWaveform;
     private RfFileMonitorSnapshot? displayedState;
     private long? displayedPosition;
     private long displayedEpoch = -1;
     private long nextTextUpdate;
+    private long nextWaveformUpdate;
     private long? pendingSeek;
     private bool seeking;
     private bool dragging;
@@ -64,8 +68,7 @@ public sealed partial class RfFileWorkspace : UserControl
     internal void SetPresented(bool visible)
     {
         presented = visible;
-        if (session != null)
-            session.RenderSpectrum = visible;
+        session?.RenderSpectrum = visible && Instrument.SelectedIndex == 0;
         if (visible && session != null)
         {
             displayedState = null;
@@ -74,6 +77,16 @@ public sealed partial class RfFileWorkspace : UserControl
         }
         else
             clock.Stop();
+    }
+
+    private void Instrument_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (SpectrumPlot is null || WaveformPanel is null) return;
+        bool spectrum = Instrument.SelectedIndex == 0;
+        SpectrumPlot.Visibility = spectrum ? Visibility.Visible : Visibility.Collapsed;
+        TraceLegend.Visibility = WaveformPanel.Visibility = spectrum ? Visibility.Collapsed : Visibility.Visible;
+        session?.RenderSpectrum = presented && spectrum;
+        RefreshNow();
     }
 
     private async void Open_Click(object sender, RoutedEventArgs e) =>
@@ -122,12 +135,13 @@ public sealed partial class RfFileWorkspace : UserControl
         if (session != null) await session.DisposeAsync();
         if (closed) return;
         file = source;
-        session = new RfFileMonitorSession(source, ffmpeg) { RenderSpectrum = presented };
+        session = new RfFileMonitorSession(source, ffmpeg) { RenderSpectrum = presented && Instrument.SelectedIndex == 0 };
         displayedEpoch = -1;
         displayedPosition = null;
         PlaybackPath.Text = source.Path;
         ToolTipService.SetToolTip(PlaybackPath, source.Path);
-        MeterB.Visibility = source.IsIq ? Visibility.Visible : Visibility.Collapsed;
+        TraceALabel.Text = source.IsIq ? "I" : "ADC";
+        TraceBLabel.Visibility = MeterB.Visibility = source.IsIq ? Visibility.Visible : Visibility.Collapsed;
         updating = true;
         try
         {
@@ -288,6 +302,14 @@ public sealed partial class RfFileWorkspace : UserControl
             displayedSpectrum = spectrum;
         }
         long now = Environment.TickCount64;
+        if (Instrument.SelectedIndex == 1 && state.Measurement is { } measurement &&
+            !ReferenceEquals(measurement, displayedWaveform) && (!state.IsPlaying || now >= nextWaveformUpdate))
+        {
+            TraceA.Points = WaveformPoints(measurement.A, measurement.FullScale);
+            if (measurement.B is { } q) TraceB.Points = WaveformPoints(q, measurement.FullScale);
+            displayedWaveform = measurement;
+            nextWaveformUpdate = now + 33;
+        }
         if (state != displayedState && (!state.IsPlaying || now >= nextTextUpdate))
         {
             displayedState = state;
@@ -304,6 +326,13 @@ public sealed partial class RfFileWorkspace : UserControl
         }
         if (!state.IsPlaying && !working && !seeking && pendingSeek == null && !spectrumPending)
             clock.Stop();
+    }
+
+    private static PointCollection WaveformPoints(RfLevels levels, int fullScale)
+    {
+        var points = new PointCollection();
+        foreach (var (x, y) in RfWaveform.Project(levels, fullScale)) points.Add(new Point(x, y));
+        return points;
     }
 
     private static string LevelsText(string name, RfLevels levels) =>
@@ -334,6 +363,10 @@ public sealed partial class RfFileWorkspace : UserControl
         MeterB.Reset();
         SpectrumPlot.Clear();
         displayedSpectrum = null;
+        displayedWaveform = null;
+        nextWaveformUpdate = 0;
+        TraceA.Points.Clear();
+        TraceB.Points.Clear();
         Reading.Text = "";
     }
 

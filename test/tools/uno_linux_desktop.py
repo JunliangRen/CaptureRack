@@ -15,9 +15,9 @@ import time
 from contextlib import ExitStack, contextmanager
 
 from PIL import Image, ImageChops, ImageOps
-from uno_monitor_pixels import chart_span, chroma_points, meter_lengths, parade_traces, trace_pixels
+from uno_monitor_pixels import chart_span, chroma_points, meter_lengths, parade_traces, pcm_tone_peaks, trace_pixels
 from verify_test_signal_movies import inspect_clip
-from uno_rf_playback import create_carriers, require_carrier
+from uno_rf_playback import create_carriers, create_iq_steps, require_carrier, require_iq_window
 from speaker.verify_loopback import check_output, test_outputs
 
 import gi
@@ -194,11 +194,12 @@ def app_image(ui):
         return image.convert("RGB")
 
 
-def frame_number(image):
-    header = image.crop((image.width - 170, 138, image.width - 12, 183)).convert("L")
+def frame_number(image, *, wrapped=False):
+    top, bottom = (160, 300) if wrapped else (138, 183)
+    header = image.crop((image.width - 170, top, image.width - 12, bottom)).convert("L")
     text = io.BytesIO()
     ImageOps.invert(header).resize((header.width * 3, header.height * 3)).save(text, format="PNG")
-    result = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "7"], input=text.getvalue(),
+    result = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "11" if wrapped else "7"], input=text.getvalue(),
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8, check=True)
     match = re.search(rb"Frame\s*([0-9]+)", result.stdout, re.IGNORECASE)
     return int(match[1]) if match else None
@@ -218,13 +219,14 @@ def verify_rf_file(ui):
     geometry = dict(line.split("=", 1) for line in mouse("getwindowgeometry", "--shell", ui.app).splitlines())
     plot = (int(heading["left"]) - 12, top, int(geometry["X"]) + int(geometry["WIDTH"]) - 12, bottom)
 
+    def screenshot(name):
+        path = ui.evidence / (name + ".png")
+        command("import", "-window", "root", path)
+        with Image.open(path) as image:
+            return image.convert("RGB")
+
     def carrier(name, expected):
-        def shot():
-            path = ui.evidence / (name + ".png")
-            command("import", "-window", "root", path)
-            with Image.open(path) as image:
-                return image.convert("RGB")
-        return require_carrier(shot, plot, expected)
+        return require_carrier(lambda: screenshot(name), plot, expected)
 
     initial = carrier("rf-first-carrier", .25)
     play = ui.click_word("rf-play", "Play")
@@ -238,6 +240,17 @@ def verify_rf_file(ui):
     replay = carrier("rf-replayed", .25)
     ui.click_word("rf-stop", "Pause")
     ui.word("rf-return-paused", "Paused")
+    ui.click_word("rf-open-iq", "Open")
+    ui.submit_path(create_iq_steps(ui.evidence))
+    ui.word("rf-iq-ready", "Paused")
+    _, selector_y = ui.click_word("rf-instrument", "spectrum")
+    mouse("key", "End", "Return")
+    left, width = int(geometry["X"]), int(geometry["WIDTH"])
+    scope_bounds = (round(left + width * .23), selector_y + 24,
+                    left + width - 24, int(reading["top"]) - 12)
+    iq_initial = require_iq_window(lambda: screenshot("rf-iq-first"), scope_bounds, stepped=True)
+    mouse("mousemove", round(left + width * .68), play[1], "click", 1)
+    iq_seek = require_iq_window(lambda: screenshot("rf-iq-seek"), scope_bounds, stepped=False)
     # Read back the visible NumberBox text. A correct FFT alone cannot detect
     # a clamped editor or a decimal formatter displaying a 1 Hz rate as zero.
     high_rate = ui.evidence / "rate_125.123456msps.s16"
@@ -268,7 +281,7 @@ def verify_rf_file(ui):
     mouse("mousemove", "--window", ui.app, 905, 30, "click", 1, "key", "Home", "Return")
     ui.word("rf-return-test", "Normal")
     (ui.evidence / "rf-playback.json").write_text(json.dumps(
-        dict(opened=initial, seek=moved, replay=replay), indent=2))
+        dict(opened=initial, seek=moved, replay=replay, iq_initial=iq_initial, iq_seek=iq_seek), indent=2))
 
 
 def verify_monitor(ui, app, endpoint):
@@ -318,6 +331,16 @@ def verify_monitor(ui, app, endpoint):
     ui.click_word("monitor-tab", "Monitor")
     ui.word("monitor-idle", "Stopped")
     verify_rf_file(ui)
+    mouse("windowsize", "--sync", ui.app, 450, 965)
+    events = ui.word("narrow-events-button", "Events")
+    focus = ui.word("narrow-focus-button", "Focus")
+    assert int(events["top"]) > int(focus["top"]) + int(focus["height"]), (focus, events)
+    ui.click_word("narrow-select-events", "Events")
+    wait("narrow signal events panel", lambda: any(
+        word["text"].casefold() == "events" and int(word["top"]) > int(events["top"]) + 30
+        for word in ui.screen("narrow-signal-events")))
+    ui.click_word("narrow-restore-focus", "Focus")
+    mouse("windowsize", "--sync", ui.app, 1024, 965)
     ui.click_word("speaker-settings", "Settings")
     ui.click_word("speaker-devices", "default")
     # The private server has A then B. Keyboard selection also works when OCR splits the sink name.
@@ -335,6 +358,9 @@ def verify_monitor(ui, app, endpoint):
     playing = check_output(endpoint, (440, 660), (3277, 2333))
     app_image(ui).save(ui.evidence / "speaker-playing.png")
     mouse("key", "Escape")
+    pcm_button = ui.click_word("pcm-spectrum-view", "Spectrum")
+    pcm_area = (16, 237, 1008, 858)
+    pcm_live, _ = shot("pcm-spectrum-playing", lambda im: pcm_tone_peaks(im, pcm_area))
     split_button = ui.click_word("monitor-to-split", "split")
     ui.word("monitor-split-label", "Vectorscope")
     trace_area = (693, 245, 994, 474)  # Top of the Y plot. Exclude legal black and the separate vector plot.
@@ -401,9 +427,12 @@ def verify_monitor(ui, app, endpoint):
         mouse("mousemove", *speaker_button, "click", 1, "sleep", ".3", "mousemove", *mute_button, "click", 1)
         app_image(ui).save(ui.evidence / "speaker-muted.png")
         mouse("key", "Escape")
+        mouse("mousemove", *pcm_button, "click", 1)
+        pcm_muted, _ = shot("record-muted-spectrum", lambda im: pcm_tone_peaks(im, pcm_area))
         record()
         wait("both MOVs finalized", lambda: len(list(clips.glob("*.mov"))) == 2)
         muted = check_output(endpoint, (0, 0), (0, 0))
+        mouse("mousemove", *split_button, "click", 1)
     finally:
         (ui.evidence / "release-record-qc").touch()
     _, after = shot("record-preview-continues", lambda im: bars(im) and meters(im) == levels and
@@ -421,7 +450,8 @@ def verify_monitor(ui, app, endpoint):
     assert children() == first_workers, "Recording reopened the preview filter"
     (ui.evidence / "recordings.json").write_text(json.dumps(
         dict(clips=checks, frame_during_second=during, frame_after_stop=after, first_qc_held=True,
-             speaker=dict(device=endpoint, playing=playing, while_viewing_qc=during_qc, muted=muted)), indent=2))
+             speaker=dict(device=endpoint, playing=playing, while_viewing_qc=during_qc, muted=muted),
+             pcm_spectrum=[pcm_tone_peaks(im, pcm_area) for im in (pcm_live, pcm_muted)]), indent=2))
     mouse("mousemove", "--window", ui.app, 301, 30, "click", 1)
     preview()
     ui.word("monitor-stopped-state", "Stopped")
@@ -442,6 +472,18 @@ def verify_monitor(ui, app, endpoint):
     loss, lost_index = shot("monitor-loss", lost_signal, lambda n: 45 <= n % 120 <= 56)
     relock, restored = shot("monitor-restored", lambda im: bars(im) and meters(im) == levels and
                             trace_pixels(im, trace_area) > 25, lambda n: n > lost_index)
+    ui.click_word("signal-events", "Events")
+    ui.word("signal-gap", "gap")
+    ui.word("signal-recovery", "restored")
+    mouse("windowsize", "--sync", ui.app, 560, 965)
+    def narrow_count():
+        image = app_image(ui)
+        number = frame_number(image, wrapped=True)
+        if number is not None and number > restored:
+            image.save(ui.evidence / "narrow-live-frame.png")
+            return number
+        return None
+    wait("complete advancing frame number at 560 pixels", narrow_count)
     last_workers = wait("FFmpeg after relock", children)
     mouse("windowactivate", "--sync", ui.app, "key", "alt+F4")
     assert app.wait(timeout=15) == 0

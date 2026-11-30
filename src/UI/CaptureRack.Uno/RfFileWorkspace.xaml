@@ -49,9 +49,51 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <TextBlock Text="RF spectrum" FontSize="13" FontWeight="SemiBold" />
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox x:Name="Instrument" SelectedIndex="0" SelectionChanged="Instrument_Changed"
+                                  MinWidth="150" AutomationProperties.Name="RF instrument">
+                            <ComboBoxItem Content="RF spectrum" />
+                            <ComboBoxItem Content="Oscilloscope" />
+                        </ComboBox>
+                        <StackPanel x:Name="TraceLegend" Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                                    VerticalAlignment="Center" Visibility="Collapsed">
+                            <TextBlock x:Name="TraceALabel" Text="ADC" Foreground="{ThemeResource StudioSignalLockBrush}" />
+                            <TextBlock x:Name="TraceBLabel" Text="Q" Foreground="{ThemeResource StudioInfoBrush}"
+                                       Visibility="Collapsed" />
+                        </StackPanel>
+                    </Grid>
                     <instruments:RfSpectrumPlot x:Name="SpectrumPlot" Grid.Row="1" ShowFrame="True"
                                                 IdleText="Waiting for RF samples" AutomationProperties.Name="RF FFT" />
+                    <Border x:Name="WaveformPanel" Grid.Row="1" Visibility="Collapsed"
+                            Background="{ThemeResource StudioStageCanvasBrush}" BorderBrush="{ThemeResource StudioMonitorBezelBrush}"
+                            BorderThickness="1" CornerRadius="2" Padding="6,5">
+                        <Grid ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="26" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid>
+                                <TextBlock Text="+FS" HorizontalAlignment="Right" VerticalAlignment="Top" FontSize="10" />
+                                <TextBlock Text="0" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="10" />
+                                <TextBlock Text="−FS" HorizontalAlignment="Right" VerticalAlignment="Bottom" FontSize="10" />
+                            </Grid>
+                            <Viewbox Grid.Column="1" Stretch="Fill">
+                                <Canvas Width="256" Height="100">
+                                    <Line X2="256" Y1="25" Y2="25" Stroke="#26FFFFFF" StrokeThickness="0.4" />
+                                    <Line X2="256" Y1="50" Y2="50" Stroke="#4DFFFFFF" StrokeThickness="0.6" />
+                                    <Line X2="256" Y1="75" Y2="75" Stroke="#26FFFFFF" StrokeThickness="0.4" />
+                                    <Polyline x:Name="TraceA" Stroke="{ThemeResource StudioSignalLockBrush}"
+                                              StrokeThickness="0.85" StrokeLineJoin="Round" />
+                                    <Polyline x:Name="TraceB" Stroke="{ThemeResource StudioInfoBrush}"
+                                              StrokeThickness="0.85" StrokeLineJoin="Round" />
+                                </Canvas>
+                            </Viewbox>
+                        </Grid>
+                    </Border>
                 </Grid>
             </Border>
         </Grid>

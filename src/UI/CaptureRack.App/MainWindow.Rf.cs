@@ -34,8 +34,9 @@ public sealed partial class MainWindow
     private RfMeasurement? displayedRfMeasurement;
     private RfRecording? measuredSource;
     private readonly RfFftAnalyzer rfFftAnalyzer = new();
-    private RfFftFrame? heldRfFileSpectrum;
-    private RfMeasurement? latestRfFileSpectrumWindow;
+    private RfFileMonitorSession? rfFileMonitor;
+    private Task retiringRfReader = Task.CompletedTask;
+    private const int RfSpectrumIntervalMs = 40;
     private long lastRfFftRequest;
     private long lastScopeFftSequence = -1;
     private long lastInstrumentFftSequence = -1;
@@ -43,11 +44,10 @@ public sealed partial class MainWindow
     private long lastRfPositionPaint;
     private bool rfSeekPointerPressed;
     private int rfInspectionRenderVersion;
-    private CancellationTokenSource? pausedRfRead;
     private CancellationTokenSource? rfFileProbe;
-    private readonly SemaphoreSlim pausedRfReaderSlot = new(1);
+    private Task probingRfFile = Task.CompletedTask;
+    private string? rfFileFfmpeg;
     private RfPlaybackFile? lastRfOnlyFile;
-    private RfFilePlaybackSegment? pausedRfSegment;
 
     private bool rfPreviewReady;
 
@@ -75,7 +75,6 @@ public sealed partial class MainWindow
     private void ClearRfMeasurements()
     {
         lock (rfInstrumentGate) pendingRfInstruments = null;
-        Volatile.Write(ref latestRfFileSpectrumWindow, null);
         Interlocked.Exchange(ref latestRfMeasurement, null);
         displayedRfMeasurement = null;
         lastRfStatusPaint = 0;
@@ -97,10 +96,14 @@ public sealed partial class MainWindow
     private void PaintPendingRfInstruments(bool deferMeterPaint = false)
     {
         RfMeasurement? reading;
-        lock (rfInstrumentGate)
+        if (rfFileMonitor is { } monitor) reading = monitor.TakeMeterReading();
+        else
         {
-            reading = pendingRfInstruments;
-            pendingRfInstruments = null;
+            lock (rfInstrumentGate)
+            {
+                reading = pendingRfInstruments;
+                pendingRfInstruments = null;
+            }
         }
         if (reading is not null) PaintRfInstruments(reading, deferMeterPaint);
         PaintCompletedRfSpectrum();
@@ -161,6 +164,7 @@ public sealed partial class MainWindow
 
     private void UpdateRfFrameClock()
     {
+        UpdateRfFileSpectrum();
         var shouldRun = !closing && IsRfActive && (rfSession.PreviewActive || rfSession.RecordingActive) && !PauseMainWindowRendering;
         if (shouldRun == renderingRfFrames) return;
         renderingRfFrames = shouldRun;
@@ -377,9 +381,8 @@ public sealed partial class MainWindow
     {
         if (!IsRfActive)
         {
-            pausedRfRead?.Cancel();
+            RetireRfFileMonitor();
             lastRfOnlyFile = null;
-            pausedRfSegment = null;
         }
         rfInspectionRenderVersion++;
 #if REALTIME_RF
@@ -461,6 +464,7 @@ public sealed partial class MainWindow
         ScopeFft.Visibility = fft ? Visibility.Visible : Visibility.Collapsed;
         RfScopeAxisGrid.Visibility = fft ? Visibility.Collapsed : Visibility.Visible;
         RfScopeViewbox.Visibility = fft ? Visibility.Collapsed : Visibility.Visible;
+        UpdateRfFileSpectrum();
         if (fft)
         {
             if (displayedRfMeasurement is { } reading) PaintRfSpectrum(reading, force: true);
@@ -528,7 +532,7 @@ public sealed partial class MainWindow
     private static PointCollection RfAdcTrace(RfLevels levels, int fullScale)
     {
         var points = new PointCollection();
-        for (int i = 0; i < Math.Min(256, levels.Trace.Length); i++) points.Add(new Point(i, 50 - 49d * levels.Trace[i] / fullScale));
+        foreach (var (x, y) in RfWaveform.Project(levels, fullScale)) points.Add(new Point(x, y));
         return points;
     }
 
@@ -605,20 +609,16 @@ public sealed partial class MainWindow
 
     private void InitializeRfSeekInput()
     {
-        Closed += (_, _) =>
-        {
-            rfFileProbe?.Cancel();
-            pausedRfRead?.Cancel();
-        };
         rfInspector.Changed += () =>
         {
             if (!settingsReady || closing || !IsRfActive) return;
-            var file = rfInspector.IsPlayback && rfInspector.PreviewOptions.PreviewType == RfPreviewType.RfOnly
-                ? rfInspector.PlaybackFile : null;
+            var selected = rfInspector.IsPlayback ? rfInspector.PlaybackFile : null;
+            var file = rfInspector.PreviewOptions.PreviewType == RfPreviewType.RfOnly ? selected : null;
+            if (rfFileMonitor is { } monitor && (!ReferenceEquals(monitor.File, selected) ||
+                file is null && !rfSession.PreviewActive))
+                RetireRfFileMonitor();
             if (ReferenceEquals(lastRfOnlyFile, file)) return;
             lastRfOnlyFile = file;
-            pausedRfSegment = null;
-            pausedRfRead?.Cancel();
             if (!openingPlayback && !rfSession.PreviewActive && file is not null)
             {
                 ClearRfMeasurements();
@@ -814,19 +814,27 @@ public sealed partial class MainWindow
     {
         using var stop = new CancellationTokenSource();
         rfFileProbe = stop;
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        probingRfFile = completed.Task;
         RfPlaybackFile file;
+        string? ffmpeg;
         try
         {
-            file = await Task.Run(() =>
+            (file, ffmpeg) = await Task.Run(() =>
             {
-                var probe = Path.GetExtension(path).ToLowerInvariant() is ".flac" or ".ldf" ? FfmpegTools.FindTool("ffprobe") : null;
-                return RfPlaybackFile.Open(path, probe, stop.Token);
+                bool compressed = Path.GetExtension(path).ToLowerInvariant() is ".flac" or ".ldf";
+                var source = RfPlaybackFile.Open(path, compressed ? FfmpegTools.FindTool("ffprobe") : null, stop.Token);
+                return (source, compressed ? FfmpegTools.FindTool("ffmpeg") : null);
             }, stop.Token);
         }
-        finally { rfFileProbe = null; }
+        finally
+        {
+            rfFileProbe = null;
+            completed.SetResult();
+        }
         if (closing || !IsRfActive || !rfInspector.IsPlayback) return;
+        rfFileFfmpeg = ffmpeg;
         playbackPosition = 0;
-        pausedRfSegment = null;
         DiscardRfInspection();
         rfInspector.SetPlaybackFile(file);
         ResetRfMonitor();
@@ -834,50 +842,40 @@ public sealed partial class MainWindow
         await InspectPausedRfWindowAsync(file);
     }
 
+    private void RetireRfFileMonitor()
+    {
+        if (rfFileMonitor is not { } monitor) return;
+        rfFileMonitor = null;
+        retiringRfReader = monitor.DisposeAsync().AsTask();
+    }
+
+    private RfFileMonitorSession GetRfFileMonitor(RfPlaybackFile file) =>
+        rfFileMonitor ??= new(file, rfFileFfmpeg)
+        {
+            MinimumSpectrumInterval = TimeSpan.FromMilliseconds(RfSpectrumIntervalMs),
+            RenderSpectrum = false
+        };
+
     private async Task InspectPausedRfWindowAsync(RfPlaybackFile file)
     {
-        pausedRfRead?.Cancel();
-        if (closing || rfSession.PreviewActive || !IsRfActive || !rfInspector.IsPlayback ||
-            rfInspector.PreviewOptions.PreviewType != RfPreviewType.RfOnly || playbackPosition >= file.Samples)
-            return;
         long first = playbackPosition;
-        using var stop = new CancellationTokenSource();
-        pausedRfRead = stop;
-        bool StillCurrent() => !stop.IsCancellationRequested && !closing && !rfSession.PreviewActive &&
-            IsRfActive && rfInspector.IsPlayback && ReferenceEquals(file, rfInspector.PlaybackFile) &&
-            rfInspector.PreviewOptions.PreviewType == RfPreviewType.RfOnly && playbackPosition == first;
-        try
-        {
-            await pausedRfReaderSlot.WaitAsync(stop.Token);
-            try
-            {
-                bool showFft = RfScopeSource.SelectedIndex == 5 && RfStage.Visibility == Visibility.Visible ||
-                    SpectrumBody.Visibility == Visibility.Visible && InstrumentsHost.Visibility == Visibility.Visible;
-                var (reading, spectrum) = await Task.Run(() =>
-                {
-                    var tool = file.ContainerRate == 0 ? null : FfmpegTools.FindTool("ffmpeg");
-                    var window = file.ReadWindow(first, tool, stop.Token);
-                    var fft = showFft && window is { A.Trace.Length: >= 4 }
-                        ? RfFftAnalyzer.Compute(window.A.Trace, window.B?.Trace ?? [], window.FullScale, file.Rate)
-                        : null;
-                    return (window, fft);
-                }, stop.Token);
-                if (reading is null || !StillCurrent()) return;
-                Volatile.Write(ref latestRfMeasurement, reading);
-                RenderRfMeasurement(final: true);
-                PaintRfInstruments(reading, paused: true, pausedSpectrum: spectrum);
-            }
-            finally { pausedRfReaderSlot.Release(); }
-        }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-        catch (Exception ex) { if (StillCurrent()) SetStatus("PreviewFailed", () => RfErrorMessage(ex), InfoBarSeverity.Error); }
-        finally { if (ReferenceEquals(pausedRfRead, stop)) pausedRfRead = null; }
+        bool StillCurrent() => !closing && !rfSession.PreviewActive && IsRfActive && rfInspector.IsPlayback &&
+            ReferenceEquals(file, rfInspector.PlaybackFile) && rfInspector.PreviewOptions.PreviewType == RfPreviewType.RfOnly &&
+            playbackPosition == first;
+        await retiringRfReader;
+        if (!StillCurrent()) return;
+        var monitor = GetRfFileMonitor(file);
+        UpdateRfFileSpectrum();
+        await monitor.SeekAsync(first);
+        await monitor.WaitForSpectrumAsync();
+        if (!StillCurrent() || monitor != rfFileMonitor) return;
+        if (monitor.Snapshot.Error is { } error) SetStatus("PreviewFailed", () => error, InfoBarSeverity.Error);
+        else RenderRfMeasurement(final: true);
     }
 
     private void RfSeek_Changed(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs args)
     {
         if (updatingSeek || !rfInspector.IsPlayback || rfInspector.PlaybackFile is not { } file) return;
-        pausedRfSegment = null;
         playbackPosition = Math.Clamp((long)Math.Round(args.NewValue * file.Rate), 0, file.Samples);
         var timeText = $"{RfPlaybackFile.FormatPlaybackTime(args.NewValue)} / {RfPlaybackFile.FormatPlaybackTime(RfSeek.Maximum)}";
         if (RfPlaybackTime.Text != timeText)
@@ -885,7 +883,6 @@ public sealed partial class MainWindow
         if (!rfSession.PreviewActive)
         {
             DiscardRfInspection();
-            pausedRfRead?.Cancel();
             ClearRfMeasurements();
             RenderCounts(null);
         }
@@ -923,7 +920,6 @@ public sealed partial class MainWindow
 
     private async Task PreviewRfAsync(RfRecording? request, RfPlaybackFile? file = null)
     {
-        pausedRfRead?.Cancel();
         pendingFieldStepDirection = 0;
         bool inspectSeek = false;
         try
@@ -952,11 +948,8 @@ public sealed partial class MainWindow
 
     private async Task<bool> PresentRfAsync(RfRecording? request, RfPlaybackFile? file, CancellationToken stop)
     {
-        if (file is not null && playbackPosition >= file.Samples)
-        {
-            playbackPosition = 0;
-            pausedRfSegment = null;
-        }
+        bool replay = file is not null && playbackPosition >= file.Samples;
+        if (replay) playbackPosition = 0;
         int activeSeek = seekVersion;
         bool inspectSeek = false;
         var vga = rfInspector.VgaReader();
@@ -1025,13 +1018,13 @@ public sealed partial class MainWindow
             if (file is null || (activeSeek == seekVersion && !rfSeekDebounce.IsRunning && !rfSeekPointerPressed))
             {
                 RenderRfMeasurement();
-                if (file is not null && displayedRfMeasurement is { } reading && playbackPosition != reading.Frames)
+                if (file is not null && rfFileMonitor?.Snapshot.Position is { } position && playbackPosition != position)
                 {
                     long now = Environment.TickCount64;
                     if (now - lastRfPositionPaint >= 66)
                     {
                         lastRfPositionPaint = now;
-                        playbackPosition = reading.Frames;
+                        playbackPosition = position;
                         UpdateRfPlaybackPosition(file);
                     }
                 }
@@ -1046,13 +1039,10 @@ public sealed partial class MainWindow
         {
             rfInspector.PreviewOptions.ExitTemporaryFieldHold();
             ConfigureRfAudioMeter(newSession: true);
-            if (file is not null && pausedRfSegment is { LastReport: not null } resumed &&
-                resumed.Position == playbackPosition && rfInspector.PreviewOptions.PreviewType == RfPreviewType.RfOnly)
-            {
-                heldRfFileSpectrum = null;
-                lastRfFftRequest = 0;
-            }
-            else ResetRfMonitor();
+            await retiringRfReader;
+            if (file is null || replay || rfFileMonitor?.Snapshot is not { Measurement: not null } previous ||
+                previous.Position != playbackPosition || rfInspector.PreviewOptions.PreviewType != RfPreviewType.RfOnly)
+                ResetRfMonitor();
 #if REALTIME_RF
             if (request?.Ddd is not null || file?.SupportsVideo == true || file?.SupportsHifi == true)
             {
@@ -1134,8 +1124,8 @@ public sealed partial class MainWindow
                 await rfSession.ReadReceiverAsync(vga, ReportRfMeasurement, stop, offer);
             else
             {
+                var reader = GetRfFileMonitor(file);
                 RfFile.Text = file.Path;
-                var ffmpeg = file.ContainerRate == 0 ? null : QcReports.FindTools().FfmpegPath;
                 while (!stop.IsCancellationRequested)
                 {
                     using var segment = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -1143,9 +1133,6 @@ public sealed partial class MainWindow
                     bool seeking = activeSeek != seekVersion;
                     activeSeek = seekVersion;
                     long start = playbackPosition;
-                    var progress = new RfFilePlaybackSegment(start, file.Rate,
-                        rfInspector.PreviewOptions.PreviewType == RfPreviewType.RfOnly ? pausedRfSegment : null);
-                    pausedRfSegment = null;
                     try
                     {
                         if (seeking)
@@ -1155,23 +1142,12 @@ public sealed partial class MainWindow
                             selectDecoder?.Invoke(true);
 #endif
                         }
-                        var finalSpectrum = await Task.Run(() =>
-                        {
-                            void Report(RfMeasurement measurement)
-                            {
-                                var reading = progress.Report(measurement);
-                                Volatile.Write(ref latestRfFileSpectrumWindow, progress.SpectrumWindow);
-                                ReportRfMeasurement(reading);
-                            }
-                            try { file.Play(start, ffmpeg, Report, offer, segment.Token); }
-                            catch (OperationCanceledException) when (segment.IsCancellationRequested) { }
-                            if (segment.IsCancellationRequested && !stop.IsCancellationRequested) return null;
-#if REALTIME_RF
-                            if (Volatile.Read(ref decoder) is not null) return null;
-#endif
-                            // The composition clock stops at pause/EOF. Finish the last usable FFT on the reader thread.
-                            return progress.ComputeFinalSpectrum();
-                        });
+                        UpdateRfFileSpectrum();
+                        // The decoder consumes the same borrowed blocks as the file instruments. Retire
+                        // the current reader before resetting the decoder on a seek.
+                        long? seek = seeking || start != reader.Snapshot.Position ? start : null;
+                        await reader.PlayAsync(seek, offer, segment.Token);
+                        if (reader.Snapshot.Error is { } error) throw new IOException(error);
                         if (activeSeek != seekVersion) continue;
                         bool pureRf = rfInspector.PreviewOptions.PreviewType == RfPreviewType.RfOnly;
                         if (pureRf && rfSeekDebounce.IsRunning && !stop.IsCancellationRequested)
@@ -1182,16 +1158,14 @@ public sealed partial class MainWindow
                         }
                         if (pureRf && !closing && !rfSeekDebounce.IsRunning)
                         {
-                            // playbackPosition is throttled while rendering. Resume at the reader's last report.
-                            pausedRfSegment = progress;
-                            playbackPosition = progress.Position;
-                            if (progress.LastReport is { } last)
+                            // The displayed clock is throttled. Resume from the shared reader's exact sample.
+                            var snapshot = reader.Snapshot;
+                            playbackPosition = snapshot.Position;
+                            if (snapshot.Measurement is not null)
                             {
-                                Volatile.Write(ref latestRfMeasurement, last);
+                                await reader.WaitForSpectrumAsync();
+                                if (activeSeek != seekVersion) continue;
                                 RenderRfMeasurement(final: true);
-                                rfFftAnalyzer.Reset();
-                                heldRfFileSpectrum = finalSpectrum;
-                                PaintRfInstruments(last, paused: true, pausedSpectrum: finalSpectrum);
                             }
                             else if (seeking && stop.IsCancellationRequested)
                                 inspectSeek = true;
@@ -1437,6 +1411,7 @@ public sealed partial class MainWindow
         ApplySegmentState(RfSpectrumRfBtn, !ShowRfPcmSpectrum);
         ApplySegmentState(RfSpectrumPcmBtn, ShowRfPcmSpectrum);
         InstrumentFft.Visibility = IsRfActive && !ShowRfPcmSpectrum ? Visibility.Visible : Visibility.Collapsed;
+        UpdateRfFileSpectrum();
     }
 
     private void RfSpectrumSource_Click(object sender, RoutedEventArgs args)
@@ -1458,7 +1433,6 @@ public sealed partial class MainWindow
         {
             rfFftAnalyzer.Reset();
             lastRfFftRequest = 0;
-            heldRfFileSpectrum = null;
             lastScopeFftSequence = -1;
             ScopeFft.Clear();
         }
@@ -1474,17 +1448,14 @@ public sealed partial class MainWindow
 
     private void PaintRfSpectrum(RfMeasurement measurement, bool force = false)
     {
-        bool wantScope = RfScopeSource.SelectedIndex == 5 && RfStage.Visibility == Visibility.Visible;
-        bool wantInstrument = !ShowRfPcmSpectrum && SpectrumBody.Visibility == Visibility.Visible && InstrumentsHost.Visibility == Visibility.Visible;
+        var (wantScope, wantInstrument) = RfSpectrumTargets;
         if (!wantScope && !wantInstrument) return;
-        if (heldRfFileSpectrum is { } held)
+        if (rfFileMonitor is { } monitor)
         {
-            ApplyRfSpectrumFrame(held, wantScope, wantInstrument);
+            if (force) _ = PaintFileSpectrumWhenReadyAsync(monitor);
             return;
         }
 
-        if (rfInspector.IsPlayback && Volatile.Read(ref latestRfFileSpectrumWindow) is { } fileWindow)
-            measurement = fileWindow;
         var rate = rfInspector.IsPlayback ? rfInspector.PlaybackFile?.Rate : rfInspector.Selection?.HardwareRate;
         if (rate is null or <= 0 || measurement.FullScale <= 0 || measurement.A.Trace.Length < 4) return;
 
@@ -1496,22 +1467,45 @@ public sealed partial class MainWindow
         }
 
         long now = Environment.TickCount64;
-        if (now - lastRfFftRequest >= 40)
+        if (now - lastRfFftRequest >= RfSpectrumIntervalMs)
         {
             lastRfFftRequest = now;
             rfFftAnalyzer.Request(measurement.A.Trace, measurement.B?.Trace, measurement.FullScale, rate.Value);
         }
     }
 
-    private void PaintCompletedRfSpectrum()
+    private (bool Scope, bool Instrument) RfSpectrumTargets => !closing && activePage == ActiveAppPage.Capture &&
+        IsRfActive && !PauseMainWindowRendering
+        ? (RfScopeSource.SelectedIndex == 5 && RfStage.Visibility == Visibility.Visible,
+            !ShowRfPcmSpectrum && SpectrumBody.Visibility == Visibility.Visible && InstrumentsHost.Visibility == Visibility.Visible)
+        : default;
+
+    private void UpdateRfFileSpectrum()
     {
-        bool wantScope = RfScopeSource.SelectedIndex == 5 && RfStage.Visibility == Visibility.Visible;
-        bool wantInstrument = !ShowRfPcmSpectrum && SpectrumBody.Visibility == Visibility.Visible && InstrumentsHost.Visibility == Visibility.Visible;
+        if (rfFileMonitor is not { } monitor) return;
+        var (scope, instrument) = RfSpectrumTargets;
+        bool visible = scope || instrument;
+        if (visible == monitor.RenderSpectrum) return;
+        monitor.RenderSpectrum = visible;
+        if (visible && !monitor.Snapshot.IsPlaying)
+            _ = PaintFileSpectrumWhenReadyAsync(monitor);
+    }
+
+    private async Task PaintFileSpectrumWhenReadyAsync(RfFileMonitorSession monitor)
+    {
+        await monitor.WaitForSpectrumAsync();
+        if (!closing && monitor == rfFileMonitor) PaintCompletedRfSpectrum(force: true);
+    }
+
+    private void PaintCompletedRfSpectrum(bool force = false)
+    {
+        var (wantScope, wantInstrument) = RfSpectrumTargets;
         if (!wantScope && !wantInstrument) return;
 
-        if (rfFftAnalyzer.PeekLatest() is not { } frame) return;
-        bool paintScope = wantScope && frame.Sequence != lastScopeFftSequence;
-        bool paintInstrument = wantInstrument && frame.Sequence != lastInstrumentFftSequence;
+        var frame = rfFileMonitor is { } file ? file.Spectrum : rfFftAnalyzer.PeekLatest();
+        if (frame is null) return;
+        bool paintScope = wantScope && (force || frame.Sequence != lastScopeFftSequence);
+        bool paintInstrument = wantInstrument && (force || frame.Sequence != lastInstrumentFftSequence);
         if (!paintScope && !paintInstrument) return;
 
         if (paintScope) lastScopeFftSequence = frame.Sequence;
@@ -1536,7 +1530,8 @@ public sealed partial class MainWindow
 
     private void RenderRfMeasurement(bool final = false)
     {
-        var m = Interlocked.Exchange(ref latestRfMeasurement, null);
+        var m = rfFileMonitor is { } file ? file.Snapshot.Measurement : Interlocked.Exchange(ref latestRfMeasurement, null);
+        if (!final && ReferenceEquals(m, displayedRfMeasurement)) return;
         if (final && !PauseMainWindowRendering) PaintPendingRfInstruments();
         m ??= final ? displayedRfMeasurement : null;
         if (m is null) return;
@@ -1568,14 +1563,10 @@ public sealed partial class MainWindow
         rfInspector.SetTelemetry(string.Join(Environment.NewLine, telemetry), fifoUsedPct);
     }
 
-    private void PaintRfInstruments(RfMeasurement m, bool deferMeterPaint = false, bool paused = false, RfFftFrame? pausedSpectrum = null)
+    private void PaintRfInstruments(RfMeasurement m, bool deferMeterPaint = false)
     {
-        bool wantScope = RfScopeSource.SelectedIndex == 5 && RfStage.Visibility == Visibility.Visible;
-        bool wantInstrument = !ShowRfPcmSpectrum && SpectrumBody.Visibility == Visibility.Visible && InstrumentsHost.Visibility == Visibility.Visible;
-        if (pausedSpectrum is not null)
-            ApplyRfSpectrumFrame(pausedSpectrum, wantScope, wantInstrument);
-        else if (wantScope || wantInstrument)
-            PaintRfSpectrum(m, force: paused);
+        var (wantScope, wantInstrument) = RfSpectrumTargets;
+        if (wantScope || wantInstrument) PaintRfSpectrum(m);
         RfMeterA.Show(m.B is null ? "ADC" : "I", m.A, m.FullScale, applyTransforms: !deferMeterPaint);
         if (m.B is not null) RfMeterB.Show("Q", m.B, m.FullScale, applyTransforms: !deferMeterPaint);
         if (RfStage.Visibility == Visibility.Visible && RfScopeSource.SelectedIndex == 0)

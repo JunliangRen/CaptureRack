@@ -2,6 +2,32 @@
 
 import itertools
 
+from PIL import ImageChops
+
+
+def pcm_tone_peaks(image, bounds):
+    """Read the two carrier crests from the plotted 256-band, 0–24 kHz spectrum."""
+    red, green, blue = image.convert("RGB").crop(bounds).split()
+    mask = ImageChops.subtract(ImageChops.darker(red, green), blue).point(lambda v: 255 if v >= 20 else 0)
+    extent = mask.getbbox()
+    if not extent or extent[2] - extent[0] < mask.width * .8:
+        return None
+    left, _, right, _ = extent
+    pitch = (right - left - 1) / 255
+    def top(band):
+        x = left + round(band * pitch)
+        strip = mask.crop((x, 0, x + 1, mask.height)).getbbox()
+        return strip[1] if strip else mask.height
+    # Each peak must stand above the valley between the tones and the outer
+    # flanks. An empty trace or a single broad peak cannot satisfy both tests.
+    crests = [min(top(b + dx) for dx in (-.16, 0, .16)) for b in (4, 7)]
+    shoulders = [top(b) for b in (2, 5.6, 9)]
+    if any(min(shoulders[i:i+2]) - y < max(3, mask.height * .018) for i, y in enumerate(crests)):
+        return None
+    if max(crests) >= mask.height * .35:
+        return None
+    return dict(bands=[4, 7], peak_y=crests, shoulder_y=shoulders, plot_width=right - left)
+
 
 def chart_span(image, y, left, right):
     # Identify the six coloured SMPTE bars in order. This also catches swapped red/blue.

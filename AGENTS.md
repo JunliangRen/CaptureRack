@@ -40,7 +40,9 @@ This is the repository handoff for coding agents. Start with the current Git sta
 
 ## Development and verification
 
-Native WinUI and Uno share RF file parsing, sample windows, peak and clip measurements and FFT calibration in CaptureRack.Monitoring. A paused RF-only seek measures up to 4,096 samples at the playhead. Reset the meter history and pending spectrum when changing position. Windows and Linux reproduced all eight negative rail hits in the same 57,278,464-sample Domesday recording. The desktop acceptance fixtures use generated carriers and color bars to check the displayed RF FFT, RGB parade and vectorscope. Keep private recordings local.
+Native WinUI and Uno use `RfFileMonitorSession` for RF file playback, seek, pause and replay. On Windows the optional decoder receives borrowed blocks from the same reader. A paused RF-only seek measures up to 4,096 samples at the playhead. Reset the meter history and pending spectrum when changing position. Native WinUI spaces playback FFT requests by at least 40 ms and suspends them when same-display fullscreen hides the spectrum. Showing the instrument again uses the last available window. Both shells project the first 256 available ADC or I/Q samples through `RfWaveform`. Windows and Linux reproduced all eight negative rail hits in the same 57,278,464-sample Domesday recording. Raw-byte and window checks covered the waveform coordinates for that recording and for ADC and I/Q ramps. Keep private recordings local.
+
+The Uno test-signal PCM spectrum uses the selected monitor pair or downmix before speaker gain. A routing change starts a fresh FFT window. The events view reads the capture timeline and displays preview skips separately from suspected input drops. Switching views, muting the speakers and opening QC must leave recording and its per-clip counters independent.
 
 The Windows solution maps its Any CPU configuration to x64 for App and Probe. The libraries and tests use Any CPU. MSBuild verified the Debug and Release mappings and built the Release solution. The shared CaptureRack.App launch profile starts the WinUI project.
 

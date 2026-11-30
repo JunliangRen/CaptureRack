@@ -87,6 +87,15 @@ public sealed class StereoMonitor(CaptureAudioFormat format, uint sampleRate = 4
         set => Volatile.Write(ref packedRoute, value.ClampForChannels(channelCount).Pack());
     }
 
+    // Call on the PCM producer between packets. Keep cumulative source meters when the
+    // first FFT on the newly selected channels needs a partially zero-padded window.
+    internal void SwitchSpectrumRoute(AudioMonitorRoute route)
+    {
+        Route = route;
+        Array.Clear(leftRing);
+        Array.Clear(rightRing);
+    }
+
     public (long Left, long Right) ClipCounts =>
         (channelClips[0], channelCount > 1 ? channelClips[1] : 0);
 

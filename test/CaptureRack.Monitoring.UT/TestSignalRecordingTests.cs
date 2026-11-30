@@ -439,7 +439,12 @@ public sealed class TestSignalRecordingTests : IDisposable
             await stalled.Task.WaitAsync(Timeout, Cancellation);
             var start = await NextPicture(session);
             var first = session.StartRecording(Path.Combine(directory.FullName, "stalled.mov"));
+            Assert.Null(session.AudioSpectrum);
+            session.RenderSpectrum = true;
+            await Until(() => HasTestTones(session.AudioSpectrum));
             await Until(() => first.VideoFrames >= 12);
+            session.RenderSpectrum = false;
+            Assert.Null(session.AudioSpectrum);
             var firstClip = await session.StopRecordingAsync().WaitAsync(Timeout, Cancellation);
             AssertOriginalMultichannelAudio(firstClip);
 
@@ -448,12 +453,16 @@ public sealed class TestSignalRecordingTests : IDisposable
             speaker.DeviceId = "new";
             speaker.Volume = 0;
             speaker.Enabled = false;
+            session.RenderSpectrum = true;
+            await Until(() => HasTestTones(session.AudioSpectrum));
             Assert.True(session.AudioLevels!.LeftPeak > 0.12);
             session.MonitorRoute = AudioMonitorRoute.Pair(3);
             await Until(() => session.AudioLevels?.MonitorRoute == AudioMonitorRoute.Pair(3));
             var silentPair = session.AudioLevels!;
             Assert.Equal(0, silentPair.LeftPeak);
             Assert.True(silentPair.PeakForChannel(0) > 0.12);
+            await Until(() => session.AudioSpectrum is { Spectrum: { } bins } levels &&
+                bins.All(db => Math.Abs(db - levels.SpectrumFloorDbfs) < 0.01));
             Assert.False(recovered.Task.IsCompleted);
 
             session.MonitorRoute = AudioMonitorRoute.Default;
@@ -461,13 +470,28 @@ public sealed class TestSignalRecordingTests : IDisposable
             speaker.Enabled = true;
             release.Set();
             await recovered.Task.WaitAsync(Timeout, Cancellation);
+            await Until(() => HasTestTones(session.AudioSpectrum));
             var secondClip = await session.StopRecordingAsync().WaitAsync(Timeout, Cancellation);
             AssertOriginalMultichannelAudio(secondClip);
             Assert.NotEqual(firstClip.Path, secondClip.Path);
             Assert.True(await NextPicture(session) > start);
             Assert.True(session.CanStartRecording);
+            var events = session.ReadEvents();
+            Assert.Empty(events.Events);
+            Assert.Equal(0, events.MissingFrames);
+            Assert.Equal(0, events.NoInputFrames);
         }
         finally { release.Set(); }
+    }
+
+    private static bool HasTestTones(StereoLevels? levels)
+    {
+        // Each displayed band is the strongest of four bins in a 2048-point FFT at 48 kHz.
+        // The generator's 440 and 660 Hz tones peak in bands 4 and 7 after Hann windowing.
+        return levels is { SampleRate: 48000, SampleBits: 32, Spectrum: { Count: 256 } bins } &&
+            Math.Abs(levels.SpectrumFloorDbfs + 186.64) < 0.02 &&
+            bins[4] is > -22 and < -21 && bins[7] is > -25 and < -23 &&
+            bins[4] > bins[3] && bins[4] > bins[5] && bins[7] > bins[6] && bins[7] > bins[8];
     }
 
     private static void AssertOriginalMultichannelAudio(TestSignalRecordedClip clip)

@@ -16,9 +16,9 @@ import time
 from PIL import Image, ImageChops
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from uno_monitor_pixels import chart_span, chroma_points, meter_lengths, parade_traces, trace_pixels
+from uno_monitor_pixels import chart_span, chroma_points, meter_lengths, parade_traces, pcm_tone_peaks, trace_pixels
 from speaker.verify_loopback import check_output, test_outputs
-from uno_rf_playback import create_carriers, require_carrier
+from uno_rf_playback import create_carriers, create_iq_steps, require_carrier, require_iq_window
 
 
 def command(*args):
@@ -98,17 +98,18 @@ def verify_rf_file(ui, out, profile, files):
     ui.click("rf-source-list", "RF file playback")
     samples = out / "Signals"
     samples.mkdir()
-    path = create_carriers(samples)
     # The native open panel can resolve Documents through the app's isolated
     # home or through the system file-picker service. Use the real picker in
     # either case and remove only the temporary fixtures created by this run.
+    fixtures = [(create_carriers(samples), "Carrier"), (create_iq_steps(samples), "Quadrature")]
     for documents in {profile / "Documents", Path.home() / "Documents"}:
         documents.mkdir(exist_ok=True)
-        fixture = files.enter_context(tempfile.NamedTemporaryFile(
-            dir=documents, prefix="Carrier ", suffix=" 0.128msps.s16"))
-        with path.open("rb") as source:
-            shutil.copyfileobj(source, fixture)
-        fixture.flush()
+        for path, label in fixtures:
+            fixture = files.enter_context(tempfile.NamedTemporaryFile(
+                dir=documents, prefix=label + " ", suffix=" 0.128msps" + path.suffix))
+            with path.open("rb") as source:
+                shutil.copyfileobj(source, fixture)
+            fixture.flush()
     ui.click("rf-open", "Open RF file")
     ui.wait("rf-picker", "Cancel")
     ui.click("rf-file-row", "Carrier")
@@ -139,12 +140,25 @@ def verify_rf_file(ui, out, profile, files):
     replay = carrier("rf-replayed", .25)
     ui.click("rf-stop", "Pause")
     ui.wait("rf-return-paused", "Paused")
+    ui.click("rf-open-iq", "Open RF file")
+    ui.click("rf-iq-finder", "Quadrature")
+    command(ui.helper, "return")
+    ui.wait("rf-iq-ready", "Paused")
+    ui.click("rf-instrument", "RF spectrum")
+    ui.click("rf-select-oscilloscope", "Oscilloscope")
+    ui.wait("rf-iq-reading", "min")
+    scope_bounds = (round(left + width * .23), ui.locate("Oscilloscope")[1] + 24,
+                    round(left + width) - 24, ui.locate("min")[1] - 12)
+    iq_initial = require_iq_window(lambda: ui.shot("rf-iq-first"), scope_bounds, stepped=True)
+    command(ui.helper, "click", round(left + width * .68), transport_y)
+    iq_seek = require_iq_window(lambda: ui.shot("rf-iq-seek"), scope_bounds, stepped=False)
     ui.click("rf-return", "RF file playback")
     ui.click("rf-return-test", "Test signal")
-    (out / "rf-playback.json").write_text(json.dumps(dict(opened=initial, seek=moved, replay=replay), indent=2))
+    (out / "rf-playback.json").write_text(json.dumps(
+        dict(opened=initial, seek=moved, replay=replay, iq_initial=iq_initial, iq_seek=iq_seek), indent=2))
 
 
-def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
+def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row, pcm_row):
     clips = out / "clips"
     clips.mkdir()
     gate, entered = out / "pause-qc", out / "qc-entered"
@@ -169,6 +183,22 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
     playing = check_output(endpoint, (440, 660), (3277, 2333))
     ui.shot("speaker-playing")
     command(ui.helper, "escape")
+    ui.click("pcm-spectrum-view", "Spectrum")
+    ui.wait("pcm-spectrum-heading", "PCM spectrum")
+    limits = json.loads(command(ui.helper, "window", ui.process.pid))
+    heading = ui.locate("PCM spectrum")[1]
+    pcm_area = (int(limits["X"]) + 14, heading + 12, int(limits["X"] + limits["Width"]) - 14, pcm_row - 10)
+    pcm_area = tuple(map(round, pcm_area))
+
+    def spectrum(name):
+        deadline = time.monotonic() + 12
+        while not (peaks := pcm_tone_peaks(ui.shot(name), pcm_area)):
+            if time.monotonic() >= deadline:
+                raise AssertionError("Both PCM carriers were not visible on " + name)
+        return peaks
+
+    pcm_playing = spectrum("pcm-spectrum-playing")
+    ui.click("pcm-to-split", "Studio split")
     ui.click("record-folder", "Choose or enter a folder")
     command(ui.helper, "paste-path", clips)
     ui.click("start-first", "Record MOV")
@@ -196,8 +226,11 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
     muted = check_output(endpoint, (0, 0), (0, 0))
     ui.shot("speaker-muted")
     command(ui.helper, "escape")
+    ui.click("second-to-spectrum", "Spectrum")
+    pcm_muted = spectrum("record-muted-spectrum")
     gate.unlink()
     ui.click("stop-second", "Stop recording")
+    ui.click("second-from-spectrum", "Studio split")
     ui.wait("preview-after-recording", "Input present")
     assert receiver_pid in ffmpeg_children(ui.process)
     ui.click("show-qc", "Quality control")
@@ -229,7 +262,7 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
     ui.click("return-recorded", "Monitor")
     ui.wait("returned-recorded", "Input present")
     assert receiver_pid in ffmpeg_children(ui.process)
-    return checks, dict(device=endpoint, playing=playing, muted=muted)
+    return checks, dict(device=endpoint, playing=playing, muted=muted, pcm_spectrum=[pcm_playing, pcm_muted])
 
 
 def main(endpoint):
@@ -294,7 +327,9 @@ def main(endpoint):
             if time.monotonic() > deadline:
                 raise AssertionError("Decoded picture stayed frozen while running")
         ui.click("standalone-scopes", "Scopes")
-        ui.wait("scope-controls", "Code")
+        # Split also contains these controls. Its vectorscope sits below the
+        # selectors until the Scopes layout has actually been arranged.
+        ui.wait("scope-controls", "Vectorscope", row=wave_y)
         scale_x, scale_y = ui.locate("Code")
         command(ui.helper, "click", scale_x - 92, scale_y)
         command(ui.helper, "next-item")
@@ -303,7 +338,7 @@ def main(endpoint):
         # Read the scale on the actual instrument. macOS may store app
         # preferences outside the temporary HOME used by the test process.
         current = ui.wait("parade-ire", "100")
-        assert ui.locate("75") and ui.locate("25"), "The IRE tick labels did not appear"
+        assert ui.locate("RGB parade") and ui.locate("75") and ui.locate("25"), ui.words
         plot_top = max(ui.locate("Vectorscope")[1], scale_y) + 25
         middle = (left + right) // 2
         wave_bounds = (left + 20, plot_top, middle - 8, pcm[1] - 48)
@@ -320,7 +355,7 @@ def main(endpoint):
         command(ui.helper, "click", scale_x, scale_y)
         command(ui.helper, "previous-item")
         ui.click("restore-split", "Studio split")
-        recordings, speakers = record_two_clips(ui, out, overrides, original_workers[0], endpoint, scale_y)
+        recordings, speakers = record_two_clips(ui, out, overrides, original_workers[0], endpoint, scale_y, pcm[1])
         ui.click("to-qc", "Quality control")
         ui.wait("qc-active", "Open file")
         ui.click("return", "Monitor")
@@ -371,6 +406,9 @@ def main(endpoint):
             else:
                 raise AssertionError(f"Missing {name}")
         assert states[0] % 120 in range(45,57) and states[1] > states[0], states
+        ui.click("signal-events", "Events")
+        ui.wait("signal-gap", "gap")
+        ui.wait("signal-recovery", "restored")
         # Timing faults tear down the filter at each loss. OCR runs after
         # capturing the relock image and can finish during the next loss.
         deadline = time.monotonic() + 10

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -20,6 +21,7 @@ public sealed partial class RfSpectrumPlot : Canvas
     private float[]? lastLevels;
     private int lastLevelCount;
     private double lowHz, highHz;
+    private double floorDbfs = -120;
     private long lastUpdate;
     private bool showFrame;
 
@@ -89,20 +91,27 @@ public sealed partial class RfSpectrumPlot : Canvas
         Rebuild();
     }
 
-    public void Show(ReadOnlySpan<float> levels, double startHz, double endHz)
+    public void Show(ReadOnlySpan<float> levels, double startHz, double endHz) => Show(levels, startHz, endHz, -120);
+
+    public void Show(ReadOnlySpan<float> levels, double startHz, double endHz, double minimumDbfs)
     {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(minimumDbfs, 0);
+        if (!double.IsFinite(minimumDbfs))
+            throw new ArgumentOutOfRangeException(nameof(minimumDbfs));
         if (levels.IsEmpty)
         {
             Clear();
             return;
         }
-        bool axisChanged = lastLevelCount == 0 || Math.Abs(startHz - lowHz) > 1e-3 || Math.Abs(endHz - highHz) > 1e-3 || levels.Length != lastLevelCount;
+        bool axisChanged = lastLevelCount == 0 || Math.Abs(startHz - lowHz) > 1e-3 || Math.Abs(endHz - highHz) > 1e-3 ||
+            floorDbfs != minimumDbfs || levels.Length != lastLevelCount;
         if (lastLevels is null || lastLevels.Length != levels.Length)
             lastLevels = new float[levels.Length];
         levels.CopyTo(lastLevels);
         lastLevelCount = levels.Length;
         lowHz = startHz;
         highHz = endHz;
+        floorDbfs = minimumDbfs;
         idleLabel.Visibility = Visibility.Collapsed;
         long now = Environment.TickCount64;
         if (axisChanged)
@@ -161,7 +170,7 @@ public sealed partial class RfSpectrumPlot : Canvas
             for (int i = first + 1; i < next; i++)
                 if (lastLevels[i] > lastLevels[peak]) peak = i;
             points.Add(new Point(Left + PlotWidth * peak / (lastLevelCount - 1),
-                Top - PlotHeight * Math.Clamp(lastLevels[peak], -120, 0) / 120));
+                Top + PlotHeight * Math.Clamp(lastLevels[peak] / floorDbfs, 0, 1)));
         }
         trace.Points = points;
     }
@@ -189,7 +198,7 @@ public sealed partial class RfSpectrumPlot : Canvas
             label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             if (horizontal)
             {
-                SetLeft(label, Left - 5 - label.DesiredSize.Width);
+                SetLeft(label, Math.Max(0, Left - 5 - label.DesiredSize.Width));
                 SetTop(label, y - label.DesiredSize.Height / 2);
             }
             else
@@ -200,12 +209,15 @@ public sealed partial class RfSpectrumPlot : Canvas
             }
             grid.Children.Add(label);
         }
-        int dbStep = PlotHeight >= 480 ? 5 : PlotHeight >= 240 ? 10 : PlotHeight >= 120 ? 20 : 60;
-        for (int db = 0; db >= -120; db -= dbStep)
+        var dbStep = floorDbfs == -120
+            ? PlotHeight >= 480 ? 5 : PlotHeight >= 240 ? 10 : PlotHeight >= 120 ? 20 : 60
+            : Math.Max(1, Math.Round(-floorDbfs / 30) * 10);
+        for (double db = 0; db > floorDbfs + dbStep / 2; db -= dbStep)
         {
-            double y = Top - PlotHeight * db / 120;
-            Tick(Left, y, Left + PlotWidth, y, db.ToString(), true);
+            double y = Top + PlotHeight * db / floorDbfs;
+            Tick(Left, y, Left + PlotWidth, y, db.ToString(CultureInfo.CurrentCulture), true);
         }
+        Tick(Left, Top + PlotHeight, Left + PlotWidth, Top + PlotHeight, floorDbfs.ToString("0.#", CultureInfo.CurrentCulture), true);
         var unit = new TextBlock { Text = "dBFS", Foreground = ink, FontSize = 10, FontFamily = MonoFont };
         unit.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         SetLeft(unit, Math.Max(2, Left - 5 - unit.DesiredSize.Width));

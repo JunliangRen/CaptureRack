@@ -23,6 +23,8 @@ public sealed partial class MonitorWorkspace : UserControl
     private TestSignalMonitorSession? session;
     private PreviewFrame? frame;
     private VideoScopes? visibleScopes;
+    private StereoLevels? displayedSpectrum;
+    private TestSignalEvents? displayedEvents;
     private string? filterError;
     private WorkspaceLayoutMode requestedLayout = WorkspaceLayoutMode.Focus;
     private TestSignalRecording? recording;
@@ -111,6 +113,12 @@ public sealed partial class MonitorWorkspace : UserControl
         Picture.Source = Waveform.Source = VectorPlot.Source = null;
         RefreshScopeAxis();
         FrameNumber.Text = "";
+        ClearSpectrum();
+        displayedEvents = null;
+        LockSummary.Text = "Stopped";
+        FrameSummary.Text = "";
+        EventList.ItemsSource = null;
+        EmptyEvents.Visibility = Visibility.Visible;
         meter.Reset();
         LeftMeter.Value = RightMeter.Value = 0;
         ShowFilterError(null);
@@ -242,7 +250,8 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private void SelectLayout_Click(object sender, RoutedEventArgs e)
     {
-        requestedLayout = sender == ScopesButton ? WorkspaceLayoutMode.Scopes :
+        requestedLayout = sender == SpectrumButton ? WorkspaceLayoutMode.Spectrum :
+            sender == EventsButton ? WorkspaceLayoutMode.Events : sender == ScopesButton ? WorkspaceLayoutMode.Scopes :
             sender == SplitButton ? WorkspaceLayoutMode.Split : WorkspaceLayoutMode.Focus;
         RefreshLayout();
     }
@@ -255,7 +264,17 @@ public sealed partial class MonitorWorkspace : UserControl
         FocusButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Focus;
         SplitButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Split;
         ScopesButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Scopes;
+        SpectrumButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Spectrum;
+        EventsButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Events;
+        SpectrumPanel.Visibility = layout.Mode == WorkspaceLayoutMode.Spectrum ? Visibility.Visible : Visibility.Collapsed;
+        EventsPanel.Visibility = layout.Mode == WorkspaceLayoutMode.Events ? Visibility.Visible : Visibility.Collapsed;
         var stacked = ActualWidth < 680;
+        LayoutCommands.Orientation = ActualWidth < 540 ? Orientation.Vertical : Orientation.Horizontal;
+        var wrapStatus = ActualWidth < 900;
+        Grid.SetColumnSpan(LayoutCommands, wrapStatus ? 2 : 1);
+        Grid.SetRow(StatusFields, wrapStatus ? 1 : 0);
+        Grid.SetColumn(StatusFields, wrapStatus ? 0 : 1);
+        Grid.SetColumnSpan(StatusFields, wrapStatus ? 2 : 1);
         Grid.SetColumn(DirectoryControls, stacked ? 0 : 1);
         Grid.SetColumnSpan(DirectoryControls, stacked ? 4 : 1);
         Grid.SetRow(DirectoryControls, stacked ? 1 : 0);
@@ -277,6 +296,9 @@ public sealed partial class MonitorWorkspace : UserControl
         {
             active.SetScopeDisplayMode(SelectedScopeMode, IreScale);
             active.RenderScopes = presented && layout.ShowsLuma;
+            active.RenderSpectrum = presented && layout.Mode == WorkspaceLayoutMode.Spectrum;
+            if (!active.RenderSpectrum && displayedSpectrum is not null)
+                ClearSpectrum();
             UpdateWaveformSize();
         }
     }
@@ -311,11 +333,15 @@ public sealed partial class MonitorWorkspace : UserControl
                 PaintPixels(Picture, frame.Pixels, frame.Width, frame.Height);
             InputState.Text = frame.NoInput ? "No signal" : "Input present";
             ShowFilterError(frame.FilterError);
-            FrameNumber.Text = frame.NoInput && PicturePanel.Visibility == Visibility.Collapsed
+            FrameNumber.Text = frame.NoInput && PicturePanel.Visibility == Visibility.Collapsed && EventsPanel.Visibility == Visibility.Collapsed
                 ? $"No signal · Frame {frame.SourceTag}" : $"Frame {frame.SourceTag}";
         }
         if (active.RenderScopes)
             active.VisitScopes(PaintScope);
+        if (active.RenderSpectrum)
+            PaintSpectrum(active.AudioSpectrum);
+        if (EventsPanel.Visibility == Visibility.Visible)
+            PaintEvents(active.ReadEvents());
         if (AudioPanel.Visibility == Visibility.Visible && active.AudioLevels is { } levels)
         {
             meter.UpdateInput(levels.LeftPeak, levels.RightPeak, levels.LeftClips, levels.RightClips);
@@ -323,6 +349,43 @@ public sealed partial class MonitorWorkspace : UserControl
             LeftMeter.Value = meter.LeftNormalized;
             RightMeter.Value = meter.RightNormalized;
         }
+    }
+
+    private void ClearSpectrum()
+    {
+        displayedSpectrum = null;
+        SpectrumPlot.Clear();
+        SpectrumHeading.Text = "PCM spectrum";
+    }
+
+    private void PaintSpectrum(StereoLevels? levels)
+    {
+        if (ReferenceEquals(displayedSpectrum, levels)) return;
+        if (levels?.Spectrum is not { } bins)
+        {
+            ClearSpectrum();
+            return;
+        }
+        if (displayedSpectrum is { } previous && previous.MonitorRoute != levels.MonitorRoute)
+            SpectrumPlot.Clear();
+        if (displayedSpectrum?.SampleRate != levels.SampleRate)
+            SpectrumHeading.Text = $"PCM spectrum · {levels.SampleRate / 1000d:G} kHz · 0–{levels.SampleRate / 2000d:G} kHz";
+        SpectrumPlot.Show(bins as float[] ?? [.. bins], 0, levels.SampleRate / 2d, levels.SpectrumFloorDbfs);
+        displayedSpectrum = levels;
+    }
+
+    private void PaintEvents(TestSignalEvents status)
+    {
+        if (displayedEvents == status) return;
+        var signal = status.NoInput switch { true => "No signal", false => "Input present", _ => "Waiting for input" };
+        LockSummary.Text = $"{signal} · Lock losses {status.SignalLossCount:N0} · Time unlocked {status.SignalLossDuration.TotalSeconds:F3} s";
+        FrameSummary.Text = $"No-input frames {status.NoInputFrames:N0} · Suspected input drops {status.MissingFrames:N0} · Preview skips {status.PreviewSkippedFrames:N0}";
+        if (!ReferenceEquals(displayedEvents?.Events, status.Events))
+        {
+            EmptyEvents.Visibility = status.Events.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            EventList.ItemsSource = status.Events.Select(item => $"{item.TimeLabel}   {item.Description}").ToArray();
+        }
+        displayedEvents = status;
     }
 
     private void ShowFilterError(string? error)

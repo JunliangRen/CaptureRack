@@ -746,6 +746,7 @@ public sealed partial class MainWindow : Window
             UpdateMonitorLayout();
         }
 
+        UpdateRfFileSpectrum();
         UpdateNavigationStyles();
         UpdateCaptureFooter();
         UpdateWheelFallbackState();
@@ -867,6 +868,7 @@ public sealed partial class MainWindow : Window
             ApplySecondaryInstrument(arrangement.PanelInstrument);
         }
 
+        UpdateRfFileSpectrum();
         UpdateMonitorLayout();
     }
 
@@ -1743,7 +1745,8 @@ public sealed partial class MainWindow : Window
 
         if (closing)
         {
-            e.Cancel = !rfQcTail.IsCompleted || captureTask is { IsCompleted: false } || vancScanTask is { IsCompleted: false };
+            e.Cancel = !rfQcTail.IsCompleted || !probingRfFile.IsCompleted || !retiringRfReader.IsCompleted ||
+                captureTask is { IsCompleted: false } || vancScanTask is { IsCompleted: false };
             return;
         }
 
@@ -1752,9 +1755,13 @@ public sealed partial class MainWindow : Window
         storageTimer.Stop();
         detectedModeTimer.Stop();
         closing = true;
+        rfFileProbe?.Cancel();
+        RetireRfFileMonitor();
         StopPreviewClock();
         var task = (Task?)captureTask ?? vancScanTask;
         if (!rfQcTail.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, rfQcTail);
+        if (!retiringRfReader.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, retiringRfReader);
+        if (!probingRfFile.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, probingRfFile);
         if (task is null)
         {
             bitmapPixels?.Dispose();

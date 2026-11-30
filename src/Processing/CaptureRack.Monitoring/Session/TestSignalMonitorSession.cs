@@ -5,6 +5,9 @@ using CaptureRack.Monitoring.TestSignals;
 
 namespace CaptureRack.Monitoring.Session;
 
+public readonly record struct TestSignalEvents(bool? NoInput, long NoInputFrames, long MissingFrames,
+    long PreviewSkippedFrames, long SignalLossCount, TimeSpan SignalLossDuration, IReadOnlyList<CaptureEvent> Events);
+
 /// <summary>One run of the test receiver. A single display consumer takes the newest completed picture.</summary>
 public sealed class TestSignalMonitorSession : IAsyncDisposable
 {
@@ -12,13 +15,16 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
     private readonly Lock displayGate = new();
     private readonly ManualResetEventSlim stop = new();
     private readonly PreviewFeed feed = new();
+    private readonly FrameTimeline timeline = new(TestSignalGenerator.FrameDuration, TestSignalGenerator.TimeScale);
     private StereoLevels? audioLevels;
+    private volatile SpectrumDisplay? spectrumDisplay;
     private readonly TestSignalScenario scenario;
     private readonly SpeakerMonitor? speaker;
     private int monitorRoute;
     private TestSignalRecording? recording;
     private bool readableFrame;
     private bool noInput;
+    private long noInputFrames;
     private TimeSpan lastElapsed;
     private volatile bool stopped;
 
@@ -133,6 +139,32 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
 
     public StereoLevels? AudioLevels => stopped ? null : Volatile.Read(ref audioLevels);
 
+    // A fresh display slot prevents an FFT from publishing into a reopened layout.
+    private sealed class SpectrumDisplay
+    {
+        public volatile StereoLevels? Latest;
+    }
+
+    public bool RenderSpectrum
+    {
+        get => spectrumDisplay is not null;
+        set
+        {
+            if (RenderSpectrum != value)
+                spectrumDisplay = value ? new SpectrumDisplay() : null;
+        }
+    }
+
+    public StereoLevels? AudioSpectrum => !stopped && spectrumDisplay?.Latest is { } levels &&
+        levels.MonitorRoute == MonitorRoute.ClampForChannels(levels.ChannelCount) ? levels : null;
+
+    public TestSignalEvents ReadEvents()
+    {
+        lock (gate)
+            return new(readableFrame ? noInput : null, noInputFrames, timeline.MissingFrames, feed.SkippedFrames,
+                timeline.SignalLossCount, timeline.SignalLossDuration(lastElapsed), timeline.Events());
+    }
+
     public Task StopAsync()
     {
         lock (gate)
@@ -151,7 +183,8 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
     private void Run()
     {
         string? failure = null;
-        Task? previewWorker = null;
+        Task previewWorker = Task.CompletedTask;
+        Task spectrumWorker = Task.CompletedTask;
         try
         {
             var signal = new TestSignalGenerator(scenario);
@@ -180,6 +213,8 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
                     {
                         readableFrame = true;
                         noInput = signal.NoInput;
+                        if (noInput) noInputFrames++;
+                        timeline.Observe(signal.FrameIndex * TestSignalGenerator.FrameDuration, noInput, lastElapsed);
                     }
                     recording?.Offer(signal);
                 }
@@ -188,11 +223,20 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
                 if (route != meter.Route)
                 {
                     speaker?.Reset();
-                    meter.Route = route;
+                    meter.SwitchSpectrumRoute(route);
                 }
                 for (var offset = 0; offset < samples.Length; offset += signal.Channels)
                     meter.AddFrame(samples.Slice(offset, signal.Channels));
-                Volatile.Write(ref audioLevels, meter.ReadMeterLevels());
+                // The generator never waits for the FFT. If it is still busy, the next available
+                // analysis uses the newest window, while meters and recording keep every packet.
+                if (spectrumDisplay is { } display && spectrumWorker.IsCompleted && meter.Read() is { } window)
+                {
+                    spectrumWorker.GetAwaiter().GetResult();
+                    Volatile.Write(ref audioLevels, window.Level);
+                    spectrumWorker = Task.Run(() => { display.Latest = window.Analyze(); });
+                }
+                else
+                    Volatile.Write(ref audioLevels, meter.ReadMeterLevels());
                 speaker?.SubmitInterleavedPcm32(samples, signal.Channels, route, meter.Layout, meter.ActivePairMask);
                 if (signal.HasVideo)
                     OfferPicture(signal);
@@ -212,7 +256,10 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
                 finishing = recording?.Complete(failure);
                 stop.Dispose();
             }
-            try { previewWorker?.GetAwaiter().GetResult(); }
+            try
+            {
+                Task.WhenAll(spectrumWorker, previewWorker).GetAwaiter().GetResult();
+            }
             finally
             {
                 feed.Dispose();

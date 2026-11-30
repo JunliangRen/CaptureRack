@@ -15,6 +15,7 @@ public sealed class RfFftAnalyzer
     private RequestData? pending;
     private RfFftFrame? latest;
     private bool running;
+    private TaskCompletionSource? idle;
     private long epoch;
     private long sequence;
 
@@ -65,6 +66,12 @@ public sealed class RfFftAnalyzer
             return (latest, running);
     }
 
+    internal Task WhenIdleAsync()
+    {
+        lock (gate)
+            return running ? (idle ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task : Task.CompletedTask;
+    }
+
     public void Reset()
     {
         lock (gate)
@@ -98,6 +105,8 @@ public sealed class RfFftAnalyzer
                 if (pending is not { } next)
                 {
                     running = false;
+                    idle?.TrySetResult();
+                    idle = null;
                     return;
                 }
                 work = next;

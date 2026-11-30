@@ -230,6 +230,81 @@ public sealed class RfFileMonitorTests : IDisposable
     }
 
     [Fact]
+    public async Task OptionalDecoderReceivesThePlayedBytesAtTheSharedPlayhead()
+    {
+        short[] samples = [.. Enumerable.Range(0, 10_240).Select(i => (short)(i * 31))];
+        var file = WriteSamples(samples, "0.128msps.s16");
+        await using var monitor = new RfFileMonitorSession(file, null);
+        await monitor.SeekAsync(113).WaitAsync(Stop);
+        foreach (var (start, seek) in new (int, long?)[] { (113, null), (8_451, 8_451) })
+        {
+            byte[] decoded = new byte[(samples.Length - start) * 2];
+            int written = 0;
+            await monitor.PlayAsync(seek, (bytes, count, first) =>
+            {
+                Assert.Equal(start + written / 2, first);
+                bytes.AsSpan(0, count).CopyTo(decoded.AsSpan(written));
+                written += count;
+            }, Stop).WaitAsync(Stop);
+            Assert.Null(monitor.Snapshot.Error);
+            Assert.Equal(decoded.Length, written);
+            Assert.Equal(MemoryMarshal.AsBytes(samples.AsSpan(start)).ToArray(), decoded);
+            Assert.Equal((file.Samples, file.Samples), (monitor.Snapshot.Position, monitor.Snapshot.Measurement!.Frames));
+        }
+        await monitor.WaitForSpectrumAsync().WaitAsync(Stop);
+        Assert.NotNull(monitor.Spectrum);
+        await monitor.PlayAsync(file.Samples, null, Stop).WaitAsync(Stop);
+        Assert.Equal(file.Samples, monitor.Snapshot.Position);
+        Assert.Null(monitor.Snapshot.Measurement);
+        Assert.Null(monitor.Spectrum);
+    }
+
+    [Fact]
+    public async Task ThrottledFileSpectrumUsesTheLastReportedWindowOnPauseAndAtEof()
+    {
+        const int section = 12_800;
+        var samples = new short[section * 3];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            int period = i < section ? 8 : i < section * 2 ? 16 : 4;
+            samples[i] = (short)Math.Round(16_384 * Math.Sin(Math.Tau * i / period));
+        }
+        var file = WriteSamples(samples, "tone_0.128msps.s16");
+        await using var monitor = new RfFileMonitorSession(file, null) { MinimumSpectrumInterval = TimeSpan.FromMinutes(1) };
+        async Task<long> VerifyPeakAsync(int expectedHz)
+        {
+            await monitor.WaitForSpectrumAsync().WaitAsync(Stop);
+            var frame = Assert.IsType<RfFftFrame>(monitor.Spectrum);
+            int peak = Array.IndexOf(frame.Levels, frame.Levels.Max());
+            Assert.Equal(expectedHz, peak * frame.EndHz / (frame.Levels.Length - 1));
+            return frame.Sequence;
+        }
+
+        await monitor.SeekAsync(0).WaitAsync(Stop);
+        long first = await VerifyPeakAsync(16_000);
+        long sequenceBeforePause = 0;
+        await monitor.PlayAsync(null, (_, _, position) =>
+        {
+            if (position != section * 2) return;
+            sequenceBeforePause = monitor.Spectrum!.Sequence;
+            _ = monitor.PauseAsync();
+        }, Stop).WaitAsync(Stop);
+        Assert.InRange(monitor.Snapshot.Position, section, section * 2);
+        Assert.Equal(first, sequenceBeforePause);
+        Assert.Equal(first + 1, await VerifyPeakAsync(8_000));
+        await monitor.PlayAsync(null, null, Stop).WaitAsync(Stop);
+        Assert.Equal(first + 2, await VerifyPeakAsync(32_000));
+        Assert.Equal(file.Samples, monitor.Snapshot.Position);
+
+        monitor.RenderSpectrum = false;
+        await monitor.SeekAsync(123).WaitAsync(Stop);
+        Assert.Null(monitor.Spectrum);
+        monitor.RenderSpectrum = true;
+        await VerifyPeakAsync(16_000);
+        Assert.Equal(123, monitor.Snapshot.Position);
+    }
+
+    [Fact]
     public void ResumedSegmentUsesLastReportedPositionAndOneFixedOffsetPerIqChannel()
     {
         static RfLevels Rails(long hi, long lo) => new(-128, 127, 1, hi + lo, [0, 1, 2, 3], hi, lo);

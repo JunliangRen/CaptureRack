@@ -1,3 +1,4 @@
+using CaptureRack.Audio;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Session;
 using Xunit;
@@ -133,6 +134,64 @@ public sealed class TestSignalMonitorSessionTests
         Assert.NotEqual(recovered.Pixels[0], recovered.Pixels[120 * 4]);
     }
 
+    [Fact]
+    public void FirstSpectrumAfterRoutingToSilentChannelsRetainsOnlyTheNewPair()
+    {
+        var monitor = new StereoMonitor(CaptureAudioFormat.Pcm32, channels: 8);
+        int[] packetFrame = [int.MaxValue, int.MaxValue, 0, 0, 0, 0, 0, 0];
+        for (int i = 0; i < 2048; i++)
+            monitor.AddFrame(packetFrame);
+        Assert.True(monitor.Read()!.Analyze().Spectrum!.Max() > -1);
+
+        monitor.SwitchSpectrumRoute(AudioMonitorRoute.Pair(3));
+        // A single NTSC PCM packet does not fill the 2048-sample FFT window.
+        for (int i = 0; i < 1601; i++)
+            monitor.AddFrame(packetFrame);
+        var levels = monitor.Read()!.Analyze();
+        Assert.Equal(AudioMonitorRoute.Pair(3), levels.MonitorRoute);
+        Assert.All(levels.Spectrum!, db => Assert.Equal((float)levels.SpectrumFloorDbfs, db));
+        Assert.Equal(2048 + 1601, levels.ClipsForChannel(0));
+    }
+
+    [Fact]
+    public async Task ReceiverEventsFollowSourceTimestampsWhileTheDisplayIsUnattended()
+    {
+        await using var session = TestSignalMonitorSession.Start(TestSignalScenario.TimingFaults);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(Timeout);
+        TestSignalEvents snapshot;
+        do
+        {
+            await Task.Delay(10, limit.Token);
+            snapshot = session.ReadEvents();
+        }
+        while (snapshot.NoInput != false || snapshot.PreviewSkippedFrames == 0 ||
+            snapshot.Events.All(item => item.Kind != CaptureEventKind.SignalRestored));
+
+        // On a slow desktop the display may first observe the recovery in a later cycle.
+        Assert.Equal(12 * snapshot.SignalLossCount, snapshot.NoInputFrames);
+        Assert.Equal(snapshot.Events.Count(item => item.Kind == CaptureEventKind.FrameGap), snapshot.MissingFrames);
+        Assert.Equal(TimeSpan.FromTicks(4_004_000 * snapshot.SignalLossCount), snapshot.SignalLossDuration);
+        Assert.Collection(snapshot.Events.TakeLast(3),
+            restored =>
+            {
+                Assert.Equal(CaptureEventKind.SignalRestored, restored.Kind);
+                Assert.Equal(TimeSpan.FromTicks(19_019_000), restored.Elapsed);
+                Assert.Equal(TimeSpan.FromTicks(4_004_000), restored.SignalLossDuration);
+            },
+            lost =>
+            {
+                Assert.Equal(CaptureEventKind.SignalLost, lost.Kind);
+                Assert.Equal(TimeSpan.FromTicks(15_015_000), lost.Elapsed);
+            },
+            gap =>
+            {
+                Assert.Equal(CaptureEventKind.FrameGap, gap.Kind);
+                Assert.Equal(1, gap.MissingFrames);
+                Assert.Equal(TimeSpan.FromTicks(10_343_666), gap.Elapsed);
+            });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -148,6 +207,7 @@ public sealed class TestSignalMonitorSessionTests
             PreviewFrame? frame = null;
             Assert.False(old.TryTakeLatest(ref frame));
             Assert.Null(old.AudioLevels);
+            Assert.Null(old.AudioSpectrum);
             old.VisitScopes(_ => Assert.Fail("Stopped run presented a queued scope."));
             await completion.WaitAsync(Timeout, TestContext.Current.CancellationToken);
             Assert.True(old.Completion.IsCompletedSuccessfully);
