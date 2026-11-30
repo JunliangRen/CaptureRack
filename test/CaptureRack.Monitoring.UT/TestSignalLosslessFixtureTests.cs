@@ -2,6 +2,7 @@ using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.Monitoring.TestSignals;
 using CaptureRack.QualityControl;
+using CaptureRack.Recording;
 using Xunit;
 
 namespace CaptureRack.Monitoring.UT;
@@ -28,16 +29,18 @@ public sealed class TestSignalLosslessFixtureTests
             // and for the later interval with six distinct active channels.
             if (first != 1) await Record(false);
             await Record(true);
+            if (name == "multichannel-active") await Record(true, flac: true);
         }
         finally { temporary.Delete(recursive: true); }
 
-        async Task Record(bool encode)
+        async Task Record(bool encode, bool flac = false)
         {
-            var folder = Directory.CreateDirectory(Path.Combine(temporary.FullName, encode ? "test-signal-ffv1" : "test-signal-recording"));
+            var folder = Directory.CreateDirectory(Path.Combine(temporary.FullName, flac ? "test-signal-flac" : encode ? "test-signal-ffv1" : "test-signal-recording"));
             var path = Path.Combine(folder.FullName, name + (encode ? ".mkv" : ".mov"));
             var source = new TestSignalGenerator(scenario);
             source.Render(first - 1);
-            var destination = encode ? TestSignalRecording.OpenEncoded(path, scenario) : TestSignalRecording.Open(path);
+            var destination = encode ? TestSignalRecording.OpenEncoded(path, scenario,
+                encoding: flac ? new(RecordingOutput.Ffv1, AudioCodec: RecordingAudioCodec.Flac8) : null) : TestSignalRecording.Open(path);
             var recording = new TestSignalRecording(destination, scenario, source.Elapsed, source.NoInput, 80);
             for (int index = first; index <= last; index++)
             {

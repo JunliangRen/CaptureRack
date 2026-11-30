@@ -149,13 +149,12 @@ public static class QcReports
                 counts = await WriteAtomicallyAsync(output.FrameMd5, stream =>
                     DecodeAndHashAsync(ffmpeg, path, media, stream, cancellation, native is not null || encoded || !isMov));
                 hashesPath = output.FrameMd5;
-                if (encoded)
-                    await UpdateEncodingReportAsync(path, counts, status, began, warnings);
+                var tailPadding = encoded ? await UpdateEncodingReportAsync(path, counts, status, began, warnings) : 0;
 
                 Compare("Decoded video frames", counts.VideoFrames, capture?.Expected.VideoFrames ?? native?.ExpectedVideoFrames ?? media.VideoFrames, problems);
                 var expectedAudioFrames = capture?.Expected.AudioSampleFrames ?? native?.PcmSampleFrames ?? media.AudioSampleFrames;
-                // AAC-LC can include one priming frame and a padded tail. MP2 pads its last 1152-sample frame.
-                var paddingLimit = media.AudioCodec switch { "aac" => 2047, "mp2" => 1151, _ => 0 };
+                // Some demuxers retain encoder delay. MP2 also rounds its tail to a 1152-sample frame.
+                var paddingLimit = media.AudioCodec switch { "aac" => 2047, "mp2" => 1151 + tailPadding, _ => 0 };
                 if (expectedAudioFrames is { } expected && (counts.AudioSampleFrames < expected || counts.AudioSampleFrames - expected > paddingLimit))
                     Compare("Decoded PCM sample frames", counts.AudioSampleFrames, expected, problems);
 
@@ -662,24 +661,25 @@ public static class QcReports
         return result.ToString().Trim();
     }
 
-    private static async Task UpdateEncodingReportAsync(string mediaPath, DecodedCounts? counts, QcStatus status,
+    private static async Task<int> UpdateEncodingReportAsync(string mediaPath, DecodedCounts? counts, QcStatus status,
         DateTimeOffset began, List<string> warnings)
     {
         var path = mediaPath + ".encoding.json";
         if (status == QcStatus.ToolsUnavailable || !File.Exists(path))
-            return;
+            return 0;
         try
         {
-            await Task.Run(() => UpdateEncodingReport(path, counts, status, began));
+            return await Task.Run(() => UpdateEncodingReport(path, counts, status, began));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException
             or TimeoutException or WaitHandleCannotBeOpenedException)
         {
             warnings.Add($"Could not update the live encoding report: {ex.Message}");
+            return 0;
         }
     }
 
-    private static void UpdateEncodingReport(string path, DecodedCounts? counts, QcStatus status, DateTimeOffset began)
+    private static int UpdateEncodingReport(string path, DecodedCounts? counts, QcStatus status, DateTimeOffset began)
     {
         // QC can run in the App and Probe at the same time. Protect the read and replacement as one operation.
         using var mutex = new Mutex(false, "CaptureRack.EncodingReportUpdate");
@@ -696,9 +696,11 @@ public static class QcReports
         try
         {
             var report = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
-            if (report is null || report["mode"]?.GetValue<string>() != "software_realtime" ||
-                report["decodedVideoFrames"] is not null)
-                return;
+            if (report is null || report["mode"]?.GetValue<string>() != "software_realtime")
+                return 0;
+            var padding = DeclaredMp2TailPadding(report);
+            if (report["decodedVideoFrames"] is not null)
+                return padding;
 
             report["decodedVideoFrames"] = counts?.VideoFrames;
             report["decodedAudioSampleFrames"] = counts?.AudioSampleFrames;
@@ -715,9 +717,15 @@ public static class QcReports
                 File.Move(temp, path, overwrite: true);
             }
             finally { File.Delete(temp); }
+            return padding;
         }
         finally { mutex.ReleaseMutex(); }
     }
+
+    internal static int DeclaredMp2TailPadding(JsonObject report) =>
+        report["audioCodec"] is JsonValue codec && codec.TryGetValue<string>(out var name) && name == "mp2" &&
+        report["audioTailPaddingSamples"] is JsonValue tail && tail.TryGetValue<int>(out var padding) &&
+        padding == Recording.RecordingEncoding.Mp2DelaySamples ? padding : 0;
 
     private static async Task<T> WriteAtomicallyAsync<T>(string path, Func<Stream, Task<T>> write)
     {

@@ -66,7 +66,17 @@ public static class StartupHook
             void Button(string name) => Press(Control<ButtonBase>(name));
             var format = Control<ComboBox>("RecordingFormat");
             if (format.SelectedIndex != 0) throw new InvalidOperationException("Raw MOV must be the startup format.");
-            Control<ComboBox>("Scenario").SelectedIndex = 2;
+            format.SelectedIndex = 2;
+            var track = FlyoutControl<ComboBox>("AudioCodec");
+            track.SelectedIndex = 3;
+            var scenario = Control<ComboBox>("Scenario");
+            scenario.SelectedIndex = 2;
+            if (track.SelectedIndex != 0 || ((ComboBoxItem)track.Items[3]).IsEnabled)
+                throw new InvalidOperationException("Eight-channel MP2 did not fall back to PCM.");
+            scenario.SelectedIndex = 0;
+            if (track.SelectedIndex != 3 || !((ComboBoxItem)track.Items[3]).IsEnabled)
+                throw new InvalidOperationException("Stereo MP2 preference did not return.");
+            scenario.SelectedIndex = 2;
             format.SelectedIndex = 1;
             Control<TextBox>("OutputDirectory").Text = Evidence;
             Button("PreviewButton");
@@ -94,6 +104,16 @@ public static class StartupHook
                 if (!slotHeld) throw new InvalidOperationException("Unexpected pending QC at startup.");
                 for (int index = 0; index < 2; index++)
                 {
+                    if (index == 1)
+                    {
+                        format.SelectedIndex = 2;
+                        var videoCodec = FlyoutControl<ComboBox>("VideoCodec");
+                        var audioCodec = FlyoutControl<ComboBox>("AudioCodec");
+                        if (((ComboBoxItem)audioCodec.Items[3]).IsEnabled)
+                            throw new InvalidOperationException("Stereo MP2 was enabled for an eight-channel recording.");
+                        videoCodec.SelectedIndex = 5; // ProRes 422 LT
+                        audioCodec.SelectedIndex = 2; // AAC-LC 320 kb/s
+                    }
                     route.SelectedIndex = 0;
                     if (mute.IsChecked == true) Press(mute);
                     // The generated signal carries six distinct tones together in these intervals.

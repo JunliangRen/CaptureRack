@@ -570,9 +570,21 @@ def verify(executable, fixtures, evidence):
         verify_monitor(ui, application, endpoint)
         reopened = stack.enter_context(process([str(executable)], env=env))
         restored = Desktop(evidence)
-        restored.click_word("speaker-restart-tab", "Monitor")
+        # The WM can finish moving the relaunched window after the first OCR
+        # snapshot. Confirm the monitor tab is open before using client coordinates.
+        def monitor_ready():
+            words = restored.screen("speaker-restart-tab")
+            if any(word["text"].casefold() == "stopped" for word in words):
+                return True
+            tab = next((word for word in words if word["text"].casefold() == "monitor"), None)
+            if tab:
+                mouse("mousemove", int(tab["left"]) + int(tab["width"]) // 2,
+                      int(tab["top"]) + int(tab["height"]) // 2, "click", 1)
+            return False
+
+        wait("restored monitor workspace", monitor_ready)
         mouse("mousemove", "--window", restored.app, 948, 116, "click", 1)
-        restored.word("speaker-restart-frame", "Frame")
+        wait("first frame after relaunch", lambda: frame_number(app_image(restored)) is not None)
         muted = check_output(endpoint, (0, 0), (0, 0))
         restored.click_word("speaker-restart-controls", "Speakers")
         restored.click_word("speaker-restart-unmute", "Mute")

@@ -68,9 +68,14 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
     public TestSignalRecording StartRecording(string outputPath, RecordingOutput output) => output switch
     {
         RecordingOutput.Native => StartRecording(outputPath),
-        RecordingOutput.Ffv1 => StartRecording(16, () => TestSignalRecording.OpenEncoded(outputPath, scenario)),
+        RecordingOutput.Ffv1 => StartRecording(outputPath, TestSignalRecording.Ffv1Pcm),
+        _ when Enum.IsDefined(output) => StartRecording(outputPath, new RecordingEncoding(output)),
         _ => throw new ArgumentOutOfRangeException(nameof(output))
     };
+
+    public TestSignalRecording StartRecording(string outputPath, RecordingEncoding encoding) => encoding.IsSoftware
+        ? StartRecording(16, () => TestSignalRecording.OpenEncoded(outputPath, scenario, encoding: encoding))
+        : StartRecording(outputPath);
 
     internal TestSignalRecording StartRecording(string outputPath, int capacity, Func<string, Stream>? openStaging) =>
         StartRecording(capacity, () => TestSignalRecording.Open(outputPath, openStaging));

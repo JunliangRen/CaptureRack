@@ -15,6 +15,18 @@ namespace CaptureRack.UT;
 
 public sealed class LiveEncodingTests
 {
+    [Theory]
+    [InlineData(486, false, "yuv422p")]
+    [InlineData(486, true, "yuv420p")]
+    [InlineData(480, false, "yuv420p")]
+    [InlineData(576, false, "yuv420p")]
+    public void H264PreservesRasterWithCompatibleChroma(int height, bool deinterlace, string pixelFormat)
+    {
+        var options = new RecordingEncoding(RecordingOutput.H264, Deinterlace: deinterlace);
+        var args = options.Arguments(6, 16, height: height);
+        Assert.Equal(pixelFormat, args[Array.IndexOf(args, "-pix_fmt") + 1]);
+    }
+
     [Fact]
     public void NewSettingsUseNativeOutput()
     {
@@ -555,7 +567,7 @@ public sealed class LiveEncodingTests
             });
             Assert.True(qc.Status == QcStatus.Passed, qc.Summary);
             Assert.Equal(45, qc.DecodedVideoFrames);
-            Assert.InRange(qc.DecodedAudioSampleFrames!.Value, 72072, 72072 + (audioCodec switch { RecordingAudioCodec.Aac320 => 2047, RecordingAudioCodec.Mp2384 => 1151, _ => 0 }));
+            Assert.InRange(qc.DecodedAudioSampleFrames!.Value, 72072, 72072 + (audioCodec switch { RecordingAudioCodec.Aac320 => 2047, RecordingAudioCodec.Mp2384 => 1151 + RecordingEncoding.Mp2DelaySamples, _ => 0 }));
             var reportPath = path + ".encoding.json";
             var originalReport = await File.ReadAllTextAsync(reportPath, TestContext.Current.CancellationToken);
             using var encodingReport = JsonDocument.Parse(originalReport);

@@ -17,6 +17,9 @@ public sealed record RecordingEncoding(RecordingOutput Output = RecordingOutput.
         ? [".ts", ".mov", ".mp4", ".mkv"]
         : [".mov", ".mp4", ".mkv"];
 
+    // FFmpeg's native Layer II encoder has a 481-sample analysis/synthesis delay.
+    public const int Mp2DelaySamples = 481;
+
     public bool IsSoftware => Output != RecordingOutput.Native;
 
     public static bool HasVideoBitrate(RecordingOutput output) =>
@@ -53,7 +56,7 @@ public sealed record RecordingEncoding(RecordingOutput Output = RecordingOutput.
         return Output == RecordingOutput.Ffv1 ? video + "_PCM" : video;
     }
 
-    internal string[] Arguments(uint? fieldOrder, int? audioBits, int? audioChannels = null, int audioRate = 48000)
+    internal string[] Arguments(uint? fieldOrder, int? audioBits, int? audioChannels = null, int audioRate = 48000, int? height = null)
     {
         if (VideoKbps is < RecordingEncodingRules.MinBitrateKbps or > RecordingEncodingRules.MaxBitrateKbps)
             throw new ArgumentException("Video bitrate must be between 1 and 1,000,000 kb/s.");
@@ -83,7 +86,9 @@ public sealed record RecordingEncoding(RecordingOutput Output = RecordingOutput.
                     args.AddRange(["-vf", $"setfield={parity}", "-flags:v", "+ildct"]);
                 break;
             case RecordingOutput.H264:
-                args.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-pix_fmt", "yuv420p"]);
+                // x264 needs an even number of chroma rows per field for 4:2:0.
+                var pixelFormat = interlaced && height % 4 == 2 ? "yuv422p" : "yuv420p";
+                args.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-pix_fmt", pixelFormat]);
                 if (interlaced)
                     args.AddRange(["-vf", $"setfield={parity}", "-flags", "+ilme+ildct", "-x264-params", $"{parity}=1"]);
                 break;
@@ -95,7 +100,7 @@ public sealed record RecordingEncoding(RecordingOutput Output = RecordingOutput.
                 break;
             case RecordingOutput.Av1:
                 args.AddRange(["-c:v", "libsvtav1", "-preset", "9", "-pix_fmt", "yuv420p",
-                    "-svtav1-params", "pred-struct=1"]);
+                    "-svtav1-params", "pred-struct=1:rc=2"]);
                 if (level is not null)
                 {
                     if (!decimal.TryParse(level, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var av1Level))
@@ -122,8 +127,6 @@ public sealed record RecordingEncoding(RecordingOutput Output = RecordingOutput.
             var rate = VideoKbps ?? DefaultVideoKbps(Output);
             var kbps = rate.ToString(CultureInfo.InvariantCulture) + "k";
             args.AddRange(["-b:v", kbps, "-g", "30"]);
-            if (Output == RecordingOutput.Av1)
-                args.AddRange(["-minrate", kbps, "-maxrate", kbps, "-bufsize", kbps]);
             if (level is not null)
                 args.AddRange(["-level:v", level]);
         }
@@ -138,7 +141,7 @@ public sealed record RecordingEncoding(RecordingOutput Output = RecordingOutput.
                 if (AudioCodec == RecordingAudioCodec.Aac320)
                     args.AddRange(["-c:a", "aac", "-profile:a", "aac_low"]);
                 else
-                    args.AddRange(["-c:a", "mp2"]);
+                    args.AddRange(["-c:a", "mp2", "-af", $"apad=pad_len={Mp2DelaySamples}"]);
                 args.AddRange(["-b:a", audioKbps.ToString(CultureInfo.InvariantCulture) + "k"]);
             }
             else

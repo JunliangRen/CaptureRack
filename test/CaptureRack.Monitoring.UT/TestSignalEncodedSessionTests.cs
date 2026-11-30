@@ -218,6 +218,90 @@ public sealed class TestSignalEncodedSessionTests : IDisposable
         Assert.Empty(directory.GetFiles());
     }
 
+    [Theory(Skip = "FFmpeg and FFprobe are required.", SkipUnless = nameof(HasMediaTools))]
+    [InlineData(RecordingOutput.Ffv1, RecordingAudioCodec.Flac8, "ffv1", "flac", false)]
+    [InlineData(RecordingOutput.ProRes422Lt, RecordingAudioCodec.Aac320, "prores", "aac", false)]
+    [InlineData(RecordingOutput.ProRes422, RecordingAudioCodec.Pcm, "prores", "pcm_s16le", false)]
+    [InlineData(RecordingOutput.Mpeg2, RecordingAudioCodec.Mp2384, "mpeg2video", "mp2", false)]
+    [InlineData(RecordingOutput.H264, RecordingAudioCodec.Pcm, "h264", "pcm_s16le", false)]
+    [InlineData(RecordingOutput.H265, RecordingAudioCodec.Pcm, "hevc", "pcm_s16le", true)]
+    [InlineData(RecordingOutput.Av1, RecordingAudioCodec.Pcm, "av1", "pcm_s16le", true)]
+    public async Task SelectedProfileIsUsedForPublishedTracksAndQc(RecordingOutput output, RecordingAudioCodec audio,
+        string videoName, string audioName, bool filter)
+    {
+        await using var session = TestSignalMonitorSession.Start(TestSignalScenario.Normal);
+        await NextPicture(session);
+        var config = new RecordingEncoding(output, RecordingEncoding.HasVideoBitrate(output) ? 5000 : null,
+            Deinterlace: filter, AudioCodec: audio);
+        var path = Path.Combine(directory.FullName, config.FileTag + ".mkv");
+        TestSignalRecording recording;
+        try { recording = session.StartRecording(path, config); }
+        catch (NotSupportedException ex) when (ex.Message.StartsWith("This FFmpeg installation does not provide", StringComparison.Ordinal))
+        {
+            // Minimal distributions can omit optional encoders. Refuse before opening the destination.
+            Assert.Empty(directory.GetFiles());
+            Assert.True(session.CanStartRecording);
+            // Verify the same tool independently before accepting the capability-specific outcome.
+            var list = await NativeRecordingContainer.ReadEncoderListAsync(QcReports.FindTools().FfmpegPath!);
+            string expected = output switch
+            {
+                RecordingOutput.H264 => "libx264",
+                RecordingOutput.H265 => "libx265",
+                RecordingOutput.Av1 => "libsvtav1",
+                _ => throw new InvalidOperationException(ex.Message, ex)
+            };
+            Assert.Contains($" {expected} encoder", ex.Message);
+            Assert.DoesNotContain($" {expected} ", list);
+            return;
+        }
+        await Until(() => recording.VideoFrames >= 16 || recording.Completion.IsCompleted);
+        if (recording.Completion.IsCompleted) await recording.Completion;
+        var clip = await session.StopRecordingAsync().WaitAsync(Timeout, Cancellation);
+        Assert.Null(clip.Capture.CaptureError);
+        Assert.Equal(filter ? "progressive" : "bt", clip.Capture.Expected.FieldOrder);
+        var result = await clip.RunQcAsync(Cancellation);
+        Assert.True(result.Status == QcStatus.Passed, result.Summary);
+        Assert.Equal(clip.Capture.Expected.VideoFrames, result.DecodedVideoFrames);
+
+        using var encoding = JsonDocument.Parse(await File.ReadAllBytesAsync(clip.Path + ".encoding.json", Cancellation));
+        Assert.Equal(output.ToString(), encoding.RootElement.GetProperty("codec").GetString());
+        Assert.Equal(filter, encoding.RootElement.GetProperty("deinterlaced").GetBoolean());
+        Assert.Equal(config.VideoKbps, encoding.RootElement.GetProperty("VideoKbps").Deserialize<int?>());
+        var start = new System.Diagnostics.ProcessStartInfo(QcReports.FindTools().FfprobePath!)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            CreateNoWindow = true
+        };
+        foreach (var arg in new[] { "-v", "error", "-show_streams", "-of", "json", clip.Path })
+            start.ArgumentList.Add(arg);
+        using var probe = System.Diagnostics.Process.Start(start)!;
+        using var media = await JsonDocument.ParseAsync(probe.StandardOutput.BaseStream, cancellationToken: Cancellation);
+        await probe.WaitForExitAsync(Cancellation);
+        Assert.Equal(0, probe.ExitCode);
+        var tracks = media.RootElement.GetProperty("streams");
+        Assert.Equal(videoName, tracks[0].GetProperty("codec_name").GetString());
+        Assert.Equal(audioName, tracks[1].GetProperty("codec_name").GetString());
+        Assert.Equal(2, tracks[1].GetProperty("channels").GetInt32());
+        if (output == RecordingOutput.H264) Assert.Equal("yuv422p", tracks[0].GetProperty("pix_fmt").GetString());
+        if (audio == RecordingAudioCodec.Mp2384)
+            Assert.Equal("384000", tracks[1].GetProperty("bit_rate").GetString());
+        if (output is RecordingOutput.ProRes422 or RecordingOutput.ProRes422Lt)
+            Assert.Equal(output == RecordingOutput.ProRes422 ? "Standard" : "LT", tracks[0].GetProperty("profile").GetString());
+    }
+
+    [Fact]
+    public void PreflightRequiresExactEncoderNamesAndAcceptsPcmCopy()
+    {
+        const string listing = " V....D ffv1 FFV1 encoder\n A....D aac AAC encoder\n V....D libx264rgb RGB encoder";
+        LiveEncodedRecording.VerifyEncoders(["-c:v", "ffv1", "-c:a", "copy"], listing);
+        LiveEncodedRecording.VerifyEncoders(["-c:v", "ffv1", "-c:a", "aac"], listing);
+        Assert.Contains("libx264", Assert.Throws<NotSupportedException>(() =>
+            LiveEncodedRecording.VerifyEncoders(["-c:v", "libx264"], listing)).Message);
+        Assert.Contains("mp2", Assert.Throws<NotSupportedException>(() =>
+            LiveEncodedRecording.VerifyEncoders(["-c:a", "mp2"], listing)).Message);
+    }
+
     private static async Task<long> NextPicture(TestSignalMonitorSession session)
     {
         PreviewFrame? frame = null;

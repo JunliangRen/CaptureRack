@@ -88,13 +88,14 @@ public sealed class TestSignalRecording
         return new(path, staging, Stream: stream);
     }
 
-    internal static Destination OpenEncoded(string path, TestSignalScenario scenario, Action? beforeEncoderWrite = null)
+    internal static Destination OpenEncoded(string path, TestSignalScenario scenario, Action? beforeEncoderWrite = null,
+        RecordingEncoding? encoding = null)
     {
         path = ValidatePath(path, ".mkv");
         var channelCount = ChannelCount(scenario);
-        var encoder = new LiveEncodedRecording(path, Ffv1Pcm, NativeVideoTrack.FromQuickTime(Format),
+        var encoder = new LiveEncodedRecording(path, encoding ?? Ffv1Pcm, NativeVideoTrack.FromQuickTime(Format),
             new NativePcmTrack(TestSignalGenerator.SampleRate, channelCount, 16, channelCount * sizeof(short)),
-            beforeEncoderWrite: beforeEncoderWrite);
+            beforeEncoderWrite: beforeEncoderWrite, verifyEncoders: true);
         return new(path, encoder.PartialPath, Encoder: encoder);
     }
 
@@ -254,7 +255,7 @@ public sealed class TestSignalRecording
             encoder.Finish(progress: ContainerAttempted);
             var timing = new RecordingTiming(timeline.MissingFrames, 0, 0, audioTiming.Discontinuities, audioTiming.Resets,
                 audioTiming.ApparentGapSamples, audioTiming.ApparentOverlapSamples, audioTiming.MaximumOffsetSamples, null, audioTiming.FirstIssue);
-            return new(encoder.PublishedPath!, CaptureLog(timing));
+            return new(encoder.PublishedPath!, CaptureLog(timing, encoder.Deinterlaced));
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
@@ -271,9 +272,9 @@ public sealed class TestSignalRecording
         }
     }
 
-    private QcCaptureLog CaptureLog(RecordingTiming timing)
+    private QcCaptureLog CaptureLog(RecordingTiming timing, bool deinterlaced = false)
     {
-        var expected = new QcExpectedMedia(VideoFrames, AudioSampleFrames, "bt", 16, "v210",
+        var expected = new QcExpectedMedia(VideoFrames, AudioSampleFrames, deinterlaced ? "progressive" : "bt", 16, "v210",
             TestSignalGenerator.Width, TestSignalGenerator.Height, channels);
         // TestSignalGenerator's tones are always below digital full scale on every channel.
         return new QcCaptureLog("CaptureRack test signal", "Built-in", scenario.ToString(),

@@ -130,13 +130,28 @@ internal static class NativeRecordingContainer
     private static string Normalize(string key, string value) =>
         key == "sample_aspect_ratio" && value == "N/A" ? "1:1" : value;
 
+    internal static async Task<string> ReadEncoderListAsync(string executable)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            var result = await RunToolAsync(executable, ["-hide_banner", "-encoders"],
+                captureDiagnostics: true, timeout.Token).ConfigureAwait(false);
+            return result.Success ? result.Output : throw new IOException($"FFmpeg could not list its installed encoders. {result.Diagnostics}");
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            throw new IOException("FFmpeg timed out while listing its installed encoders.");
+        }
+    }
+
     private static async Task<string?> RunAsync(string executable, params string[] args)
     {
         var result = await RunToolAsync(executable, args, captureDiagnostics: false).ConfigureAwait(false);
         return result.Success ? result.Output : null;
     }
 
-    private static async Task<ToolResult> RunToolAsync(string executable, string[] args, bool captureDiagnostics)
+    private static async Task<ToolResult> RunToolAsync(string executable, string[] args, bool captureDiagnostics, CancellationToken cancellation = default)
     {
         var start = new ProcessStartInfo(executable)
         {
@@ -145,9 +160,16 @@ internal static class NativeRecordingContainer
         foreach (var arg in args)
             start.ArgumentList.Add(arg);
         using var process = Process.Start(start) ?? throw new IOException($"Could not start {executable}.");
-        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
         var stderr = ReadDiagnosticsAsync(process.StandardError, captureDiagnostics ? 2048 : 0);
-        await process.WaitForExitAsync().ConfigureAwait(false);
+        try { await process.WaitForExitAsync(cancellation).ConfigureAwait(false); }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) when (process.HasExited) { }
+            await Task.WhenAll((Task)stdout, stderr).ConfigureAwait(false);
+            throw;
+        }
         return new(process.ExitCode == 0, await stdout.ConfigureAwait(false), await stderr.ConfigureAwait(false));
     }
 

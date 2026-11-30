@@ -2,6 +2,7 @@
 
 from array import array
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -9,7 +10,7 @@ import sys
 import tempfile
 
 
-def check_clip(movie):
+def check_clip(movie, *, prores=False):
     def load(path):
         return json.loads(path.read_text(encoding="utf-8-sig"))
 
@@ -21,23 +22,56 @@ def check_clip(movie):
     assert encoding["error"] is None and encoding["queueRejectedPackets"] == 0, encoding
     probe = subprocess.check_output(["ffprobe", "-v", "error", "-count_frames", "-show_streams", "-of", "json", movie])
     video, audio = json.loads(probe)["streams"]
-    assert video["codec_name"] == "ffv1" and audio["codec_name"] == "pcm_s16le" and audio["channels"] == 8
-    assert all(abs(float(stream["start_time"])) <= .001 for stream in (video, audio))
+    assert audio["channels"] == 8
+    if prores:
+        assert video["codec_name"] == "prores" and video["profile"] == "LT"
+        assert audio["codec_name"] == "aac" and audio["profile"] == "LC" and encoding["audioTargetKbps"] == 320
+    else:
+        assert video["codec_name"] == "ffv1" and audio["codec_name"] == "pcm_s16le"
+    if not prores:
+        assert all(abs(float(stream["start_time"])) <= .001 for stream in (video, audio))
     frames = int(video["nb_read_frames"])
     assert frames == capture["expected"]["videoFrames"] == qc["decoded"]["videoFrames"] == encoding["captureVideoPackets"]
     pcm = array("h")
     pcm.frombytes(subprocess.check_output(["ffmpeg", "-v", "error", "-i", movie, "-map", "0:a:0", "-f", "s16le", "-"]))
     if sys.byteorder == "big":
         pcm.byteswap()
-    assert len(pcm) == 8 * capture["expected"]["audioSampleFrames"] == 8 * qc["decoded"]["audioSampleFrames"]
+    assert len(pcm) == 8 * qc["decoded"]["audioSampleFrames"]
+    delta = len(pcm) // 8 - capture["expected"]["audioSampleFrames"]
+    assert abs(delta) <= (2048 if prores else 0), delta
     # Find a full active 0.1 s window on each modulated channel. Count upward
     # zero crossings of the actual PCM so swapped routes cannot pass this check.
     carriers = []
     for channel, expected in enumerate((440, 660, 880, 1100, 330, 550, 0, 0)):
         samples = pcm[channel::8]
         if expected == 0:
-            assert not any(samples), f"unexpected PCM on channel {channel + 1}"
+            assert max(map(abs, samples)) <= (8 if prores else 0), f"unexpected PCM on channel {channel + 1}"
             carriers.append(0)
+            continue
+        if prores and channel == 3:
+            # 7.1 AAC low-passes its LFE channel; the source's 1.1 kHz tone lies outside that band.
+            assert max(map(abs, samples)) < 1800, "unexpected full-band signal on LFE"
+            carriers.append(None)
+            continue
+        if prores:
+            # AAC priming and block transitions can add zero crossings. Measure the
+            # strongest carrier in the loudest 100 ms block instead.
+            blocks = (samples[i:i + 4800] for i in range(0, len(samples) - 4799, 4800))
+            block = max(blocks, key=lambda b: sum(x * x for x in b))
+
+            def power(hz):
+                coeff = 2 * math.cos(2 * math.pi * hz / 48000)
+                prev = prev2 = 0.0
+                for value in block:
+                    prev, prev2 = value + coeff * prev - prev2, prev
+                return prev * prev + prev2 * prev2 - coeff * prev * prev2
+
+            # The generator repeats a 50 ms table. Its 330/550 Hz tones
+            # contain a half-cycle at the wrap and split across adjacent FFT bins.
+            peaks = sorted(((sum(power(hz + offset) for offset in (-10, 0, 10)), hz)
+                            for hz in (330, 440, 550, 660, 880, 1100)), reverse=True)
+            assert peaks[0][1] == expected and peaks[0][0] > 4 * peaks[1][0], (channel, peaks)
+            carriers.append(peaks[0][1])
             continue
         observed = []
         for i in range(0, len(samples) - 4799, 4800):
@@ -81,7 +115,7 @@ def main(app, evidence):
     state = json.loads((evidence / "window.json").read_text())
     paths = [Path(name) for name in state["files"]]
     assert len(set(paths)) == len(paths) == 2 and all(p.parent == evidence for p in paths)
-    checks = [check_clip(path) for path in paths]
+    checks = [check_clip(path, prores=index == 1) for index, path in enumerate(paths)]
     (evidence / "verified.json").write_text(json.dumps(checks, indent=2))
     print(checks)
 

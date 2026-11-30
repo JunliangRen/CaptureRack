@@ -235,6 +235,43 @@ public sealed class PortableEncodingTests : IDisposable
         Assert.Equal(indexed, await File.ReadAllBytesAsync(repaired, Stop));
     }
 
+    [Theory(Skip = "FFmpeg and FFprobe are required.", SkipUnless = nameof(HasTools))]
+    [InlineData(27227)] // The last source sample falls inside the MP2 encoder delay.
+    [InlineData(27648)] // Exactly 24 Layer II frames; the encoder still needs to flush its delay.
+    public async Task Mp2PreservesTheToneAtTheVeryEndOfTheSource(int samples)
+    {
+        var (ffmpeg, _) = QcReports.FindTools();
+        var path = Path.Combine(folder.FullName, "layer2.mkv");
+        using var recording = new LiveEncodedRecording(path,
+            new(RecordingOutput.Mpeg2, AudioCodec: RecordingAudioCodec.Mp2384), Video, new(48000, 2, 16, 4));
+        var frame = new byte[FrameBytes];
+        for (int start = 0, video = 0; start < samples; start += 1920, video++)
+        {
+            WriteFrame(recording, video, frame);
+            int count = Math.Min(1920, samples - start);
+            var packet = new short[count * 2];
+            for (var i = Math.Max(0, samples - 192 - start); i < count; i++)
+                packet[i * 2] = (short)(12000 * Math.Sin((start + i) * Math.Tau / 48));
+            recording.Write(false, start * 10_000_000L / 48000, (start + count) * 10_000_000L / 48000,
+                System.Runtime.InteropServices.MemoryMarshal.AsBytes(packet.AsSpan()));
+        }
+        recording.Finish();
+        var raw = Path.Combine(folder.FullName, "decoded.pcm");
+        var startInfo = new System.Diagnostics.ProcessStartInfo(ffmpeg!) { UseShellExecute = false, CreateNoWindow = true };
+        foreach (var arg in new[] { "-v", "error", "-i", recording.PublishedPath!, "-map", "0:a", "-f", "s16le", raw })
+            startInfo.ArgumentList.Add(arg);
+        using var decoder = System.Diagnostics.Process.Start(startInfo)!;
+        await decoder.WaitForExitAsync(Stop);
+        Assert.Equal(0, decoder.ExitCode);
+        var bytes = await File.ReadAllBytesAsync(raw, Stop);
+        Assert.InRange(bytes.Length / 4, samples, samples + RecordingEncoding.Mp2DelaySamples + 1151);
+        var decoded = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(bytes.AsSpan());
+        var loud = 0;
+        for (var n = samples - 192; n < bytes.Length / 4; n++)
+            if (Math.Abs((int)decoded[n * 2]) > 5000) loud++;
+        Assert.True(loud >= 80, $"Only {loud} loud left-channel samples survived at the tail.");
+    }
+
     private static void WriteFrame(LiveEncodedRecording recording, int index, byte[] data) =>
         recording.Write(true, (long)index * FrameTicks, (long)(index + 1) * FrameTicks, data);
 

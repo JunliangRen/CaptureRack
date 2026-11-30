@@ -55,7 +55,7 @@ internal sealed class LiveEncodedRecording : IDisposable
     }
 
     internal LiveEncodedRecording(string outputPath, RecordingEncoding options, NativeVideoTrack video, NativePcmTrack? audio,
-        string? ffmpeg = null, Action? beforeEncoderWrite = null, Func<Task>? beforeDiskWrite = null, string? ffprobe = null)
+        string? ffmpeg = null, Action? beforeEncoderWrite = null, Func<Task>? beforeDiskWrite = null, string? ffprobe = null, bool verifyEncoders = false)
     {
         path = outputPath;
         partial = outputPath + ".partial.mkv";
@@ -71,7 +71,14 @@ internal sealed class LiveEncodedRecording : IDisposable
         tools = (ffmpeg ?? installedEncoder, ffprobe ?? installedProbe);
         var executable = tools.FfmpegPath ??
             throw new InvalidOperationException("Software encoding requires FFmpeg.");
-        var codecArgs = options.Arguments(video.FieldOrder, audio?.Bits, audio?.Channels, audio?.SampleRate ?? 48000);
+        var codecArgs = options.Arguments(video.FieldOrder, audio?.Bits, audio?.Channels, audio?.SampleRate ?? 48000, video.Height);
+        if (verifyEncoders)
+        {
+            if (tools.FfprobePath is null)
+                throw new InvalidOperationException("Software recording requires FFprobe to verify the saved file.");
+            var available = NativeRecordingContainer.ReadEncoderListAsync(executable).GetAwaiter().GetResult();
+            VerifyEncoders(codecArgs, available);
+        }
         // The MJPEG decoder exposes full-range yuvj formats. Convert the layout without rescaling the signal.
         if (options.Output == RecordingOutput.Ffv1 && video.BitmapHeader.AsSpan().Length >= 20 &&
             video.BitmapHeader.AsSpan(16, 4).SequenceEqual("MJPG"u8))
@@ -124,6 +131,18 @@ internal sealed class LiveEncodedRecording : IDisposable
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             throw;
+        }
+    }
+
+    internal static void VerifyEncoders(string[] arguments, string listing)
+    {
+        var names = listing.Split('\n').Select(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .Where(parts => parts.Length >= 2 && parts[0].Length == 6 && parts[0][0] is 'V' or 'A')
+            .Select(parts => parts[1]).ToHashSet(StringComparer.Ordinal);
+        for (int i = 0; i + 1 < arguments.Length; i++)
+        {
+            if (arguments[i] is "-c:v" or "-c:a" && arguments[i + 1] != "copy" && !names.Contains(arguments[i + 1]))
+                throw new NotSupportedException($"This FFmpeg installation does not provide the {arguments[i + 1]} encoder.");
         }
     }
 
@@ -313,6 +332,7 @@ internal sealed class LiveEncodedRecording : IDisposable
             deinterlaced = Deinterlaced,
             audioCodec = audio is null ? null : lossyKbps switch { 320 => "aac", 384 => "mp2", _ => options.UsesFlacAudio(audio.Channels) ? "flac" : "pcm" },
             audioTargetKbps = lossyKbps,
+            audioTailPaddingSamples = lossyKbps == 384 ? RecordingEncoding.Mp2DelaySamples : 0,
             flacLevel = audio is not null && options.UsesFlacAudio(audio.Channels) ? 8 : (int?)null,
             outputAudioBits = audio is null || lossyKbps.HasValue ? (int?)null : options.UsesFlacAudio(audio.Channels) ? Math.Max(16, audio.Bits) : audio.Bits,
             queuePeakPackets = queue.PeakPackets,

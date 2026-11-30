@@ -45,6 +45,8 @@ public sealed partial class MonitorWorkspace : UserControl
         WaveformMode.SelectedIndex = SpeakerPreferences.ScopeWaveformMode == "RgbParade" ? 1 : 0;
         WaveformScale.SelectedIndex = SpeakerPreferences.ScopeLumaScale == "Ire" ? 1 : 0;
         scopeControlsReady = true;
+        encodingControlsReady = true;
+        UpdateCommands();
         clock.Tick += Paint;
     }
 
@@ -170,15 +172,16 @@ public sealed partial class MonitorWorkspace : UserControl
                 var directory = OutputDirectory.Text;
                 if (!Path.IsPathFullyQualified(directory))
                     throw new ArgumentException("Enter an absolute output folder.");
-                var audioTag = Scenario.SelectedIndex == 2 ? "16bit-8ch-PCM" : "16bit-PCM";
-                var output = RecordingFormat.SelectedIndex == 1 ? RecordingOutput.Ffv1 : RecordingOutput.Native;
+                var channels = SourceChannels;
+                var encoding = SelectedEncoding().Encoding;
                 var localTime = DateTime.Now;
                 var start = Task.Run(() =>
                 {
-                    var path = output == RecordingOutput.Ffv1
-                        ? Path.Combine(directory, $"{RecordingPaths.BuildPrefix("TestSignal", localTime)}_{TestSignalRecording.Ffv1Pcm.FileTag}.mkv")
-                        : RecordingPaths.BuildMovPath(directory, "TestSignal", localTime, "10bit-Uncompressed", audioTag);
-                    return active.StartRecording(path, output);
+                    var path = encoding.IsSoftware
+                        ? Path.Combine(directory, $"{RecordingPaths.BuildPrefix("TestSignal", localTime)}_{encoding.FileTagForAudioChannels(channels)}.mkv")
+                        : RecordingPaths.BuildMovPath(directory, "TestSignal", localTime, "10bit-Uncompressed",
+                            channels == 8 ? "16bit-8ch-PCM" : "16bit-PCM");
+                    return active.StartRecording(path, encoding);
                 });
                 RecordingStarted?.Invoke(start);
                 var handle = await start;
@@ -224,7 +227,7 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private void UpdateCommands()
     {
-        if (RecordButton is null || OutputDirectory is null) return;
+        if (RecordButton is null || OutputDirectory is null || !encodingControlsReady) return;
         canRecord = session?.CanStartRecording == true;
         var commands = new WorkspaceCommandState
         {
@@ -251,8 +254,10 @@ public sealed partial class MonitorWorkspace : UserControl
             Scenario.IsEnabled = commands.Idle;
             SourceAvailabilityChanged?.Invoke();
         }
-        RecordButton.Content = recording != null ? "Stop recording" : RecordingFormat.SelectedIndex == 1 ? "Record FFV1" : "Record MOV";
-        RecordButton.IsEnabled = commands.Recording.Enabled;
+        RecordButton.Content = recording != null ? "Stop recording" : RecordingFormat.SelectedIndex switch { 1 => "Record FFV1", 2 => "Record", _ => "Record MOV" };
+        var valid = UpdateEncodingControls();
+        RecordButton.IsEnabled = commands.Recording.Enabled && (recording != null || valid);
+        CodecOptions.IsEnabled = commands.CanChooseOutput;
         RecordingFormat.IsEnabled = OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
     }
 

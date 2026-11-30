@@ -71,7 +71,7 @@ jobs:
       - name: Compare recorded packets with native Windows
         run: python test/tools/verify_test_signal_movies.py bin/portable-recording/test-signal-recording --output bin/portable-results/recording.json
       - name: Compare decoded FFV1 frames and PCM with native Windows
-        run: python test/tools/verify_test_signal_lossless.py bin/portable-recording/test-signal-recording bin/portable-recording/test-signal-ffv1 --output bin/portable-results/lossless.json
+        run: python test/tools/verify_test_signal_lossless.py bin/portable-recording/test-signal-recording bin/portable-recording/test-signal-ffv1 --flac-dir bin/portable-recording/test-signal-flac --output bin/portable-results/lossless.json
       - name: Run portable QC tests
         env:
           CAPTURERACK_TEST_SIGNAL_QC: '1'

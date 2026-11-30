@@ -80,6 +80,7 @@ public sealed partial class MonitorWorkspace
     private void Scenario_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!updatingSpeakerControls) UpdateSpeakerRoutes();
+        UpdateCommands();
     }
 
     private void UpdateSpeakerRoutes()

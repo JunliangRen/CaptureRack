@@ -31,7 +31,7 @@ def load_report(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def decode(path, name, codec):
+def decode(path, name, codec, audio_codec="pcm_s16le"):
     first, last, channels, _ = REFERENCES[name]
     fault = name == "timing-faults"
     indices = [i for i in range(first, last + 1) if not (fault and i == 30)]
@@ -46,7 +46,7 @@ def decode(path, name, codec):
     video, audio = data["streams"]
     require((video["codec_name"], video["width"], video["height"], video["pix_fmt"], video["field_order"]) ==
             (codec, 720, 486, "yuv422p10le", "bt"), f"{path}: unexpected video stream {video}")
-    require((audio["codec_name"], int(audio["sample_rate"]), audio["channels"]) == ("pcm_s16le", 48000, channels),
+    require((audio["codec_name"], int(audio["sample_rate"]), audio["channels"]) == (audio_codec, 48000, channels),
             f"{path}: unexpected audio stream {audio}")
     video_frames = [f for f in data["frames"] if f["media_type"] == "video"]
     require(len(video_frames) == len(indices), f"{path}: decoded {len(video_frames)} pictures")
@@ -126,7 +126,7 @@ def decode(path, name, codec):
         report = load_report(Path(str(path) + ".encoding.json"))
         require((report["codec"], report["audioCodec"], report["deinterlaced"], report["decodeStatus"],
                  report["decodedVideoFrames"], report["decodedAudioSampleFrames"], report["captureEstimatedMissingVideoFrames"],
-                 report["queueRejectedPackets"]) == ("Ffv1", "pcm", False, "completed", len(indices), sample_count, int(fault), 0),
+                 report["queueRejectedPackets"]) == ("Ffv1", "flac" if audio_codec == "flac" else "pcm", False, "completed", len(indices), sample_count, int(fault), 0),
                 f"{path}: encoder counters or QC status differ")
     return dict(file=path.name, video_time_base=video["time_base"], video_pts=[f["pts"] for f in video_frames],
                 video_duration=durations, audio_start_pts=audio_frames[0]["pts"], audio_time_base=audio["time_base"],
@@ -155,9 +155,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw_dir", type=Path)
     parser.add_argument("encoded_dir", type=Path)
+    parser.add_argument("--flac-dir", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    evidence = json.dumps(compare(args.raw_dir, args.encoded_dir), indent=2)
+    result = compare(args.raw_dir, args.encoded_dir)
+    if args.flac_dir:
+        name = "multichannel-active"
+        movie, = (p for p in args.flac_dir.glob(name + ".*") if p.suffix in (".mov", ".mp4", ".mkv"))
+        flac = decode(movie, name, "ffv1", "flac")
+        for key in ("video_sha256", "pcm_channel_sha256"):
+            require(flac[key] == result[name]["raw"][key], f"{movie}: {key} differs from raw MOV")
+        result[name]["ffv1_flac"] = flac
+    evidence = json.dumps(result, indent=2)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(evidence + "\n", encoding="utf-8", newline="\r\n")

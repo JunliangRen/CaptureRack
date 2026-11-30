@@ -295,6 +295,7 @@ def record_encoded(ui, out, overrides, endpoint):
     ui.click("scenario", "Normal")
     ui.click("multichannel", "Multichannel")
     ui.click("raw-format", "Raw MOV")
+    format_point = ui.locate("Raw MOV")
     command(ui.helper, "next-item")
     ui.click("folder", "Choose or enter a folder")
     command(ui.helper, "paste-path", clips)
@@ -314,6 +315,15 @@ def record_encoded(ui, out, overrides, endpoint):
     gate.touch()
     try:
         for index in (1, 2):
+            if index == 2:
+                command(ui.helper, "click", *format_point)
+                command(ui.helper, "next-item")
+                ui.click("codec-options", "Codecs")
+                ui.click("video-codec", "FFV1")
+                ui.click("prores-profile", "ProRes 422 LT")
+                ui.click("audio-codec", "PCM")
+                ui.click("aac-profile", "AAC-LC")
+                command(ui.helper, "escape")
             # Record FFV1 occupies the same fixed button as Record MOV. Its media and
             # selected codecs are independently identified from the published files.
             command(ui.helper, "click", *record_point)
@@ -374,7 +384,7 @@ def record_encoded(ui, out, overrides, endpoint):
             after_stop.append(dict(before=before, after=after, meter_lengths=levels))
         wait_for("both clips must finish background QC", lambda: all(
             path.with_suffix(".capture.json").is_file() for path in clips_seen))
-        checks = [check_clip(path) for path in clips_seen]
+        checks = [check_clip(path, prores=index == 1) for index, path in enumerate(clips_seen)]
         result = dict(clips=checks, after_stop=after_stop, first_qc_held=True, playing=playing, muted=muted)
         (out / "verified.json").write_text(json.dumps(result, indent=2))
         print(result, flush=True)
