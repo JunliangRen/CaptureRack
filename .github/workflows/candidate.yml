@@ -9,8 +9,10 @@ jobs:
     uses: ./.github/workflows/windows.yml
   mac:
     uses: ./.github/workflows/uno-macos.yml
+  portable:
+    uses: ./.github/workflows/portable.yml
   verify:
-    needs: [windows, mac]
+    needs: [windows, mac, portable]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -18,6 +20,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
+          pattern: CaptureRack-*
           path: artifacts
       - name: Assemble and verify candidate
         run: |

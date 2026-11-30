@@ -1,4 +1,5 @@
 #if REALTIME_RF
+using CaptureRack.Monitoring.Video;
 using CaptureRack.Audio;
 using System.Buffers;
 using System.Runtime.InteropServices;
@@ -21,7 +22,7 @@ internal sealed class RfPreviewDecoder
     private readonly LocalAudioMonitor? speaker;
     internal sealed record FieldPair(PreviewField First, PreviewField Second, short[]? SwitchTrace)
     {
-        public RfGuideGeometry? Geometry { get; init; }
+        public PreviewRaster? Geometry { get; init; }
         public PreviewField Top => First.IsTopField ? First : Second;
         public PreviewField Bottom => First.IsTopField ? Second : First;
     }
@@ -128,7 +129,7 @@ internal sealed class RfPreviewDecoder
         int activeWidth = mode == 3 ? lowerActive.Width : upperActive.Width;
         int activeTop = mode switch { 0 => upperTop + lowerTop, 3 => lowerTop, _ => upperTop };
         int activeBottom = mode switch { 0 => upperBottom + lowerBottom, 2 => upperBottom, _ => lowerBottom };
-        var geometry = RfGuideGeometry.Create(upper.Width, height, left, activeTop,
+        var geometry = PreviewRaster.Create(upper.Width, height, left, activeTop,
             upper.Width - left - activeWidth, activeBottom, mode == 0 && field.FieldsPerSecond > 55);
         pair = pair with { Geometry = geometry };
         if (!streaming || lastPairEnd is { } end &&

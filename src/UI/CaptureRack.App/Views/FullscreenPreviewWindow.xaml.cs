@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
+using CaptureRack.Monitoring.Video;
 using CaptureRack.App.Controls;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
@@ -28,7 +29,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
     private double aspectRatio = 4d / 3;
     private bool showSafeArea;
     private bool showNtsc480Guide;
-    private RfGuideGeometry? cropGuide;
+    private PreviewRaster? cropGuide;
     private bool hasFrame;
     private bool miniBarVisible;
     private bool pointerOverMiniBar;
@@ -133,13 +134,13 @@ internal sealed partial class FullscreenPreviewWindow : Window
         UpdateOverlayVisibility();
     }
 
-    public void UpdateGeometry(double newAspectRatio, bool safeArea, bool ntsc480Guide, RfGuideGeometry? guide = null)
+    public void UpdateGeometry(double newAspectRatio, bool safeArea, bool ntsc480Guide, PreviewRaster? guide = null)
     {
         var aspectChanged = Math.Abs(aspectRatio - newAspectRatio) > 0.0001;
         aspectRatio = newAspectRatio;
         showSafeArea = safeArea;
         showNtsc480Guide = ntsc480Guide;
-        cropGuide = guide;
+        cropGuide = guide ?? (ntsc480Guide ? PreviewRaster.Ntsc486Reference : null);
         if (aspectChanged || double.IsNaN(PreviewSurface.Width) || PreviewSurface.Width <= 0)
             UpdateSurfaceLayout();
         UpdateOverlayVisibility();
@@ -286,14 +287,13 @@ internal sealed partial class FullscreenPreviewWindow : Window
 
     private void UpdateSurfaceLayout()
     {
-        var (w, h) = FullscreenRenderPolicy.ComputePreviewSurfaceSize(
-            RootCanvas.ActualWidth, RootCanvas.ActualHeight, aspectRatio, padding: 0);
-        if (w <= 0 || h <= 0)
+        var surface = PreviewGeometry.FitSurface(RootCanvas.ActualWidth, RootCanvas.ActualHeight, aspectRatio, padding: 0);
+        if (surface.Width <= 0 || surface.Height <= 0)
             return;
 
-        PreviewSurface.Width = w;
-        PreviewSurface.Height = h;
-        PreviewSurface.CenterPoint = new Vector3((float)(w / 2), (float)(h / 2), 0f);
+        PreviewSurface.Width = surface.Width;
+        PreviewSurface.Height = surface.Height;
+        PreviewSurface.CenterPoint = new Vector3((float)(surface.Width / 2), (float)(surface.Height / 2), 0f);
         UpdateNtsc480GuideLayout();
     }
 
@@ -306,25 +306,17 @@ internal sealed partial class FullscreenPreviewWindow : Window
 
     private void UpdateNtsc480GuideLayout()
     {
-        var geometry = cropGuide;
-        double width = PreviewSurface.Width, height = PreviewSurface.Height;
-        SafeAreaOverlay.Margin = geometry is not null && double.IsFinite(width + height)
-            ? new Thickness(width * geometry.Left / geometry.Width, height * geometry.Top / geometry.Height,
-                width * geometry.Right / geometry.Width, height * geometry.Bottom / geometry.Height)
-            : default;
+        var guides = PreviewGeometry.MeasureGuides(PreviewSurface.Width, PreviewSurface.Height, cropGuide);
+        var (left, top, right, bottom) = guides.ActiveInsets;
+        SafeAreaOverlay.Margin = new Thickness(left, top, right, bottom);
 
         var show = hasFrame && showNtsc480Guide;
         Ntsc480GuideOverlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (!show)
-            return;
-
-        var (top, bottom) = geometry?.Crop is { } crop ? (height * crop.Top / geometry.Height, height * crop.Bottom / geometry.Height)
-            : FullscreenRenderPolicy.ComputeNtsc480GuideHeights(PreviewSurface.Height);
-        if (!double.IsFinite(top + bottom))
-            return;
-
-        Ntsc480TopShade.Height = top;
-        Ntsc480BottomShade.Height = bottom;
+        if (show && guides.CanDrawCrop)
+        {
+            Ntsc480TopShade.Height = guides.CropHeights.Top;
+            Ntsc480BottomShade.Height = guides.CropHeights.Bottom;
+        }
     }
 
     private void SetRecordingTally(bool active)

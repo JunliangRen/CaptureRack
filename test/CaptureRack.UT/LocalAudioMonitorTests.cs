@@ -7,25 +7,6 @@ namespace CaptureRack.UT;
 public sealed class LocalAudioMonitorTests
 {
     [Theory]
-    [InlineData(CaptureAudioFormat.Pcm16)]
-    [InlineData(CaptureAudioFormat.Pcm32)]
-    public void MeterReportsSourceChannelClipsAndSelectedPairPeaks(CaptureAudioFormat format)
-    {
-        var meter = new StereoMonitor(format, channels: 4) { Route = AudioMonitorRoute.Pair(1) };
-        if (format == CaptureAudioFormat.Pcm16)
-            meter.AddFrame(new short[] { short.MinValue, 0, 8192, -16384 });
-        else
-            meter.AddFrame(new int[] { int.MinValue, 0, 1 << 29, -(1 << 30) });
-
-        var levels = Assert.IsType<StereoLevels>(meter.ReadMeterLevels());
-        Assert.Equal((0.25, 0.5), (levels.LeftPeak, levels.RightPeak));
-        Assert.Equal((uint)format, levels.SampleBits);
-        Assert.Equal(1, levels.ClipsForChannel(0));
-        Assert.Equal(1, levels.TotalClips);
-        Assert.Equal((0L, 0L), (levels.LeftClips, levels.RightClips));
-    }
-
-    [Theory]
     [InlineData(16)]
     [InlineData(32)]
     public async Task SpeakerPacketsApplyGainAndRouteEachFrame(int bits)

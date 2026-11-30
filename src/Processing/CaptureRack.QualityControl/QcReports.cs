@@ -54,13 +54,14 @@ public static class QcReports
     public static (string? FfmpegPath, string? FfprobePath) FindTools() =>
         (FfmpegTools.FindTool("ffmpeg"), FfmpegTools.FindTool("ffprobe"));
 
-    public static bool SupportsFile(string path) =>
-        Path.GetExtension(path).Equals(".mov", StringComparison.OrdinalIgnoreCase) ||
-        Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
-        Path.GetExtension(path).Equals(".mkv", StringComparison.OrdinalIgnoreCase);
+    public static bool SupportsFile(string path) => OfflineFileQc.Identify(path) == OfflineFileKind.Media;
 
-    public static async Task<QcResult> RunAsync(string inputPath, QcCaptureLog? capture = null,
-        Action<string>? progress = null, CancellationToken cancellation = default, Action<QcStage>? stageChanged = null)
+    public static Task<QcResult> RunAsync(string inputPath, QcCaptureLog? capture = null,
+        Action<string>? progress = null, CancellationToken cancellation = default, Action<QcStage>? stageChanged = null) =>
+        RunWithToolsAsync(inputPath, capture, progress, null, stageChanged, cancellation);
+
+    internal static async Task<QcResult> RunWithToolsAsync(string inputPath, QcCaptureLog? capture, Action<string>? progress,
+        (string? Ffmpeg, string? Ffprobe)? mediaTools, Action<QcStage>? stageChanged, CancellationToken cancellation)
     {
         var path = Path.GetFullPath(inputPath);
         if (!SupportsFile(path))
@@ -85,8 +86,7 @@ public static class QcReports
         string? scopesPath = null;
         var stage = "Inspecting media streams";
         var status = QcStatus.Passed;
-        var ffmpeg = FfmpegTools.FindTool("ffmpeg");
-        var ffprobe = FfmpegTools.FindTool("ffprobe");
+        var (ffmpeg, ffprobe) = mediaTools ?? FindTools();
 
         if (ffmpeg is null || ffprobe is null)
         {

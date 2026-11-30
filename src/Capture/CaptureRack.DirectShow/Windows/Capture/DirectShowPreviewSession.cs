@@ -3,14 +3,17 @@ using System.Buffers;
 using System.Threading.Channels;
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
-using CaptureRack.DirectShow.Windows.Capture;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;
-using Windows.Graphics.Imaging;
 
-namespace CaptureRack.App.Views;
+namespace CaptureRack.DirectShow.Windows.Capture;
 
-internal sealed partial class DirectShowPreviewSession(PreviewFeed feed)
+internal delegate DirectShowCaptureResult DirectShowGraphRunner(DirectShowCaptureRequest request,
+    Action<DirectShowFormat, DirectShowFormat?> formats, CaptureSampleHandler video, CaptureSampleHandler audio,
+    CancellationToken stop, Action<Func<DirectShowControlChange?, DirectShowControl[]>> serviceControls, Action<string> trace);
+
+internal sealed class DirectShowPreviewSession(PreviewFeed feed, DirectShowGraphRunner runGraph,
+    Func<DirectShowSampleSession.RawFrame, int, int, Task<byte[]>> decodeJpeg)
 {
     private readonly DirectShowSampleSession samples = new();
     internal long SkippedBeforeDecode => samples.SkippedBeforeDecode;
@@ -18,12 +21,12 @@ internal sealed partial class DirectShowPreviewSession(PreviewFeed feed)
         new UnboundedChannelOptions { SingleReader = true });
     private string stage = "Open device";
 
-    internal DirectShowRecording StartRecording(string path, string? device = null,
+    internal DirectShowRecording StartRecording(string path, (string?, string?) tools, string? device = null,
         Action<NativeContainerAttempt>? progress = null, RecordingEncoding? encoding = null) =>
-        samples.StartRecording(path, QcReports.FindTools(), device, progress, encoding);
+        samples.StartRecording(path, tools, device, progress, encoding);
 
     internal void FinishRecording(DirectShowRecording target) => samples.FinishRecording(target);
-    private readonly object monitorGate = new();
+    private readonly Lock monitorGate = new();
     private LocalAudioMonitor? monitor;
     private StereoMonitor? spectrum;
     private long decoded, decodeFailures;
@@ -65,22 +68,21 @@ internal sealed partial class DirectShowPreviewSession(PreviewFeed feed)
         lock (monitorGate)
         {
             audioRoute = route;
-            if (spectrum is not null)
-                spectrum.Route = route;
+            spectrum?.Route = route;
         }
     }
 
     internal async Task<DirectShowCaptureResult> RunAsync(DirectShowCaptureRequest request, CancellationToken stop)
     {
-        var decoder = Task.Run(() => DecodeAsync(stop));
+        var decoder = Task.Run(() => DecodeAsync(stop), CancellationToken.None);
         try
         {
-            var result = await Task.Run(() => new DirectShowBackend().RunPreview(request, samples.SetFormats, samples.ReceiveVideo, ReceiveAudio,
+            var result = await Task.Run(() => runGraph(request, samples.SetFormats, samples.ReceiveVideo, ReceiveAudio,
                 stop, ServiceControls, step =>
                 {
                     if (step != "Stop the DirectShow graph.")
                         Volatile.Write(ref stage, step);
-                }))
+                }), CancellationToken.None)
                 .ConfigureAwait(false);
             samples.End(result.Error is { } error ? new IOException(error) : null);
             return result;
@@ -112,7 +114,7 @@ internal sealed partial class DirectShowPreviewSession(PreviewFeed feed)
     internal async Task<DirectShowControl[]> AccessCameraControlsAsync(DirectShowControlChange? change, CancellationToken cancellation)
     {
         var completion = new TaskCompletionSource<DirectShowControl[]>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!controlRequests.Writer.TryWrite(new(change, cancellation, completion)))
+        if (!controlRequests.Writer.TryWrite(new(change, completion, cancellation)))
             throw new InvalidOperationException("The DirectShow preview ended.");
         return await completion.Task.WaitAsync(cancellation).ConfigureAwait(false);
     }
@@ -130,8 +132,8 @@ internal sealed partial class DirectShowPreviewSession(PreviewFeed feed)
         catch (Exception error) { request.Completion.TrySetException(error); }
     }
 
-    private sealed record ControlRequest(DirectShowControlChange? Change, CancellationToken Cancellation,
-        TaskCompletionSource<DirectShowControl[]> Completion);
+    private sealed record ControlRequest(DirectShowControlChange? Change, TaskCompletionSource<DirectShowControl[]> Completion,
+        CancellationToken Cancellation);
 
     private bool ReceiveAudio(CaptureSample sample)
     {
@@ -199,7 +201,7 @@ internal sealed partial class DirectShowPreviewSession(PreviewFeed feed)
                     var video = NegotiatedVideo!;
                     var encoding = samples.Encoding!;
                     var (width, height) = DirectShowPreviewVideo.DisplaySize(video.Width!.Value, video.Height!.Value);
-                    var jpeg = DirectShowPreviewVideo.IsJpeg(encoding!);
+                    var jpeg = DirectShowPreviewVideo.IsJpeg(encoding);
                     var scanMode = video.FieldOrder switch
                     {
                         "top-first" => PreviewScanMode.TopFirst,
@@ -218,8 +220,8 @@ internal sealed partial class DirectShowPreviewSession(PreviewFeed feed)
                     try
                     {
                         using var image = jpeg
-                            ? await DecodeJpegAsync(raw, width, height).ConfigureAwait(false)
-                            : DecodeRaw(raw, video, encoding!, width, height);
+                            ? new PreviewImage(await decodeJpeg(raw, width, height).ConfigureAwait(false), width, height, pooled: false)
+                            : DecodeRaw(raw, video, encoding, width, height);
                         if (image is not null)
                         {
                             feed.SubmitDecodedFrame(image.Bytes, width, height, topFirst, video.FramesPerSecond ?? 0,
@@ -253,22 +255,9 @@ internal sealed partial class DirectShowPreviewSession(PreviewFeed feed)
         return null;
     }
 
-    private static async Task<PreviewImage> DecodeJpegAsync(DirectShowSampleSession.RawFrame raw, int width, int height)
+    private sealed class PreviewImage(byte[] buffer, int width, int height, bool pooled) : IDisposable
     {
-        using var data = new MemoryStream(raw.Buffer, 0, raw.Length, writable: false);
-        using var stream = data.AsRandomAccessStream();
-        var decoder = await BitmapDecoder.CreateAsync(BitmapDecoder.JpegDecoderId, stream);
-        var transform = new BitmapTransform { ScaledWidth = (uint)width, ScaledHeight = (uint)height };
-        var pixels = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, transform,
-            ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
-        return new PreviewImage(pixels.DetachPixelData(), width, height, pooled: false);
-    }
-
-    internal sealed partial class PreviewImage(byte[] buffer, int width, int height, bool pooled) : IDisposable
-    {
-        internal int Width { get; } = width;
-        internal int Height { get; } = height;
-        internal Span<byte> Bytes => buffer.AsSpan(0, Width * Height * 4);
+        internal Span<byte> Bytes => buffer.AsSpan(0, width * height * 4);
         public void Dispose()
         {
             if (pooled)

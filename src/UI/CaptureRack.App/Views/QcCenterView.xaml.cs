@@ -11,7 +11,6 @@ namespace CaptureRack.App.Views;
 
 public sealed partial class QcCenterView : UserControl
 {
-    private static readonly string[] SupportedExtensions = [".mov", ".mp4", ".mkv", ".ts", ".ts192", ".m2t", ".dv"];
     private Func<string, string> localize = key => key;
     private CultureInfo culture = CultureInfo.InvariantCulture;
     private QcSessionHistoryEntry? displayedEntry;
@@ -548,7 +547,7 @@ public sealed partial class QcCenterView : UserControl
         {
             var items = await e.DataView.GetStorageItemsAsync();
             var media = items.OfType<StorageFile>().FirstOrDefault(item =>
-                SupportedExtensions.Contains(Path.GetExtension(item.Path), StringComparer.OrdinalIgnoreCase));
+                OfflineFileQc.Identify(item.Path).HasValue);
             if (media is not null)
                 FileDropped?.Invoke(this, media.Path);
         }

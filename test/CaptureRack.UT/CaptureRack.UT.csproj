@@ -19,6 +19,7 @@
     <ProjectReference Include="../../src/Capture/CaptureRack.Core/CaptureRack.Core.csproj" />
     <ProjectReference Include="../../src/Capture/CaptureCards/CaptureRack.DeckLink/CaptureRack.DeckLink.csproj" />
     <ProjectReference Include="../../src/Capture/CaptureRack.DirectShow/CaptureRack.DirectShow.csproj" />
+    <ProjectReference Include="../../src/Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
     <ProjectReference Include="../../src/Processing/CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
     <ProjectReference Include="../../src/Processing/CaptureRack.Recording/CaptureRack.Recording.csproj" />
     <ProjectReference Include="../../src/Capture/CaptureRack.SignalCapture/CaptureRack.SignalCapture.csproj" />
@@ -26,7 +27,6 @@
     <Compile Include="../../src/UI/CaptureRack.App/CaptureSettings.cs" Link="CaptureSettings.cs" />
     <Compile Include="../../src/UI/CaptureRack.App/SettingsLanguage.cs" Link="SettingsLanguage.cs" />
     <Compile Include="../../src/UI/CaptureRack.App/Architecture/RfSwitchTrigger.cs" Link="RfSwitchTrigger.cs" />
-    <Compile Include="../../src/UI/CaptureRack.App/Architecture/RfFftAnalyzer.cs" Link="RfFftAnalyzer.cs" />
     <Compile Include="../../src/UI/CaptureRack.App/Architecture/RfPreviewAudio.cs" Link="RfPreviewAudio.cs" />
     <Compile Include="../../src/UI/CaptureRack.App/Architecture/CaptureQcLog.cs" Link="CaptureQcLog.cs" />
     <Compile Include="../../src/UI/CaptureRack.App/Architecture/WorkspaceContracts.cs" Link="WorkspaceContracts.cs" />

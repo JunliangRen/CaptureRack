@@ -34,7 +34,7 @@ public sealed partial class DirectShowCapabilitiesView
 
         await RunAsync(async token =>
         {
-            var live = preview;
+            var live = liveSession.Preview;
             var currentPreview = live is null ? previewDiagnostic : SnapshotPreview(live, "active");
             DirectShowDiagnosticDevice? details = null;
             DirectShowDiagnosticFailure? detailsFailure = null;

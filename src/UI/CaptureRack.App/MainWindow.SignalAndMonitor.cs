@@ -1,3 +1,4 @@
+using CaptureRack.Monitoring.Video;
 using CaptureRack.Audio;
 using CaptureRack.DeckLink;
 using Microsoft.UI.Xaml;
@@ -6,8 +7,6 @@ namespace CaptureRack.App;
 
 public sealed partial class MainWindow
 {
-    private enum PreviewAspectMode { Auto, Ratio4x3, Ratio16x9, Square1x1 }
-
     private PreviewDeinterlaceMode previewDeinterlace = PreviewDeinterlaceMode.BobWeave;
     private PreviewAspectMode previewAspectMode = PreviewAspectMode.Auto;
     private PreviewColorMatrix previewColorMatrix = PreviewColorMatrix.Auto;
@@ -167,48 +166,31 @@ public sealed partial class MainWindow
     private void RecomputePreviewAspectRatio() =>
         UpdatePreviewAspectRatio(lastSignalWidth, lastSignalHeight);
 
-    private double ComputeEffectivePreviewAspectRatio(int width, int height) => previewAspectMode switch
-    {
-        PreviewAspectMode.Ratio4x3 => 4d / 3,
-        PreviewAspectMode.Ratio16x9 => 16d / 9,
-        PreviewAspectMode.Square1x1 when width > 0 && height > 0 => (double)width / height,
-        PreviewAspectMode.Square1x1 => 720d / 486,
-        _ when decodedDisplayAspectRatio > 0 => decodedDisplayAspectRatio,
-        _ => width <= 0 || height <= 0 || (width == 720 && height <= 576)
-            ? DefaultPreviewAspectRatio : (double)width / height
-    };
-
     private bool NtscGuideAvailable => IsRfActive
         ? !IsRfHifiFile && rfInspector.PreviewOptions.HasNtscPicture
         : FullscreenRenderPolicy.IsNtscDisplayMode(IsTestSignalActive ? TestSignal.Mode.Id :
             IsDeckLinkActive ? deckLinkInspector.SelectedMode?.Id ?? (observedPreviewModeIsFallback ? null : observedPreviewMode?.Id) : null);
+
+    private PreviewRaster? CurrentGuideRaster => IsRfActive ? rfGuide : PreviewRaster.Ntsc486Reference;
 
     private bool NtscGuideEnabled => NtscGuideAvailable && showNtsc480Guide &&
         (!IsRfActive || rfGuide?.Crop is not null);
 
     private void UpdateNtsc480GuideLayout()
     {
-        var geometry = IsRfActive ? rfGuide : null;
-        double width = PreviewSurface.Width, height = PreviewSurface.Height;
-        SafeAreaOverlay.Margin = geometry is not null && double.IsFinite(width + height)
-            ? new Thickness(width * geometry.Left / geometry.Width, height * geometry.Top / geometry.Height,
-                width * geometry.Right / geometry.Width, height * geometry.Bottom / geometry.Height)
-            : default;
+        var guides = PreviewGeometry.MeasureGuides(PreviewSurface.Width, PreviewSurface.Height, CurrentGuideRaster);
+        var (left, top, right, bottom) = guides.ActiveInsets;
+        SafeAreaOverlay.Margin = new Thickness(left, top, right, bottom);
         monitorOptionsBar.SetNtscGuideAvailable(NtscGuideAvailable);
-        monitorOptionsBar.SetCropLines(IsRfActive ? geometry?.Crop : (4, 2));
+        monitorOptionsBar.SetCropLines(guides.CropLines);
 
         var show = NtscGuideEnabled && (!IsRfActive || previewBitmap is not null) && PreviewPlaceholder.Visibility == Visibility.Collapsed;
         Ntsc480GuideOverlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (!show)
-            return;
-
-        var (top, bottom) = geometry?.Crop is { } crop ? (height * crop.Top / geometry.Height, height * crop.Bottom / geometry.Height)
-            : FullscreenRenderPolicy.ComputeNtsc480GuideHeights(PreviewSurface.Height);
-        if (!double.IsFinite(top + bottom))
-            return;
-
-        Ntsc480TopShade.Height = top;
-        Ntsc480BottomShade.Height = bottom;
+        if (show && guides.CanDrawCrop)
+        {
+            Ntsc480TopShade.Height = guides.CropHeights.Top;
+            Ntsc480BottomShade.Height = guides.CropHeights.Bottom;
+        }
     }
 
     private void ApplySignalAndMonitorLanguage()

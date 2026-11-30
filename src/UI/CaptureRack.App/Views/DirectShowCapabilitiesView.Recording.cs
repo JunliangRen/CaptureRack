@@ -1,4 +1,3 @@
-using CaptureRack.Core;
 using CaptureRack.DirectShow.Windows.Capture;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -15,17 +14,14 @@ public sealed partial class DirectShowCapabilitiesView
     private Func<string> recordingLabel = () => "";
     private Func<RecordingEncoding> recordingEncoding = () => new();
     private Func<RecordingEncoding> previewEncoding = () => new();
-    private DirectShowRecording? recording;
-    private long? lastRejectedPackets;
-    private CaptureOperation? recordingOperation;
     private string? savedMediaPath, savedReportPath;
     private int recordGeneration;
 
     private string? recordingDetail;
-    public bool IsRecording => recording is not null;
-    public bool IsFinalizing => recordingOperation?.IsStopping == true;
+    public bool IsRecording => liveSession.Recording is not null;
+    public bool IsFinalizing => liveSession.IsFinalizing;
     public bool SupportsRecording => ActiveVideo is { } video && DirectShowRecording.Supports(video, ActiveAudio);
-    public bool CanRecord => !closing && operation is null && SupportsRecording && IsCapturing && !IsStopping && HasInput;
+    public bool CanRecord => operation is null && liveSession.CanRecord;
     public string? SavedPath => savedMediaPath;
     public string? RecordingReportPath => savedReportPath;
     public string? RecordingDetail => recordingDetail;
@@ -56,16 +52,13 @@ public sealed partial class DirectShowCapabilitiesView
             ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void FinishRecording(DirectShowRecording active)
+    private Task FinishRecording()
     {
-        recordingOperation?.RequestStop();
+        var task = liveSession.StopRecordingAsync();
         recordingDetail = L("DsRecordFinalizing");
-        if (preview is { } session)
-            session.FinishRecording(active);
-        else
-            active.Complete();
         UpdateRecordingControls();
         StateChanged?.Invoke(this, EventArgs.Empty);
+        return task;
     }
 
     private async void OpenRecordingReportClicked(object sender, RoutedEventArgs e)
@@ -86,21 +79,16 @@ public sealed partial class DirectShowCapabilitiesView
 
     public Task ToggleRecordingAsync()
     {
-        if (recording is { } current)
-        {
-            if (!IsFinalizing)
-                FinishRecording(current);
-            return recordingOperation?.Completion ?? Task.CompletedTask;
-        }
-        return recordingOperation?.Completion ?? RecordAsync();
+        if (IsRecording)
+            return IsFinalizing ? liveSession.StopRecordingAsync() : FinishRecording();
+        return RecordAsync();
     }
 
     private async Task RecordAsync()
     {
-        if (!CanRecord || preview is not { } session || ActiveVideo is not { } video)
+        if (!CanRecord || ActiveVideo is not { } video)
             return;
 
-        using var clip = recordingOperation = new CaptureOperation();
         var audio = ActiveAudio;
         try
         {
@@ -108,6 +96,7 @@ public sealed partial class DirectShowCapabilitiesView
             if (!Path.IsPathFullyQualified(folder) || !Directory.Exists(folder))
             {
                 recordingDetail = L("DsRecordChooseFolder");
+                RenderEvidence();
                 return;
             }
             folder = Path.GetFullPath(folder);
@@ -129,7 +118,7 @@ public sealed partial class DirectShowCapabilitiesView
             savedMediaPath = savedReportPath = null;
             var generation = ++recordGeneration;
             var dispatcher = DispatcherQueue;
-            var active = session.StartRecording(path, capabilities?.Device.Name, attempt =>
+            await liveSession.RecordAsync(path, QcReports.FindTools(), capabilities?.Device.Name, encoding, attempt =>
             {
                 var key = attempt.Status switch
                 {
@@ -147,40 +136,37 @@ public sealed partial class DirectShowCapabilitiesView
                             StateChanged?.Invoke(this, EventArgs.Empty);
                         }
                     });
-            }, encoding);
-            lastRejectedPackets = null;
-            recording = active;
-            recordingDetail = string.Format(L("DsRecordActive"), unique,
-                string.Join(" → ", extensions.Select(ext => ext[1..].ToUpperInvariant())));
-            UpdateRecordingControls();
-            RenderEvidence();
-            savedMediaPath = await active.Completion;
-            var reportPath = encoding.IsSoftware ? savedMediaPath + ".encoding.json" : NativeCaptureReport.PathFor(savedMediaPath);
-            savedReportPath = active.ReportError is null && File.Exists(reportPath) ? reportPath : null;
-            recordingDetail = active.ReportError is { } reportError
-                ? string.Format(L("DsReportWriteFailed"), savedMediaPath, reportError)
-                : string.Format(L("DsRecordSaved"), savedMediaPath);
+            }, () =>
+            {
+                recordingDetail = string.Format(L("DsRecordActive"), unique,
+                    string.Join(" → ", extensions.Select(ext => ext[1..].ToUpperInvariant())));
+                UpdateRecordingControls();
+                RenderEvidence();
+            }, PresentClip);
         }
         catch (Exception error)
         {
-            if (recording is { ReportError: null } failed)
-                savedReportPath = new[] { failed.PartialPath + ".checkpoint.json", NativeCaptureReport.PathFor(failed.PartialPath) }
-                    .FirstOrDefault(File.Exists);
-            recordingDetail = recording is { } active && File.Exists(active.PartialPath)
-                ? string.Format(L("DsRecordPartial"), active.PartialPath, error.Message)
-                : string.Format(L("DsRecordError"), error.Message);
-        }
-        finally
-        {
-            if (recording is { } active)
-            {
-                session.FinishRecording(active);
-                lastRejectedPackets = active.RejectedPackets;
-            }
-            recording = null;
-            recordingOperation = null;
-            UpdateRecordingControls();
+            recordingDetail = string.Format(L("DsRecordError"), error.Message);
             RenderEvidence();
         }
+    }
+
+    private void PresentClip(DirectShowLiveSession.ClipResult result)
+    {
+        savedMediaPath = result.PublishedPath;
+        savedReportPath = result.ReportPath;
+        if (result.Error is { } error)
+        {
+            recordingDetail = result.PartialPath is { } partial
+                ? string.Format(L("DsRecordPartial"), partial, error.Message)
+                : string.Format(L("DsRecordError"), error.Message);
+        }
+        else
+        {
+            recordingDetail = result.ReportError is { } reportError
+                ? string.Format(L("DsReportWriteFailed"), savedMediaPath, reportError)
+                : string.Format(L("DsRecordSaved"), savedMediaPath);
+        }
+        RenderEvidence();
     }
 }

@@ -249,7 +249,7 @@ public sealed partial class MainWindow
         window.UpdateGeometry(
             previewAspectRatio,
             showSafeArea,
-            NtscGuideEnabled, IsRfActive ? rfGuide : null);
+            NtscGuideEnabled, CurrentGuideRaster);
 
         var recordingActive = IsCaptureRecording && qcStop is null;
         var finalizing = (recordingTransition && qcStop is null) || LiveMediaSource?.IsFinalizing == true;

@@ -341,7 +341,7 @@ public sealed class DirectShowRecordingTests
         finally { folder.Delete(recursive: true); }
     }
 
-    private static DirectShowFormat Video(int width = 2, int height = 2)
+    internal static DirectShowFormat Video(int width = 2, int height = 2)
     {
         var bitmap = new byte[40];
         BinaryPrimitives.WriteInt32LittleEndian(bitmap, 40);
@@ -358,7 +358,7 @@ public sealed class DirectShowRecordingTests
         };
     }
 
-    private static DirectShowFormat Audio() => new(1, "Audio", "Audio", "audio", Guid.Empty, Guid.Empty, Guid.Empty)
+    internal static DirectShowFormat Audio() => new(1, "Audio", "Audio", "audio", Guid.Empty, Guid.Empty, Guid.Empty)
         { SampleRate = 48_000, Channels = 2, WaveFormatTag = 1, BitsPerSample = 24, BlockAlign = 6 };
 
     private static string TemporaryPath() => Path.Combine(Path.GetTempPath(), $"CaptureRack-{Guid.NewGuid():N}.mkv");

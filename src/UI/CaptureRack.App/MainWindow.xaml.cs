@@ -1,3 +1,4 @@
+using CaptureRack.Monitoring.Video;
 using CaptureRack.Audio;
 using System.Diagnostics;
 using System.Numerics;
@@ -968,22 +969,21 @@ public sealed partial class MainWindow : Window
 
     private void UpdateMonitorLayout()
     {
-        var (width, height) = FullscreenRenderPolicy.ComputePreviewSurfaceSize(
-            previewBoxWidth, previewBoxHeight, previewAspectRatio, padding: 14);
-        if (width > 0 && height > 0)
+        var surface = PreviewGeometry.FitSurface(previewBoxWidth, previewBoxHeight, previewAspectRatio, padding: 14);
+        if (surface.Width > 0 && surface.Height > 0)
         {
-            PreviewSurface.Width = width;
-            PreviewSurface.Height = height;
+            PreviewSurface.Width = surface.Width;
+            PreviewSurface.Height = surface.Height;
             UpdateNtsc480GuideLayout();
         }
-        fullscreenWindow?.UpdateGeometry(previewAspectRatio, showSafeArea, NtscGuideEnabled, IsRfActive ? rfGuide : null);
+        fullscreenWindow?.UpdateGeometry(previewAspectRatio, showSafeArea, NtscGuideEnabled, CurrentGuideRaster);
     }
 
     private void UpdatePreviewAspectRatio(int width, int height)
     {
         lastSignalWidth = width;
         lastSignalHeight = height;
-        var aspectRatio = ComputeEffectivePreviewAspectRatio(width, height);
+        var aspectRatio = PreviewGeometry.DisplayAspectRatio(previewAspectMode, width, height, decodedDisplayAspectRatio);
         if (Math.Abs(previewAspectRatio - aspectRatio) < 0.001)
             return;
 
@@ -1561,7 +1561,7 @@ public sealed partial class MainWindow : Window
             var stats = await Task.Run(() => recorder.Finish(captureError));
             var log = CaptureQcLog.Create(stats, recordingStarted, stopped, recordingInput.Device,
                 recordingInput.Driver, recordingInput.Video, recordingInput.Audio, captureError);
-            if (!await RunMovQcAsync(stats.Recording!.Path, log))
+            if (!await RunMediaQcFileAsync(stats.Recording!.Path, log))
                 closeAfterQc = false;
         }
         catch (Exception ex) when (IsSessionError(ex))
@@ -1806,13 +1806,8 @@ public sealed partial class MainWindow : Window
         try
         {
             var picker = new FileOpenPicker(AppWindow.Id) { Title = L("CheckMediaFile") };
-            picker.FileTypeFilter.Add(".mov");
-            picker.FileTypeFilter.Add(".mp4");
-            picker.FileTypeFilter.Add(".mkv");
-            picker.FileTypeFilter.Add(".ts");
-            picker.FileTypeFilter.Add(".ts192");
-            picker.FileTypeFilter.Add(".m2t");
-            picker.FileTypeFilter.Add(".dv");
+            foreach (var extension in OfflineFileQc.SupportedExtensions)
+                picker.FileTypeFilter.Add(extension);
             file = await picker.PickSingleFileAsync();
         }
         catch (Exception ex) when (IsSessionError(ex))
@@ -1912,133 +1907,110 @@ public sealed partial class MainWindow : Window
 
         if (recoveredPath is not null && !closing && !closeAfterQc && File.Exists(recoveredPath))
         {
-            await RunMovQcAsync(recoveredPath, null);
+            await RunMediaQcFileAsync(recoveredPath);
         }
         CloseAfterRecordingIfRequested();
     }
 
-    private async Task RunMediaQcFileAsync(string path)
+    private async Task<bool> RunMediaQcFileAsync(string path, QcCaptureLog? log = null)
     {
-        if (QcReports.SupportsFile(path))
-            await RunMovQcAsync(path, null);
-        else
-            await RunStreamQcAsync(path);
-    }
+        OfflineFileQc check;
+        try { check = new(path); }
+        catch (ArgumentException ex)
+        {
+            SetStatus("CheckMovOpenFailed", () => ex.Message, InfoBarSeverity.Error);
+            return false;
+        }
+        var kind = check.Kind switch
+        {
+            OfflineFileKind.Media => QcEntryKind.Mov,
+            OfflineFileKind.Dv => QcEntryKind.Dv,
+            _ => QcEntryKind.TransportStream
+        };
+        bool media = kind == QcEntryKind.Mov;
+        string checkFailed = kind == QcEntryKind.Dv ? "DvCheckFailed" : "TsCheckFailed";
 
-    private async Task RunStreamQcAsync(string path)
-    {
-        var dv = Path.GetExtension(path).Equals(".dv", StringComparison.OrdinalIgnoreCase);
-        var kind = dv ? QcEntryKind.Dv : QcEntryKind.TransportStream;
-        var checking = dv ? "DvChecking" : "TsChecking";
-        var checkFailed = dv ? "DvCheckFailed" : "TsCheckFailed";
-        var checkPassed = dv ? "DvCheckPassed" : "TsCheckPassed";
         using var cancellation = new CancellationTokenSource();
         qcStop = cancellation;
         activeQcStage = null;
         statusFilePath = path;
         QcCenterPage.BeginRunning(path, kind);
-        FooterQcStageText.Text = L(checking);
-        SetStatus(checking, checking + "Detail");
-        UpdateControls();
 
-        try
-        {
-            var dvReport = dv ? await Task.Run(() => DvFile.Analyze(path, cancellation.Token), cancellation.Token) : null;
-            var report = !dv ? await Task.Run(() => TsFile.Analyze(path, cancellation: cancellation.Token), cancellation.Token) : null;
-            var (titleKey, detailKey, severity, barSeverity) = !(dvReport?.Analysis.Success ?? report!.Success)
-                ? (checkFailed, checkFailed + "Detail", TelemetrySeverity.Danger, InfoBarSeverity.Error)
-                : report?.Analysis.HasTransportWarnings == true
-                    ? ("TsCheckWarnings", "TsCheckWarningsDetail", TelemetrySeverity.Caution, InfoBarSeverity.Warning)
-                    : (checkPassed, checkPassed + "Detail", TelemetrySeverity.Normal, InfoBarSeverity.Success);
-            var entry = new QcSessionHistoryEntry(
-                Guid.NewGuid(), path, Path.GetFileName(path), kind,
-                DateTimeOffset.UtcNow, titleKey, L(detailKey), severity, [], SummaryKey: detailKey, TsReport: report, DvReport: dvReport);
-            RecordAndDisplayQcEntry(entry);
-            SetStatus(titleKey, detailKey, barSeverity);
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-            var entry = new QcSessionHistoryEntry(
-                Guid.NewGuid(), path, Path.GetFileName(path), kind,
-                DateTimeOffset.UtcNow, "QcCancelled", L("QcCancelledDetail"), TelemetrySeverity.Caution, [], SummaryKey: "QcCancelledDetail");
-            RecordAndDisplayQcEntry(entry);
-            SetStatus("QcCancelled", "QcCancelledDetail", InfoBarSeverity.Warning);
-        }
-        catch (Exception ex) when (IsSessionError(ex) || ex is InvalidDataException)
-        {
-            var entry = new QcSessionHistoryEntry(
-                Guid.NewGuid(), path, Path.GetFileName(path), kind,
-                DateTimeOffset.UtcNow, checkFailed, ex.Message, TelemetrySeverity.Danger, []);
-            RecordAndDisplayQcEntry(entry);
-            SetStatus(checkFailed, () => ex.Message, InfoBarSeverity.Error);
-        }
-        finally
-        {
-            qcStop = null;
-            QcCenterPage.FinishRunning();
-            if (!closing)
-                UpdateControls();
-        }
-    }
-
-    private async Task<bool> RunMovQcAsync(string path, QcCaptureLog? log)
-    {
-        using var cancellation = new CancellationTokenSource();
-        qcStop = cancellation;
-        activeQcStage = null;
-        statusFilePath = path;
-        QcCenterPage.BeginRunning(path, QcEntryKind.Mov);
-
-        void SetQcProgress(string stageKey, QcStage? stage)
-        {
-            activeQcStage = stage;
-            FooterQcStageText.Text = L(stageKey);
-            QcCenterPage.UpdateMovStage(stage);
-            SetStatus(log is null ? "QcChecking" : "RecordingSaved",
-                () => log is null ? L(stageKey) : WithModeChangeNotice(LocalFormat("SavedQcProgress", L(stageKey))),
-                log is { InputModeChanged: true } ? InfoBarSeverity.Warning : InfoBarSeverity.Informational);
-        }
         string WithModeChangeNotice(string detail) => log is { InputModeChanged: true }
             ? $"{L("QcWarnInputModeChange")} {detail}" : detail;
         string QcDetail(string detail) => log is null ? detail : WithModeChangeNotice(LocalFormat("SavedQcOutcome", detail));
 
-        SetQcProgress("QcStarting", null);
+        void SetMediaProgress(QcStage? stage)
+        {
+            var key = stage.HasValue ? $"Qc{stage}" : "QcStarting";
+            activeQcStage = stage;
+            FooterQcStageText.Text = L(key);
+            QcCenterPage.UpdateMovStage(stage);
+            SetStatus(log is null ? "QcChecking" : "RecordingSaved",
+                () => log is null ? L(key) : WithModeChangeNotice(LocalFormat("SavedQcProgress", L(key))),
+                log is { InputModeChanged: true } ? InfoBarSeverity.Warning : InfoBarSeverity.Informational);
+        }
+        if (media)
+            SetMediaProgress(null);
+        else
+        {
+            var checking = kind == QcEntryKind.Dv ? "DvChecking" : "TsChecking";
+            FooterQcStageText.Text = L(checking);
+            SetStatus(checking, checking + "Detail");
+        }
         UpdateControls();
-        var dispatcher = DispatcherQueue;
         try
         {
-            var result = await Task.Run(() => QcReports.RunAsync(path, log, cancellation: cancellation.Token, stageChanged: stage =>
+            var result = await check.RunAsync(log, stage =>
             {
-                dispatcher.TryEnqueue(() =>
+                if (ReferenceEquals(qcStop, cancellation))
+                    SetMediaProgress(stage);
+            }, cancellation.Token);
+            if (result is OfflineQcResult.Media movie)
+            {
+                var warnings = BuildMovWarnings(log, movie.Report);
+                var (title, barSeverity, entrySeverity) = result.Status switch
                 {
-                    if (ReferenceEquals(qcStop, cancellation) && !cancellation.IsCancellationRequested)
-                        SetQcProgress($"Qc{stage}", stage);
-                });
-            }));
-            var warnings = BuildMovWarnings(log, result);
-            var (title, barSeverity, entrySeverity) = result.Status switch
+                    QcStatus.Passed when warnings.Count == 0 => ("QcPassed", InfoBarSeverity.Success, TelemetrySeverity.Normal),
+                    QcStatus.Passed => ("QcPassed", InfoBarSeverity.Warning, TelemetrySeverity.Caution),
+                    QcStatus.Cancelled => ("QcCancelled", InfoBarSeverity.Warning, TelemetrySeverity.Caution),
+                    QcStatus.ToolsUnavailable => ("QcUnavailable", InfoBarSeverity.Warning, TelemetrySeverity.Caution),
+                    _ => ("QcFailed", InfoBarSeverity.Error, TelemetrySeverity.Danger)
+                };
+                var entry = new QcSessionHistoryEntry(
+                    Guid.NewGuid(), path, Path.GetFileName(path), kind,
+                    DateTimeOffset.UtcNow, title, DescribeQcResult(movie.Report), entrySeverity, warnings,
+                    LastStage: activeQcStage, MovResult: movie.Report, CaptureLog: log);
+                RecordAndDisplayQcEntry(entry);
+                SetStatus(title, () => QcDetail(DescribeQcResult(movie.Report)), barSeverity);
+            }
+            else
             {
-                QcStatus.Passed when warnings.Count == 0 => ("QcPassed", InfoBarSeverity.Success, TelemetrySeverity.Normal),
-                QcStatus.Passed => ("QcPassed", InfoBarSeverity.Warning, TelemetrySeverity.Caution),
-                QcStatus.Cancelled => ("QcCancelled", InfoBarSeverity.Warning, TelemetrySeverity.Caution),
-                QcStatus.ToolsUnavailable => ("QcUnavailable", InfoBarSeverity.Warning, TelemetrySeverity.Caution),
-                _ => ("QcFailed", InfoBarSeverity.Error, TelemetrySeverity.Danger)
-            };
-            var entry = new QcSessionHistoryEntry(
-                Guid.NewGuid(), path, Path.GetFileName(path), QcEntryKind.Mov,
-                DateTimeOffset.UtcNow, title, DescribeQcResult(result), entrySeverity, warnings,
-                LastStage: activeQcStage, MovResult: result, CaptureLog: log);
-            RecordAndDisplayQcEntry(entry);
-            SetStatus(title, () => QcDetail(DescribeQcResult(result)), barSeverity);
+                var ts = (result as OfflineQcResult.TransportStream)?.Report;
+                var dv = (result as OfflineQcResult.Dv)?.Report;
+                string checkPassed = kind == QcEntryKind.Dv ? "DvCheckPassed" : "TsCheckPassed";
+                var (title, severity, barSeverity) = result.Status switch
+                {
+                    QcStatus.Cancelled => ("QcCancelled", TelemetrySeverity.Caution, InfoBarSeverity.Warning),
+                    QcStatus.Failed => (checkFailed, TelemetrySeverity.Danger, InfoBarSeverity.Error),
+                    _ when ts?.Analysis.HasTransportWarnings == true => ("TsCheckWarnings", TelemetrySeverity.Caution, InfoBarSeverity.Warning),
+                    _ => (checkPassed, TelemetrySeverity.Normal, InfoBarSeverity.Success)
+                };
+                var detail = title + "Detail";
+                var entry = new QcSessionHistoryEntry(
+                    Guid.NewGuid(), path, Path.GetFileName(path), kind, DateTimeOffset.UtcNow, title, L(detail), severity,
+                    [], SummaryKey: detail, TsReport: ts, DvReport: dv);
+                RecordAndDisplayQcEntry(entry);
+                SetStatus(title, detail, barSeverity);
+            }
             return result.Status is QcStatus.Passed or QcStatus.Cancelled;
         }
-        catch (Exception ex) when (IsSessionError(ex))
+        catch (Exception ex) when (IsSessionError(ex) || (!media && ex is InvalidDataException))
         {
-            const string title = "QcWriteFailed";
+            var title = media ? "QcWriteFailed" : checkFailed;
             var entry = new QcSessionHistoryEntry(
-                Guid.NewGuid(), path, Path.GetFileName(path), QcEntryKind.Mov,
-                DateTimeOffset.UtcNow, title, ex.Message, TelemetrySeverity.Danger,
-                BuildMovWarnings(log, null), LastStage: activeQcStage, CaptureLog: log);
+                Guid.NewGuid(), path, Path.GetFileName(path), kind, DateTimeOffset.UtcNow, title, ex.Message,
+                TelemetrySeverity.Danger, media ? BuildMovWarnings(log, null) : [], LastStage: activeQcStage, CaptureLog: log);
             RecordAndDisplayQcEntry(entry);
             SetStatus(title, () => QcDetail(ex.Message), InfoBarSeverity.Error);
             return false;

@@ -9,21 +9,19 @@ namespace CaptureRack.App.Views;
 
 public sealed partial class DirectShowCapabilitiesView
 {
-    private DirectShowPreviewSession? preview;
-    private CaptureOperation? previewOperation;
-    private bool closing;
+    private readonly DirectShowLiveSession liveSession = new(DirectShowJpegDecoder.DecodeAsync);
     private DirectShowFormat? VideoFormat => (VideoFormatPicker.SelectedItem as FormatOption)?.Format;
     private DirectShowFormat? AudioFormat => (AudioPicker.SelectedItem as FormatOption)?.Format;
 
     public event EventHandler? StateChanged;
-    public bool IsCapturing => previewOperation is not null;
-    public bool IsStopping => previewOperation?.IsStopping == true;
-    public bool CanStart => !closing && operation is null && capabilities is not null && (HasPreview || SupportsRecording);
+    public bool IsCapturing => liveSession.IsCapturing;
+    public bool IsStopping => liveSession.IsStopping;
+    public bool CanStart => !liveSession.Closing && operation is null && capabilities is not null && (HasPreview || SupportsRecording);
     public bool HasInput => ReceivedUnits > 0;
-    public long ReceivedUnits => preview?.Received ?? 0;
-    public long DecodedFrames => preview?.Decoded ?? 0;
-    private DirectShowFormat? ActiveVideo => preview?.NegotiatedVideo ?? VideoFormat;
-    private DirectShowFormat? ActiveAudio => preview is { NegotiatedVideo: not null } active ? active.NegotiatedAudio : AudioFormat;
+    public long ReceivedUnits => liveSession.Preview?.Received ?? 0;
+    public long DecodedFrames => liveSession.Preview?.Decoded ?? 0;
+    private DirectShowFormat? ActiveVideo => liveSession.Preview?.NegotiatedVideo ?? VideoFormat;
+    private DirectShowFormat? ActiveAudio => liveSession.Preview is { NegotiatedVideo: not null } active ? active.NegotiatedAudio : AudioFormat;
 
     internal int RecordingAudioRate => ActiveAudio?.SampleRate ?? 0;
     internal int RecordingAudioChannels => ActiveAudio?.Channels ?? 0;
@@ -32,13 +30,13 @@ public sealed partial class DirectShowCapabilitiesView
         (ActiveVideo?.Width, ActiveVideo?.Height, ActiveVideo?.FramesPerSecond);
 
     public bool HasPreview => ActiveVideo is { } video && DirectShowPreviewVideo.Encoding(video) is not null;
-    public CaptureAudioInfo? AudioInfo => preview?.NegotiatedAudio?.DescribeAudio();
+    public CaptureAudioInfo? AudioInfo => liveSession.Preview?.NegotiatedAudio?.DescribeAudio();
     public bool HasAudio => DirectShowPreviewAudio.Supports(ActiveAudio) && ActiveAudio?.SampleRate is > 0 and <= 384000;
     public bool HasDeinterlace => HasPreview && ActiveVideo is { FieldOrder: "top-first" or "bottom-first" } video &&
         !DirectShowPreviewVideo.IsJpeg(DirectShowPreviewVideo.Encoding(video)!);
     public string? PreviewFailure { get; private set; }
     public string? PreviewHint => !IsCapturing ? null : VideoFormat?.IsMpeg2Video == true ? "DsMpeg2RecordOnly" :
-        preview is { Decoded: 0, Unreadable: > 0 } ? "DsPreviewUnreadable" : "DsWaitingForFrames";
+        liveSession.Preview is { Decoded: 0, Unreadable: > 0 } ? "DsPreviewUnreadable" : "DsWaitingForFrames";
 
     public string? BuildFilenamePreview(string label)
     {
@@ -58,39 +56,43 @@ public sealed partial class DirectShowCapabilitiesView
 
     public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long previewSkippedFrames,
         Func<string, string> localize, IFormatProvider formatProvider) =>
-        preview is { NegotiatedVideo: not null } source
+        liveSession.Preview is { NegotiatedVideo: not null } source
             ? DirectShowWorkspaceModule.BuildLiveTelemetry(source.Received, source.Decoded, source.Unreadable,
-                source.SkippedBeforeDecode + previewSkippedFrames, localize, formatProvider, recording?.RejectedPackets ?? lastRejectedPackets)
+                source.SkippedBeforeDecode + previewSkippedFrames, localize, formatProvider, liveSession.RejectedPackets)
             : DirectShowWorkspaceModule.IdleMetrics(localize);
 
     public void NotifyOutputFolderChanged() => UpdateRecordingControls();
 
     public void StopPreview()
     {
-        if (previewOperation is not { IsStopping: false } stop)
+        if (!IsCapturing || IsStopping)
             return;
-        if (recording is { } writer && !IsFinalizing)
-            FinishRecording(writer);
+        if (IsRecording && !IsFinalizing)
+            _ = FinishRecording();
         operation?.Cancel();
-        stop.RequestStop();
+        liveSession.StopPreview();
         RenderEvidence();
     }
 
-    public async Task StopForCloseAsync()
+    public Task StopForCloseAsync()
     {
-        closing = true;
-        var source = previewOperation;
-        var clip = recordingOperation;
-        StopPreview();
-        if (source is not null) await source.Completion;
-        if (clip is not null) await clip.Completion;
+        var stopping = IsCapturing && !IsStopping;
+        var finalizing = stopping && IsRecording && !IsFinalizing;
+        var completion = liveSession.StopForCloseAsync();
+        if (stopping)
+        {
+            if (finalizing) recordingDetail = L("DsRecordFinalizing");
+            operation?.Cancel();
+            RenderEvidence();
+        }
+        return completion;
     }
 
-    public void SetAudioMonitor(bool enabled, double volume) => preview?.SetAudioMonitor(enabled, volume);
+    public void SetAudioMonitor(bool enabled, double volume) => liveSession.Preview?.SetAudioMonitor(enabled, volume);
 
-    public void SetAudioMonitorRoute(AudioMonitorRoute route) => preview?.SetAudioMonitorRoute(route);
+    public void SetAudioMonitorRoute(AudioMonitorRoute route) => liveSession.Preview?.SetAudioMonitorRoute(route);
 
-    public StereoLevels? ReadAudioLevels() => preview?.ReadAudioLevels();
+    public StereoLevels? ReadAudioLevels() => liveSession.Preview?.ReadAudioLevels();
 
     private void UpdatePreviewControls()
     {
@@ -107,46 +109,36 @@ public sealed partial class DirectShowCapabilitiesView
         return Task.CompletedTask;
     }
 
-    private async Task RunPreviewAsync(PreviewFeed feed, DirectShowDevice device, DirectShowFormat video, DirectShowFormat? audio)
-    {
-        var session = new DirectShowPreviewSession(feed);
-        using var stop = previewOperation = new CaptureOperation();
-        preview = session;
-        lastRejectedPackets = null;
-        previewDiagnostic = null;
-        try
+    private Task RunPreviewAsync(PreviewFeed feed, DirectShowDevice device, DirectShowFormat video, DirectShowFormat? audio) =>
+        liveSession.RunPreviewAsync(new(device.Id, video.Index, audio?.Index, TimeSpan.Zero)
         {
+            ExpectedVideo = video,
+            ExpectedAudio = audio
+        }, feed, () =>
+        {
+            previewDiagnostic = null;
             HideNotice();
             PreviewFailure = null;
             RenderEvidence();
-            var report = await session.RunAsync(new(device.Id, video.Index, audio?.Index, TimeSpan.Zero)
-            {
-                ExpectedVideo = video,
-                ExpectedAudio = audio
-            }, stop.Token);
-            negotiated = report;
-            sampled = report;
+        }, PreviewEnded);
+
+    private void PreviewEnded(DirectShowPreviewSession session, DirectShowCaptureResult? report, Exception? failure)
+    {
+        if (report is not null)
+        {
+            negotiated = sampled = report;
             previewDiagnostic = SnapshotPreview(session, report.StopReason,
                 report.Error is { } captureError ? DirectShowDiagnosticFailure.FromCaptureError(captureError) : null);
-            if (report.Error is { } error)
-            {
-                PreviewFailure = error;
-                ShowNotice("PreviewFailed", InfoBarSeverity.Error, error);
-            }
+            PreviewFailure = report.Error;
         }
-        catch (OperationCanceledException) when (stop.IsStopping) { }
-        catch (Exception error)
+        else if (failure is not null)
         {
             previewDiagnostic = SnapshotPreview(session, "error",
-                DirectShowDiagnosticFailure.FromException(session.DiagnosticStage, error));
-            PreviewFailure = error.Message;
-            ShowNotice("PreviewFailed", InfoBarSeverity.Error, error.Message);
+                DirectShowDiagnosticFailure.FromException(session.DiagnosticStage, failure));
+            PreviewFailure = failure.Message;
         }
-        finally
-        {
-            preview = null;
-            previewOperation = null;
-            RenderEvidence();
-        }
+        if (PreviewFailure is { } message)
+            ShowNotice("PreviewFailed", InfoBarSeverity.Error, message);
+        RenderEvidence();
     }
 }

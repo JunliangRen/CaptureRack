@@ -1,0 +1,85 @@
+name: Portable monitoring and QC tests
+
+on:
+  push:
+    branches: [main]
+    paths: &portable-paths
+      - 'src/Capture/CaptureRack.Core/**'
+      - 'src/Processing/CaptureRack.Monitoring/**'
+      - 'src/Processing/CaptureRack.QualityControl/**'
+      - 'test/CaptureRack.Monitoring.UT/**'
+      - 'test/CaptureRack.QualityControl.UT/**'
+      - 'tools/verify_portable_tests.py'
+      - 'tools/install-ci-ffmpeg.ps1'
+      - 'global.json'
+      - 'Directory.Build.targets'
+      - '.github/workflows/portable.yml'
+  pull_request:
+    paths: *portable-paths
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, ubuntu-latest, macos-15]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Install FFmpeg on Windows
+        if: runner.os == 'Windows'
+        run: ./tools/install-ci-ffmpeg.ps1 -Architecture x64
+      - name: Install FFmpeg on Linux
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+      - name: Install FFmpeg on macOS
+        if: runner.os == 'macOS'
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            brew install ffmpeg
+          fi
+      - name: Check FFV1 capture and probe support
+        shell: bash
+        run: |
+          ffmpeg -nostdin -v error -f lavfi -i color=size=64x48:rate=25 -frames:v 3 -c:v ffv1 portable-probe.mkv
+          test "$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 portable-probe.mkv | tr -d '\r')" = 3
+      - name: Run portable monitoring tests
+        run: dotnet test test/CaptureRack.Monitoring.UT -c Release --logger "trx;LogFileName=monitoring.trx" --results-directory bin/portable-results -- xUnit.Culture=invariant
+      - name: Run portable QC tests
+        env:
+          CAPTURERACK_TEST_SIGNAL_QC: '1'
+        run: dotnet test test/CaptureRack.QualityControl.UT -c Release --logger "trx;LogFileName=qc.trx" --results-directory bin/portable-results -- xUnit.Culture=invariant
+      - uses: actions/upload-artifact@v6
+        with:
+          name: portable-${{ matrix.runner }}
+          path: bin/portable-results/*.trx
+          if-no-files-found: error
+
+  verify:
+    name: Compare portable test cases
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: portable-*
+          path: bin/portable-results
+      - run: python tools/verify_portable_tests.py bin/portable-results/portable-windows-2025 bin/portable-results/portable-ubuntu-latest bin/portable-results/portable-macos-15

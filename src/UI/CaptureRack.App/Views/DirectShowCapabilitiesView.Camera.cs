@@ -154,7 +154,7 @@ public sealed partial class DirectShowCapabilitiesView
         var selected = CameraControl?.Id;
         await RunAsync(async token =>
         {
-            var controls = preview is { } live
+            var controls = liveSession.Preview is { } live
                 ? await live.AccessCameraControlsAsync(change, token)
                 : await DirectShowInspectionClient.RunAsync<DirectShowControl[]>(
                     new(DirectShowInspectionOperation.Controls, device.Id, ControlChange: change), token);

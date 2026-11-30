@@ -1,5 +1,6 @@
 #if REALTIME_RF
 using System.Runtime.CompilerServices;
+using CaptureRack.Monitoring.Video;
 using CaptureRack.App;
 using CaptureRack.DeckLink;
 using CaptureRack.SignalCapture;
@@ -159,7 +160,7 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
                 if (!decoder.ScopeFeed.TryTakeLatest(ref frame)) return;
                 var pair = Assert.IsType<RfPreviewDecoder.FieldPair>(frame!.SourceTag);
                 var field = pair.Second;
-                var guides = Assert.IsType<RfGuideGeometry>(pair.Geometry);
+                var guides = Assert.IsType<PreviewRaster>(pair.Geometry);
                 Assert.Equal(pair.Top.ActiveVideoRect.Width, guides.Width - guides.Left - guides.Right);
                 Assert.Equal(pair.Top.ActiveVideoRect.Height + pair.Bottom.ActiveVideoRect.Height,
                     guides.Height - guides.Top - guides.Bottom);

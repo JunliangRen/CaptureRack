@@ -3,6 +3,8 @@ using System.Text.Json;
 using CaptureRack.App;
 using CaptureRack.DeckLink;
 using CaptureRack.DeviceControl;
+using CaptureRack.Recording;
+using CaptureRack.Recording.Windows;
 using Xunit;
 
 namespace CaptureRack.UT;
@@ -15,7 +17,7 @@ public sealed class CaptureSettingsTests
         var directory = Directory.CreateTempSubdirectory("capturerack-\u78c1\u789f-");
         try
         {
-            var space = CaptureSettingsStore.DiskSpace(directory.FullName);
+            var space = WindowsDiskSpace.Query(directory.FullName);
             Assert.NotNull(space);
             Assert.True(space.Value.TotalBytes > 0);
             Assert.True(space.Value.AvailableBytes <= space.Value.TotalBytes);
@@ -24,6 +26,54 @@ public sealed class CaptureSettingsTests
         {
             directory.Delete();
         }
+    }
+
+    [Fact]
+    public void DiskSpaceRequiresAnExistingAbsoluteDirectory()
+    {
+        Assert.Null(WindowsDiskSpace.Query("relative-output-folder"));
+        Assert.Null(WindowsDiskSpace.Query(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))));
+        var file = Path.GetTempFileName();
+        try
+        {
+            Assert.Null(WindowsDiskSpace.Query(file));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void SparseSavedProfileRetainsRfDefaultsAndUserSelections()
+    {
+        var restored = Read("""
+            {"DeckLink":{},"Rf":{"VhsProfileIndex":2},"AudioOutputDeviceId":"endpoint-2",
+             "OutputFolder":"录像","FutureField":true}
+            """);
+
+        Assert.Equal(1_024_000, restored.Rf.RtlSampleRateHz);
+        Assert.Equal(8, restored.Rf.RtlVgaIndex);
+        Assert.Equal(1_500_000u, restored.Rf.RtlFrequencyHz);
+        Assert.Equal(2, restored.Rf.VhsProfileIndex);
+        Assert.Equal("endpoint-2", restored.AudioOutputDeviceId);
+        Assert.Equal("录像", restored.OutputFolder);
+        var json = CaptureSettingsStore.Serialize(restored);
+        Assert.Equal(restored, Read(json));
+        Assert.EndsWith("\r\n", json);
+        Assert.DoesNotContain('\n', json.Replace("\r\n", "", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{\"Output\":999}")]
+    public void InvalidEncodingResetsOnlyItsOwnSection(string encodingJson)
+    {
+        var restored = Read($$"""{"DeckLink":{"ModeSelected":true},"RecordingLabel":"Tape02","RecordingEncoding":{{encodingJson}}}""");
+
+        Assert.Equal(new RecordingEncoding(), restored.RecordingEncoding);
+        Assert.True(restored.DeckLink.ModeSelected);
+        Assert.Equal("Tape02", restored.RecordingLabel);
     }
 
     [Theory]

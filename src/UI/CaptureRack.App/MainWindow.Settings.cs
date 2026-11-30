@@ -1,3 +1,4 @@
+using CaptureRack.Monitoring.Video;
 using CaptureRack.Audio;
 using System.Globalization;
 using System.Resources;
@@ -6,6 +7,7 @@ using System.Text.Json;
 using CaptureRack.DeckLink;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;
+using CaptureRack.Recording.Windows;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -600,7 +602,7 @@ public sealed partial class MainWindow
         checkingStorage = true;
         try
         {
-            var result = await Task.Run(() => CaptureSettingsStore.DiskSpace(directory));
+            var result = await Task.Run(() => WindowsDiskSpace.Query(directory));
             if (!closing && string.Equals(directory, OutputPath.Text.Trim(), StringComparison.Ordinal))
             {
                 checkedFolder = directory;

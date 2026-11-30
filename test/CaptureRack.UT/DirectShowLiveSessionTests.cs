@@ -1,0 +1,343 @@
+using System.Text.Json;
+using CaptureRack.Core;
+using CaptureRack.DeckLink;
+using CaptureRack.DirectShow.Windows.Capture;
+using CaptureRack.QualityControl;
+using Xunit;
+
+namespace CaptureRack.UT;
+
+public sealed class DirectShowLiveSessionTests
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    [Fact]
+    public async Task TwoClipsShareOneReceiverAndEachReportIsPublishedBeforeStopCompletes()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var graph = new GraphFixture();
+        using var feed = new PreviewFeed();
+        var folder = Directory.CreateTempSubdirectory();
+        var session = graph.Session;
+        DirectShowCaptureResult? ended = null;
+        var source = session.RunPreviewAsync(graph.Request, feed, () => Assert.True(session.IsCapturing),
+            (_, report, failure) => { Assert.Null(failure); ended = report; });
+        try
+        {
+            await graph.Ready.Task.WaitAsync(Timeout, token);
+            Assert.False(session.CanRecord);
+            Assert.Null(session.RejectedPackets);
+            graph.SendFrame();
+            await graph.WaitDecoded(1, token);
+            Assert.True(session.CanRecord);
+            await session.RunPreviewAsync(graph.Request, feed, () => Assert.Fail(), (_, _, _) => Assert.Fail());
+            for (int count = 2; count <= 3; count++)
+            {
+                DirectShowLiveSession.ClipResult? result = null;
+                var path = Path.Combine(folder.FullName, $"clip-{count}.mkv");
+                var clip = session.RecordAsync(path, default, "fixture", new(), null,
+                    () => Assert.NotNull(session.Recording), value => result = value);
+                Assert.False(clip.IsCompleted);
+                Assert.Equal(0, session.RejectedPackets);
+                await Assert.ThrowsAsync<InvalidOperationException>(() => session.RecordAsync(path, default, null,
+                    new(), null, () => Assert.Fail(), _ => Assert.Fail()));
+                for (int i = 0; i < count; i++) graph.SendFrame();
+                var first = session.StopRecordingAsync();
+                await Task.WhenAll(first, session.StopRecordingAsync()).WaitAsync(Timeout, token);
+                Assert.NotNull(result);
+                Assert.Null(result.Error);
+                Assert.Equal(path, result.PublishedPath);
+                Assert.Equal(NativeCaptureReport.PathFor(path), result.ReportPath);
+                using var report = JsonDocument.Parse(await File.ReadAllTextAsync(Assert.IsType<string>(result.ReportPath), token));
+                Assert.Equal(count, report.RootElement.GetProperty("expectedVideoFrames").GetInt64());
+                Assert.Equal(count, report.RootElement.GetProperty("pcmSampleFrames").GetInt64());
+                await clip;
+                Assert.Null(session.Recording);
+                Assert.False(session.IsFinalizing);
+                Assert.True(session.CanRecord);
+                var previous = session.Preview!.Decoded;
+                graph.SendFrame();
+                await graph.WaitDecoded(previous + 1, token);
+            }
+        }
+        finally
+        {
+            await session.StopForCloseAsync().WaitAsync(Timeout, CancellationToken.None);
+            folder.Delete(true);
+        }
+        await source.WaitAsync(Timeout, token);
+        Assert.Equal("cancelled", ended?.StopReason);
+        Assert.Equal(1, graph.Opens);
+        Assert.True(session.Closing);
+        Assert.False(session.IsCapturing);
+        await session.RunPreviewAsync(graph.Request, feed, () => Assert.Fail(), (_, _, _) => Assert.Fail());
+    }
+
+    [Fact]
+    public async Task RecordingStartNotificationFailureDrainsWriterAndAllowsNextClip()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var graph = new GraphFixture();
+        using var feed = new PreviewFeed();
+        var folder = Directory.CreateTempSubdirectory();
+        var session = graph.Session;
+        var source = session.RunPreviewAsync(graph.Request, feed, () => { }, (_, _, _) => { });
+        try
+        {
+            await graph.Ready.Task.WaitAsync(Timeout, token);
+            graph.SendFrame();
+            await graph.WaitDecoded(1, token);
+            var notificationError = new InvalidOperationException("Start notification failed.");
+            DirectShowRecording? writer = null;
+            DirectShowLiveSession.ClipResult? failed = null;
+            await session.RecordAsync(Path.Combine(folder.FullName, "first.mkv"), default, null, new(), null,
+                () =>
+                {
+                    writer = session.Recording;
+                    graph.SendFrame();
+                    graph.Audio!(new(new byte[5], false));
+                    throw notificationError;
+                },
+                result =>
+                {
+                    Assert.NotNull(writer);
+                    Assert.True(writer.Completion.IsCompleted);
+                    Assert.Null(session.Recording);
+                    failed = result;
+                }).WaitAsync(Timeout, token);
+            Assert.NotNull(failed);
+            Assert.Same(notificationError, failed.Error);
+            Assert.Null(failed.PublishedPath);
+            Assert.True(File.Exists(failed.PartialPath));
+            Assert.True(File.Exists(failed.ReportPath));
+            Assert.NotNull(writer);
+            await Assert.ThrowsAsync<IOException>(() => writer.Completion);
+            Assert.Equal(1, session.RejectedPackets);
+            Assert.True(session.CanRecord);
+            var before = session.Preview!.Decoded;
+            graph.SendFrame();
+            await graph.WaitDecoded(before + 1, token);
+
+            var nextPath = Path.Combine(folder.FullName, "next.mkv");
+            DirectShowLiveSession.ClipResult? next = null;
+            var clip = session.RecordAsync(nextPath, default, null, new(), null, () => { }, result => next = result);
+            graph.SendFrame();
+            graph.SendFrame();
+            await Task.WhenAll(clip, session.StopRecordingAsync()).WaitAsync(Timeout, token);
+            Assert.NotNull(next);
+            Assert.Null(next.Error);
+            Assert.Equal(nextPath, next.PublishedPath);
+            Assert.Equal(NativeCaptureReport.PathFor(nextPath), next.ReportPath);
+            using var report = JsonDocument.Parse(await File.ReadAllTextAsync(Assert.IsType<string>(next.ReportPath), token));
+            Assert.Equal(2, report.RootElement.GetProperty("expectedVideoFrames").GetInt64());
+            Assert.Equal(2, report.RootElement.GetProperty("pcmSampleFrames").GetInt64());
+            Assert.Equal(0, report.RootElement.GetProperty("writerRejectedPackets").GetInt64());
+            Assert.Equal(1, graph.Opens);
+        }
+        finally
+        {
+            await session.StopForCloseAsync().WaitAsync(Timeout, CancellationToken.None);
+            folder.Delete(true);
+        }
+        await source.WaitAsync(Timeout, token);
+    }
+
+    [Fact]
+    public async Task WriterRejectionRetainsPartialAndPreviewCanContinue()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var graph = new GraphFixture();
+        using var feed = new PreviewFeed();
+        var folder = Directory.CreateTempSubdirectory();
+        var source = graph.Session.RunPreviewAsync(graph.Request, feed, () => { }, (_, _, _) => { });
+        try
+        {
+            await graph.Ready.Task.WaitAsync(Timeout, token);
+            graph.SendFrame();
+            DirectShowLiveSession.ClipResult? result = null;
+            var path = Path.Combine(folder.FullName, "failure.mkv");
+            var clip = graph.Session.RecordAsync(path, default, null, new(), null, () => { }, value => result = value);
+            graph.SendFrame();
+            graph.Audio!(new(new byte[5], false));
+            await clip.WaitAsync(Timeout, token);
+            Assert.NotNull(result);
+            Assert.IsType<IOException>(result.Error);
+            Assert.Null(result.PublishedPath);
+            Assert.Equal(path + ".partial", result.PartialPath);
+            Assert.True(File.Exists(result.ReportPath));
+            Assert.Equal(1, graph.Session.RejectedPackets);
+            Assert.True(graph.Session.CanRecord);
+            long before = graph.Session.Preview!.Decoded;
+            graph.SendFrame();
+            await graph.WaitDecoded(before + 1, token);
+        }
+        finally
+        {
+            await graph.Session.StopForCloseAsync().WaitAsync(Timeout, CancellationToken.None);
+            folder.Delete(true);
+        }
+        await source;
+    }
+
+    [Fact]
+    public async Task CloseDrainsActiveClipAndGraphAndPreventsRestart()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var graph = new GraphFixture();
+        using var feed = new PreviewFeed();
+        var session = graph.Session;
+        var folder = Directory.CreateTempSubdirectory();
+        var source = session.RunPreviewAsync(graph.Request, feed, () => { }, (_, _, _) => { });
+        try
+        {
+            await graph.Ready.Task.WaitAsync(Timeout, token);
+            graph.SendFrame();
+            DirectShowLiveSession.ClipResult? result = null;
+            var clip = session.RecordAsync(Path.Combine(folder.FullName, "close.mkv"), default, null,
+                new(), null, () => { }, value => result = value);
+            graph.SendFrame();
+            await session.StopForCloseAsync().WaitAsync(Timeout, token);
+            Assert.False(session.IsCapturing);
+            Assert.Null(session.Recording);
+            Assert.NotNull(result);
+            Assert.Null(result.Error);
+            Assert.True(File.Exists(result.ReportPath));
+            await Task.WhenAll(clip, source);
+        }
+        finally
+        {
+            await session.StopForCloseAsync().WaitAsync(Timeout, CancellationToken.None);
+            folder.Delete(true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GraphFailureRetainsDiagnosticStageAndAllowsAnotherPreview(bool throwFailure)
+    {
+        using var feed = new PreviewFeed();
+        using var graph = new GraphFixture();
+        var session = graph.Session;
+        graph.ThrowFailure = throwFailure;
+        graph.EndWithError.Set();
+        for (int i = 0; i < 2; i++)
+        {
+            bool ended = false;
+            await session.RunPreviewAsync(graph.Request, feed, () => { }, (active, report, error) =>
+            {
+                Assert.False(session.IsCapturing);
+                Assert.Equal("Receive samples.", active.DiagnosticStage);
+                if (throwFailure)
+                    Assert.Equal("graph failed", Assert.IsType<IOException>(error).Message);
+                else
+                    Assert.Equal("graph failed", report?.Error);
+                ended = true;
+            }).WaitAsync(Timeout, TestContext.Current.CancellationToken);
+            Assert.True(ended);
+            Assert.Null(session.Preview);
+            Assert.False(session.CanRecord);
+        }
+        Assert.Equal(2, graph.Opens);
+    }
+
+    [Fact]
+    public async Task MjpegDecodeFaultDoesNotStopGraphAndNextPacketProducesTheExpectedBgraFrame()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var invocations = 0;
+        var decoded = Enumerable.Range(1, 32).Select(i => (byte)i).ToArray();
+        using var graph = new GraphFixture(jpeg: true, negotiatedAudio: false, (raw, width, height) =>
+        {
+            Assert.Equal((4, 2), (width, height));
+            Assert.Equal(16, raw.Length);
+            if (Interlocked.Increment(ref invocations) == 1)
+                throw new IOException("unreadable jpeg");
+            return Task.FromResult(decoded);
+        });
+        using var feed = new PreviewFeed();
+        var source = graph.Session.RunPreviewAsync(graph.Request, feed, () => { }, (_, _, _) => { });
+        try
+        {
+            await graph.Ready.Task.WaitAsync(Timeout, token);
+            Assert.NotNull(graph.Request.ExpectedAudio);
+            var active = Assert.IsType<DirectShowPreviewSession>(graph.Session.Preview);
+            Assert.Null(active.NegotiatedAudio);
+            graph.SendFrame();
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
+            wait.CancelAfter(Timeout);
+            while (active.Unreadable == 0) await Task.Delay(5, wait.Token);
+            Assert.Equal(0, active.Decoded);
+            Assert.Null(active.ReadAudioLevels());
+            Assert.True(graph.Session.CanRecord);
+            graph.SendFrame();
+            await graph.WaitDecoded(1, token);
+            PreviewFrame? frame = null;
+            Assert.True(feed.TryTakeLatest(ref frame));
+            Assert.NotNull(frame);
+            Assert.Equal("MJPG", frame.SignalFormat);
+            Assert.Equal(decoded, frame.Pixels.AsSpan(0, decoded.Length).ToArray());
+            Assert.Equal(2, active.Received);
+            Assert.Equal(1, active.Unreadable);
+        }
+        finally { await graph.Session.StopForCloseAsync().WaitAsync(Timeout, CancellationToken.None); }
+        await source;
+    }
+
+    private sealed class GraphFixture : IDisposable
+    {
+        private readonly DirectShowFormat videoFormat;
+        private readonly bool negotiatedAudio;
+        private readonly DirectShowFormat audioFormat = DirectShowRecordingTests.Audio();
+        private CaptureSampleHandler? video;
+        internal CaptureSampleHandler? Audio { get; private set; }
+        internal DirectShowLiveSession Session { get; }
+        internal DirectShowCaptureRequest Request => new("fixture", videoFormat.Index, audioFormat.Index, TimeSpan.Zero)
+        { ExpectedVideo = videoFormat, ExpectedAudio = audioFormat };
+        internal TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal ManualResetEvent EndWithError { get; } = new(false);
+        internal int Opens { get; private set; }
+        internal bool ThrowFailure { get; set; }
+
+        internal GraphFixture(bool jpeg = false, bool negotiatedAudio = true,
+            Func<DirectShowSampleSession.RawFrame, int, int, Task<byte[]>>? decode = null)
+        {
+            videoFormat = jpeg ? DirectShowRecordingTests.Video(4, 2) with { FourCc = "MJPG" } : DirectShowRecordingTests.Video(4, 2);
+            this.negotiatedAudio = negotiatedAudio;
+            Session = new(decode ?? ((_, _, _) => throw new InvalidOperationException("Unexpected JPEG")), Run);
+        }
+
+        private DirectShowCaptureResult Run(DirectShowCaptureRequest request, Action<DirectShowFormat, DirectShowFormat?> formats,
+            CaptureSampleHandler acceptVideo, CaptureSampleHandler acceptAudio, CancellationToken stop,
+            Action<Func<DirectShowControlChange?, DirectShowControl[]>> controls, Action<string> stage)
+        {
+            Opens++;
+            formats(videoFormat, negotiatedAudio ? audioFormat : null);
+            video = acceptVideo;
+            Audio = acceptAudio;
+            stage("Receive samples.");
+            Ready.TrySetResult();
+            int index = WaitHandle.WaitAny([stop.WaitHandle, EndWithError], TimeSpan.FromSeconds(30));
+            if (index == WaitHandle.WaitTimeout) throw new TimeoutException("Graph fixture did not stop.");
+            if (ThrowFailure) throw new IOException("graph failed");
+            var stats = new DirectShowStreamStats(0, 0, 0, 0, 0, null, null, null, null, null);
+            return new(new(0, request.Device, "fixture"), videoFormat, negotiatedAudio ? audioFormat : null, stats, negotiatedAudio ? stats : null, null,
+                index == 0 ? "cancelled" : "error", index == 0 ? null : "graph failed");
+        }
+
+        internal void SendFrame()
+        {
+            video!(new(new byte[16], false));
+            if (negotiatedAudio) Audio!(new(new byte[6], false));
+        }
+
+        internal async Task WaitDecoded(long count, CancellationToken token)
+        {
+            using var delay = CancellationTokenSource.CreateLinkedTokenSource(token);
+            delay.CancelAfter(Timeout);
+            while (Session.Preview!.Decoded < count) await Task.Delay(5, delay.Token);
+        }
+
+        public void Dispose() => EndWithError.Dispose();
+    }
+}

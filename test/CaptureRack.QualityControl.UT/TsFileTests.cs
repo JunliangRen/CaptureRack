@@ -70,7 +70,7 @@ public sealed class TsFileTests
             TsFile.Analyze("missing.ts", cancellation: cancellation.Token));
     }
 
-    private static byte[] MakePackets(int stride)
+    internal static byte[] MakePackets(int stride)
     {
         var bytes = new byte[stride * 8192];
         var offset = stride == 192 ? 4 : 0;

@@ -5,6 +5,7 @@ This is the repository handoff for coding agents. Start with the current Git sta
 ## Working conventions
 
 - Target .NET 11. The production Windows app uses native WinUI 3 and XAML. Uno Desktop is a separate QC prototype with its own build entry point.
+- When adding features or fixing bugs, consider reuse across native WinUI 3 on Windows and future Uno Desktop clients on Linux and macOS. Where behavior is common, prefer one implementation in the appropriate portable .NET project, with unit tests that can run without a UI or device. Keep UI framework calls, OS APIs and hardware access in the relevant frontend or platform backend.
 - Save text files with CRLF in the working tree. Preserve existing package names, namespaces, CLI commands, and settings compatibility through directory moves. Tests live under `test/`.
 - For commits, follow the user's Git identity using the repository-local author name and locally configured email. Keep GitHub usernames, machine-specific paths, private sample data, and credentials out of tracked files. Push or publish when the user requests it.
 
@@ -34,14 +35,14 @@ This is the repository handoff for coding agents. Start with the current Git sta
 - `ICaptureBackend` and `CaptureBackendRegistry` provide backend identity and lookup. The generic backend contract has typed requests, progress, and results. The native app currently resolves DeckLink directly and the FireWire CLI calls its MSTape implementation directly.
 - `CaptureSampleHandler` delivers a `CaptureSample` synchronously. Its span borrows bytes from the source for the duration of that callback. Copy into owned storage before queueing or returning. The current contract carries optional stream-relative start and end timestamps and a discontinuity flag. The stream format is negotiated separately. False rejects delivery.
 - `DirectShowSink` uses this contract. `TsRecording` copies accepted samples into pooled storage under a 64 MiB queue budget. Keep recording byte-preserving and report overrun explicitly. For future monitoring, bound its queue independently and signal sample gaps to a stateful decoder.
-- Portable presentation consumers can reference `CaptureRack.Monitoring` for `ILiveMediaSource`, preview frames, scopes and audio meters. Keep capture-device I/O and speaker output in platform backends. The moved public types retain their namespaces and are forwarded by their original assemblies.
+- Portable presentation consumers can reference `CaptureRack.Monitoring` for `ILiveMediaSource`, preview frames, RF FFT, scopes and meter ballistics. Keep capture-device I/O and speaker output in platform backends. The moved public types retain their namespaces and are forwarded by their original assemblies. An unchanged binary compiled against v0.9.3 resolved all six moved meter types and reproduced the same meter readings after the App and Monitoring DLLs were replaced.
 - `ITransportController` in `TransportControl.cs` models supported commands and observed state separately from host capture. An accepted command and an observed state change are distinct outcomes. Device control providers for AV/C, JLIP, and other RS-232 protocols are planned.
 
 ## Development and verification
 
 The Windows solution maps its Any CPU configuration to x64 for App and Probe. The libraries and tests use Any CPU. MSBuild verified the Debug and Release mappings and built the Release solution. The shared CaptureRack.App launch profile starts the WinUI project.
 
-The native WinUI app enables unsafe compilation for generated WinRT and LibraryImport code. The disk-space query retains the UTF-16 Win32 entry point and is covered by a Unicode-directory test.
+The native WinUI app enables unsafe compilation for generated WinRT and LibraryImport code. The settings store handles JSON and file persistence. Windows disk-space queries live in CaptureRack.Recording and retain the UTF-16 Win32 entry point and Unicode-directory test.
 
 When editing code, review compiler diagnostics for obsolete APIs and run both Roslyn and ReSharper inspections. For the Windows solution, run `dotnet format CaptureRack.slnx --verify-no-changes --severity info` and `jb inspectcode CaptureRack.slnx --swea --severity=SUGGESTION --output=<temporary-sarif-path>`. Use an existing JetBrains ReSharper Command Line Tools installation, or install `JetBrains.ReSharper.GlobalTools` with `dotnet tool install --tool-path` in a temporary directory and invoke `jb` from there. Keep reports outside tracked files. If either tool is unavailable or cannot load the solution, run the available checks and report the missing coverage.
 
@@ -53,7 +54,11 @@ The main window enables raw wheel fallback over scrollable views only until nati
 
 Software recording selects video and audio codecs independently. After a clean stop it uses the shared MOV, MP4, MKV finalizer. Keep interrupted Matroska prefixes recoverable and bind QC and the encoding report to the actual published path. Use the selected or negotiated audio track for selector visibility and preserve more than eight channels as PCM. Windows x64 synthetic recording and QC verified interlaced ProRes 422 LT with AAC-LC (320 kb/s target) and ProRes 422 with stereo MP2 (384 kb/s). The lossy audio QC counts include encoder priming and tail padding when present.
 
+The WinUI file picker and QC center use OfflineFileQc to route MOV, MP4, MKV, TS, TS192, M2T and DV to the existing analyzers. Windows x64 before-and-after checks of all seven formats matched displayed severity, warnings, decode counts and stream reports. Preserve typed reports, including successful checks with warnings, and keep RF ramp verification in its background queue.
+
 Keep WinUI preview, speaker playback and recording queues independent. Preserve capture buffers before returning from borrowed sample callbacks. Treat preview skips, recording loss and unavailable telemetry as distinct observations. Report software recording failures and preserve interrupted media for QC.
+
+DirectShowLiveSession owns the preview graph and clip lifetime on one command context. WinUI supplies the Windows JPEG decoder and presents the final media and report paths before stop or close completes. A Windows x64 WinUI comparison against v0.9.3 used synthetic YUY2 and MJPEG inputs and two consecutive seven-frame clips per format. All decoded frame hashes, timestamps and recording counts matched, and preview continued after each clip.
 
 For supported raw DirectShow frame layouts with a legacy VIDEOINFOHEADER, use the progressive rendering default after checking matching extended media types and the Blackmagic AVStream exception. Keep conflicting flags and compressed streams unresolved when no stronger evidence exists. The original interlace flags remain available separately from fallback flags.
 
@@ -67,7 +72,7 @@ The shared interlaced preview feed uses the FFmpeg BobWeaver (bwdif) filter with
 
 For odd-height RF rasters, weave the longer field into even rows and derive displayed field dominance from the first temporal field and the retained crop origin. A 20 MSPS PAL VHS fixture measured 1.12 versus 0.05 lines of median absolute vertical displacement on paired BWDIF outputs.
 
-RF preview safe guides and the center cross use the displayed field pair's active-video rectangle. The NTSC 480 crop option requires an explicitly identified NTSC picture mode. Its label and bands use the same source-row counts. NTSC full-raster replay at 640 x 525 verified 40 top and 5 bottom lines.
+The WinUI monitor and fullscreen window use CaptureRack.Monitoring.Video.PreviewGeometry for aspect ratio, fitting and guide placement. RF preview safe guides and the center cross use the displayed field pair's active-video rectangle. The NTSC 480 crop option requires an explicitly identified NTSC picture mode. Its label and bands use the same source-row counts. NTSC full-raster replay at 640 x 525 verified 40 top and 5 bottom lines.
 
 Windows x64 RF replay verified double-click entry from the picture and its pillarbox, advancing fullscreen frames, and continued playback after double-click exit. WinUI can recognize a mouse double-click on the second press. Switch windows after that button release has finished routing.
 
@@ -79,8 +84,8 @@ In WinUI, compare the open popup border width with the arranged selector width. 
 
 Windows x64 WinUI replay has been checked with 40 MSPS PAL S-VHS, NTSC S-VHS-ET, SuperBeta, SuperBeta Hi-Fi and ED Beta captures. Picture and Y/U/V traces advanced in each mode. Both Hi-Fi modes cleared and reacquired the stereo meter across an inserted RF interruption. SuperBeta video-only used the Hi-Fi capture with audio disabled. Conventional NTSC S-VHS still lacks a real fixture. For the host regression, set `CAPTURERACK_TAPE_FIXTURES` to a directory containing `svhs-pal.s16`, `svhs-ntsc-et.s16`, `superbeta.s16` and `edbeta.s16`, and run `RfPackagedPreviewTests` with `-r win-x64 -p:TestRealtimeRf=true`.
 
-Both test projects use xUnit.net v3 through the `xunit.v3.mtp-off` package to keep VSTest working on .NET 11. The Windows and portable QC suites passed locally with the Visual Studio adapter 4.0.1. Both suites also passed with xUnit1051 treated as an error. Pass the xUnit test cancellation token to cancellable calls and link it to existing operation timeouts. Keep bounded waits for resource cleanup independent of test cancellation. The RF CI filter discovered the packaged preview tests. Fixture-backed cases were skipped without local fixture paths.
+The Windows, portable monitoring and portable QC test projects use xUnit.net v3 through the `xunit.v3.mtp-off` package to keep VSTest working on .NET 11. The Windows solution builds with xUnit1051 treated as an error. Windows x64 and Ubuntu 26.04 under WSL2 ran the same 57 monitoring and 38 QC cases with the Visual Studio adapter 4.0.1 and FFmpeg available. Pass the xUnit test cancellation token to cancellable calls and link it to existing operation timeouts. Keep bounded waits for resource cleanup independent of test cancellation. The RF CI filter discovered the packaged preview tests. Fixture-backed cases were skipped without local fixture paths.
 
-Run both Windows and portable QC test projects for changes affecting capture. Enable FFmpeg integration with CAPTURERACK_TEST_SIGNAL_QC=1. Keep operator-triggered hardware runs out of CI. Keep the App, Probe and Uno display versions in sync and exclude PDBs from all release packages. Run the candidate workflow at the intended commit before publishing the three verified archives.
+Run the Windows, portable monitoring and portable QC suites for changes affecting capture. Portable CI compares the complete test case lists and outcomes across Windows, Linux and macOS. Enable FFmpeg integration with CAPTURERACK_TEST_SIGNAL_QC=1. Keep operator-triggered hardware runs out of CI. Keep the App, Probe and Uno display versions in sync and exclude PDBs from all release packages. Run the candidate workflow at the intended commit before publishing the three verified archives.
 
 See the [validation entry points and support matrix](README.md#validation-and-hardware-support) and the [versioned engineering and hardware evidence](docs/validation/through-v0.7.0.md).

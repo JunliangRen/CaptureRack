@@ -66,7 +66,7 @@ public sealed class DvStreamTests
         Assert.Equal(3, analyzer.Snapshot.Frames);
     }
 
-    private static byte[] MakeFrame(byte sourceType, int channels, int firstChannel = 0)
+    internal static byte[] MakeFrame(byte sourceType, int channels, int firstChannel = 0)
     {
         const int sequences = 10;
         const int sequenceSize = 12000;

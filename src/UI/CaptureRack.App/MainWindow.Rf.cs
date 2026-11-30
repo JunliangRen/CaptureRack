@@ -1,8 +1,10 @@
 #if REALTIME_RF
 using VHSDecode.Preview;
 #endif
+using CaptureRack.Monitoring.Video;
 using CaptureRack.Audio;
 using CaptureRack.Core;
+using CaptureRack.Monitoring.Rf;
 using CaptureRack.QualityControl;
 using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
@@ -536,7 +538,7 @@ public sealed partial class MainWindow
         rfInspector.SetTelemetry("", null);
     }
 
-    private RfGuideGeometry? rfGuide;
+    private PreviewRaster? rfGuide;
 
 #if REALTIME_RF
     private RfPreviewDecoder? heldDecoder;
@@ -1334,7 +1336,7 @@ public sealed partial class MainWindow
         if (!wantScope && !wantInstrument) return;
 
         var rate = rfInspector.IsPlayback ? rfInspector.PlaybackFile?.Rate : rfInspector.Selection?.HardwareRate;
-        if (rate is null || measurement.A.Trace.Length < 4) return;
+        if (rate is null or <= 0 || measurement.FullScale <= 0 || measurement.A.Trace.Length < 4) return;
 
         if (force)
         {

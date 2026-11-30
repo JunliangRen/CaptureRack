@@ -9,6 +9,9 @@
     <ProjectReference Include="../CaptureRack.Core/CaptureRack.Core.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.Recording/CaptureRack.Recording.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
+    <ProjectReference Include="../CaptureRack.Audio/CaptureRack.Audio.csproj" />
+    <ProjectReference Include="../../Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
+    <InternalsVisibleTo Include="CaptureRack.App" />
     <InternalsVisibleTo Include="CaptureRack.UT" />
   </ItemGroup>
 </Project>

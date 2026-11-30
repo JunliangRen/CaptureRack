@@ -30,15 +30,17 @@ CaptureRack/
 |   |   |       |   `-- MsTape/         # D-VHS device discovery and MPEG-TS capture
 |   |   |       `-- Interop/            # Shared COM bindings, media types, and sample delivery
 |   |   |-- CaptureRack.SignalCapture    # Sampled-signal capture devices and diagnostics
-|   |   `-- CaptureRack.Audio            # Shared WASAPI speaker output, PCM meters, gain and channel routing
+|   |   `-- CaptureRack.Audio            # Windows shared-mode WASAPI speaker output
 |   |-- Processing/
+|   |   |-- CaptureRack.Monitoring      # Portable preview geometry, RF and PCM meters, and channel routing
 |   |   |-- CaptureRack.Recording       # Shared recording, live encoding, and MKV recovery
 |   |   `-- CaptureRack.QualityControl  # Capture validation and reports
 |   |-- CaptureRack.Probe               # Command-line device probe and QC
 |   `-- CaptureRack.DeviceControl       # Independent tape-transport contracts
 `-- test/
+    |-- CaptureRack.Monitoring.UT    # Portable monitoring and preview geometry tests
     |-- CaptureRack.UT               # Windows capture and settings tests
-    `-- CaptureRack.QualityControl.UT # Cross-platform TS analysis tests
+    `-- CaptureRack.QualityControl.UT # Portable media, TS and DV quality control tests
 ```
 
 Capture backends that call a capture-card vendor SDK live under `src/Capture/CaptureCards/`. SignalCapture keeps device-specific rules in `Devices/Domesday/` and `Devices/Sdr/RtlSdr/` and Windows USB transport in `Windows/`. DeckLink groups SDK bindings, capture, monitoring, and recording into `Interop/`, `Capture/`, `Monitoring/`, and `Recording/`.
@@ -80,6 +82,7 @@ Run the unit tests from the repository root.
 
 ```powershell
 dotnet test test/CaptureRack.UT/CaptureRack.UT.csproj -c Release
+dotnet test test/CaptureRack.Monitoring.UT/CaptureRack.Monitoring.UT.csproj -c Release
 dotnet test test/CaptureRack.QualityControl.UT/CaptureRack.QualityControl.UT.csproj -c Release
 ```
 

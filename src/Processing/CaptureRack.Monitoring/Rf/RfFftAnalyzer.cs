@@ -1,13 +1,13 @@
 using System.Numerics;
 using CaptureRack.Audio;
 
-namespace CaptureRack.App;
+namespace CaptureRack.Monitoring.Rf;
 
-internal sealed record RfFftFrame(float[] Levels, double StartHz, double EndHz, bool IsIq, long Sequence);
+public sealed record RfFftFrame(float[] Levels, double StartHz, double EndHz, bool IsIq, long Sequence);
 
 // Computes Hann-windowed RF spectra on a single coalesced background worker so the UI thread
 // never stalls on FFT math while still delivering the latest calibrated trace.
-internal sealed class RfFftAnalyzer
+public sealed class RfFftAnalyzer
 {
     private readonly record struct RequestData(int[] Trace, int[]? Q, int FullScale, int Rate, long Epoch);
 
@@ -23,6 +23,7 @@ internal sealed class RfFftAnalyzer
     private double windowSum;
     private Complex[]? fftBuffer;
 
+    // Requests borrow both arrays: callers supply a completed, immutable sample window.
     public void Request(int[] trace, int[]? q, int fullScale, int rate)
     {
         if (trace.Length < 4 || rate <= 0 || fullScale <= 0)
@@ -70,6 +71,11 @@ internal sealed class RfFftAnalyzer
 
     public static RfFftFrame Compute(ReadOnlySpan<int> trace, ReadOnlySpan<int> q, int fullScale, int rate, long sequence = 0)
     {
+        if (trace.Length < 4)
+            throw new ArgumentException("At least four RF samples are required.", nameof(trace));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fullScale);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rate);
+
         double[]? localWindow = null;
         double localWindowSum = 0;
         Complex[]? localBuffer = null;
