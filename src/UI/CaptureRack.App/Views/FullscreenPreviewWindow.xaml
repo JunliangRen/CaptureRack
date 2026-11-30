@@ -97,14 +97,16 @@
                 </StackPanel>
                 <TextBlock x:Name="ClockText" Style="{StaticResource StudioTimecodeTextStyle}"
                            FontSize="13" Foreground="#FFFFFF" Visibility="Collapsed" VerticalAlignment="Center" />
-                <Button x:Name="PlaybackButton" CornerRadius="3" Padding="8,4" MinHeight="28"
-                        Visibility="Collapsed" AllowFocusOnInteraction="False"
-                        Style="{StaticResource SubtleButtonStyle}" Click="PlaybackButton_Click">
-                    <StackPanel Orientation="Horizontal" Spacing="5">
-                        <FontIcon x:Name="PlaybackIcon" Glyph="&#xE768;" FontSize="12" />
-                        <TextBlock x:Name="PlaybackLabel" FontSize="12" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
+                <Border x:Name="PlaybackButtonHost" Background="Transparent" Visibility="Collapsed">
+                    <Button x:Name="PlaybackButton" CornerRadius="3" Padding="8,4" MinHeight="28"
+                            Visibility="Collapsed" AllowFocusOnInteraction="False"
+                            Style="{StaticResource SubtleButtonStyle}" Click="PlaybackButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon x:Name="PlaybackIcon" Glyph="&#xE768;" FontSize="12" />
+                            <TextBlock x:Name="PlaybackLabel" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </Border>
                 <Button x:Name="StepBackButton" CornerRadius="3" Padding="7,4" MinHeight="28"
                         Visibility="Collapsed" AllowFocusOnInteraction="False"
                         Style="{StaticResource SubtleButtonStyle}" Click="StepBackButton_Click">
@@ -124,17 +126,19 @@
                                    FontSize="10" Visibility="Collapsed" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
-                <Button x:Name="RecordButton" CornerRadius="3" Padding="10,4" MinHeight="28"
-                        AllowFocusOnInteraction="False"
-                        Style="{StaticResource StudioRecordIdleButtonStyle}"
-                        Click="RecordButton_Click">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon x:Name="RecordIcon" Glyph="&#xE7C8;" FontSize="12" />
-                        <ProgressRing x:Name="RecordSpinner" Width="12" Height="12"
-                                      IsActive="False" Visibility="Collapsed" VerticalAlignment="Center" />
-                        <TextBlock x:Name="RecordLabel" FontSize="12" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
+                <Border x:Name="RecordButtonHost" Background="Transparent">
+                    <Button x:Name="RecordButton" CornerRadius="3" Padding="10,4" MinHeight="28"
+                            AllowFocusOnInteraction="False"
+                            Style="{StaticResource StudioRecordIdleButtonStyle}"
+                            Click="RecordButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon x:Name="RecordIcon" Glyph="&#xE7C8;" FontSize="12" />
+                            <ProgressRing x:Name="RecordSpinner" Width="12" Height="12"
+                                          IsActive="False" Visibility="Collapsed" VerticalAlignment="Center" />
+                            <TextBlock x:Name="RecordLabel" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </Border>
                 <Button x:Name="SwitchDisplayButton" CornerRadius="3" Padding="7,4" MinHeight="28"
                         Visibility="Collapsed" AllowFocusOnInteraction="False"
                         Style="{StaticResource SubtleButtonStyle}" Click="SwitchDisplayButton_Click">

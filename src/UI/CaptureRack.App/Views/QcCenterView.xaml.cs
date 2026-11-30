@@ -195,7 +195,7 @@ public sealed partial class QcCenterView : UserControl
         SaveTsJsonButton.Content = localize(QcPresentationHelper.SaveReportLabelKey(entry.Kind));
         QcStreamProgressCard.Visibility = Visibility.Collapsed;
         QcStreamProgressRing.IsActive = false;
-        var hasRecordingReport = File.Exists(NativeCaptureReport.PathFor(entry.FilePath));
+        var files = entry.ReportFiles;
 
         if (entry.Kind == QcEntryKind.Mov)
         {
@@ -214,11 +214,11 @@ public sealed partial class QcCenterView : UserControl
 
             QcWarningsList.ItemsSource = entry.Warnings;
             QcWarningsPanel.Visibility = entry.Warnings.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            QcLogButton.Visibility = entry.MovResult?.CaptureLog is null ? Visibility.Collapsed : Visibility.Visible;
-            QcRecordingReportButton.Visibility = hasRecordingReport ? Visibility.Visible : Visibility.Collapsed;
-            QcToggleInlineLogButton.Visibility = entry.MovResult?.CaptureLog is null ? Visibility.Collapsed : Visibility.Visible;
-            QcHashButton.Visibility = entry.MovResult?.FrameMd5 is null ? Visibility.Collapsed : Visibility.Visible;
-            QcReportButton.Visibility = entry.MovResult?.QcToolsReport is null ? Visibility.Collapsed : Visibility.Visible;
+            QcLogButton.Visibility = files.CaptureLog is null ? Visibility.Collapsed : Visibility.Visible;
+            QcRecordingReportButton.Visibility = files.HasRecordingReport ? Visibility.Visible : Visibility.Collapsed;
+            QcToggleInlineLogButton.Visibility = files.CaptureLog is null ? Visibility.Collapsed : Visibility.Visible;
+            QcHashButton.Visibility = files.FrameMd5 is null ? Visibility.Collapsed : Visibility.Visible;
+            QcReportButton.Visibility = files.QcToolsReport is null ? Visibility.Collapsed : Visibility.Visible;
         }
         else if (entry.TsReport is { } ts)
         {
@@ -226,7 +226,7 @@ public sealed partial class QcCenterView : UserControl
             QcPipelineCard.Visibility = Visibility.Collapsed;
             MovResultSection.Visibility = Visibility.Collapsed;
             TsResultSection.Visibility = Visibility.Visible;
-            TsRecordingReportButton.Visibility = hasRecordingReport ? Visibility.Visible : Visibility.Collapsed;
+            TsRecordingReportButton.Visibility = files.HasRecordingReport ? Visibility.Visible : Visibility.Collapsed;
             TsDecodeNoteText.Text = localize("TsDecodeNote");
 
             var stats = ts.Analysis;
@@ -263,7 +263,7 @@ public sealed partial class QcCenterView : UserControl
             RfRampResultSection.Visibility = Visibility.Collapsed;
             QcPipelineCard.Visibility = MovResultSection.Visibility = TsFirstErrorsCard.Visibility = Visibility.Collapsed;
             TsResultSection.Visibility = Visibility.Visible;
-            TsRecordingReportButton.Visibility = hasRecordingReport ? Visibility.Visible : Visibility.Collapsed;
+            TsRecordingReportButton.Visibility = files.HasRecordingReport ? Visibility.Visible : Visibility.Collapsed;
             TsDecodeNoteText.Text = localize(dv.Success ? "DvCheckPassedDetail" : "DvCheckFailedDetail");
             var stats = dv.Analysis;
             var format = stats.LastFrame is { } frame ? $"{frame.Encoding.DisplayName()} · {frame.Width} × {frame.Height} · {frame.FramesPerSecond:0.###} fps" : "DV";
@@ -284,21 +284,12 @@ public sealed partial class QcCenterView : UserControl
             RfRampResultSection.Visibility = Visibility.Visible;
             var ext = Path.GetExtension(entry.FileName).TrimStart('.').ToUpperInvariant();
             RfRampFormatText.Text = string.IsNullOrEmpty(ext) ? "RF" : $"{ext} · {entry.Summary}";
-            var fifoPath = RfFifoReportPathFor(entry.FilePath);
-            RfRampFifoReportButton.Visibility = File.Exists(fifoPath) ? Visibility.Visible : Visibility.Collapsed;
+            RfRampFifoReportButton.Visibility = files.HasRfFifoReport ? Visibility.Visible : Visibility.Collapsed;
         }
         else
         {
             QcPipelineCard.Visibility = MovResultSection.Visibility = TsResultSection.Visibility = RfRampResultSection.Visibility = Visibility.Collapsed;
         }
-    }
-
-    internal static string RfFifoReportPathFor(string path)
-    {
-        var basePath = path.EndsWith(".partial", StringComparison.OrdinalIgnoreCase)
-            ? path[..^".partial".Length]
-            : path;
-        return basePath + ".fifo.json";
     }
 
     public void RenderHistory(IReadOnlyList<QcSessionHistoryEntry> entries, Guid? selectedId)

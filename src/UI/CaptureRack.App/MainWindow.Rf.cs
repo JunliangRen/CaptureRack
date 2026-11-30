@@ -563,7 +563,7 @@ public sealed partial class MainWindow
 
         var playing = rfSession.PreviewActive;
         RfPlayPauseIcon.Glyph = playing ? "\uE769" : "\uE768";
-        RfPlayPauseButton.IsEnabled = StartButton.IsEnabled;
+        RfPlayPauseButton.IsEnabled = workspaceCommands.PreviewOrPlayback.Enabled;
         RfPlayPauseLabel.Text = L(playing ? "RfPause" : "RfPlay");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RfPlayPauseButton, RfPlayPauseLabel.Text);
 
@@ -727,7 +727,7 @@ public sealed partial class MainWindow
 
     private void RfPlayPause_Invoked(Microsoft.UI.Xaml.Input.KeyboardAccelerator sender, Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (!CanHandleRfPlaybackShortcut(allowSliderFocus: true) || !StartButton.IsEnabled)
+        if (!CanHandleRfPlaybackShortcut(allowSliderFocus: true) || !workspaceCommands.PreviewOrPlayback.Enabled)
             return;
         if (RootShell.XamlRoot is { } root && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root) is Button or CheckBox)
             return;

@@ -1,3 +1,4 @@
+using CaptureRack.Monitoring.Session;
 using CaptureRack.Monitoring.Video;
 using CaptureRack.Audio;
 using CaptureRack.Core;
@@ -309,7 +310,7 @@ public sealed class WorkspaceModuleRegistry
         modules.Where(module => module.Descriptor.Category == category).ToArray();
 
     public static bool CanSwitchBackend(bool previewActive, bool recordingActive, bool recordingTransition, bool qcActive) =>
-        !previewActive && !recordingActive && !recordingTransition && !qcActive;
+        WorkspaceCommandState.CanSwitch(previewActive, recordingActive, recordingTransition, qcActive);
 }
 
 public sealed class CaptureSourceCatalog
@@ -453,7 +454,10 @@ public sealed record QcSessionHistoryEntry(
     QcCaptureLog? CaptureLog = null,
     TsFileReport? TsReport = null,
     DvFileReport? DvReport = null,
-    long? RfSampleCount = null);
+    long? RfSampleCount = null)
+{
+    internal QcReportFiles ReportFiles => new(FilePath, MovResult);
+}
 
 public static class QcWarningFormatter
 {
@@ -461,68 +465,19 @@ public static class QcWarningFormatter
         QcCaptureLog? capture,
         QcResult? result,
         Func<string, string> localize,
-        IFormatProvider formatProvider)
-    {
-        List<string> warnings = [];
-        if (capture?.Expected.VideoFrames == 0 || (capture is null && result is { DecodedVideoFrames: 0 }))
-            warnings.Add(localize("QcWarnNoVideo"));
-        if (capture?.Expected.AudioSampleFrames == 0 || (capture is null && result is { DecodedAudioSampleFrames: 0 }))
-            warnings.Add(localize("QcWarnNoAudio"));
-        if (capture?.CaptureError is { } captureError)
-            warnings.Add(string.Format(formatProvider, localize("QcWarnCaptureEnded"), captureError));
-        if (capture is { InputModeChanged: true })
-            warnings.Add(localize("QcWarnInputModeChange"));
-        if (capture is { VideoSignalLosses.Count: > 0 })
-            warnings.Add(string.Format(formatProvider, localize("VideoLockSummary"), capture.VideoSignalLossCount,
-                capture.VideoSignalLossDuration.TotalSeconds));
-        if (result is not null)
-        {
-            if (capture is { NoInputFrames: > 0 })
-                warnings.Add(string.Format(formatProvider, localize("QcWarnNoInput"), capture.NoInputFrames));
-            if (capture is { UnreadableNoInputFrames: > 0 })
-                warnings.Add(string.Format(formatProvider, localize("QcWarnUnreadableNoInput"), capture.UnreadableNoInputFrames));
-            if (capture is { MissingVideoFrames: > 0 })
-                warnings.Add(string.Format(formatProvider, localize("QcWarnMissing"), capture.MissingVideoFrames));
-            if (capture?.Timing is { } videoTiming && videoTiming.VideoCorrections + videoTiming.VideoInvalidDurations > 0)
-                warnings.Add(string.Format(formatProvider, localize("QcWarnVideoTiming"), videoTiming.VideoCorrections, videoTiming.VideoInvalidDurations));
-            if (capture?.Timing is { FirstAudioIssue: not null } audioTiming)
-                warnings.Add(string.Format(formatProvider, localize("QcWarnAudioTiming"), audioTiming.AudioDiscontinuities, audioTiming.MaximumAudioOffsetSamples));
-            if (capture is { Timing: null, TimestampRegressions: > 0 })
-                warnings.Add(string.Format(formatProvider, localize("QcWarnTimestamp"), capture.TimestampRegressions));
-            if (capture is { LeftClips: > 0 } or { RightClips: > 0 } ||
-                capture?.ChannelClips?.Any(count => count > 0) == true)
-                warnings.Add(localize("QcWarnClipping"));
-            if (result.VideoFramesWithoutFieldFlags > 0)
-                warnings.Add(string.Format(formatProvider, localize("QcWarnFieldFlags"), result.VideoFramesWithoutFieldFlags));
-        }
-        return warnings;
-    }
+        IFormatProvider formatProvider) =>
+        QcOutcome.MediaWarnings(capture, result).Select(warning => warning.Format(localize, formatProvider)).ToArray();
 }
 
 public sealed class QcSessionHistory(int maxEntries = 30)
 {
-    private readonly List<QcSessionHistoryEntry> entries = [];
+    private readonly QcHistory<QcSessionHistoryEntry> history = new(entry => entry.Id, maxEntries);
 
-    public IReadOnlyList<QcSessionHistoryEntry> Entries => entries;
-
-    public void Record(QcSessionHistoryEntry entry)
-    {
-        entries.RemoveAll(existing => existing.Id == entry.Id);
-        entries.Insert(0, entry);
-        if (entries.Count > maxEntries)
-            entries.RemoveRange(maxEntries, entries.Count - maxEntries);
-    }
-
-    public void TransformAll(Func<QcSessionHistoryEntry, QcSessionHistoryEntry> transform)
-    {
-        for (var i = 0; i < entries.Count; i++)
-            entries[i] = transform(entries[i]);
-    }
-
-    public QcSessionHistoryEntry? Find(Guid id) =>
-        entries.FirstOrDefault(entry => entry.Id == id);
-
-    public void Clear() => entries.Clear();
+    public IReadOnlyList<QcSessionHistoryEntry> Entries => history.Entries;
+    public void Record(QcSessionHistoryEntry entry) => history.Record(entry);
+    public void TransformAll(Func<QcSessionHistoryEntry, QcSessionHistoryEntry> transform) => history.TransformAll(transform);
+    public QcSessionHistoryEntry? Find(Guid id) => history.Find(id);
+    public void Clear() => history.Clear();
 }
 
 public static class MonitoringSeverity

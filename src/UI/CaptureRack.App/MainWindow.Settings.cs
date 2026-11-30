@@ -1,3 +1,4 @@
+using CaptureRack.Core.Settings;
 using CaptureRack.Monitoring.Video;
 using CaptureRack.Audio;
 using System.Globalization;

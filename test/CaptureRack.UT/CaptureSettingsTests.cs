@@ -1,3 +1,4 @@
+using CaptureRack.Core.Settings;
 using System.Text;
 using System.Text.Json;
 using CaptureRack.App;
@@ -62,6 +63,20 @@ public sealed class CaptureSettingsTests
         Assert.Equal(restored, Read(json));
         Assert.EndsWith("\r\n", json);
         Assert.DoesNotContain('\n', json.Replace("\r\n", "", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ExistingWindowsProfileKeepsItsExactFileRepresentation()
+    {
+        // SHA-256 of the pre-extraction serializer's UTF-8 output. Fix the CPU-dependent thread default.
+        var profile = Read("""{"DeckLink":{},"Rf":{"PreviewDecodeThreads":3}}""");
+        var bytes = Encoding.UTF8.GetBytes(CaptureSettingsStore.Serialize(profile));
+        var expected = OperatingSystem.IsWindows()
+            ? "452F7F3CDCB175BAA7E295489F00143C6A9893CF928081739D760E6283DA5086"
+            : "A769AFDDDC9C116EC0B53382551D2B529C0B7F9C027FD163A099FBD0FF74D33B";
+        Assert.Equal(expected, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
+        Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CaptureRack", "settings.json"), CaptureSettingsStore.FilePath);
     }
 
     [Theory]

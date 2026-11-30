@@ -458,9 +458,7 @@ public sealed partial class MainWindow : Window
 
     private void SelectBackendModule(string backendId, bool persist)
     {
-        if (rfSession.PreviewActive || rfSession.RecordingActive || LiveMediaSource is { IsCapturing: true } or { IsRecording: true } ||
-            !WorkspaceModuleRegistry.CanSwitchBackend(captureTask is not null || vancScanTask is not null || restartPreviewRequested,
-            recordingSession, recordingTransition, qcStop is not null))
+        if (!CanSwitchWorkspaceSource)
             return;
 
         var target = moduleRegistry.Resolve(backendId);
@@ -563,8 +561,7 @@ public sealed partial class MainWindow : Window
 
     private void RenderSourceRackList()
     {
-        var canSwitch = !rfSession.PreviewActive && !rfSession.RecordingActive && LiveMediaSource is not ({ IsCapturing: true } or { IsRecording: true }) && WorkspaceModuleRegistry.CanSwitchBackend(
-            captureTask is not null || vancScanTask is not null || restartPreviewRequested, recordingSession, recordingTransition, qcStop is not null);
+        var canSwitch = CanSwitchWorkspaceSource;
         SourceRackLockNotice.Text = L("SourceRackLockedNotice");
         SourceRackLockNotice.Visibility = canSwitch ? Visibility.Collapsed : Visibility.Visible;
 
@@ -1219,7 +1216,7 @@ public sealed partial class MainWindow : Window
 
     private async Task BrowseOutputFolderAsync()
     {
-        if (pickingOutput || closing)
+        if (!workspaceCommands.CanChooseOutput || pickingOutput || closing)
             return;
         pickingOutput = true;
         UpdateControls();
@@ -1282,7 +1279,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            SetStatus("Idle", StartButton.IsEnabled
+            SetStatus("Idle", workspaceCommands.PreviewOrPlayback.Enabled
                 ? "PreviewBeforeRecording"
                 : "SelectInputs");
         }
@@ -1307,9 +1304,9 @@ public sealed partial class MainWindow : Window
                 rfSession.StopPreview();
                 UpdateControls();
             }
-            else if (StartButton.IsEnabled && rfInspector.IsPlayback && rfInspector.PlaybackFile is { } file)
+            else if (workspaceCommands.PreviewOrPlayback.Enabled && rfInspector.IsPlayback && rfInspector.PlaybackFile is { } file)
                 await StartRfPreviewAsync(null, file);
-            else if (StartButton.IsEnabled && rfInspector.Selection is { } request) await StartRfPreviewAsync(request);
+            else if (workspaceCommands.PreviewOrPlayback.Enabled && rfInspector.Selection is { } request) await StartRfPreviewAsync(request);
             return;
         }
         if (LiveMediaSource is { } media)
@@ -1385,7 +1382,7 @@ public sealed partial class MainWindow : Window
 
     private void TogglePreview_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (activePage == ActiveAppPage.Capture && StartButton.IsEnabled)
+        if (activePage == ActiveAppPage.Capture && workspaceCommands.PreviewOrPlayback.Enabled)
         {
             StartButton_Click(StartButton, new RoutedEventArgs());
             args.Handled = true;
@@ -1394,7 +1391,7 @@ public sealed partial class MainWindow : Window
 
     private void ToggleRecord_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (activePage == ActiveAppPage.Capture && RecordButton.IsEnabled)
+        if (activePage == ActiveAppPage.Capture && workspaceCommands.Recording.Enabled)
         {
             RecordButton_Click(RecordButton, new RoutedEventArgs());
             args.Handled = true;
@@ -1797,7 +1794,7 @@ public sealed partial class MainWindow : Window
 
     private async Task PickAndCheckMediaFileAsync()
     {
-        if (!QcCenterPage.CanCheckFile)
+        if (!workspaceCommands.CanCheckFile)
             return;
 
         pickingOutput = true;
@@ -1833,7 +1830,7 @@ public sealed partial class MainWindow : Window
 
     private async Task RecoverPartialMkvAsync()
     {
-        if (!QcCenterPage.CanCheckFile || closing)
+        if (!workspaceCommands.CanCheckFile || closing)
             return;
 
         pickingOutput = true;
@@ -1928,7 +1925,6 @@ public sealed partial class MainWindow : Window
             _ => QcEntryKind.TransportStream
         };
         bool media = kind == QcEntryKind.Mov;
-        string checkFailed = kind == QcEntryKind.Dv ? "DvCheckFailed" : "TsCheckFailed";
 
         using var cancellation = new CancellationTokenSource();
         qcStop = cancellation;
@@ -1966,48 +1962,30 @@ public sealed partial class MainWindow : Window
                 if (ReferenceEquals(qcStop, cancellation))
                     SetMediaProgress(stage);
             }, cancellation.Token);
-            if (result is OfflineQcResult.Media movie)
+            var outcome = QcOutcome.From(result, log);
+            var (severity, barSeverity) = outcome.Severity switch
             {
-                var warnings = BuildMovWarnings(log, movie.Report);
-                var (title, barSeverity, entrySeverity) = result.Status switch
-                {
-                    QcStatus.Passed when warnings.Count == 0 => ("QcPassed", InfoBarSeverity.Success, TelemetrySeverity.Normal),
-                    QcStatus.Passed => ("QcPassed", InfoBarSeverity.Warning, TelemetrySeverity.Caution),
-                    QcStatus.Cancelled => ("QcCancelled", InfoBarSeverity.Warning, TelemetrySeverity.Caution),
-                    QcStatus.ToolsUnavailable => ("QcUnavailable", InfoBarSeverity.Warning, TelemetrySeverity.Caution),
-                    _ => ("QcFailed", InfoBarSeverity.Error, TelemetrySeverity.Danger)
-                };
-                var entry = new QcSessionHistoryEntry(
-                    Guid.NewGuid(), path, Path.GetFileName(path), kind,
-                    DateTimeOffset.UtcNow, title, DescribeQcResult(movie.Report), entrySeverity, warnings,
-                    LastStage: activeQcStage, MovResult: movie.Report, CaptureLog: log);
-                RecordAndDisplayQcEntry(entry);
-                SetStatus(title, () => QcDetail(DescribeQcResult(movie.Report)), barSeverity);
-            }
+                QcSeverity.Success => (TelemetrySeverity.Normal, InfoBarSeverity.Success),
+                QcSeverity.Warning => (TelemetrySeverity.Caution, InfoBarSeverity.Warning),
+                _ => (TelemetrySeverity.Danger, InfoBarSeverity.Error)
+            };
+            string Detail() => outcome.Detail.Format(L, settingsCulture);
+            var entry = new QcSessionHistoryEntry(
+                Guid.NewGuid(), path, Path.GetFileName(path), kind, DateTimeOffset.UtcNow,
+                outcome.TitleKey, Detail(), severity, outcome.Warnings.Select(w => w.Format(L, settingsCulture)).ToArray(),
+                SummaryKey: media ? null : outcome.Detail.Key, LastStage: media ? activeQcStage : null,
+                MovResult: (result as OfflineQcResult.Media)?.Report, CaptureLog: media ? log : null,
+                TsReport: (result as OfflineQcResult.TransportStream)?.Report, DvReport: (result as OfflineQcResult.Dv)?.Report);
+            RecordAndDisplayQcEntry(entry);
+            if (media)
+                SetStatus(outcome.TitleKey, () => QcDetail(Detail()), barSeverity);
             else
-            {
-                var ts = (result as OfflineQcResult.TransportStream)?.Report;
-                var dv = (result as OfflineQcResult.Dv)?.Report;
-                string checkPassed = kind == QcEntryKind.Dv ? "DvCheckPassed" : "TsCheckPassed";
-                var (title, severity, barSeverity) = result.Status switch
-                {
-                    QcStatus.Cancelled => ("QcCancelled", TelemetrySeverity.Caution, InfoBarSeverity.Warning),
-                    QcStatus.Failed => (checkFailed, TelemetrySeverity.Danger, InfoBarSeverity.Error),
-                    _ when ts?.Analysis.HasTransportWarnings == true => ("TsCheckWarnings", TelemetrySeverity.Caution, InfoBarSeverity.Warning),
-                    _ => (checkPassed, TelemetrySeverity.Normal, InfoBarSeverity.Success)
-                };
-                var detail = title + "Detail";
-                var entry = new QcSessionHistoryEntry(
-                    Guid.NewGuid(), path, Path.GetFileName(path), kind, DateTimeOffset.UtcNow, title, L(detail), severity,
-                    [], SummaryKey: detail, TsReport: ts, DvReport: dv);
-                RecordAndDisplayQcEntry(entry);
-                SetStatus(title, detail, barSeverity);
-            }
+                SetStatus(outcome.TitleKey, outcome.Detail.Key, barSeverity);
             return result.Status is QcStatus.Passed or QcStatus.Cancelled;
         }
         catch (Exception ex) when (IsSessionError(ex) || (!media && ex is InvalidDataException))
         {
-            var title = media ? "QcWriteFailed" : checkFailed;
+            var title = QcOutcome.FailureTitle(check.Kind);
             var entry = new QcSessionHistoryEntry(
                 Guid.NewGuid(), path, Path.GetFileName(path), kind, DateTimeOffset.UtcNow, title, ex.Message,
                 TelemetrySeverity.Danger, media ? BuildMovWarnings(log, null) : [], LastStage: activeQcStage, CaptureLog: log);
@@ -2044,15 +2022,16 @@ public sealed partial class MainWindow : Window
         try
         {
             QcCenterPage.ClearArtifactOpenError();
-            var output = entry.FilePath;
+            var files = entry.ReportFiles;
+            var output = files.MediaPath;
             var path = artifact switch
             {
                 "video" => output,
-                "log" => entry.MovResult?.CaptureLog,
-                "recording-report" => NativeCaptureReport.PathFor(output),
-                "rf-fifo" => Views.QcCenterView.RfFifoReportPathFor(output),
-                "hash" => entry.MovResult?.FrameMd5,
-                "report" => entry.MovResult?.QcToolsReport,
+                "log" => files.CaptureLog,
+                "recording-report" => files.RecordingReport,
+                "rf-fifo" => files.RfFifoReport,
+                "hash" => files.FrameMd5,
+                "report" => files.QcToolsReport,
                 _ => null
             };
             if (artifact == "folder")
@@ -2442,45 +2421,87 @@ public sealed partial class MainWindow : Window
 
     private bool CanRecordSelectedAudio => displayedStats?.SupportsRecordingAudioFormat(RecordingAudioFormat) == true;
 
+    private WorkspaceCommands workspaceCommands;
+
+    private bool CanSwitchWorkspaceSource => WorkspaceCommandState.CanSwitch(
+        IsCaptureInputActive || vancScanTask is not null || restartPreviewRequested,
+        IsCaptureRecording, recordingTransition, qcStop is not null);
+
+    private WorkspaceCommandState ReadCommandState(ILiveMediaSource? media)
+    {
+        var input = IsRfActive ? rfInspector.IsPlayback ? WorkspaceInputKind.RfFile : WorkspaceInputKind.RfReceiver :
+            media is not null ? WorkspaceInputKind.Media : HasLiveCapture ? WorkspaceInputKind.Capture : WorkspaceInputKind.Unavailable;
+        var stop = rfSession.PreviewStopping || captureStop is { IsCancellationRequested: true } || media?.IsStopping == true
+            ? PreviewStopState.Stopping : IsRfActive || media is not null || captureStop is not null
+                ? PreviewStopState.Available : PreviewStopState.Unavailable;
+        return new()
+        {
+            Input = input,
+            SettingsReady = settingsReady,
+            Closing = closing,
+            FinishingForClose = finishingMediaForClose,
+            Loading = loading,
+            PickingOutput = pickingOutput,
+            Scanning = vancScanTask is not null,
+            RestartingPreview = restartPreviewRequested,
+            RecordingTransition = recordingTransition,
+            ForegroundQc = qcStop switch
+            {
+                null => WorkspaceQcState.Idle,
+                { IsCancellationRequested: true } => WorkspaceQcState.Cancelling,
+                _ => WorkspaceQcState.Running
+            },
+            BackgroundQcPending = rfQcPendingCount > 0,
+            PreviewActive = IsCaptureInputActive,
+            RecordingActive = IsCaptureRecording,
+            FinalizingRecording = rfSession.RecordingStopping || media?.IsFinalizing == true,
+            PreviewStop = stop,
+            SourceReady = IsRfActive ? rfInspector.Ready : media?.CanStart ?? (IsTestSignalActive || deckLinkInspector.HasCompleteSelection),
+            OpeningFileOrInspectingField = openingPlayback || inspectingField,
+            PreviewReady = IsRfActive ? rfPreviewReady : previewReady,
+            SupportsRecording = media?.SupportsRecording != false,
+            SourceCanRecord = media?.CanRecord ?? displayedStats?.CanStartRecording == true,
+            CanRecordAudio = input == WorkspaceInputKind.Capture && CanRecordSelectedAudio,
+            HasRecorder = previewRecorder is not null,
+            InvalidBitrate = HasInvalidSoftwareBitrate,
+            HasOutputPath = !string.IsNullOrWhiteSpace(OutputPath.Text),
+            OutputDirectoryReady = input == WorkspaceInputKind.RfReceiver && !finishingMediaForClose && !closing &&
+                !rfSession.RecordingActive && qcStop is null && IsOutputFolderReady()
+        };
+    }
+
     private void UpdateControls()
     {
         if (rackShowsRecording != CapturingToFile) RenderSourceRackList();
         UpdateRecordingEncodingControls();
         var media = LiveMediaSource;
-        var active = IsCaptureInputActive;
-        var idle = settingsReady && !closing && !loading && !pickingOutput && !active && vancScanTask is null &&
-            !restartPreviewRequested && !recordingTransition && !IsCaptureRecording && qcStop is null;
+        var state = ReadCommandState(media);
+        workspaceCommands = state.Evaluate();
+        var active = state.PreviewActive;
+        var idle = workspaceCommands.Idle;
         var canChangePreviewFormat = IsDeckLinkActive && active && previewReady && !closing && !loading &&
             !pickingOutput && !recordingSession && !recordingTransition && qcStop is null &&
             captureStop is { IsCancellationRequested: false };
-        QcCenterPage.CanCheckFile = settingsReady && !closing && !loading && !pickingOutput &&
-            !IsCaptureRecording && !recordingTransition && qcStop is null && (idle || media is not null);
+        QcCenterPage.CanCheckFile = workspaceCommands.CanCheckFile;
         deckLinkInspector.UpdateEnabledState(idle && IsDeckLinkActive, canChangePreviewFormat,
             canChangePreviewFormat ? displayedStats?.InputAudioFormat : null);
         testSignalInspector.SetEnabled(idle && !recordingTransition);
-        var canStart = HasLiveCapture && idle && !recordingTransition &&
-            (media?.CanStart ?? (IsTestSignalActive || deckLinkInspector.HasCompleteSelection));
+        var canStart = !active && workspaceCommands.PreviewOrPlayback.Enabled;
         var changingRecording = IsCaptureRecording || recordingTransition;
-        var canChooseOutput = settingsReady && !closing && !loading && !pickingOutput &&
-            !changingRecording && !restartPreviewRequested;
-        bool fileMode = IsRfActive && rfInspector.IsPlayback;
-        canChooseOutput &= !fileMode;
+        var canChooseOutput = workspaceCommands.CanChooseOutput;
+        bool fileMode = workspaceCommands.FilePlayback;
         OutputStorageCard.Visibility = fileMode ? Visibility.Collapsed : Visibility.Visible;
         OutputPath.IsEnabled = canChooseOutput;
         RecordingLabelBox.IsEnabled = canChooseOutput;
         BrowseButton.IsEnabled = canChooseOutput;
-        var previewCanStop = active && !closing && !changingRecording &&
-            (media is null ? captureStop is { IsCancellationRequested: false } : !media.IsStopping);
         RenderCaptureActions();
-        StartButton.IsEnabled = IsRfActive
-            ? !finishingMediaForClose && !closing && !rfSession.RecordingActive && !changingRecording && ((rfSession.PreviewActive && !rfSession.PreviewStopping) || idle && !inspectingField && !openingPlayback && rfInspector.Ready)
-            : active ? previewCanStop : canStart;
+        StartButton.IsEnabled = workspaceCommands.PreviewOrPlayback.Enabled;
         StartButtonHost.Visibility = StartButton.Visibility = fileMode ? Visibility.Collapsed : Visibility.Visible;
         UpdateRfPlaybackBar(fileMode);
         if (IsRfActive)
         {
             var rfNeedsFile = fileMode && rfInspector.PlaybackFile is null;
-            var rfPlaceholderActionAvailable = !active && (rfNeedsFile ? CanOpenRfPlayback : StartButton.IsEnabled);
+            var rfPlaceholderActionAvailable = !active && (rfNeedsFile ? CanOpenRfPlayback : workspaceCommands.PreviewOrPlayback.Enabled);
             PlaceholderStartButton.IsEnabled = rfPlaceholderActionAvailable;
             PlaceholderStartButton.Visibility = rfPlaceholderActionAvailable ? Visibility.Visible : Visibility.Collapsed;
             PlaceholderStartIcon.Glyph = rfNeedsFile ? "\uE8E5" : "\uE768";
@@ -2504,27 +2525,20 @@ public sealed partial class MainWindow : Window
         PreviewPlaceholderSpinner.IsActive = waitingForFirstFrame;
         PreviewPlaceholderSpinner.Visibility = waitingForFirstFrame ? Visibility.Visible : Visibility.Collapsed;
         PreviewPlaceholderIcon.Visibility = waitingForFirstFrame ? Visibility.Collapsed : Visibility.Visible;
-        var recordEnabled = media is not null
-            ? qcStop is null && !closing && !finishingMediaForClose && (media.IsRecording
-                ? !media.IsFinalizing : !pickingOutput && !HasInvalidSoftwareBitrate && media.CanRecord && !string.IsNullOrWhiteSpace(OutputPath.Text))
-            : HasLiveCapture && qcStop is null && !closing && active && !recordingTransition && (recordingSession ||
-            (previewReady && !HasInvalidSoftwareBitrate && displayedStats?.CanStartRecording == true && CanRecordSelectedAudio &&
-                previewRecorder is not null && !pickingOutput &&
-                captureStop is { IsCancellationRequested: false } && !string.IsNullOrWhiteSpace(OutputPath.Text)));
-        RecordButtonHost.Visibility = RecordButton.Visibility = media?.SupportsRecording == false || fileMode ? Visibility.Collapsed : Visibility.Visible;
-        RecordButton.IsEnabled = IsRfActive
-            ? !finishingMediaForClose && !fileMode && ((rfSession.RecordingActive && !rfSession.RecordingStopping) || ((idle || rfPreviewReady && (rfSession.PreviewActive && !rfSession.PreviewStopping)) && !rfSession.RecordingActive && !closing && qcStop is null && rfInspector.Ready && IsOutputFolderReady()))
-            : recordEnabled;
-        UpdateTransportActionTooltips(active, media, fileMode);
-        CancelQcButton.IsEnabled = qcStop is { IsCancellationRequested: false };
-        CancelQcButton.Visibility = qcStop is not null ? Visibility.Visible : Visibility.Collapsed;
-        QcCenterPage.IsCancelEnabled = CancelQcButton.IsEnabled;
-        var anyQcActive = qcStop is not null || rfQcPendingCount > 0;
+        RecordButtonHost.Visibility = RecordButton.Visibility = workspaceCommands.ShowRecording ? Visibility.Visible : Visibility.Collapsed;
+        RecordButton.IsEnabled = workspaceCommands.Recording.Enabled;
+        var previewTip = LocalizedReason(workspaceCommands.PreviewOrPlayback);
+        ToolTipService.SetToolTip(StartButtonHost, previewTip);
+        ToolTipService.SetToolTip(RfPlayPauseButtonHost, previewTip);
+        ToolTipService.SetToolTip(RecordButtonHost, LocalizedReason(workspaceCommands.Recording));
+        CancelQcButton.IsEnabled = QcCenterPage.IsCancelEnabled = workspaceCommands.CanCancelQc;
+        CancelQcButton.Visibility = workspaceCommands.ShowCancelQc ? Visibility.Visible : Visibility.Collapsed;
+        var anyQcActive = workspaceCommands.ShowQcActivity;
         FooterQcActiveSpinner.IsActive = anyQcActive;
         FooterQcActivePill.Visibility = anyQcActive ? Visibility.Visible : Visibility.Collapsed;
         if (qcStop is null && rfQcPendingCount > 0)
             FooterQcStageText.Text = LocalFormat("RfQcQueueRunning", rfQcPendingCount);
-        QcCenterPage.IsCancelVisible = qcStop is not null;
+        QcCenterPage.IsCancelVisible = workspaceCommands.ShowCancelQc;
         RecordingClock.Visibility = recordingClock.IsRunning ? Visibility.Visible : Visibility.Collapsed;
         QcResultsButton.Visibility = !changingRecording && !anyQcActive && latestQcEntry is not null
             ? Visibility.Visible : Visibility.Collapsed;
@@ -2537,48 +2551,8 @@ public sealed partial class MainWindow : Window
         SyncFullscreenPreviewWindow();
     }
 
-    private void UpdateTransportActionTooltips(bool active, ILiveMediaSource? media, bool fileMode)
-    {
-        string? startTip = null;
-        if (!StartButton.IsEnabled && !closing && !finishingMediaForClose && !rfSession.PreviewStopping &&
-            captureStop is not { IsCancellationRequested: true } && media?.IsStopping != true)
-        {
-            if (IsCaptureRecording)
-                startTip = L("TooltipStopRecordingFirst");
-            else if (qcStop is not null)
-                startTip = L("TooltipWaitForQc");
-            else if (IsRfActive && !rfInspector.Ready)
-                startTip = L(fileMode ? "RfPlaybackDropHint" : "RfReadyHint");
-            else if (!active && HasLiveCapture)
-                startTip = L("SelectInputs");
-        }
-        ToolTipService.SetToolTip(StartButtonHost, startTip);
-        ToolTipService.SetToolTip(RfPlayPauseButtonHost, startTip);
-
-        string? recordTip = null;
-        if (!RecordButton.IsEnabled && !fileMode && (HasLiveCapture || IsRfActive) &&
-            !closing && !finishingMediaForClose &&
-            !recordingTransition && media?.IsFinalizing != true && !rfSession.RecordingStopping)
-        {
-            if (qcStop is not null)
-                recordTip = L("TooltipWaitForQc");
-            else if (HasInvalidSoftwareBitrate)
-                recordTip = L("EncodingBadBitrate");
-            else if (string.IsNullOrWhiteSpace(OutputPath.Text) || (IsRfActive && !IsOutputFolderReady()))
-                recordTip = L("ExistingOutput");
-            else if (IsRfActive)
-                recordTip = rfInspector.Ready ? (rfSession.PreviewActive ? L("WaitingPreview") : null) : L("RfReadyHint");
-            else if (!active)
-                recordTip = L("PreviewBeforeRecording");
-            else if (media is not null)
-                recordTip = !media.SupportsRecording ? L("DsRecordUnsupported") : L("WaitingFirstFrame");
-            else if (displayedStats?.CanStartRecording != true)
-                recordTip = L("AutoRecordingHint");
-            else if (!CanRecordSelectedAudio)
-                recordTip = L("TooltipAudioFormatMismatch");
-        }
-        ToolTipService.SetToolTip(RecordButtonHost, recordTip);
-    }
+    private string? LocalizedReason(WorkspaceCommand command) =>
+        command.DisabledReasonKey is { } key ? L(key) : null;
 
     private void UpdateQcNavBadge()
     {

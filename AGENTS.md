@@ -16,14 +16,14 @@ This is the repository handoff for coding agents. Start with the current Git sta
 | CaptureRack.App | `src/UI/CaptureRack.App` | Native Windows UI, capture settings, DeckLink monitoring and recording, MOV QC |
 | CaptureRack.Uno | `src/UI/CaptureRack.Uno` | Uno Skia Desktop for offline MOV and TS QC, report viewing and export |
 | CaptureRack.Probe | `src/CaptureRack.Probe` | Windows command-line entry for DeckLink, FireWire, signal diagnostics, and QC |
-| CaptureRack.Core | `src/Capture/CaptureRack.Core` | Portable capture contracts and backend registry |
+| CaptureRack.Core | `src/Capture/CaptureRack.Core` | Portable capture contracts, backend registry and desktop preferences |
 | CaptureRack.DeckLink | `src/Capture/CaptureCards/CaptureRack.DeckLink` | Blackmagic COM interop, capture, monitoring, and current MOV writer |
 | CaptureRack.DirectShow | `src/Capture/CaptureRack.DirectShow` | Windows generic DirectShow diagnostics and FireWire / MSTape source |
 | CaptureRack.SignalCapture | `src/Capture/CaptureRack.SignalCapture` | Sampled signal sources and diagnostics for Domesday Duplicator and RTL-SDR |
 | CaptureRack.Audio | `src/Capture/CaptureRack.Audio` | Shared-mode WASAPI speaker output and device selection |
-| CaptureRack.Monitoring | `src/Processing/CaptureRack.Monitoring` | Portable preview buffers, scopes, PCM meters, channel routing and live session contract |
+| CaptureRack.Monitoring | `src/Processing/CaptureRack.Monitoring` | Portable preview buffers, scopes, PCM meters, channel routing, live session and workspace commands |
 | CaptureRack.Recording | `src/Processing/CaptureRack.Recording` | Windows TS writer and file finalization |
-| CaptureRack.QualityControl | `src/Processing/CaptureRack.QualityControl` | Portable MOV QC orchestration, TS parsing, and offline analysis |
+| CaptureRack.QualityControl | `src/Processing/CaptureRack.QualityControl` | Portable MOV QC orchestration, TS parsing, offline analysis and QC history |
 | CaptureRack.DeviceControl | `src/CaptureRack.DeviceControl` | Independent tape transport contracts |
 
 `CaptureRack.slnx` is the main Windows solution. Build Uno directly from its project file. Put future vendor-SDK capture providers under `Capture/CaptureCards/`. Keep device-specific code near its provider and organize shared processing by the media it receives.
@@ -42,7 +42,7 @@ This is the repository handoff for coding agents. Start with the current Git sta
 
 The Windows solution maps its Any CPU configuration to x64 for App and Probe. The libraries and tests use Any CPU. MSBuild verified the Debug and Release mappings and built the Release solution. The shared CaptureRack.App launch profile starts the WinUI project.
 
-The native WinUI app enables unsafe compilation for generated WinRT and LibraryImport code. The settings store handles JSON and file persistence. Windows disk-space queries live in CaptureRack.Recording and retain the UTF-16 Win32 entry point and Unicode-directory test.
+The native WinUI app enables unsafe compilation for generated WinRT and LibraryImport code. CaptureRack.Core owns desktop preferences, language selection and atomic settings-file I/O. The Windows host supplies its existing settings path, device profile reader and byte-compatible JSON writer. Windows disk-space queries live in CaptureRack.Recording and retain the UTF-16 Win32 entry point and Unicode-directory test.
 
 When editing code, review compiler diagnostics for obsolete APIs and run both Roslyn and ReSharper inspections. For the Windows solution, run `dotnet format CaptureRack.slnx --verify-no-changes --severity info` and `jb inspectcode CaptureRack.slnx --swea --severity=SUGGESTION --output=<temporary-sarif-path>`. Use an existing JetBrains ReSharper Command Line Tools installation, or install `JetBrains.ReSharper.GlobalTools` with `dotnet tool install --tool-path` in a temporary directory and invoke `jb` from there. Keep reports outside tracked files. If either tool is unavailable or cannot load the solution, run the available checks and report the missing coverage.
 
@@ -54,7 +54,9 @@ The main window enables raw wheel fallback over scrollable views only until nati
 
 Software recording selects video and audio codecs independently. After a clean stop it uses the shared MOV, MP4, MKV finalizer. Keep interrupted Matroska prefixes recoverable and bind QC and the encoding report to the actual published path. Use the selected or negotiated audio track for selector visibility and preserve more than eight channels as PCM. Windows x64 synthetic recording and QC verified interlaced ProRes 422 LT with AAC-LC (320 kb/s target) and ProRes 422 with stereo MP2 (384 kb/s). The lossy audio QC counts include encoder priming and tail padding when present.
 
-The WinUI file picker and QC center use OfflineFileQc to route MOV, MP4, MKV, TS, TS192, M2T and DV to the existing analyzers. Windows x64 before-and-after checks of all seven formats matched displayed severity, warnings, decode counts and stream reports. Preserve typed reports, including successful checks with warnings, and keep RF ramp verification in its background queue.
+The WinUI file picker and QC center use OfflineFileQc to route MOV, MP4, MKV, TS, TS192, M2T and DV to the existing analyzers. Windows x64 before-and-after checks of all seven formats matched displayed severity, warnings, decode counts and stream reports. QcOutcome supplies severity and localizable messages. QcHistory replaces entries by ID and keeps the newest 30 by default. QcReportFiles resolves paths on demand so reports created after a recording become available.
+
+WorkspaceCommandState translates a snapshot of the source and session into command availability and disabled-reason keys. The WinUI toolbar, fullscreen controls and keyboard command handlers share those decisions. Foreground QC and queued RF file verification have separate state. Windows x64 testing with a Domesday Duplicator 3.2 confirmed two 40 MSPS ramp FLAC recordings on one receiver session, with the second started during file verification of the first and meters advancing after stop.
 
 Keep WinUI preview, speaker playback and recording queues independent. Preserve capture buffers before returning from borrowed sample callbacks. Treat preview skips, recording loss and unavailable telemetry as distinct observations. Report software recording failures and preserve interrupted media for QC.
 
@@ -84,7 +86,7 @@ In WinUI, compare the open popup border width with the arranged selector width. 
 
 Windows x64 WinUI replay has been checked with 40 MSPS PAL S-VHS, NTSC S-VHS-ET, SuperBeta, SuperBeta Hi-Fi and ED Beta captures. Picture and Y/U/V traces advanced in each mode. Both Hi-Fi modes cleared and reacquired the stereo meter across an inserted RF interruption. SuperBeta video-only used the Hi-Fi capture with audio disabled. Conventional NTSC S-VHS still lacks a real fixture. For the host regression, set `CAPTURERACK_TAPE_FIXTURES` to a directory containing `svhs-pal.s16`, `svhs-ntsc-et.s16`, `superbeta.s16` and `edbeta.s16`, and run `RfPackagedPreviewTests` with `-r win-x64 -p:TestRealtimeRf=true`.
 
-The Windows, portable monitoring and portable QC test projects use xUnit.net v3 through the `xunit.v3.mtp-off` package to keep VSTest working on .NET 11. The Windows solution builds with xUnit1051 treated as an error. Windows x64 and Ubuntu 26.04 under WSL2 ran the same 57 monitoring and 38 QC cases with the Visual Studio adapter 4.0.1 and FFmpeg available. Pass the xUnit test cancellation token to cancellable calls and link it to existing operation timeouts. Keep bounded waits for resource cleanup independent of test cancellation. The RF CI filter discovered the packaged preview tests. Fixture-backed cases were skipped without local fixture paths.
+The Windows, portable monitoring and portable QC test projects use xUnit.net v3 through the `xunit.v3.mtp-off` package to keep VSTest working on .NET 11. The Windows solution builds with xUnit1051 treated as an error. The candidate workflow runs the same portable monitoring and QC suites on Windows, Linux and macOS with FFmpeg available. Pass the xUnit test cancellation token to cancellable calls and link it to existing operation timeouts. Keep bounded waits for resource cleanup independent of test cancellation. The RF CI filter discovered the packaged preview tests. Fixture-backed cases were skipped without local fixture paths.
 
 Run the Windows, portable monitoring and portable QC suites for changes affecting capture. Portable CI compares the complete test case lists and outcomes across Windows, Linux and macOS. Enable FFmpeg integration with CAPTURERACK_TEST_SIGNAL_QC=1. Keep operator-triggered hardware runs out of CI. Keep the App, Probe and Uno display versions in sync and exclude PDBs from all release packages. Run the candidate workflow at the intended commit before publishing the three verified archives.
 

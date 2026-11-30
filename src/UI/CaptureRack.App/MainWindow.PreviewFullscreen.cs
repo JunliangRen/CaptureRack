@@ -279,8 +279,8 @@ public sealed partial class MainWindow
             finalizing,
             clockText,
             showClock,
-            RecordButton.Visibility == Visibility.Visible,
-            RecordButton.IsEnabled,
+            workspaceCommands.ShowRecording,
+            workspaceCommands.Recording.Enabled,
             RecordActionLabel.Text,
             RecordButton.Style,
             L("ExitPreviewFullScreen"),
@@ -290,7 +290,7 @@ public sealed partial class MainWindow
             audioRouteBadge: routeTag,
             showPlaybackButton: isRfPlayback,
             playbackPlaying: rfSession.PreviewActive,
-            playbackEnabled: StartButton.IsEnabled,
+            playbackEnabled: workspaceCommands.PreviewOrPlayback.Enabled,
             playbackLabel: L(rfSession.PreviewActive ? "RfPause" : "RfPlay"),
             showFieldStep: showFieldStep,
             fieldStepEnabled: canStepField,
@@ -298,6 +298,7 @@ public sealed partial class MainWindow
             stepForwardTooltip: L("RfStepNextTooltip"),
             showSwitchDisplay: displayCount > 1,
             switchDisplayTooltip: L("FullscreenDisplayTooltip"));
+        window.UpdateTransportTooltips(LocalizedReason(workspaceCommands.PreviewOrPlayback), LocalizedReason(workspaceCommands.Recording));
     }
 
     private void FullscreenWindow_SwitchDisplayRequested(object? sender, EventArgs e)
@@ -356,13 +357,13 @@ public sealed partial class MainWindow
 
     private void FullscreenWindow_TogglePreviewRequested(object? sender, EventArgs e)
     {
-        if (activePage == ActiveAppPage.Capture && StartButton.IsEnabled)
+        if (activePage == ActiveAppPage.Capture && workspaceCommands.PreviewOrPlayback.Enabled)
             StartButton_Click(StartButton, new RoutedEventArgs());
     }
 
     private void FullscreenWindow_ToggleRecordRequested(object? sender, EventArgs e)
     {
-        if (activePage == ActiveAppPage.Capture && RecordButton.IsEnabled)
+        if (activePage == ActiveAppPage.Capture && workspaceCommands.Recording.Enabled)
             RecordButton_Click(RecordButton, new RoutedEventArgs());
     }
 

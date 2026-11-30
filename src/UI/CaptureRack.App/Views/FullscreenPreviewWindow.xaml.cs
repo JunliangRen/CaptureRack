@@ -146,6 +146,14 @@ internal sealed partial class FullscreenPreviewWindow : Window
         UpdateOverlayVisibility();
     }
 
+    internal void UpdateTransportTooltips(string? preview, string? record)
+    {
+        if (!Equals(ToolTipService.GetToolTip(PlaybackButtonHost), preview))
+            ToolTipService.SetToolTip(PlaybackButtonHost, preview);
+        if (!Equals(ToolTipService.GetToolTip(RecordButtonHost), record))
+            ToolTipService.SetToolTip(RecordButtonHost, record);
+    }
+
     public void UpdateClockText(string clockText)
     {
         if (ClockText.Text != clockText)
@@ -191,7 +199,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
         UpdateClockText(clockText);
         ClockText.Visibility = showClock ? Visibility.Visible : Visibility.Collapsed;
 
-        PlaybackButton.Visibility = showPlaybackButton ? Visibility.Visible : Visibility.Collapsed;
+        PlaybackButtonHost.Visibility = PlaybackButton.Visibility = showPlaybackButton ? Visibility.Visible : Visibility.Collapsed;
         PlaybackButton.IsEnabled = playbackEnabled;
         PlaybackIcon.Glyph = playbackPlaying ? "\uE769" : "\uE768";
         if (PlaybackLabel.Text != playbackLabel)
@@ -231,7 +239,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
         if (hasRoute && AudioRouteText.Text != audioRouteBadge)
             AudioRouteText.Text = audioRouteBadge;
 
-        RecordButton.Visibility = showRecordButton ? Visibility.Visible : Visibility.Collapsed;
+        RecordButtonHost.Visibility = RecordButton.Visibility = showRecordButton ? Visibility.Visible : Visibility.Collapsed;
         RecordButton.IsEnabled = recordEnabled;
         if (!ReferenceEquals(RecordButton.Style, recordStyle))
             RecordButton.Style = recordStyle;

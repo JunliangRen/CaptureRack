@@ -290,13 +290,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private string DescribeQcResult(QcResult result) => result.Status switch
-    {
-        QcStatus.Passed => LocalFormat("QcDecoded", result.DecodedVideoFrames ?? 0, result.DecodedAudioSampleFrames ?? 0),
-        QcStatus.Cancelled => L("QcCancelledDetail"),
-        QcStatus.ToolsUnavailable => L("QcToolsDetail"),
-        _ => L("QcLogDetail")
-    };
+    private string DescribeQcResult(QcResult result) => QcOutcome.MediaDetail(result).Format(L, settingsCulture);
 
     private void RenderQcSummaryBadge()
     {
