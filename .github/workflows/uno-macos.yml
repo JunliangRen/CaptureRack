@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'src/UI/CaptureRack.Uno/**'
+      - 'src/Capture/CaptureRack.Core/**'
       - 'src/Processing/CaptureRack.QualityControl/**'
       - 'test/CaptureRack.QualityControl.UT/**'
       - 'global.json'
@@ -28,11 +29,11 @@ jobs:
         with:
           global-json-file: global.json
           architecture: arm64
-      - name: Run offline TS QC tests
+      - name: Run offline QC tests
         run: dotnet test test/CaptureRack.QualityControl.UT/CaptureRack.QualityControl.UT.csproj -c Release
       - name: Publish Apple Silicon app bundle
         run: dotnet publish src/UI/CaptureRack.Uno/CaptureRack.Uno.csproj -c Release -f net11.0-desktop -r osx-arm64 --self-contained -p:PackageFormat=app
-      - name: Verify and archive app bundle
+      - name: Archive and launch the restored app bundle
         run: |
           shopt -s nullglob
           apps=(src/UI/CaptureRack.Uno/bin/Release/net11.0-desktop/osx-arm64/publish/*.app)
@@ -40,7 +41,15 @@ jobs:
             echo "Expected one macOS app bundle"
             exit 1
           fi
-          app="${apps[0]}"
+          archive=bin/uno-macos/CaptureRack-QC-macos-arm64.zip
+          mkdir -p "$(dirname "$archive")"
+          ditto -c -k --keepParent "${apps[0]}" "$archive"
+          restored=$(mktemp -d "$RUNNER_TEMP/uno-bundle.XXXXXX")
+          ditto -x -k "$archive" "$restored"
+          app="$restored/$(basename "${apps[0]}")"
+          corelib="$app/Contents/MacOS/System.Private.CoreLib.dll"
+          test -f "$corelib"
+          [[ "$(readlink "$corelib")" == ../Resources/System.Private.CoreLib.dll ]]
           plist="$app/Contents/Info.plist"
           plutil -lint "$plist"
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
@@ -50,8 +59,27 @@ jobs:
             echo "Unexpected debug symbols in release bundle: $pdb"
             exit 1
           fi
-          mkdir -p bin/uno-macos
-          ditto -c -k --keepParent "$app" bin/uno-macos/CaptureRack-QC-macos-arm64.zip
+          # A valid plist and arm64 executable alone cannot detect a CoreCLR startup failure.
+          "$app/Contents/MacOS/$executable" &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          swift - "$app_pid" <<'SWIFT'
+          import AppKit
+          let pid = Int32(CommandLine.arguments[1])!
+          let deadline = Date().addingTimeInterval(30)
+          while Date() < deadline && kill(pid, 0) == 0 {
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+              if windows.contains(where: {
+                  ($0[kCGWindowOwnerPID as String] as? Int32) == pid && ($0[kCGWindowLayer as String] as? Int) == 0
+              }) {
+                  print("CaptureRack QC window is visible")
+                  exit(0)
+              }
+              Thread.sleep(forTimeInterval: 0.25)
+          }
+          print("CaptureRack QC failed to show a window")
+          exit(1)
+          SWIFT
       - uses: actions/upload-artifact@v6
         with:
           name: CaptureRack-QC-macos-arm64

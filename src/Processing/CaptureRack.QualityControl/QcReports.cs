@@ -54,6 +54,14 @@ public static class QcReports
     public static (string? FfmpegPath, string? FfprobePath) FindTools() =>
         (FfmpegTools.FindTool("ffmpeg"), FfmpegTools.FindTool("ffprobe"));
 
+    public static string StageDescription(QcStage stage) => stage switch
+    {
+        QcStage.Inspecting => "Inspecting media streams",
+        QcStage.Decoding => "Decoding video and PCM and writing FrameMD5",
+        QcStage.Analyzing => "Analyzing video and audio for QCTools",
+        _ => throw new ArgumentOutOfRangeException(nameof(stage))
+    };
+
     public static bool SupportsFile(string path) => OfflineFileQc.Identify(path) == OfflineFileKind.Media;
 
     public static Task<QcResult> RunAsync(string inputPath, QcCaptureLog? capture = null,
@@ -84,7 +92,7 @@ public static class QcReports
         QcToolsCounts? scopeCounts = null;
         string? hashesPath = null;
         string? scopesPath = null;
-        var stage = "Inspecting media streams";
+        var stage = QcStage.Inspecting;
         var status = QcStatus.Passed;
         var (ffmpeg, ffprobe) = mediaTools ?? FindTools();
 
@@ -98,8 +106,8 @@ public static class QcReports
             try
             {
                 cancellation.ThrowIfCancellationRequested();
-                stageChanged?.Invoke(QcStage.Inspecting);
-                progress?.Invoke(stage);
+                stageChanged?.Invoke(stage);
+                progress?.Invoke(StageDescription(stage));
                 if (capture is null)
                 {
                     try { native = await NativeCaptureReport.ReadAsync(path, cancellation); }
@@ -135,9 +143,9 @@ public static class QcReports
                         warnings.Add("Some expected sample counts are unavailable. Full decoding cannot establish the original capture length.");
                 }
 
-                stage = "Decoding video and PCM and writing FrameMD5";
-                stageChanged?.Invoke(QcStage.Decoding);
-                progress?.Invoke(stage);
+                stage = QcStage.Decoding;
+                stageChanged?.Invoke(stage);
+                progress?.Invoke(StageDescription(stage));
                 counts = await WriteAtomicallyAsync(output.FrameMd5, stream =>
                     DecodeAndHashAsync(ffmpeg, path, media, stream, cancellation, native is not null || encoded || !isMov));
                 hashesPath = output.FrameMd5;
@@ -151,9 +159,9 @@ public static class QcReports
                 if (expectedAudioFrames is { } expected && (counts.AudioSampleFrames < expected || counts.AudioSampleFrames - expected > paddingLimit))
                     Compare("Decoded PCM sample frames", counts.AudioSampleFrames, expected, problems);
 
-                stage = "Analyzing video and audio for QCTools";
-                stageChanged?.Invoke(QcStage.Analyzing);
-                progress?.Invoke(stage);
+                stage = QcStage.Analyzing;
+                stageChanged?.Invoke(stage);
+                progress?.Invoke(StageDescription(stage));
                 scopeCounts = await WriteAtomicallyAsync(output.QcTools, stream =>
                     WriteQcToolsAsync(ffprobe, path, metadata, media, stream, cancellation));
                 scopesPath = output.QcTools;
@@ -171,13 +179,13 @@ public static class QcReports
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             {
                 status = QcStatus.Cancelled;
-                problems.Add($"Cancelled during {stage.ToLowerInvariant()}.");
+                problems.Add($"Cancelled during {StageDescription(stage).ToLowerInvariant()}.");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
                 System.ComponentModel.Win32Exception or XmlException or FormatException or OverflowException)
             {
                 status = QcStatus.Failed;
-                problems.Add($"{stage}: {ex.Message}");
+                problems.Add($"{StageDescription(stage)}: {ex.Message}");
             }
         }
 
@@ -430,7 +438,7 @@ public static class QcReports
         string[] audioArgs = media.HasAudio ? ["-map", "0:a:0", "-c:a", pcmCodec] : [];
         var audioStream = media.HasVideo ? "1" : "0";
         return RunProcessAsync(executable, Path.GetDirectoryName(path)!,
-            ["-v", "error", "-nostdin", "-xerror", "-err_detect", "explode", "-apply_cropping", "none", "-i", path,
+            ["-v", "error", "-nostdin", "-xerror", "-err_detect", "explode", "-apply_cropping", "0", "-i", path,
                 .. videoArgs, .. audioArgs, "-abort_on", "empty_output_stream", "-f", "framemd5", "-"],
             async reader =>
             {

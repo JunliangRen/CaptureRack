@@ -14,5 +14,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Processing/CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
+    <Compile Include="../../src/UI/CaptureRack.Uno/UnoQcBanner.cs" Link="Uno/UnoQcBanner.cs" />
   </ItemGroup>
 </Project>

@@ -14,7 +14,7 @@ This is the repository handoff for coding agents. Start with the current Git sta
 | Project | Source directory | Responsibility |
 | --- | --- | --- |
 | CaptureRack.App | `src/UI/CaptureRack.App` | Native Windows UI, capture settings, DeckLink monitoring and recording, MOV QC |
-| CaptureRack.Uno | `src/UI/CaptureRack.Uno` | Uno Skia Desktop for offline MOV and TS QC, report viewing and export |
+| CaptureRack.Uno | `src/UI/CaptureRack.Uno` | Uno Skia Desktop for offline media, TS and DV QC, report viewing and export |
 | CaptureRack.Probe | `src/CaptureRack.Probe` | Windows command-line entry for DeckLink, FireWire, signal diagnostics, and QC |
 | CaptureRack.Core | `src/Capture/CaptureRack.Core` | Portable capture contracts, backend registry and desktop preferences |
 | CaptureRack.DeckLink | `src/Capture/CaptureCards/CaptureRack.DeckLink` | Blackmagic COM interop, capture, monitoring, and current MOV writer |
@@ -31,7 +31,7 @@ This is the repository handoff for coding agents. Start with the current Git sta
 ## Platform boundaries and sample flow
 
 - Windows x64 is the currently supported live path for DeckLink and MSTape. The native App and Probe also build for Windows ARM64 and can run offline QC there. Check every hardware/backend combination separately before claiming ARM64 support.
-- Uno runs the offline workflow on Windows and is packaged for macOS ARM64 through its own workflow. A macOS live source needs a native capture backend and device validation. MSTape, DirectShow COM, and WinUSB are Windows implementations.
+- Uno uses OfflineFileQc and QcOutcome for the offline workflow on Windows, Linux X11 and macOS ARM64. Keep framework-specific dialog and dispatcher behavior in the Uno frontend. The Linux desktop test uses Xvfb and the GTK portal. The macOS packaging workflow extracts the distribution ZIP into a new directory, checks the CoreLib link and requires a visible window from the archived Apple Silicon executable. A macOS live source needs a native capture backend and device validation. MSTape, DirectShow COM, and WinUSB are Windows implementations.
 - `ICaptureBackend` and `CaptureBackendRegistry` provide backend identity and lookup. The generic backend contract has typed requests, progress, and results. The native app currently resolves DeckLink directly and the FireWire CLI calls its MSTape implementation directly.
 - `CaptureSampleHandler` delivers a `CaptureSample` synchronously. Its span borrows bytes from the source for the duration of that callback. Copy into owned storage before queueing or returning. The current contract carries optional stream-relative start and end timestamps and a discontinuity flag. The stream format is negotiated separately. False rejects delivery.
 - `DirectShowSink` uses this contract. `TsRecording` copies accepted samples into pooled storage under a 64 MiB queue budget. Keep recording byte-preserving and report overrun explicitly. For future monitoring, bound its queue independently and signal sample gaps to a stateful decoder.

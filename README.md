@@ -1,6 +1,6 @@
 # CaptureRack
 
-CaptureRack is a .NET 11 video capture and preservation tool. The Windows desktop app uses native WinUI 3 and captures directly from the Blackmagic DeckLink API. The separate Uno Desktop prototype runs offline MOV and TS quality control on Windows and Apple Silicon Macs using the same QC engine.
+CaptureRack is a .NET 11 video capture and preservation tool. The Windows desktop app uses native WinUI 3 and captures directly from the Blackmagic DeckLink API. The separate Uno Desktop prototype uses the same offline QC engine on Windows, Linux X11 and Apple Silicon Macs.
 
 ## Builds
 
@@ -8,7 +8,8 @@ CaptureRack is a .NET 11 video capture and preservation tool. The Windows deskto
 | --- | --- | --- |
 | Windows x64 | [Native WinUI 3](../../actions/workflows/windows.yml?query=branch%3Amain+is%3Asuccess) | DeckLink, DirectShow, FireWire, Domesday Duplicator and RTL-SDR capture, real-time recording, and offline QC. |
 | Windows ARM64 | [Native WinUI 3](../../actions/workflows/windows.yml?query=branch%3Amain+is%3Asuccess) | Offline QC. DeckLink capture is unavailable. |
-| macOS ARM64 | [Uno Desktop prototype](../../actions/workflows/uno-macos.yml?query=branch%3Amain+is%3Asuccess) | Offline MOV and TS QC, report viewing, and TS JSON export |
+| Linux x64 (X11) | [Uno Desktop prototype](../../actions/workflows/uno-linux.yml) | Offline media, transport-stream and DV checks. Build from source with the .NET 11 SDK. |
+| macOS ARM64 | [Uno Desktop prototype](../../actions/workflows/uno-macos.yml?query=branch%3Amain+is%3Asuccess) | Offline media, transport-stream and DV checks, QC log viewing and structural JSON export |
 
 Open a successful run and download the matching package from **Artifacts**. The Windows artifacts contain the app and managed command-line probe. Run `Probe/CaptureRack.Probe.exe firewire` to access the FireWire commands. The macOS artifact contains the Apple Silicon test app.
 
@@ -276,7 +277,7 @@ The faults scenario repeats a skipped video frame, a short loss of signal, and a
 
 ## Uno Desktop QC prototype
 
-The standalone project in `src/UI/CaptureRack.Uno/` uses Uno Skia Desktop and the shared QC engine. Build or run it on Windows without changing the native WinUI 3 app or solution.
+The standalone project in `src/UI/CaptureRack.Uno/` uses Uno Skia Desktop. Opening and dropping a file use the same format routing, QC stages and result severity as native WinUI. On Linux, use an X11 session with a configured XDG file chooser portal (the desktop test uses GTK). Run from source with the .NET 11 SDK.
 
 ```powershell
 dotnet run --project src/UI/CaptureRack.Uno/CaptureRack.Uno.csproj -c Release
@@ -284,8 +285,9 @@ dotnet run --project src/UI/CaptureRack.Uno/CaptureRack.Uno.csproj -c Release
 
 Select **Open file…** and choose a recording.
 
-- **MOV** runs the existing decode checks and saves the QC log, FrameMD5, and QCTools report beside the source. Use **View QC log** or **Open report folder** to inspect the files. MOV checks require FFmpeg with `cropdetect`. The app checks its own directory and PATH, plus the standard Homebrew binary directories on macOS.
+- **MOV, MP4 and MKV** run the media decode checks and save the QC log, FrameMD5, and QCTools report beside the source. Use **View QC log** or **Open report folder** to inspect the files. Media checks require FFmpeg with `cropdetect`. The app checks its own directory and PATH, plus the standard Homebrew binary directories on macOS.
 - **TS, TS192, and M2T** run the same transport checks as `CaptureRack.Probe firewire analyze`. The app shows the packet layout, transport errors, timestamp counts, and first affected packet indexes. Use **Save JSON report…** to export full per-PID statistics. TS checks require no FFmpeg or capture device. Use a separate decode check to assess audio and video quality.
+- **DV** checks DIF framing and reports incomplete frames and trailing bytes. Use **Save JSON report…** for the structural report.
 
 For a local Apple Silicon build, run this command on macOS with the .NET 11 SDK and Xcode installed.
 
@@ -355,7 +357,7 @@ With a Domesday Duplicator 3.2 connected, obtain its instance ID with `CaptureRa
 | RTL-SDR Blog V4, I/Q and mono Hi-Fi | Windows x64 | Physical short RAW/FLAC captures and VGA adjustment. Recorded Hi-Fi files replayed |
 | DeckLink and DirectShow | Windows x64 | Physical input and preview tests, simulated file counts and encoder faults. Eight-hour A/V drift baseline pending |
 | i.LINK DV and HDV / D-VHS | Windows x64 | HM-DHX2 physical TS192 capture. DV/HDV format coverage from simulated sources |
-| Offline QC | Windows x64 / ARM64, macOS ARM64 Uno | Windows unit and file-decode tests, macOS portable tests and package verification. ARM64 live hardware validation is separate |
+| Offline QC | Windows x64 / ARM64, Linux x64 X11 and macOS ARM64 Uno | Portable tests cover file routing, QC results and report contents. Desktop acceptance exercises the system picker, file drops, cancellation and report export. ARM64 live hardware validation is separate |
 
 [Versioned hardware and engineering evidence through v0.7.0](docs/validation/through-v0.7.0.md)
 

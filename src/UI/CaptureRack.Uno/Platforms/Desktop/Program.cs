@@ -9,6 +9,7 @@ internal static class Program
         UnoPlatformHostBuilder.Create()
             .App(() => new App())
             .UseWin32()
+            .UseX11()
             .UseMacOS()
             .Build()
             .Run();

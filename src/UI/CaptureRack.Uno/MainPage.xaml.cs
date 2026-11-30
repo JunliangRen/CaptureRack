@@ -13,7 +13,6 @@ namespace CaptureRack.Uno;
 
 public sealed partial class MainPage : Page
 {
-    private static readonly string[] SupportedExtensions = [".mov", ".mp4", ".mkv", ".ts", ".ts192", ".m2t", ".dv"];
     private CancellationTokenSource? runningQc;
     private QcResult? lastResult;
     private TsFileReport? lastTsReport;
@@ -43,7 +42,7 @@ public sealed partial class MainPage : Page
         {
             var items = await e.DataView.GetStorageItemsAsync();
             var file = items.OfType<StorageFile>().FirstOrDefault(item =>
-                SupportedExtensions.Contains(Path.GetExtension(item.Path), StringComparer.OrdinalIgnoreCase));
+                OfflineFileQc.Identify(item.Path).HasValue);
             if (file is not null)
                 await CheckFileAsync(file.Path);
         }
@@ -79,9 +78,9 @@ public sealed partial class MainPage : Page
         try
         {
             var picker = new FileOpenPicker();
-            // macOS pickers use Uniform Type Identifiers. Let the app validate
-            // extensions such as .ts192, which lack a standard registration.
-            foreach (var extension in OperatingSystem.IsMacOS() ? ["*"] : SupportedExtensions)
+            // Linux portal globs are case-sensitive, and macOS has no UTI for extensions such as .ts192.
+            // Both pickers show all files and let the shared case-insensitive check validate the selection.
+            foreach (var extension in OperatingSystem.IsWindows() ? OfflineFileQc.SupportedExtensions : ["*"])
                 picker.FileTypeFilter.Add(extension);
             var file = await picker.PickSingleFileAsync();
             if (file is not null)
@@ -101,11 +100,9 @@ public sealed partial class MainPage : Page
 
     private async Task CheckFileAsync(string path)
     {
-        var extension = Path.GetExtension(path);
-        if (!SupportedExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+        if (OfflineFileQc.Identify(path) is null)
             throw new ArgumentException("Choose a .mov, .mp4, .mkv, .dv, .ts, .ts192, or .m2t file.");
-        var isMedia = QcReports.SupportsFile(path);
-        var isDv = extension.Equals(".dv", StringComparison.OrdinalIgnoreCase);
+        var check = new OfflineFileQc(path);
         using var cancellation = new CancellationTokenSource();
         runningQc = cancellation;
         lastResult = null;
@@ -124,20 +121,51 @@ public sealed partial class MainPage : Page
         Progress.IsIndeterminate = true;
         CancelButton.IsEnabled = true;
         CancelButton.Visibility = Visibility.Visible;
-        ShowStatus(isMedia ? "Checking media" : isDv ? "Checking DV stream" : "Checking transport stream", "Starting offline QC.");
+        var checkingTitle = check.Kind switch
+        {
+            OfflineFileKind.Media => "Checking media",
+            OfflineFileKind.Dv => "Checking DV stream",
+            _ => "Checking transport stream"
+        };
+        ShowStatus(checkingTitle, "Starting offline QC.");
+
+        var dispatcher = DispatcherQueue;
+        void UpdateStage(QcStage stage)
+        {
+            void Render()
+            {
+                if (ReferenceEquals(runningQc, cancellation) && !cancellation.IsCancellationRequested)
+                    ShowStatus(checkingTitle, QcReports.StageDescription(stage));
+            }
+
+            if (dispatcher.HasThreadAccess)
+                Render();
+            else
+                dispatcher.TryEnqueue(Render);
+        }
 
         try
         {
-            if (isMedia)
-                await CheckMovAsync(path, cancellation);
-            else if (isDv)
-                ShowDvReport(await Task.Run(() => DvFile.Analyze(path, cancellation.Token), cancellation.Token));
-            else
-                ShowTsReport(await Task.Run(() => TsFile.Analyze(path, cancellation: cancellation.Token), cancellation.Token));
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-            ShowStatus("QC cancelled", "Open the file again to restart the check.", InfoBarSeverity.Warning);
+            var result = await check.RunAsync(stageChanged: UpdateStage, cancellation: cancellation.Token);
+            var banner = UnoQcBanner.From(result);
+            switch (result)
+            {
+                case OfflineQcResult.Media media:
+                    ShowMediaReport(media.Report, banner.Warnings);
+                    break;
+                case OfflineQcResult.TransportStream stream:
+                    ShowTsReport(stream.Report);
+                    break;
+                case OfflineQcResult.Dv dv:
+                    ShowDvReport(dv.Report);
+                    break;
+            }
+            ShowStatus(banner.Title, banner.Detail, banner.Severity switch
+            {
+                QcSeverity.Success => InfoBarSeverity.Success,
+                QcSeverity.Warning => InfoBarSeverity.Warning,
+                _ => InfoBarSeverity.Error
+            });
         }
         finally
         {
@@ -148,31 +176,15 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private async Task CheckMovAsync(string path, CancellationTokenSource cancellation)
+    private void ShowMediaReport(QcResult result, IReadOnlyList<string> warnings)
     {
-        var dispatcher = DispatcherQueue;
-        var result = await Task.Run(() => QcReports.RunAsync(path, cancellation: cancellation.Token,
-            progress: message => dispatcher.TryEnqueue(() =>
-            {
-                if (ReferenceEquals(runningQc, cancellation) && !cancellation.IsCancellationRequested)
-                    ShowStatus("Checking media", message);
-            })));
-
         lastResult = result;
-        Warnings.ItemsSource = result.Warnings;
-        Warnings.Visibility = VisibleWhen(result.Warnings.Count > 0);
+        Warnings.ItemsSource = warnings;
+        Warnings.Visibility = VisibleWhen(warnings.Count > 0);
         LogName.Text = Path.GetFileName(result.CaptureLog);
         SetReportName(FrameMd5Name, result.FrameMd5);
         SetReportName(QctoolsName, result.QcToolsReport);
         MovResults.Visibility = Visibility.Visible;
-        var (title, severity) = result.Status switch
-        {
-            QcStatus.Passed => ("QC passed", InfoBarSeverity.Success),
-            QcStatus.Cancelled => ("QC cancelled", InfoBarSeverity.Warning),
-            QcStatus.ToolsUnavailable => ("FFmpeg tools unavailable", InfoBarSeverity.Warning),
-            _ => ("QC failed", InfoBarSeverity.Error)
-        };
-        ShowStatus(title, result.Summary, severity);
     }
 
     private sealed record Metric(string Label, string Value);
@@ -210,13 +222,6 @@ public sealed partial class MainPage : Page
         TsFirstErrors.Text = $"First affected packets (zero-based)\n{string.Join("\n", positions)}";
         TsFirstErrorsCard.Visibility = VisibleWhen(positions.Length > 0);
         TsResults.Visibility = Visibility.Visible;
-
-        if (!report.Success)
-            ShowStatus("TS structure check failed", "Review the packet errors or trailing bytes below.", InfoBarSeverity.Error);
-        else if (stats.HasTransportWarnings)
-            ShowStatus("TS structure passed with warnings", "Review the transport warnings below.", InfoBarSeverity.Warning);
-        else
-            ShowStatus("TS structure passed", "No transport errors detected.", InfoBarSeverity.Success);
     }
 
     private void ShowDvReport(DvFileReport report)
@@ -243,11 +248,6 @@ public sealed partial class MainPage : Page
             ? "DV DIF structure check passed."
             : "Review the invalid frames or trailing bytes above.";
         TsResults.Visibility = Visibility.Visible;
-
-        if (!report.Success)
-            ShowStatus("DV structure check failed", "Review the frame errors or trailing bytes below.", InfoBarSeverity.Error);
-        else
-            ShowStatus("DV structure passed", "No DV DIF framing errors detected.", InfoBarSeverity.Success);
     }
 
     private async void SaveTs_Click(object sender, RoutedEventArgs e)

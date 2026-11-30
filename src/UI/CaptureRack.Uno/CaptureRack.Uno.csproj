@@ -39,4 +39,13 @@
       <_UnoResizetizerCollectedImages Include="@(_MacIcon->'$(_MacIconDirectory)%(Identity).png')" />
     </ItemGroup>
   </Target>
+
+  <!-- Uno places managed assemblies in Resources. CoreCLR 11 loads CoreLib beside libcoreclr.dylib. -->
+  <Target Name="LocateMacBundleCoreLib" AfterTargets="_UnoPublishAppBundle" BeforeTargets="_UnoNotarizeApp"
+          Condition="'$(PackageFormat)' == 'app' and $([MSBuild]::IsOSPlatform('OSX')) and '$(AppBundlePath)' != '' and !Exists('$(AppBundlePath)/Contents/MacOS/System.Private.CoreLib.dll')">
+    <Error Condition="!Exists('$(AppBundlePath)/Contents/Resources/System.Private.CoreLib.dll')"
+           Text="The macOS bundle is missing System.Private.CoreLib.dll." />
+    <Exec WorkingDirectory="$(AppBundlePath)/Contents/MacOS" Command="/bin/ln -s ../Resources/System.Private.CoreLib.dll System.Private.CoreLib.dll" />
+    <CallTarget Targets="UnoSignAppBundle" Condition="'$(CodesignKey)' != ''" />
+  </Target>
 </Project>

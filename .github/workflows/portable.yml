@@ -7,6 +7,7 @@ on:
       - 'src/Capture/CaptureRack.Core/**'
       - 'src/Processing/CaptureRack.Monitoring/**'
       - 'src/Processing/CaptureRack.QualityControl/**'
+      - 'src/UI/CaptureRack.Uno/UnoQcBanner.cs'
       - 'test/CaptureRack.Monitoring.UT/**'
       - 'test/CaptureRack.QualityControl.UT/**'
       - 'tools/verify_portable_tests.py'
