@@ -5,9 +5,12 @@ on:
     branches: [main]
     paths: &portable-paths
       - 'src/Capture/CaptureRack.Core/**'
+      - 'src/Capture/CaptureRack.SignalCapture/**'
+      - 'RtlSdrAssets.props'
       - 'src/Capture/CaptureRack.Audio/**'
       - 'src/Processing/CaptureRack.Monitoring/**'
       - 'src/Processing/CaptureRack.Recording/**'
+      - 'test/tools/rtl-sdr/**'
       - 'test/tools/verify_test_signal_movies.py'
       - 'test/tools/verify_test_signal_lossless.py'
       - 'src/Processing/CaptureRack.QualityControl/**'
@@ -58,6 +61,24 @@ jobs:
           if ! command -v ffmpeg || ! command -v ffprobe; then
             brew install ffmpeg
           fi
+      - name: Install native RTL-SDR driver on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rtl-sdr
+      - name: Install native RTL-SDR driver on macOS
+        if: runner.os == 'macOS'
+        run: brew install librtlsdr
+      - name: Build RTL-SDR ABI fixture
+        shell: pwsh
+        run: |
+          cmake -S test/tools/rtl-sdr -B bin/rtl-fixture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build bin/rtl-fixture --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $library = Get-ChildItem bin/rtl-fixture -Recurse -File | Where-Object Name -in rtl_fixture.dll,librtl_fixture.so,librtl_fixture.dylib
+          if (@($library).Count -ne 1) { throw "Expected one RTL-SDR ABI fixture" }
+          "CAPTURERACK_RTL_FIXTURE=$($library.FullName)" >> $env:GITHUB_ENV
+          "CAPTURERACK_TEST_RTL_LIBRARY=1" >> $env:GITHUB_ENV
+          if ($IsWindows) { "CAPTURERACK_RTLSDR_LIBRARY=$((Resolve-Path third_party/rtl-sdr/win-x64/rtlsdr.dll).Path)" >> $env:GITHUB_ENV }
       - name: Check FFV1 capture and probe support
         shell: bash
         run: |

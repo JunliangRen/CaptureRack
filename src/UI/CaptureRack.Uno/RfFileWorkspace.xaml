@@ -11,7 +11,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <Grid ColumnSpacing="8">
+        <Grid x:Name="FileControls" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -24,6 +24,18 @@
             <Button Grid.Column="2" Content="Record MOV" IsEnabled="False" VerticalAlignment="Center"
                     AutomationProperties.HelpText="File playback is read-only." />
         </Grid>
+        <ScrollViewer x:Name="ReceiverControls" Visibility="Collapsed" HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Disabled">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <ComboBox x:Name="Receivers" Header="RTL-SDR receiver" MinWidth="160" DisplayMemberPath="Name"
+                          SelectionChanged="Receiver_Changed" />
+                <Button x:Name="RefreshReceivers" Content="Refresh" Click="RefreshReceivers_Click" VerticalAlignment="Bottom" />
+                <NumberBox x:Name="FrequencyHz" Header="Frequency (Hz)" Value="1500000" Width="140" SmallChange="1000" />
+                <NumberBox x:Name="InputRate" Header="Rate (MSPS)" Value="1.024" Width="125" SmallChange="0.001" />
+                <NumberBox x:Name="Vga" Header="VGA (8 default)" Minimum="0" Maximum="8" Value="8" Width="125"
+                           SmallChange="1" ValueChanged="Vga_Changed" />
+            </StackPanel>
+        </ScrollViewer>
         <Grid Grid.Row="1" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -98,7 +110,16 @@
             </Border>
         </Grid>
         <TextBlock x:Name="Reading" Grid.Row="3" FontSize="12" TextWrapping="Wrap" />
-        <Grid Grid.Row="4" ColumnSpacing="12">
+        <StackPanel x:Name="ReceiverTransport" Visibility="Collapsed" Grid.Row="4" Spacing="6">
+            <TextBox x:Name="IqFolder" Header="I/Q recording folder" TextChanged="IqFolder_Changed" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="BrowseIq" Content="Choose folder…" Click="BrowseIq_Click" />
+                <Button x:Name="ReceiverPreview" Content="Start preview" Click="ReceiverPreview_Click" />
+                <Button x:Name="RecordIq" Content="Record I/Q" Click="RecordIq_Click" />
+            </StackPanel>
+            <TextBlock x:Name="ClipStatus" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+        </StackPanel>
+        <Grid x:Name="FileTransport" Grid.Row="4" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />

@@ -51,6 +51,71 @@ public static class StartupHook
         button.GetType().GetMethod("OnClick", Members, Type.EmptyTypes)!.Invoke(button, null);
     }
 
+    private static async Task ExerciseReceiverAsync(FrameworkElement page)
+    {
+        var source = (ComboBox)page.FindName("MonitorSource");
+        source.SelectedIndex = 2;
+        var workspace = (UserControl)page.FindName("RfContent");
+        T Control<T>(string name) where T : FrameworkElement => (T)workspace.FindName(name);
+        var preview = Control<Button>("ReceiverPreview");
+        var record = Control<Button>("RecordIq");
+        var state = Control<TextBlock>("State");
+        var instrument = Control<ComboBox>("Instrument");
+        CaptureRack.SignalCapture.RtlIqMonitor? Receiver() =>
+            workspace.GetType().GetField("receiver", Members)!.GetValue(workspace) as CaptureRack.SignalCapture.RtlIqMonitor;
+        CaptureRack.SignalCapture.RtlIqClip? Clip() =>
+            workspace.GetType().GetField("recording", Members)!.GetValue(workspace) as CaptureRack.SignalCapture.RtlIqClip;
+        await Until(() => preview.IsEnabled && Control<ComboBox>("Receivers").SelectedItem != null, "RTL-SDR discovery");
+        var choices = Control<ComboBox>("Receivers");
+        var target = choices.Items.OfType<CaptureRack.SignalCapture.RtlSdrDevice>()
+            .First(d => d.Manufacturer == "RTLSDRBlog" && d.Product == "Blog V4");
+        choices.SelectedItem = target;
+        await Until(() => preview.IsEnabled && Control<NumberBox>("Vga").IsEnabled, "Blog V4 capabilities");
+        Control<TextBox>("IqFolder").Text = Evidence;
+        var vga = Control<NumberBox>("Vga");
+        if (!vga.IsEnabled || vga.Value != 8) throw new InvalidOperationException("Blog V4 VGA default unavailable.");
+        var paths = new List<string>();
+        var afterStop = new List<long>();
+        Press(preview);
+        await Until(() => record.IsEnabled, "first I/Q samples: " + state.Text);
+        var live = Receiver()!;
+        for (int i = 0; i < 2; i++)
+        {
+            Press(record);
+            var clip = Clip()!;
+            await clip.Ready;
+            vga.Value = i == 0 ? 4 : 8;
+            long start = live.Latest!.Frames;
+            instrument.SelectedIndex = i == 0 ? 1 : 0;
+            await Until(() => live.Latest.Frames > start + 1_024_000, "one second of I/Q input");
+            if (i == 0 && Control<Microsoft.UI.Xaml.Shapes.Polyline>("TraceA").Points.Count < 4)
+                throw new InvalidOperationException("No live I/Q waveform.");
+            if (i == 1 && live.ReadSpectrum(null) == null) throw new InvalidOperationException("No live I/Q spectrum.");
+            if (Receiver() != live || source.IsEnabled) throw new InvalidOperationException("Receiver identity changed.");
+            Press(record);
+            await clip.Completion;
+            paths.Add(clip.Path);
+            long stopped = live.Latest.Frames;
+            await Until(() => record.IsEnabled && Clip() == null && live.Latest.Frames > stopped, "continued monitoring");
+            afterStop.Add(live.Latest.Frames - stopped);
+        }
+        Press(preview);
+        await Until(() => Receiver() == null && preview.IsEnabled, "receiver stop");
+        Press(preview);
+        await Until(() => Receiver()?.Latest != null, "receiver reopen");
+        Press(preview);
+        await Until(() => Receiver() == null && preview.IsEnabled, "receiver close");
+        var reports = paths.Select(path =>
+        {
+            var r = JsonSerializer.Deserialize<CaptureRack.SignalCapture.RtlIqReport>(File.ReadAllText(path + ".json"))!;
+            if (r.Error != null || r.ReceivedIqPairs <= 0 || r.ReceivedIqPairs != r.AcceptedIqPairs ||
+                r.AcceptedIqPairs != r.WrittenIqPairs || new FileInfo(path).Length != 2 * r.WrittenIqPairs ||
+                r.QueueOverflows != 0 || r.DeviceDroppedIqPairs != null) throw new InvalidDataException(path);
+            return r;
+        }).ToArray();
+        File.WriteAllText(Path.Combine(Evidence, "rtl-window.json"), JsonSerializer.Serialize(new { paths, reports, afterStop }));
+    }
+
     private static async Task ExerciseAsync(Window window)
     {
         try
@@ -58,6 +123,11 @@ public static class StartupHook
             var page = (FrameworkElement)window.Content!;
             await Until(() => page.ActualHeight > 0, "initial layout");
             Press((ToggleButton)page.FindName("MonitorTab"));
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RTL") == "1")
+            {
+                await ExerciseReceiverAsync(page);
+                return;
+            }
             var workspace = (UserControl)page.FindName("MonitorContent");
             T Control<T>(string name) where T : FrameworkElement => (T)workspace.FindName(name);
             T? Field<T>(string name) where T : class =>

@@ -14,6 +14,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
+    <ProjectReference Include="../../src/Capture/CaptureRack.SignalCapture/CaptureRack.SignalCapture.csproj" />
     <Compile Include="../../src/UI/CaptureRack.Uno/UnoSpeakerPreferences.cs" Link="UnoSpeakerPreferences.cs" />
   </ItemGroup>
 </Project>

@@ -63,6 +63,7 @@
                           AutomationProperties.Name="Monitor source" SelectionChanged="MonitorSource_Changed">
                     <ComboBoxItem Content="Test signal" />
                     <ComboBoxItem Content="RF file playback" />
+                    <ComboBoxItem Content="RTL-SDR receiver" />
                 </ComboBox>
             </Grid>
         </Border>

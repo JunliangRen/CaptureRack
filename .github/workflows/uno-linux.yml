@@ -9,6 +9,8 @@ on:
       - 'test/tools/speaker/**'
       - 'src/Processing/CaptureRack.QualityControl/**'
       - 'src/Capture/CaptureRack.Core/**'
+      - 'src/Capture/CaptureRack.SignalCapture/**'
+      - 'RtlSdrAssets.props'
       - 'src/Processing/CaptureRack.Monitoring/**'
       - 'src/Processing/CaptureRack.Recording/**'
       - 'test/tools/verify_test_signal_movies.py'
@@ -21,6 +23,7 @@ on:
       - 'test/tools/create_uno_qc_fixtures.py'
       - 'test/tools/uno_linux_desktop.py'
       - 'test/tools/uno_recording_window/**'
+      - 'test/tools/rtl-sdr/**'
       - 'global.json'
       - 'Directory.Build.targets'
       - '.github/workflows/uno-linux.yml'
@@ -63,6 +66,8 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
+          xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
+            python3 -B test/tools/rtl-sdr/window.py bin/uno-linux-app/CaptureRack.Uno bin/uno-linux-rtl --fixture
           python3 test/tools/create_uno_qc_fixtures.py bin/uno-fixtures
           xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
             /usr/bin/python3 -B test/tools/uno_linux_desktop.py --app bin/uno-linux-app/CaptureRack.Uno --fixtures bin/uno-fixtures --evidence bin/uno-linux-qc
@@ -81,3 +86,6 @@ jobs:
             bin/uno-linux-qc/encoded/*.json
             bin/uno-linux-qc/encoded/*.txt
             bin/uno-linux-qc/encoded/window.log
+            bin/uno-linux-rtl/*.json
+            bin/uno-linux-rtl/*.txt
+            bin/uno-linux-rtl/window.log

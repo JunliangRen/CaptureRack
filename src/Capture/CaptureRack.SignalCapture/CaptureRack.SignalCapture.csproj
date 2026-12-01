@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net11.0-windows</TargetFramework>
+    <TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -9,5 +9,7 @@
     <ProjectReference Include="../CaptureRack.Core/CaptureRack.Core.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
     <InternalsVisibleTo Include="CaptureRack.UT" />
+    <InternalsVisibleTo Include="CaptureRack.Monitoring.UT" />
+    <Compile Remove="Windows/**/*.cs;Devices/Domesday/WinUsbRfProbe.cs;Devices/Domesday/DomesdayStream.cs;Devices/Domesday/DomesdaySession.cs" Condition="'$(TargetFramework)' == 'net11.0'" />
   </ItemGroup>
 </Project>

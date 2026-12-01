@@ -291,12 +291,11 @@ def record_encoded(ui, out, overrides, endpoint):
             time.sleep(.1)
 
     ui.wait("initial-format", "Record MOV")
-    record_point = ui.locate("Record MOV")
     ui.click("scenario", "Normal")
     ui.click("multichannel", "Multichannel")
     ui.click("raw-format", "Raw MOV")
-    format_point = ui.locate("Raw MOV")
-    command(ui.helper, "next-item")
+    ui.click("ffv1-choice", "FFV1 + PCM")
+    ui.wait("ffv1-selected", "Record FFV1")
     ui.click("folder", "Choose or enter a folder")
     command(ui.helper, "paste-path", clips)
     ui.click("start-preview", "Start preview")
@@ -316,17 +315,15 @@ def record_encoded(ui, out, overrides, endpoint):
     try:
         for index in (1, 2):
             if index == 2:
-                command(ui.helper, "click", *format_point)
-                command(ui.helper, "next-item")
+                ui.click("current-format", "FFV1 + PCM")
+                ui.click("software-format", "Software encoding")
                 ui.click("codec-options", "Codecs")
                 ui.click("video-codec", "FFV1")
                 ui.click("prores-profile", "ProRes 422 LT")
                 ui.click("audio-codec", "PCM")
                 ui.click("aac-profile", "AAC-LC")
                 command(ui.helper, "escape")
-            # Record FFV1 occupies the same fixed button as Record MOV. Its media and
-            # selected codecs are independently identified from the published files.
-            command(ui.helper, "click", *record_point)
+            ui.click(f"start-clip-{index}", "Record FFV1" if index == 1 else "Record")
             ui.wait(f"active-{index}", "Stop recording")
             first_frame = ui.frame_number()
             if index == 2:
@@ -392,9 +389,69 @@ def record_encoded(ui, out, overrides, endpoint):
         gate.unlink(missing_ok=True)
     ui.click("stop-preview", "Stop preview")
     ui.wait("stopped", "Stopped")
-    bounds = json.loads(command(ui.helper, "window", ui.process.pid))
-    command(ui.helper, "click", round(bounds["X"]) + 14, round(bounds["Y"]) + 14)
-    assert ui.process.wait(timeout=15) == 0
+
+
+def verify_rtl_receiver(ui, out):
+    out.mkdir()
+    ui.wait("receiver-source", "Test signal")
+    source = min((word for word in ui.words if "test signal" in word["text"].casefold()),
+                 key=lambda w: w["y"])
+    command(ui.helper, "click", round(source["left"] + source["width"] / 2), round(source["y"]))
+    ui.click("receiver-list", "RTL-SDR receiver")
+    ui.wait("receiver-ready", "R828D")
+    ui.wait("receiver-folder", "recording folder")
+    x, y = ui.locate("recording folder")
+    command(ui.helper, "click", x, y + 24)
+    command(ui.helper, "paste-path", out)
+    ui.click("receiver-start", "Start preview")
+    ui.wait("receiver-live", "Receiving")
+
+    def received(name):
+        ui.wait(name, "Receiving")
+        text = " ".join(w["text"] for w in ui.words)
+        m = re.search(r"\bReceiving\W+([0-9]+(?:[, .][0-9]{3})*)", text, re.I)
+        if not m:
+            raise AssertionError(f"Missing live I/Q count: {text}")
+        return int(re.sub(r"\D", "", m[1]))
+
+    results = []
+    files = set()
+    for i in (1, 2):
+        ui.click(f"record-{i}", "Record")
+        ui.wait(f"recording-{i}", "Stop recording")
+        ui.click(f"instrument-{i}", "RF spectrum" if i == 1 else "Oscilloscope")
+        label = "Oscilloscope" if i == 1 else "RF spectrum"
+        ui.click(f"instrument-list-{i}", label)
+        ui.wait(f"display-{i}", label)
+        ui.click(f"stop-{i}", "Stop recording")
+        ui.wait(f"saved-{i}", "Saved")
+        stopped = received(f"still-live-{i}")
+        after = stopped
+        for attempt in range(8):
+            after = received(f"after-stop-{i}")
+            if after > stopped:
+                break
+        assert after > stopped
+        [report_path] = set(out.glob("*.cu8.json")) - files
+        files.add(report_path)
+        report = json.loads(report_path.read_text())
+        media = report_path.with_suffix("")
+        count = report["WrittenIqPairs"]
+        assert count == report["AcceptedIqPairs"] == report["ReceivedIqPairs"] and count > 0
+        assert report["DeviceDroppedIqPairs"] is None and report["Error"] is None and report["QueueOverflows"] == 0
+        assert media.stat().st_size == count * 2
+        tone = bytes((192, 128, 128, 192, 64, 128, 128, 64))
+        with media.open("rb") as f:
+            while block := f.read(1024 * 1024):
+                assert block == tone * (len(block) // len(tone))
+        results.append(dict(file=media.name, report=report, after_stop=after-stopped))
+    ui.click("receiver-stop", "Stop preview")
+    ui.wait("receiver-stopped", "Stopped")
+    ui.click("receiver-reopen", "Start preview")
+    ui.wait("receiver-reopened", "Receiving")
+    ui.click("receiver-close", "Stop preview")
+    ui.wait("receiver-closed", "Stopped")
+    (out / "rtl-window.json").write_text(json.dumps(results, indent=2))
 
 
 def main(endpoint):
@@ -424,8 +481,13 @@ def main(endpoint):
             # macOS can cascade the initial window partly below the hosted display.
             command(ui.helper, "drag-up", initial["X"] + initial["Width"] / 2, initial["Y"] + 14, 42)
         ui.click("qc-home", "Monitor")
-        if sys.argv[3:] == ["--encoded"]:
+        if sys.argv[3:4] == ["--encoded"]:
             record_encoded(ui, out, overrides, endpoint)
+            if sys.argv[4:]:
+                verify_rtl_receiver(ui, Path(sys.argv[4]).resolve())
+            bounds = json.loads(command(ui.helper, "window", ui.process.pid))
+            command(ui.helper, "click", round(bounds["X"]) + 14, round(bounds["Y"]) + 14)
+            assert ui.process.wait(timeout=15) == 0
             return
         with ExitStack() as rf_files:
             verify_rf_file(ui, out, profile, rf_files)

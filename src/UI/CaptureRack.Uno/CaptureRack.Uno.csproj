@@ -11,6 +11,7 @@
     <ApplicationVersion>2</ApplicationVersion>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../Capture/CaptureRack.SignalCapture/CaptureRack.SignalCapture.csproj" />
     <UnoIcon Include="Assets/qc_icon.png" />
     <ProjectReference Include="../../Capture/CaptureRack.Audio/CaptureRack.Audio.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
@@ -21,6 +22,8 @@
     <Page Include="../CaptureRack.App/Controls/RfPeakMeter.xaml" Link="Controls/RfPeakMeter.xaml" />
     <Page Include="../CaptureRack.App/Styles/StudioTheme.xaml" Link="Styles/StudioTheme.xaml" />
   </ItemGroup>
+
+  <Import Project="../../../RtlSdrAssets.props" Condition="'$(RuntimeIdentifier)' == 'win-x64' or '$(RuntimeIdentifier)' == 'win-arm64' or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows')))" />
 
   <!-- Uno's Skia Desktop resizer emits Windows icons. Its macOS bundle task expects PNG iconset sizes. -->
   <Target Name="PrepareMacBundleIcons" BeforeTargets="_UnoPublishAppBundle"

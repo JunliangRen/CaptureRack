@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <RtlSdrRoot>$(MSBuildThisFileDirectory)third_party/rtl-sdr/</RtlSdrRoot>
+    <_RtlSdrRid>$(RuntimeIdentifier)</_RtlSdrRid>
+    <_RtlSdrRid Condition="'$(_RtlSdrRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</_RtlSdrRid>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(RtlSdrRoot)$(_RtlSdrRid)/rtlsdr.dll;$(RtlSdrRoot)$(_RtlSdrRid)/libusb-1.0.dll"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(RtlSdrRoot)README.md;$(RtlSdrRoot)COPYING-rtl-sdr;$(RtlSdrRoot)COPYING-libusb;$(RtlSdrRoot)source.zip"
+          Link="licenses/rtl-sdr/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

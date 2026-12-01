@@ -188,7 +188,8 @@ public sealed partial class MainPage : Page
     private void UpdateMonitorPresentation()
     {
         bool monitor = MonitorTab.IsChecked == true;
-        bool rf = MonitorSource.SelectedIndex == 1;
+        bool rf = MonitorSource.SelectedIndex >= 1;
+        RfContent.UseReceiver(MonitorSource.SelectedIndex == 2);
         MonitorContent.Visibility = VisibleWhen(monitor && !rf);
         RfContent.Visibility = VisibleWhen(monitor && rf);
         MonitorContent.SetPresented(monitor && !rf);
@@ -196,7 +197,7 @@ public sealed partial class MainPage : Page
         UpdateSourceAvailability();
     }
 
-    private void UpdateSourceAvailability() => MonitorSource.IsEnabled = MonitorSource.SelectedIndex == 1
+    private void UpdateSourceAvailability() => MonitorSource.IsEnabled = MonitorSource.SelectedIndex >= 1
         ? RfContent.CanSwitchSource : MonitorContent.CanSwitchSource;
 
     private void Shell_SizeChanged(object sender, SizeChangedEventArgs e) =>

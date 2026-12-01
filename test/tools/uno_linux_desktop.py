@@ -210,7 +210,7 @@ def frame_number(image, *, wrapped=False):
 def verify_rf_file(ui):
     # The source selector is on the right of the monitor header (the test
     # scenario below it also has a "Test signal" label).
-    mouse("mousemove", "--window", ui.app, 905, 30, "click", 1, "key", "End", "Return")
+    mouse("mousemove", "--window", ui.app, 905, 30, "click", 1, "key", "Home", "Down", "Return")
     ui.click_word("rf-open", "Open")
     ui.submit_path(create_carriers(ui.evidence))
     ui.word("rf-opened", "Paused")

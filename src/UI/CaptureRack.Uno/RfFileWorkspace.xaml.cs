@@ -63,13 +63,13 @@ public sealed partial class RfFileWorkspace : UserControl
 
     internal event Action? SourceAvailabilityChanged;
     internal bool CanSwitchSource { get; private set; } = true;
-    internal bool CanOpenFile => !closed && !working && !seeking && pendingSeek == null;
+    internal bool CanOpenFile => !receiverMode && !closed && !working && !seeking && pendingSeek == null;
 
     internal void SetPresented(bool visible)
     {
         presented = visible;
-        session?.RenderSpectrum = visible && Instrument.SelectedIndex == 0;
-        if (visible && session != null)
+        session?.RenderSpectrum = !receiverMode && visible && Instrument.SelectedIndex == 0;
+        if (visible && (receiverMode ? receiver != null : session != null))
         {
             displayedState = null;
             nextTextUpdate = 0;
@@ -85,7 +85,7 @@ public sealed partial class RfFileWorkspace : UserControl
         bool spectrum = Instrument.SelectedIndex == 0;
         SpectrumPlot.Visibility = spectrum ? Visibility.Visible : Visibility.Collapsed;
         TraceLegend.Visibility = WaveformPanel.Visibility = spectrum ? Visibility.Collapsed : Visibility.Visible;
-        session?.RenderSpectrum = presented && spectrum;
+        session?.RenderSpectrum = !receiverMode && presented && spectrum;
         RefreshNow();
     }
 
@@ -237,6 +237,7 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private void UpdateCommands()
     {
+        if (receiverMode) { UpdateReceiverCommands(); return; }
         var state = session?.Snapshot;
         bool playing = state?.IsPlaying == true;
         var commands = new WorkspaceCommandState
@@ -264,6 +265,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private void RefreshNow()
     {
         UpdateCommands();
+        if (receiverMode) return;
         if (session == null)
         {
             State.Text = notice ?? "No RF file";
@@ -280,7 +282,9 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private void Paint(object? sender, object e)
     {
-        if (closed || !presented || session is not { } active || file is not { } source) return;
+        if (closed || !presented) return;
+        if (receiverMode) { PaintReceiver(); return; }
+        if (session is not { } active || file is not { } source) return;
         var state = active.Snapshot;
         if (displayedEpoch != state.Epoch)
         {
@@ -374,6 +378,7 @@ public sealed partial class RfFileWorkspace : UserControl
     {
         closed = true;
         lifetime.Cancel();
+        CloseReceiver();
         clock.Stop();
         seekDebounce.Stop();
         pendingSeek = null;

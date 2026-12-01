@@ -70,6 +70,7 @@ public sealed class RfPreviewSession(RfRecording request)
     {
         if (request.Ddd is not { } device)
             RtlSdrProbe.Stream(request.Rtl!, new(request.Frequency, (uint)request.RtlSampleRate, 0, VgaIndex: vga()), vga, consume, stop);
+#if WINDOWS
         else DomesdayStream.WithDevice(device, (usb, probe, session) =>
         {
             live.Source = new(device.UsbId, device.InstanceId, probe.Firmware.ToString(), probe.FirmwareRelease,
@@ -86,6 +87,9 @@ public sealed class RfPreviewSession(RfRecording request)
             };
             DomesdayStream.Read(usb, probe, session, request.HalfRate, request.TestRamp, live, consume, stop);
         });
+#else
+        else throw new PlatformNotSupportedException("Domesday Duplicator capture requires WinUSB.");
+#endif
     }
 
     private void CopyPosition(DomesdayDiagnostics target)
@@ -99,6 +103,12 @@ public sealed class RfPreviewSession(RfRecording request)
     }
 
     public RfRampQc? Record(string prefix, string? ffmpeg, CancellationToken stop, Action<RfMeasurement>? report = null)
+    {
+        return Record(prefix, ffmpeg, stop, report, null, null);
+    }
+
+    internal RfRampQc? Record(string prefix, string? ffmpeg, CancellationToken stop, Action<RfMeasurement>? report,
+        Action? attached, Action? detached)
     {
         var diagnostics = request.Ddd is null ? null : new DomesdayDiagnostics
         {
@@ -130,12 +140,13 @@ public sealed class RfPreviewSession(RfRecording request)
                 };
                 try
                 {
+                    attached?.Invoke();
                     while (!token.IsCancellationRequested && !ended && writerFailure is null) Monitor.Wait(gate);
                     if (writerFailure is not null) throw writerFailure;
                     if (failure is not null) throw new IOException(failure.Message, failure);
                     if (ended && !token.IsCancellationRequested) throw new IOException("RF preview ended during recording.");
                 }
-                finally { deliver = null; clip = null; }
+                finally { deliver = null; clip = null; detached?.Invoke(); }
             }
         }, inspect: ramp is null ? null : (_, count) =>
         {

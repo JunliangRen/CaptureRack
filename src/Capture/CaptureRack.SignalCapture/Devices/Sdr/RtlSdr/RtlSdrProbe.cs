@@ -46,25 +46,24 @@ public static unsafe class RtlSdrProbe
         private static nint Load()
         {
             var path = Environment.GetEnvironmentVariable("CAPTURERACK_RTLSDR_LIBRARY");
-            if (string.IsNullOrWhiteSpace(path))
-            {
-                path = new[] { "rtlsdr.dll", "librtlsdr.dll" }
-                    .Select(name => Path.Combine(AppContext.BaseDirectory, name)).FirstOrDefault(File.Exists);
-            }
-            if (string.IsNullOrWhiteSpace(path))
-                throw new IOException("RTL-SDR driver DLL not found. Place rtlsdr.dll beside the CaptureRack executable or set CAPTURERACK_RTLSDR_LIBRARY to its full path.");
-            if (!Path.IsPathFullyQualified(path))
+            if (!string.IsNullOrWhiteSpace(path) && !Path.IsPathFullyQualified(path))
                 throw new IOException("CAPTURERACK_RTLSDR_LIBRARY must be a full path.");
-
-            try
+            string[] names = OperatingSystem.IsWindows() ? ["rtlsdr.dll", "librtlsdr.dll"] :
+                OperatingSystem.IsMacOS() ? ["librtlsdr.0.dylib", "librtlsdr.dylib"] : ["librtlsdr.so.0", "librtlsdr.so.2", "librtlsdr.so"];
+            IEnumerable<string> candidates = names.Select(name => Path.Combine(AppContext.BaseDirectory, name));
+            if (OperatingSystem.IsMacOS())
+                candidates = candidates.Concat(names.Select(name => Path.Combine("/opt/homebrew/lib", name)))
+                    .Concat(names.Select(name => Path.Combine("/usr/local/lib", name)));
+            if (!OperatingSystem.IsWindows()) candidates = candidates.Concat(names);
+            foreach (var candidate in string.IsNullOrWhiteSpace(path) ? candidates : [path])
             {
-                return NativeLibrary.Load(path, typeof(RtlSdrProbe).Assembly,
-                    DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.SafeDirectories);
+                if (NativeLibrary.TryLoad(candidate, typeof(RtlSdrProbe).Assembly,
+                        DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.SafeDirectories, out var library))
+                    return library;
             }
-            catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException)
-            {
-                throw new IOException($"Cannot load RTL-SDR driver '{path}'. Check its architecture and dependencies.", ex);
-            }
+            throw new IOException(string.IsNullOrWhiteSpace(path)
+                ? $"RTL-SDR driver library not found or could not be loaded ({names[0]}). Check its dependencies or set CAPTURERACK_RTLSDR_LIBRARY."
+                : $"Cannot load RTL-SDR driver '{path}'. Check its architecture and dependencies.");
         }
 
         public void Dispose() => NativeLibrary.Free(handle);
@@ -175,31 +174,70 @@ public static unsafe class RtlSdrProbe
             if (configured.ActualSampleRateHz != settings.SampleRateHz || configured.ActualFrequencyHz != settings.FrequencyHz)
                 throw new IOException("RTL-SDR tuning or sample rate differs from the requested value.");
             Check(ReadInt(receiver, "rtlsdr_reset_buffer"), "Reset RTL-SDR buffer");
-            var read = (delegate* unmanaged[Cdecl]<nint, byte*, int, int*, int>)Required("rtlsdr_read_sync");
-            // Keep transfers USB packet-aligned and short enough for live peak measurements.
+            var read = Required("rtlsdr_read_async");
+            var cancel = Required("rtlsdr_cancel_async");
             int packets = Math.Clamp((int)(settings.SampleRateHz / (RfMeterClock.ReportsPerSecond * 256)), 1, 128);
-            var buffer = new byte[65536];
-            var applied = configured.AppliedVgaIndex;
-            bool settling = true;
-            fixed (byte* data = buffer)
+            var buffer = new byte[packets * 512];
+            int settlingBytes = 65536;
+            Exception? callbackFailure = null;
+            void Receive(nint data, uint size, nint context)
             {
-                while (!stop.IsCancellationRequested)
+                if (callbackFailure != null || stop.IsCancellationRequested) return;
+                try
                 {
+                    if (size != buffer.Length) throw new IOException("Short RTL-SDR I/Q read.");
+                    int skip = Math.Min(settlingBytes, buffer.Length);
+                    settlingBytes -= skip;
+                    int count = buffer.Length - skip;
+                    if (count == 0) return;
+                    Marshal.Copy(data + skip, buffer, 0, count);
+                    consume(buffer, count);
+                }
+                catch (Exception ex)
+                {
+                    callbackFailure = ex;
+                    Cancel();
+                }
+            }
+            void Cancel() => ((delegate* unmanaged[Cdecl]<nint, int>)cancel)(receiver);
+
+            NativeSamples callback = Receive;
+            nint address = Marshal.GetFunctionPointerForDelegate(callback);
+            var reader = Task.Factory.StartNew(() =>
+                ((delegate* unmanaged[Cdecl]<nint, nint, nint, uint, uint, int>)read)(receiver, address, 0, 0, (uint)buffer.Length),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var applied = configured.AppliedVgaIndex;
+            try
+            {
+                while (!reader.Wait(25, CancellationToken.None))
+                {
+                    if (stop.IsCancellationRequested) break;
                     if (applied.HasValue && vga() is int index && index != applied)
                     {
                         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)index, 8u);
                         Set(receiver, "rtlsdr_set_blog_v4_vga_index", index, "Set VGA");
                         applied = index;
                     }
-                    int count;
-                    int length = settling ? buffer.Length : packets * 512;
-                    Check(read(receiver, data, length, &count), "Read RTL-SDR I/Q");
-                    if (count != length) throw new IOException("Short RTL-SDR I/Q read.");
-                    if (!settling) consume(buffer, count);
-                    settling = false;
                 }
             }
+            finally
+            {
+                // An early cancel can precede the driver's transition to reading. Retry until
+                // read_async returns; the handle and callback must remain alive throughout.
+                while (!reader.IsCompleted)
+                {
+                    Cancel();
+                    reader.Wait(25, CancellationToken.None);
+                }
+                GC.KeepAlive(callback);
+            }
+            if (callbackFailure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(callbackFailure).Throw();
+            Check(reader.GetAwaiter().GetResult(), "Read RTL-SDR I/Q");
+            if (!stop.IsCancellationRequested) throw new IOException("RTL-SDR sample stream ended unexpectedly.");
         }
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void NativeSamples(nint data, uint size, nint context);
 
         private int ReadInt(nint receiver, string name) =>
             ((delegate* unmanaged[Cdecl]<nint, int>)Required(name))(receiver);
