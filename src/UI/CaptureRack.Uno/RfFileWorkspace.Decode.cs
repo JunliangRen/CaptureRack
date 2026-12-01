@@ -45,6 +45,9 @@ public sealed partial class RfFileWorkspace
             Raster.Visibility = Safe.Visibility = Filter.Visibility = SignalPlane.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
             DecodedItem.IsEnabled = selectedMode != null;
             DecodedItem.Visibility = selectedMode != null ? Visibility.Visible : Visibility.Collapsed;
+            SplitItem.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
+            InspectionButtons.Visibility = video && !receiverMode ? Visibility.Visible : Visibility.Collapsed;
+            if (!video && Instrument.SelectedIndex == 3) Instrument.SelectedIndex = selectedMode == null ? 0 : 2;
             if (selectedMode == null && Instrument.SelectedIndex == 2) Instrument.SelectedIndex = 0;
             DecodedAudio.Visibility = selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -65,9 +68,13 @@ public sealed partial class RfFileWorkspace
     {
         if (bindingDecoders || DecodedPanel == null || closed) return;
         BindDecoders();
-        if (selectedMode != null) Instrument.SelectedIndex = 2;
+        if (selectedMode != null && Instrument.SelectedIndex != 3) Instrument.SelectedIndex = 2;
         if (receiver != null || session?.Snapshot.IsPlaying == true) ReplaceDecoder();
-        else RetireDecoder();
+        else
+        {
+            RetireDecoder();
+            _ = InspectAsync();
+        }
     }
 
     private void ReplaceDecoder()
@@ -107,6 +114,8 @@ public sealed partial class RfFileWorkspace
 
     private void RetireDecoder(bool clearPicture = true)
     {
+        inspectionRequest?.Cancel();
+        held = null;
         if (decodedSpeaker != null) decodedSpeaker.Enabled = false;
         if (Interlocked.Exchange(ref decoder, null) is { } old)
         {
@@ -121,11 +130,7 @@ public sealed partial class RfFileWorkspace
         if (clearPicture)
         {
             decodedPictures = 0;
-            decodedFrame = null;
-            DecodedPicture.Source = null;
-            ActiveBounds.Visibility = Visibility.Collapsed;
-            DecodedTrace.Points.Clear();
-            DecoderStatus.Text = "";
+            ClearInspection("");
         }
     }
 
@@ -153,6 +158,11 @@ public sealed partial class RfFileWorkspace
             decodedSpeaker = null;
             decodedAudio = null;
             DrawDecodedFrame(last);
+            if (CanInspect && decodedFrame?.SourceTag is RfPreviewDecoder.FieldPair pair)
+            {
+                held = new(pair, 0);
+                UpdateCommands();
+            }
             AudioState.Text = "Waiting for audio";
             AudioLeft.Value = AudioRight.Value = 0;
         }
@@ -164,7 +174,7 @@ public sealed partial class RfFileWorkspace
         UpdateDecodedSpeaker();
         active.FullRaster = Raster.SelectedIndex == 1;
         active.ScopeFeed.DeinterlaceMode = (PreviewDeinterlaceMode)Math.Max(0, Filter.SelectedIndex);
-        if (Instrument.SelectedIndex != 2) return;
+        if (Instrument.SelectedIndex < 2) return;
         DrawDecodedFrame(active);
         if (decodedAudio is { } audio)
         {
@@ -202,7 +212,7 @@ public sealed partial class RfFileWorkspace
     {
         if (decodedFrame?.SourceTag is not RfPreviewDecoder.FieldPair pair) return;
         int component = Math.Clamp(SignalPlane.SelectedIndex, 0, 2);
-        var row = RfSignalLine.CenterRow(pair.Second, pair.FullRaster);
+        var row = RfSignalLine.CenterRow(held is { Mode: 2 or 3 } inspection ? inspection.Field : pair.Second, pair.FullRaster);
         int width = row.Length / 3;
         var trace = new PointCollection();
         for (int x = 0; x < width; x++)

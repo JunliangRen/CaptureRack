@@ -144,7 +144,8 @@ public static partial class StartupHook
             await clip.Ready;
             if (index == 1) overlap = !clips[0].Completion.IsCompleted;
             clips.Add(clip);
-            Control<ComboBox>("Instrument").SelectedIndex = index == 0 ? 1 : 0;
+            Control<ComboBox>("Instrument").SelectedIndex = 3;
+            Control<ComboBox>("SplitInstrument").SelectedIndex = index == 0 ? 1 : 0;
             long start = receiver.Latest!.Frames;
             await Until(() => receiver.Latest.Frames > start + 40_000_000 && receiver.Latest.Fifo != null, "ADC and FIFO");
             if (Field<CaptureRack.SignalCapture.RfReceiverMonitor>("receiver") != receiver ||

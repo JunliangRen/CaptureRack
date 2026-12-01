@@ -67,12 +67,14 @@
             <Border Grid.Column="2" CornerRadius="4" Background="{StaticResource UnoStudioPanelBrush}"
                     BorderThickness="1" BorderBrush="{StaticResource UnoStudioHairlineBrush}" Padding="8">
                 <Grid RowSpacing="4">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition x:Name="SplitWidth" Width="0" /></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <Grid ColumnSpacing="12">
+                    <Grid Grid.ColumnSpan="2" ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -82,13 +84,19 @@
                             <ComboBoxItem Content="RF spectrum" />
                             <ComboBoxItem Content="Oscilloscope" />
                             <ComboBoxItem x:Name="DecodedItem" Content="Decoded preview" IsEnabled="False" />
+                            <ComboBoxItem x:Name="SplitItem" Content="Studio split" Visibility="Collapsed" />
                         </ComboBox>
-                        <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                        <Button x:Name="FullScreenButton" Grid.Column="1" Width="116" Content="Full screen" Click="FullScreen_Click" />
+                        <ScrollViewer Grid.Column="3" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                             <StackPanel Orientation="Horizontal" Spacing="6">
+                                <ComboBox x:Name="SplitInstrument" Width="140" SelectedIndex="0" Visibility="Collapsed"
+                                          SelectionChanged="Instrument_Changed" AutomationProperties.Name="Split instrument">
+                                    <ComboBoxItem Content="RF spectrum" /><ComboBoxItem Content="Oscilloscope" />
+                                </ComboBox>
                                 <ComboBox x:Name="Family" Width="112" AutomationProperties.Name="RF decoder" SelectionChanged="Decoder_Changed" />
                                 <ComboBox x:Name="Standard" Width="110" AutomationProperties.Name="Video standard" SelectionChanged="Decoder_Changed" />
                                 <ComboBox x:Name="Profile" Width="175" AutomationProperties.Name="Decoder profile or audio track" SelectionChanged="Decoder_Changed" />
-                                <ComboBox x:Name="Raster" SelectedIndex="0" Width="120" AutomationProperties.Name="Raster">
+                                <ComboBox x:Name="Raster" SelectedIndex="0" Width="148" AutomationProperties.Name="Raster">
                                     <ComboBoxItem Content="Active video" /><ComboBoxItem Content="Full raster" />
                                 </ComboBox>
                                 <ComboBox x:Name="Filter" SelectedIndex="1" Width="140" AutomationProperties.Name="Deinterlacing">
@@ -97,7 +105,7 @@
                                 <CheckBox x:Name="Safe" Content="Safe guides" />
                             </StackPanel>
                         </ScrollViewer>
-                        <StackPanel x:Name="TraceLegend" Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                        <StackPanel x:Name="TraceLegend" Grid.Column="2" Orientation="Horizontal" Spacing="8"
                                     VerticalAlignment="Center" Visibility="Collapsed">
                             <TextBlock x:Name="TraceALabel" Text="ADC" Foreground="{ThemeResource StudioSignalLockBrush}" />
                             <TextBlock x:Name="TraceBLabel" Text="Q" Foreground="{ThemeResource StudioInfoBrush}"
@@ -107,7 +115,7 @@
                     <instruments:RfSpectrumPlot x:Name="SpectrumPlot" Grid.Row="1" ShowFrame="True"
                                                 IdleText="Waiting for RF samples" AutomationProperties.Name="RF FFT" />
                     <Grid x:Name="DecodedPanel" Grid.Row="1" Visibility="Collapsed" RowDefinitions="*,Auto,Auto">
-                        <Grid x:Name="PictureCanvas" Background="{ThemeResource StudioStageCanvasBrush}">
+                        <Grid x:Name="PictureCanvas" DoubleTapped="Picture_DoubleTapped" Background="{ThemeResource StudioStageCanvasBrush}">
                             <Grid x:Name="PictureBounds" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Image x:Name="DecodedPicture" Stretch="Fill" AutomationProperties.Name="Decoded RF picture" />
                                 <Grid x:Name="ActiveBounds" IsHitTestVisible="False" Visibility="Collapsed">
@@ -177,8 +185,15 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Button x:Name="PlayButton" Width="84" Content="Play" Click="Play_Click" IsEnabled="False"
-                    VerticalAlignment="Center" />
+            <StackPanel Orientation="Horizontal" Spacing="4">
+                <Button x:Name="PlayButton" Width="84" Content="Play" Click="Play_Click" IsEnabled="False"
+                        VerticalAlignment="Center" />
+                <StackPanel x:Name="InspectionButtons" Orientation="Horizontal" Spacing="4" Visibility="Collapsed">
+                    <Button x:Name="PreviousField" Content="Previous" AutomationProperties.Name="Previous field" Click="Step_Click" />
+                    <Button x:Name="NextField" Content="Next" AutomationProperties.Name="Next field" Click="Step_Click" />
+                    <Button x:Name="WholeFrame" Content="Both fields" Click="WholeFrame_Click" />
+                </StackPanel>
+            </StackPanel>
             <Slider x:Name="Progress" Grid.Column="1" IsEnabled="False" Minimum="0" Maximum="1"
                     StepFrequency="1" IsThumbToolTipEnabled="False" ValueChanged="Seek_Changed"
                     AutomationProperties.Name="RF playback position" />

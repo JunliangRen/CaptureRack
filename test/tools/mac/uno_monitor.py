@@ -189,8 +189,49 @@ def verify_rf_file(ui, out, profile, files):
             break
         if time.monotonic() >= deadline:
             raise AssertionError("Decoded PAL picture did not advance")
-    (out / "rf-decode.json").write_text(json.dumps({"standard": "PAL", "first": first, "last": ui.frame_number()}))
+    pictures = ui.frame_number()
     ui.click("rf-decoded-pause", "Pause")
+    def field_sample(name, pattern):
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            ui.wait(name, "sample")
+            text = " ".join(item["text"] for item in ui.words)
+            if match := re.search(pattern + r"\s*[^\w]*\s*sample\s+([\d,]+)", text, re.I):
+                return int(match[1].replace(",", ""))
+        raise AssertionError("Missing selected field sample: " + text)
+
+    paused = field_sample("rf-paused-pair", "Field pair")
+    # The video transport has field controls to the left and its clock at the right.
+    command(ui.helper, "click", round(left + width * .72), ui.locate("Play")[1])
+    deadline = time.monotonic() + 12
+    while (anchor := field_sample("rf-paused-seek", "Field pair")) == paused:
+        if time.monotonic() >= deadline:
+            raise AssertionError("Paused slider left the old picture selected")
+    ui.click("rf-step-next", "Next")
+    following = field_sample("rf-stepped", "(?:Top|Bottom) field")
+    assert abs(following - anchor - 400_000) < 2000, (anchor, following)
+    ui.click("rf-active-crop", "Active video")
+    ui.click("rf-full-raster", "Full raster")
+    ui.wait("rf-full-held", "Full raster")
+    assert field_sample("rf-held-sample", "(?:Top|Bottom) field") == following
+    ui.click("rf-step-prev", "Previous")
+    deadline = time.monotonic() + 12
+    while field_sample("rf-inverse-sample", "(?:Top|Bottom) field") != anchor:
+        if time.monotonic() >= deadline:
+            raise AssertionError("Previous field did not return to the original sample")
+    ui.click("rf-pair", "Both fields")
+    ui.wait("rf-weave", "Field pair")
+    ui.click("rf-layout", "Decoded preview")
+    ui.click("rf-split", "Studio split")
+    ui.click("rf-enter-full", "Full screen")
+    ui.click("rf-exit-full", "Exit full screen")
+    ui.wait("rf-returned", "Studio split")
+    (out / "rf-decode.json").write_text(json.dumps(dict(standard="PAL", first=first, last=pictures,
+        anchor=anchor, nextField=following, split=True, fullscreenRoundTrip=True)))
+    ui.click("rf-resume", "Play")
+    ui.wait("rf-resumed-picture", "Frame")
+    ui.click("rf-pause-after-resume", "Pause")
+    ui.wait("rf-paused-after-resume", "Field pair")
     ui.click("rf-return", "RF file playback")
     ui.click("rf-return-test", "Test signal")
     (out / "rf-playback.json").write_text(json.dumps(

@@ -128,7 +128,12 @@ public sealed partial class MainWindow : Window
         {
             if (settingsReady && !closing && IsRfActive)
             {
-                if (!rfSession.PreviewActive) DiscardRfInspection();
+                if (!rfSession.PreviewActive)
+                {
+                    DiscardRfInspection();
+                    if (rfInspector.IsPlayback && rfInspector.PlaybackFile is { } file)
+                        _ = InspectPausedRfWindowAsync(file);
+                }
                 UpdateNtsc480GuideLayout();
                 SyncFullscreenPreviewWindow();
             }
@@ -144,8 +149,8 @@ public sealed partial class MainWindow : Window
                 ResetRfMonitor();
             }
 #if REALTIME_RF
-            if (heldDecoder is not null && !rfSession.PreviewActive &&
-                (!rfInspector.IsPlayback || heldDecoder.Options.InputSampleRateHz != rfInspector.PlaybackFile?.Rate))
+            if (heldOptions is not null && !rfSession.PreviewActive &&
+                (!rfInspector.IsPlayback || heldOptions.InputSampleRateHz != rfInspector.PlaybackFile?.Rate))
                 DiscardRfInspection();
 #endif
             ConfigureRfAudioMeter();

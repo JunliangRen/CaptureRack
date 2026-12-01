@@ -48,6 +48,29 @@ public sealed partial class MainPage : Page
         RfContent.SourceAvailabilityChanged += UpdateSourceAvailability;
     }
 
+    internal void AttachWindow(Window window)
+    {
+        var appWindow = window.AppWindow;
+        void RefreshPresenter()
+        {
+            bool full = appWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen;
+            StudioHeader.Visibility = full ? Visibility.Collapsed : Visibility.Visible;
+            RfContent.SetFullscreen(full);
+        }
+        RfContent.ToggleFullscreen = () => appWindow.SetPresenter(
+            appWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen
+                ? Microsoft.UI.Windowing.AppWindowPresenterKind.Default : Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen);
+        appWindow.Changed += (_, args) => { if (args.DidPresenterChange) RefreshPresenter(); };
+        var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
+        escape.Invoked += (_, args) =>
+        {
+            if (appWindow.Presenter.Kind != Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen) return;
+            RfContent.ToggleFullscreen();
+            args.Handled = true;
+        };
+        KeyboardAccelerators.Add(escape);
+    }
+
     private async void Settings_Opened(object sender, object e) => await RefreshSpeakerDevicesAsync();
 
     private void Settings_Closed(object sender, object e) => MonitorContent.SaveSpeakerPreferences();

@@ -62,6 +62,7 @@ public sealed partial class RfFileWorkspace
                 if (saved.B is { } q) MeterB.Show("Q", q, saved.FullScale);
             }
             RefreshNow();
+            _ = InspectAsync();
         }
     }
 
@@ -281,7 +282,7 @@ public sealed partial class RfFileWorkspace
             string channel = q == null ? "ADC" : "I";
             MeterA.Show(channel, reading.A, reading.FullScale, false);
             if (q != null) MeterB.Show("Q", q, reading.FullScale, false);
-            if (Instrument.SelectedIndex == 1)
+            if (ShowWaveform)
             {
                 TraceA.Points = WaveformPoints(reading.A, reading.FullScale);
                 if (q != null) TraceB.Points = WaveformPoints(q, reading.FullScale);
@@ -304,7 +305,7 @@ public sealed partial class RfFileWorkspace
         }
         MeterA.StepBallistics();
         MeterB.StepBallistics();
-        if (Instrument.SelectedIndex == 0 && active.ReadSpectrum(reading) is { } frame && frame != displayedSpectrum)
+        if (ShowSpectrum && active.ReadSpectrum(reading) is { } frame && frame != displayedSpectrum)
         {
             SpectrumPlot.Show(frame.Levels, frame.StartHz, frame.EndHz);
             displayedSpectrum = frame;

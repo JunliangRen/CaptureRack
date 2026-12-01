@@ -16,6 +16,7 @@ public sealed partial class App : Application
             Title = "CaptureRack QC",
             Content = page
         };
+        page.AttachWindow(window);
         window.Closed += (_, _) => page.Close();
         window.Activate();
     }

@@ -13,6 +13,125 @@ namespace CaptureRack.UT;
 public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FieldNavigationPreservesReferenceFields(bool pal)
+    {
+        var options = RfDecoderOptions.Create(RfPreviewType.VideoOnly, 20_000_000, pal, false, 0, 4);
+        var samples = CompositeFixture.Generate(pal);
+        var fields = new List<PreviewField>();
+        using var reference = new RealtimePreviewSession(options, fields.Add);
+        reference.Process(samples, 0, TestContext.Current.CancellationToken);
+        reference.Finish();
+        string path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}_20msps.s16");
+        try
+        {
+            using (var outputFile = File.Create(path))
+                outputFile.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(samples.AsSpan()));
+            var file = RfPlaybackFile.Open(path, null, TestContext.Current.CancellationToken);
+            Assert.True(fields.Count >= 5);
+            for (int index = 0; index < fields.Count; index++)
+            {
+                foreach (bool forward in new[] { false, true })
+                {
+                    var pair = RfFieldInspection.FindAdjacentPair(file, options, fields[index], forward, null, TestContext.Current.CancellationToken);
+                    if (pair is null)
+                    {
+                        Assert.True(forward ? index >= fields.Count - 3 : index < 2);
+                        continue;
+                    }
+                    var field = forward ? pair.First : pair.Second;
+                    var expected = fields[index + (forward ? 1 : -1)];
+                    Assert.Equal(expected.Timestamp, field.Timestamp);
+                    Assert.Equal(expected.IsTopField, field.IsTopField);
+                    Assert.True(expected.Bgra.Span.SequenceEqual(field.Bgra.Span));
+                    Assert.True(expected.SignalYuv.Span.SequenceEqual(field.SignalYuv.Span));
+                }
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void PausedSeekRendersEachSelectedFieldWithoutAdvancingTheFile(bool pal, bool full)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var options = RfDecoderOptions.Create(RfPreviewType.VideoOnly, 20_000_000, pal, false, 0, 4);
+        var signal = CompositeFixture.Generate(pal);
+        var fields = new List<PreviewField>();
+        using var reference = new RealtimePreviewSession(options, fields.Add);
+        reference.Process(signal, 0, token);
+        reference.Finish();
+        string path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}_20msps.s16");
+        try
+        {
+            using (var stream = File.Create(path))
+                stream.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(signal.AsSpan()));
+            var file = RfPlaybackFile.Open(path, null, token);
+            long target = (long)Math.Round(fields[2].Timestamp.TotalSeconds * file.Rate);
+            var cursor = Assert.IsType<RfFieldInspection>(RfFieldInspection.Locate(file, options, target, null, token));
+            var later = Assert.IsType<RfFieldInspection>(cursor.Step(file, options, true, null, token));
+            var earlier = Assert.IsType<RfFieldInspection>(later.Step(file, options, false, null, token));
+            Assert.Same(cursor.Pair, earlier.Pair);
+            Assert.True(earlier.Position(file) < later.Position(file));
+            Assert.InRange(target, earlier.Position(file) - 1, later.Position(file) + 1);
+            Assert.NotEqual(later.Mode, earlier.Mode);
+            foreach (var selection in new[] { earlier, later })
+            {
+                var field = fields.Single(f => f.Timestamp == selection.Field.Timestamp);
+                Assert.Equal(field.IsTopField ? 2 : 3, selection.Mode);
+                Assert.Equal((long)Math.Round(field.Timestamp.TotalSeconds * file.Rate), selection.Position(file));
+                var renderer = new RfFieldRenderer { FieldMode = selection.Mode, FullRaster = full };
+                using var feed = renderer.ScopeFeed;
+                renderer.RenderPair(selection.Pair);
+                PreviewFrame? frame = null;
+                Assert.True(feed.TryTakeLatest(ref frame));
+                var rect = full ? field.RasterRect : field.ActiveVideoRect;
+                Assert.Equal((rect.Width, rect.Height), (frame!.Width, frame.Height));
+                for (int y = 0; y < rect.Height; y++)
+                    Assert.True(field.Bgra.Span.Slice((rect.Y + y) * field.Stride + rect.X * 4, rect.Width * 4)
+                        .SequenceEqual(frame.Pixels.AsSpan(y * frame.Stride, rect.Width * 4)));
+                Assert.True(field.SignalYuv.Span.Slice(((rect.Y + rect.Height / 2) * field.Width + rect.X) * 3, rect.Width * 3)
+                    .SequenceEqual(RfSignalLine.CenterRow(selection.Field, full)));
+            }
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            Assert.ThrowsAny<OperationCanceledException>(() => cursor.Step(file, options, true, null, cancelled.Token));
+            Assert.ThrowsAny<OperationCanceledException>(() => RfFieldInspection.Locate(file, options, target, null, cancelled.Token));
+            Assert.Null(RfFieldInspection.Locate(file with { IsIq = true }, options, target, null, token));
+            Assert.Null(RfFieldInspection.Locate(file, options with { AudioTrack = PreviewAudioTrack.VhsHiFi }, target, null, token));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void SeekingIntoMissingSyncReturnsNoField()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var options = RfDecoderOptions.Create(RfPreviewType.VideoOnly, 20_000_000, true, false, 0, 4);
+        var signal = CompositeFixture.Generate(true);
+        string path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}_20msps.s16");
+        try
+        {
+            const int gap = 20_000_000;
+            using (var stream = File.Create(path))
+            {
+                stream.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(signal.AsSpan()));
+                stream.Seek(gap * sizeof(short), SeekOrigin.Current);
+                stream.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(signal.AsSpan()));
+            }
+            var file = RfPlaybackFile.Open(path, null, token);
+            Assert.Null(RfFieldInspection.Locate(file, options, signal.Length + gap / 2, null, token));
+            Assert.NotNull(RfFieldInspection.Locate(file, options, gap + signal.Length * 3L / 2, null, token));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
     [InlineData(312, 313, 0, 0, false)]
     [InlineData(312, 313, 22, 22, false)]
     [InlineData(312, 313, 21, 22, true)]
@@ -153,6 +272,37 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
             if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(variable)))
                 Skip = $"Set {variable} to the capture fixture directory.";
         }
+    }
+
+    [Trait("Category", "PrivateRfFixture")]
+    [MediaTheory("CAPTURERACK_TAPE_FIXTURES")]
+    [InlineData("svhs-pal", true)]
+    [InlineData("svhs-ntsc-et", false)]
+    public void InspectRecordedFieldsNearPlayhead(string name, bool pal)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var path = Path.Combine(Environment.GetEnvironmentVariable("CAPTURERACK_TAPE_FIXTURES")!, name + ".s16");
+        var file = RfPlaybackFile.Open(path, null, token) with { Rate = 40_000_000 };
+        var options = RfDecoderOptions.Create(RfPreviewType.SVhs, file.Rate, pal, false, 0, 4);
+        var times = new List<(double Time, bool Top)>();
+        using var reference = new RealtimePreviewSession(options, f => times.Add((f.Timestamp.TotalSeconds, f.IsTopField)));
+        file.ReadBlocks(0, file.Samples, null, (data, length, index) =>
+            reference.Process(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(data.AsSpan(0, length)), index, token), token);
+        reference.Finish();
+        double target = file.Samples / 4d / file.Rate;
+        output.WriteLine(string.Join(", ", times.Select(t => $"{t.Time:F4} {(t.Top ? 'T' : 'B')}")));
+        var pairs = times.Zip(times.Skip(1)).Where(p => p.First.Top != p.Second.Top &&
+            Math.Abs((p.Second.Time - p.First.Time) * (pal ? 50 : 60000d / 1001) - 1) < .45).ToArray();
+        Assert.NotEmpty(pairs);
+        var (first, second) = pairs.MinBy(p => Math.Max(0, Math.Max(p.First.Time - target, target - p.Second.Time)));
+        var found = RfFieldInspection.Locate(file, options, file.Samples / 4, null, token);
+        if (Math.Max(first.Time - target, target - second.Time) > 3d / (pal ? 50 : 60000d / 1001))
+            Assert.Null(found);
+        else
+            Assert.Equal(first.Time, Assert.IsType<RfFieldInspection>(found).Pair.First.Timestamp.TotalSeconds);
+        var (middleFirst, middleSecond) = pairs[pairs.Length / 2];
+        long sample = (long)((middleFirst.Time + middleSecond.Time) * .5 * file.Rate);
+        Assert.NotNull(RfFieldInspection.Locate(file, options, sample, null, token));
     }
 
     [Trait("Category", "PrivateRfFixture")]

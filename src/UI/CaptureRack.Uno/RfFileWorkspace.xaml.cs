@@ -49,6 +49,8 @@ public sealed partial class RfFileWorkspace : UserControl
         Safe.Checked += (_, _) => FitDecodedPicture();
         Safe.Unchecked += (_, _) => FitDecodedPicture();
         SignalPlane.SelectionChanged += (_, _) => DrawSignalLine();
+        Raster.SelectionChanged += (_, _) => RepaintHeld();
+        Filter.SelectionChanged += (_, _) => RepaintHeld();
         clock.Tick += Paint;
         seekDebounce.Tick += CommitSeek;
         Progress.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => dragging = true), true);
@@ -68,12 +70,12 @@ public sealed partial class RfFileWorkspace : UserControl
 
     internal event Action? SourceAvailabilityChanged;
     internal bool CanSwitchSource { get; private set; } = true;
-    internal bool CanOpenFile => !receiverMode && !closed && !working && !seeking && pendingSeek == null;
+    internal bool CanOpenFile => !receiverMode && !closed && !working && !stepping && !seeking && pendingSeek == null;
 
     internal void SetPresented(bool visible)
     {
         presented = visible;
-        session?.RenderSpectrum = !receiverMode && visible && Instrument.SelectedIndex == 0;
+        session?.RenderSpectrum = !receiverMode && visible && ShowSpectrum;
         if (visible && (receiverMode ? receiver != null : session != null))
         {
             displayedState = null;
@@ -84,14 +86,21 @@ public sealed partial class RfFileWorkspace : UserControl
             clock.Stop();
     }
 
+    private bool Split => Instrument.SelectedIndex == 3;
+    private bool ShowSpectrum => Instrument.SelectedIndex == 0 || Split && SplitInstrument.SelectedIndex == 0;
+    private bool ShowWaveform => Instrument.SelectedIndex == 1 || Split && SplitInstrument.SelectedIndex == 1;
+
     private void Instrument_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (SpectrumPlot is null || WaveformPanel is null) return;
-        bool spectrum = Instrument.SelectedIndex == 0;
-        SpectrumPlot.Visibility = spectrum ? Visibility.Visible : Visibility.Collapsed;
-        TraceLegend.Visibility = WaveformPanel.Visibility = Instrument.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
-        DecodedPanel.Visibility = Instrument.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
-        session?.RenderSpectrum = !receiverMode && presented && spectrum;
+        if (SpectrumPlot == null || WaveformPanel == null || SplitInstrument == null) return;
+        SplitWidth.Width = Split ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        SplitInstrument.Visibility = Split ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumn(SpectrumPlot, Split ? 1 : 0);
+        Grid.SetColumn(WaveformPanel, Split ? 1 : 0);
+        SpectrumPlot.Visibility = ShowSpectrum ? Visibility.Visible : Visibility.Collapsed;
+        TraceLegend.Visibility = WaveformPanel.Visibility = ShowWaveform ? Visibility.Visible : Visibility.Collapsed;
+        DecodedPanel.Visibility = Instrument.SelectedIndex >= 2 ? Visibility.Visible : Visibility.Collapsed;
+        session?.RenderSpectrum = !receiverMode && presented && ShowSpectrum;
         RefreshNow();
     }
 
@@ -144,7 +153,7 @@ public sealed partial class RfFileWorkspace : UserControl
         RetireDecoder();
         file = source;
         BindDecoders();
-        session = new RfFileMonitorSession(source, ffmpeg) { RenderSpectrum = presented && Instrument.SelectedIndex == 0 };
+        session = new RfFileMonitorSession(source, ffmpeg) { RenderSpectrum = presented && ShowSpectrum };
         displayedEpoch = -1;
         displayedPosition = null;
         PlaybackPath.Text = source.Path;
@@ -164,6 +173,7 @@ public sealed partial class RfFileWorkspace : UserControl
         notice = null;
         ResetInstruments();
         await session.SeekAsync(position);
+        await InspectAsync();
     }
 
     private async void SampleRate_Changed(NumberBox sender, NumberBoxValueChangedEventArgs args)
@@ -196,9 +206,7 @@ public sealed partial class RfFileWorkspace : UserControl
         {
             if (active.Snapshot.IsPlaying)
             {
-                playGeneration++;
-                await active.PauseAsync();
-                RetireDecoder(clearPicture: false);
+                await PauseForInspectionAsync(active);
             }
             else StartPlayback(active);
         }
@@ -213,6 +221,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private void Seek_Changed(object sender, RangeBaseValueChangedEventArgs args)
     {
         if (updating || closed || working || file == null) return;
+        inspectionRequest?.Cancel();
         pendingSeek = Math.Clamp((long)Math.Round(args.NewValue), 0, file.Samples);
         ShowPosition(pendingSeek.Value);
         seekDebounce.Stop();
@@ -244,6 +253,7 @@ public sealed partial class RfFileWorkspace : UserControl
                 RetireDecoder();
                 await active.SeekAsync(position);
                 if (!closed && resume && position < file!.Samples) StartPlayback(active);
+                else if (pendingSeek == null) await InspectAsync();
             }
         }
         catch (Exception ex) { notice = ex.GetBaseException().Message; }
@@ -264,7 +274,7 @@ public sealed partial class RfFileWorkspace : UserControl
             Input = WorkspaceInputKind.RfFile,
             SettingsReady = true,
             SourceReady = session != null,
-            Loading = working || seeking || pendingSeek != null,
+            Loading = working || stepping || seeking || pendingSeek != null,
             Closing = closed,
             PreviewActive = playing,
             PreviewStop = PreviewStopState.Available
@@ -274,11 +284,13 @@ public sealed partial class RfFileWorkspace : UserControl
             CanSwitchSource = commands.Idle;
             SourceAvailabilityChanged?.Invoke();
         }
+        PreviousField.IsEnabled = NextField.IsEnabled = CanOpenFile && !stepping && (playing || held != null);
+        WholeFrame.IsEnabled = CanOpenFile && !stepping && held is { Mode: 2 or 3 };
         OpenButton.IsEnabled = CanOpenFile;
         PlayButton.IsEnabled = CanOpenFile && commands.PreviewOrPlayback.Enabled;
         PlayButton.Content = playing ? "Pause" : file != null && state?.Position == file.Samples ? "Replay" : "Play";
         SampleRate.IsEnabled = commands.Idle && file != null;
-        Progress.IsEnabled = !working && !closed && file != null;
+        Progress.IsEnabled = !working && !stepping && !closed && file != null;
     }
 
     private void RefreshNow()
@@ -326,7 +338,7 @@ public sealed partial class RfFileWorkspace : UserControl
             displayedSpectrum = spectrum;
         }
         long now = Environment.TickCount64;
-        if (Instrument.SelectedIndex == 1 && state.Measurement is { } measurement &&
+        if (ShowWaveform && state.Measurement is { } measurement &&
             !ReferenceEquals(measurement, displayedWaveform) && (!state.IsPlaying || now >= nextWaveformUpdate))
         {
             TraceA.Points = WaveformPoints(measurement.A, measurement.FullScale);

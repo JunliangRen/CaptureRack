@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
+using VHSDecode.Preview;
 using System.Text.Json;
 using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
@@ -50,16 +52,97 @@ public static partial class StartupHook
                 !Control<TextBlock>("DecoderStatus").Text.StartsWith("Frame ", StringComparison.Ordinal))
                 throw new InvalidOperationException("Missing guides or decoder/filter error.");
             var raster = (WriteableBitmap)picture.Source;
-            evidence.Add(new { standard, source = real == null ? "generated CVBS" : "recorded S-VHS",
-                active = active.PixelHeight, full = raster.PixelHeight, frames = Frames(), waveform = trace.Points.Count });
+            long liveFrames = Frames();
             Press(Control<Button>("PlayButton"));
-            await Until(() => Equals(Control<Button>("PlayButton").Content, "Play"), "pause decoded preview");
-            Control<Slider>("Progress").Value = source.Samples / 4;
-            await Until(() => Control<Button>("PlayButton").IsEnabled && picture.Source == null, "seek clears stale field");
+            await Until(() => Equals(Control<Button>("PlayButton").Content, "Play") && Control<Button>("PlayButton").IsEnabled, "pause decoded preview");
+            var progress = Control<Slider>("Progress");
+            var status = Control<TextBlock>("DecoderStatus");
+            var play = Control<Button>("PlayButton");
+            var owner = workspace.GetType().GetField("session", Members)!;
+            var session = owner.GetValue(workspace);
+            long FieldSample() => long.Parse(status.Text.Split("sample ")[^1]);
+            if (pal && real != null)
+            {
+                progress.Value = source.Samples / 4;
+                await Until(() => play.IsEnabled && (long)progress.Value == source.Samples / 4 &&
+                    (status.Text == "No locked field at this position" ? picture.Source == null && trace.Points.Count == 0
+                        : status.Text.StartsWith("Field pair", StringComparison.Ordinal) && picture.Source != null &&
+                          trace.Points.Count > 100), "picture and trace reflect the PAL lead-in");
+            }
+            long target = source.Samples / 2;
+            progress.Value = source.Samples / 5;
+            progress.Value = target;
+            await Until(() => play.IsEnabled && status.Text.StartsWith("Field pair · sample ", StringComparison.Ordinal)
+                && (long)progress.Value == target && picture.Source != null, "latest paused seek");
+            long anchor = FieldSample();
+            if (Math.Abs(anchor - progress.Value) > source.Rate / 10 || trace.Points.Count < 100)
+                throw new InvalidOperationException($"Stale paused field {anchor} at {progress.Value} or waveform ({trace.Points.Count} points)");
+            Press(Control<Button>("NextField"));
+            await Until(() => status.Text.Contains("field · sample ") && FieldSample() > anchor && play.IsEnabled, "next field");
+            long next = FieldSample();
+            if ((long)progress.Value != next || Control<ProgressBar>("AudioLeft").Value != 0)
+                throw new InvalidOperationException("Field did not own its playhead or inspection produced audio");
+            void VerifyFieldPixels(bool full)
+            {
+                var held = workspace.GetType().GetField("held", Members)!.GetValue(workspace)!;
+                var field = (PreviewField)held.GetType().GetProperty("Field", Members)!.GetValue(held)!;
+                var rect = full ? field.RasterRect : field.ActiveVideoRect;
+                var bitmap = (WriteableBitmap)picture.Source;
+                using var stream = bitmap.PixelBuffer.AsStream();
+                var row = new byte[rect.Width * 4];
+                if (bitmap.PixelWidth != rect.Width || bitmap.PixelHeight != rect.Height || trace.Points.Count != rect.Width)
+                    throw new InvalidOperationException("Picture or signal line has the wrong crop");
+                for (int y = 0; y < rect.Height; y++)
+                {
+                    stream.ReadExactly(row);
+                    if (!row.AsSpan().SequenceEqual(field.Bgra.Span.Slice((rect.Y + y) * field.Stride + rect.X * 4, row.Length)))
+                        throw new InvalidOperationException($"Displayed {standard} pixels differ at row {y}");
+                }
+                int firstSample = ((rect.Y + rect.Height / 2) * field.Width + rect.X) * 3;
+                for (int x = 0; x < rect.Width; x++)
+                {
+                    double expected = Math.Clamp(50 - 50d * field.SignalYuv.Span[firstSample + 3 * x + 2] / 4096, 0, 100);
+                    if (Math.Abs(trace.Points[x].Y - expected) > .001)
+                        throw new InvalidOperationException($"Displayed V signal differs at column {x}");
+                }
+            }
+            VerifyFieldPixels(true);
+            Control<ComboBox>("Raster").SelectedIndex = 0;
+            await Until(() => ((WriteableBitmap)picture.Source).PixelWidth == active.PixelWidth &&
+                ((WriteableBitmap)picture.Source).PixelHeight < active.PixelHeight / 2 + 2, "paused active raster");
+            VerifyFieldPixels(false);
+            Control<ComboBox>("Raster").SelectedIndex = 1;
+            await Until(() => ((WriteableBitmap)picture.Source).PixelHeight > active.PixelHeight / 2 + 2, "paused full raster");
+            VerifyFieldPixels(true);
+            Press(Control<Button>("PreviousField"));
+            await Until(() => status.Text.Contains("field · sample ") && FieldSample() == anchor && play.IsEnabled, "previous field");
+            VerifyFieldPixels(true);
+            Press(Control<Button>("WholeFrame"));
+            await Until(() => status.Text.StartsWith("Field pair", StringComparison.Ordinal), "both fields");
+            Control<ComboBox>("Instrument").SelectedIndex = 3;
+            Control<ComboBox>("SplitInstrument").SelectedIndex = 1;
+            await Until(() => Control<Border>("WaveformPanel").ActualWidth > 0 && picture.ActualWidth > 0
+                && Control<Polyline>("TraceA").Points.Count > 0, "paired picture and ADC waveform");
+            var fullScreen = Control<Button>("FullScreenButton");
+            var legend = Control<StackPanel>("TraceLegend");
+            double legendX = legend.TransformToVisual(workspace).TransformPoint(new Windows.Foundation.Point()).X;
+            double buttonX = fullScreen.TransformToVisual(workspace).TransformPoint(new Windows.Foundation.Point()).X;
+            if (legendX < buttonX + fullScreen.ActualWidth && legendX + legend.ActualWidth > buttonX)
+                throw new InvalidOperationException("Waveform legend overlaps the full-screen button");
+            Press(fullScreen);
+            await Until(() => Equals(Control<Button>("FullScreenButton").Content, "Exit full screen"), "enter full screen");
+            Press(Control<Button>("FullScreenButton"));
+            await Until(() => Equals(Control<Button>("FullScreenButton").Content, "Full screen"), "exit full screen");
+            if (owner.GetValue(workspace) != session || (long)progress.Value != anchor)
+                throw new InvalidOperationException("Layout or fullscreen replaced the reader or moved its playhead");
+            evidence.Add(new { standard, source = real == null ? "generated CVBS" : "recorded S-VHS",
+                active = active.PixelHeight, full = raster.PixelHeight, frames = liveFrames, waveform = trace.Points.Count,
+                target, anchor, next, returned = (long)progress.Value, splitWaveform = Control<Polyline>("TraceA").Points.Count,
+                sessionPreserved = owner.GetValue(workspace) == session });
             Press(Control<Button>("PlayButton"));
             await Until(() => Frames() >= 2 && picture.Source != null, "decoded picture after seek");
             Press(Control<Button>("PlayButton"));
-            await Until(() => Equals(Control<Button>("PlayButton").Content, "Play"), "pause before file change");
+            await Until(() => Equals(Control<Button>("PlayButton").Content, "Play") && Control<Button>("PlayButton").IsEnabled, "pause before file change");
         }
         if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_BETA_HIFI") is { } tape)
         {
@@ -78,6 +161,15 @@ public static partial class StartupHook
             await Until(() => state.Text == "Waiting for audio" && left.Value == 0 && right.Value == 0,
                 "both meters clear during the RF gap");
             await Until(Locked, "stereo re-locks after the RF gap");
+            Press(Control<Button>("PlayButton"));
+            await Until(() => Equals(Control<Button>("PlayButton").Content, "Play") && Control<Button>("PlayButton").IsEnabled &&
+                Control<TextBlock>("DecoderStatus").Text.StartsWith("Field pair", StringComparison.Ordinal) &&
+                left.Value == 0 && right.Value == 0 && state.Text == "Waiting for audio", "silent inspection on a locked Hi-Fi track");
+            Press(Control<Button>("NextField"));
+            await Until(() => Control<TextBlock>("DecoderStatus").Text.Contains("field · sample ") &&
+                Control<Button>("PlayButton").IsEnabled, "silent Hi-Fi field step");
+            if (left.Value != 0 || right.Value != 0 || workspace.GetType().GetField("decodedSpeaker", Members)!.GetValue(workspace) != null)
+                throw new InvalidOperationException("Paused field step reopened the speaker");
             profiles.SelectedItem = "SuperBeta · video";
             if (Control<StackPanel>("DecodedAudio").Visibility != Visibility.Collapsed || left.Value != 0 || right.Value != 0)
                 throw new InvalidOperationException("Stale stereo reading on a video-only track.");

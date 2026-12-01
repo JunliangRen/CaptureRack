@@ -112,6 +112,14 @@ public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool Is
     public void Play(long first, string? ffmpeg, Action<RfMeasurement> report, Action<byte[], int, long>? offer, CancellationToken stop) =>
         Read(first, Samples, ffmpeg, report, offer, paced: true, stop);
 
+    public void ReadBlocks(long first, long end, string? ffmpeg, Action<byte[], int, long> offer, CancellationToken stop)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(first);
+        ArgumentOutOfRangeException.ThrowIfLessThan(end, first);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(end, Samples);
+        if (first < end) Read(first, end, ffmpeg, null, offer, paced: false, stop);
+    }
+
     internal static int ReadBlockFrames(int rate) => Math.Clamp(rate / 50, 2, 262144) / 2;
 
     // A paused seek inspects just one consecutive FFT window without advancing the playhead.
@@ -122,7 +130,7 @@ public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool Is
         return window;
     }
 
-    private void Read(long first, long end, string? ffmpeg, Action<RfMeasurement> report,
+    private void Read(long first, long end, string? ffmpeg, Action<RfMeasurement>? report,
         Action<byte[], int, long>? offer, bool paced, CancellationToken stop)
     {
         if (first < 0 || first > Samples) throw new ArgumentOutOfRangeException(nameof(first));
@@ -149,8 +157,11 @@ public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool Is
                 stop.ThrowIfCancellationRequested();
                 int count = (int)Math.Min(buffer.Length / 2, end - pos) * 2;
                 input.ReadExactly(buffer, 0, count);
-                if (IsIq) { a.AddIq(buffer.AsSpan(0, count), 0); b.AddIq(buffer.AsSpan(0, count), 1); }
-                else a.AddDdd(MemoryMarshal.Cast<byte, short>(buffer.AsSpan(0, count)));
+                if (report != null)
+                {
+                    if (IsIq) { a.AddIq(buffer.AsSpan(0, count), 0); b.AddIq(buffer.AsSpan(0, count), 1); }
+                    else a.AddDdd(MemoryMarshal.Cast<byte, short>(buffer.AsSpan(0, count)));
+                }
                 offer?.Invoke(buffer, count, pos);
                 pos += count / 2;
                 if (paced)
@@ -160,7 +171,7 @@ public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool Is
                 }
                 if (pos == end || paced && meterClock.IsDue())
                 {
-                    report(new(pos, IsIq ? 128 : 512, a.Take(), IsIq ? b.Take() : null));
+                    report?.Invoke(new(pos, IsIq ? 128 : 512, a.Take(), IsIq ? b.Take() : null));
                 }
             }
             if (process is not null && paced)

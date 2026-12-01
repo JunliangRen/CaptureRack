@@ -12,7 +12,7 @@
         </Grid.RowDefinitions>
 
         <!-- Studio Header Strip -->
-        <Border Padding="20,12" Background="{StaticResource UnoStudioPanelBrush}"
+        <Border x:Name="StudioHeader" Padding="20,12" Background="{StaticResource UnoStudioPanelBrush}"
                 BorderBrush="{StaticResource UnoStudioHairlineBrush}" BorderThickness="0,0,0,1">
             <Grid MaxWidth="900">
                 <Grid.ColumnDefinitions>

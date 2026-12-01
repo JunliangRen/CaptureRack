@@ -1,0 +1,143 @@
+using CaptureRack.App;
+using CaptureRack.Core;
+using CaptureRack.DeckLink;
+using CaptureRack.Monitoring.Rf;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Input;
+using VHSDecode.Preview;
+
+namespace CaptureRack.Uno;
+
+public sealed partial class RfFileWorkspace
+{
+    private RfFieldInspection? held;
+    private CancellationTokenSource? inspectionRequest;
+    private bool stepping;
+    private bool CanInspect => !receiverMode && !closed && session is { Snapshot.IsPlaying: false }
+        && selectedMode is { Options.AudioTrack: not PreviewAudioTrack.VhsHiFi };
+
+    private async Task PauseForInspectionAsync(RfFileMonitorSession active)
+    {
+        playGeneration++;
+        var mode = selectedMode;
+        var pair = Instrument.SelectedIndex >= 2 ? decodedFrame?.SourceTag as RfPreviewDecoder.FieldPair : null;
+        await active.PauseAsync();
+        if (active != session || closed) return;
+        RetireDecoder(clearPicture: false);
+        if (!CanInspect) return;
+        if (pair == null || selectedMode != mode) await InspectAsync();
+        else
+        {
+            held = new(pair, 0);
+            await active.SeekAsync(held.Position(active.File));
+            await InspectAsync(held);
+        }
+    }
+
+    private void RepaintHeld()
+    {
+        if (CanInspect && held != null) _ = InspectAsync(held);
+    }
+
+    private async Task InspectAsync(RfFieldInspection? selection = null, bool? forward = null)
+    {
+        if (!CanInspect || session is not { } active || selectedMode is not { Options: var options }) return;
+        inspectionRequest?.Cancel();
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        inspectionRequest = request;
+        var token = request.Token;
+        long target = active.Snapshot.Position;
+        bool full = Raster.SelectedIndex == 1;
+        var filter = (PreviewDeinterlaceMode)Math.Max(0, Filter.SelectedIndex);
+        try
+        {
+            var result = await Task.Run(() =>
+            {
+                string? ffmpeg = active.File.ContainerRate == 0 ? null : FfmpegTools.FindTool("ffmpeg");
+                var cursor = selection ?? RfFieldInspection.Locate(active.File, options, target, ffmpeg, token);
+                if (forward is bool direction && cursor != null)
+                    cursor = cursor.Step(active.File, options, direction, ffmpeg, token) ?? cursor;
+                token.ThrowIfCancellationRequested();
+                PreviewFrame? frame = null;
+                if (cursor != null)
+                {
+                    var renderer = new RfFieldRenderer { FullRaster = full, FieldMode = cursor.Mode };
+                    using var feed = renderer.ScopeFeed;
+                    feed.DeinterlaceMode = filter;
+                    renderer.RenderPair(cursor.Pair);
+                    feed.TryTakeLatest(ref frame);
+                }
+                return (cursor, frame);
+            }, token);
+            if (token.IsCancellationRequested || active != session || !CanInspect) return;
+            if (result is not ({ } next, { } picture))
+            {
+                ClearInspection("No locked field at this position");
+                return;
+            }
+            held = next;
+            if (forward.HasValue) await active.SeekAsync(next.Position(active.File));
+            if (token.IsCancellationRequested || active != session || !CanInspect) return;
+            if (full != (Raster.SelectedIndex == 1) || filter != (PreviewDeinterlaceMode)Math.Max(0, Filter.SelectedIndex))
+            {
+                await InspectAsync(next);
+                return;
+            }
+            decodedFrame = picture;
+            MonitorWorkspace.PaintPixels(DecodedPicture, picture.Pixels, picture.Width, picture.Height);
+            DrawSignalLine();
+            FitDecodedPicture();
+            var label = next.Mode switch { 2 => "Top field", 3 => "Bottom field", _ => "Field pair" };
+            DecoderStatus.Text = $"{label} · sample {next.Position(active.File)}";
+            ShowPosition(active.Snapshot.Position);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested) ClearInspection(ex.GetBaseException().Message);
+        }
+        finally
+        {
+            if (inspectionRequest == request) inspectionRequest = null;
+            if (!closed) UpdateCommands();
+        }
+    }
+
+    private void ClearInspection(string message)
+    {
+        held = null;
+        decodedFrame = null;
+        DecodedPicture.Source = null;
+        DecodedTrace.Points.Clear();
+        ActiveBounds.Visibility = Visibility.Collapsed;
+        DecoderStatus.Text = message;
+    }
+
+    private async void Step_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanOpenFile || stepping || session is not { } active) return;
+        stepping = true;
+        UpdateCommands();
+        try
+        {
+            if (active.Snapshot.IsPlaying) await PauseForInspectionAsync(active);
+            if (active == session && !closed) await InspectAsync(held, sender == NextField);
+        }
+        catch (Exception ex) { if (!closed) DecoderStatus.Text = ex.GetBaseException().Message; }
+        finally { stepping = false; if (!closed) RefreshNow(); }
+    }
+
+    private async void WholeFrame_Click(object sender, RoutedEventArgs e)
+    {
+        if (held != null && !stepping) await InspectAsync(held with { Mode = 0 });
+    }
+
+    internal Action? ToggleFullscreen { get; set; }
+    private void FullScreen_Click(object sender, RoutedEventArgs e) => ToggleFullscreen?.Invoke();
+    private void Picture_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        e.Handled = true;
+        ToggleFullscreen?.Invoke();
+    }
+    internal void SetFullscreen(bool enabled) => FullScreenButton.Content = enabled ? "Exit full screen" : "Full screen";
+}

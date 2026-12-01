@@ -154,6 +154,14 @@ public sealed class RfFileMonitorTests : IDisposable
             decoded.Write(block, 0, count);
         }, Stop);
         Assert.Equal(raw[(seek * 2)..], decoded.ToArray());
+        decoded.SetLength(0);
+        const int end = seek + 313;
+        file.ReadBlocks(seek, end, ffmpeg, (block, count, first) =>
+        {
+            Assert.Equal(seek + decoded.Length / 2, first);
+            decoded.Write(block, 0, count);
+        }, Stop);
+        Assert.Equal(raw[(seek * 2)..(end * 2)], decoded.ToArray());
         await using var session = new RfFileMonitorSession(file, ffmpeg);
         await session.SeekAsync(seek).WaitAsync(Stop);
         Assert.Null(session.Snapshot.Error);
