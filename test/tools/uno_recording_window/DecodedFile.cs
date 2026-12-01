@@ -75,6 +75,64 @@ public static partial class StartupHook
             await Until(() => play.IsEnabled && status.Text.StartsWith("Field pair · sample ", StringComparison.Ordinal)
                 && (long)progress.Value == target && picture.Source != null, "latest paused seek");
             long anchor = FieldSample();
+            var crop = Control<CheckBox>("Crop480");
+            var bounds = Control<Grid>("PictureBounds");
+            Control<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton>("OptionsButton").IsChecked = true;
+            if ((crop.Visibility == Visibility.Visible) == pal ||
+                (Control<CheckBox>("RestoreCvbs").Visibility == Visibility.Visible) != (real == null))
+                throw new InvalidOperationException("Preview controls do not match the selected source and raster.");
+            crop.IsChecked = true;
+            var decoderMode = workspace.GetType().GetField("selectedMode", Members)!;
+            RealtimePreviewOptions Settings()
+            {
+                var mode = decoderMode.GetValue(workspace)!;
+                return (RealtimePreviewOptions)mode.GetType().GetProperty("Options")!.GetValue(mode)!;
+            }
+            Control<NumberBox>("Threads").Value = pal ? 3 : 2;
+            async Task WaitForSettings()
+            {
+                await Until(() => play.IsEnabled && workspace.GetType().GetField("inspectionRequest", Members)!.GetValue(workspace) == null,
+                    "paused decode after changing settings");
+                if ((long)progress.Value != target || owner.GetValue(workspace) != session)
+                    throw new InvalidOperationException("Changing decoder settings replaced the file or moved its playhead.");
+            }
+            if (real == null)
+            {
+                Control<CheckBox>("RestoreCvbs").IsChecked = true;
+                await WaitForSettings();
+                if (!Settings().Cvbs50Ohms) throw new InvalidOperationException("CVBS compensation was ignored.");
+                Control<CheckBox>("RestoreCvbs").IsChecked = false;
+            }
+            await WaitForSettings();
+            if (Settings().DecodeThreads != (pal ? 3 : 2) || Settings().Cvbs50Ohms || picture.Source == null ||
+                !status.Text.StartsWith("Field pair", StringComparison.Ordinal) || FieldSample() != anchor)
+                throw new InvalidOperationException($"Expected field pair at {anchor}, got {status.Text} after changing thread count.");
+            Control<ComboBox>("Aspect").SelectedIndex = 2;
+            await Until(() => bounds.Height > 0 && Math.Abs(bounds.Width / bounds.Height - 16d / 9) < .001, "16:9 held picture");
+            if (Control<Grid>("CropBands").Visibility != (pal ? Visibility.Collapsed : Visibility.Visible))
+                throw new InvalidOperationException("Wrong NTSC guide visibility.");
+            if (!pal)
+            {
+                var tag = workspace.GetType().GetField("decodedFrame", Members)!.GetValue(workspace)!;
+                var pair = tag.GetType().GetProperty("SourceTag")!.GetValue(tag)!;
+                var geometry = (CaptureRack.Monitoring.Video.PreviewRaster)pair.GetType().GetProperty("Geometry")!.GetValue(pair)!;
+                var lines = geometry.Crop!.Value;
+                if (Math.Abs(Control<Border>("CropTop").Height - bounds.Height * lines.Top / geometry.Height) > .001 ||
+                    Math.Abs(Control<Border>("CropBottom").Height - bounds.Height * lines.Bottom / geometry.Height) > .001)
+                    throw new InvalidOperationException("Crop bands do not match the retained source rows.");
+            }
+            Control<ComboBox>("Aspect").SelectedIndex = 0;
+            var rows = new List<object>();
+            foreach (int index in real == null ? new[] { 0, 1, 2 } : new[] { 0, 1, 2, 3 })
+            {
+                Control<ComboBox>("SignalPlane").SelectedIndex = index;
+                rows.Add(new { label = Control<TextBlock>("ScopeReading").Text,
+                    scale = Control<TextBlock>("ScopeScaleHigh").Text,
+                    points = trace.Points.Select(p => new[] { p.X, p.Y }).ToArray() });
+            }
+            File.WriteAllText(Path.Combine(Evidence, standard.ToLowerInvariant() + ".json"), JsonSerializer.Serialize(new { anchor, rows }));
+            Control<ComboBox>("SignalPlane").SelectedIndex = 2;
+            Control<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton>("OptionsButton").IsChecked = false;
             if (Math.Abs(anchor - progress.Value) > source.Rate / 10 || trace.Points.Count < 100)
                 throw new InvalidOperationException($"Stale paused field {anchor} at {progress.Value} or waveform ({trace.Points.Count} points)");
             Press(Control<Button>("NextField"));
@@ -99,12 +157,17 @@ public static partial class StartupHook
                         throw new InvalidOperationException($"Displayed {standard} pixels differ at row {y}");
                 }
                 int firstSample = ((rect.Y + rect.Height / 2) * field.Width + rect.X) * 3;
+                var values = new List<double>();
                 for (int x = 0; x < rect.Width; x++)
                 {
+                    values.Add(field.SignalYuv.Span[firstSample + 3 * x + 2] / 4096d);
                     double expected = Math.Clamp(50 - 50d * field.SignalYuv.Span[firstSample + 3 * x + 2] / 4096, 0, 100);
                     if (Math.Abs(trace.Points[x].Y - expected) > .001)
                         throw new InvalidOperationException($"Displayed V signal differs at column {x}");
                 }
+                if (Control<TextBlock>("ScopeReading").Text != $"{values.Min():0.##} … {values.Max():0.##}" ||
+                    Control<CheckBox>("Crop480").Visibility == Visibility.Visible)
+                    throw new InvalidOperationException("Single-field V range or crop option is incorrect.");
             }
             VerifyFieldPixels(true);
             Control<ComboBox>("Raster").SelectedIndex = 0;
@@ -122,7 +185,8 @@ public static partial class StartupHook
             Control<ComboBox>("Instrument").SelectedIndex = 3;
             Control<ComboBox>("SplitInstrument").SelectedIndex = 1;
             await Until(() => Control<Border>("WaveformPanel").ActualWidth > 0 && picture.ActualWidth > 0
-                && Control<Polyline>("TraceA").Points.Count > 0, "paired picture and ADC waveform");
+                && Control<Polyline>("TraceA").Points.Count > 0 && Control<Viewbox>("SignalPlot").ActualWidth >= 100,
+                "split picture, decoded signal plot and ADC waveform");
             var fullScreen = Control<Button>("FullScreenButton");
             var legend = Control<StackPanel>("TraceLegend");
             double legendX = legend.TransformToVisual(workspace).TransformPoint(new Windows.Foundation.Point()).X;
@@ -143,6 +207,19 @@ public static partial class StartupHook
             await Until(() => Frames() >= 2 && picture.Source != null, "decoded picture after seek");
             Press(Control<Button>("PlayButton"));
             await Until(() => Equals(Control<Button>("PlayButton").Content, "Play") && Control<Button>("PlayButton").IsEnabled, "pause before file change");
+            if (!pal)
+            {
+                long paused = (long)progress.Value;
+                Control<ComboBox>("Family").SelectedItem = "LaserDisc";
+                Control<ComboBox>("Profile").SelectedItem = "AC-3 RF";
+                var delay = Control<NumberBox>("Ac3Delay");
+                delay.Value = 240;
+                if (delay.Visibility != Visibility.Visible || Settings().LaserDiscAc3PresentationDelay != TimeSpan.FromMilliseconds(240) ||
+                    Settings().AudioTrack != PreviewAudioTrack.LaserDiscAc3Rf || owner.GetValue(workspace) != session || (long)progress.Value != paused)
+                    throw new InvalidOperationException("Setting the LaserDisc AC-3 RF delay changed the file session or failed to reach the decoder.");
+                Control<ComboBox>("Profile").SelectedItem = "Digital PCM";
+                if (delay.Visibility != Visibility.Collapsed) throw new InvalidOperationException("AC-3 RF delay shown for PCM.");
+            }
         }
         if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_BETA_HIFI") is { } tape)
         {
@@ -151,11 +228,11 @@ public static partial class StartupHook
             Control<ComboBox>("Family").SelectedItem = "Betamax";
             Control<ComboBox>("Standard").SelectedItem = "NTSC";
             var profiles = Control<ComboBox>("Profile");
-            profiles.SelectedItem = "SuperBetaHiFi · Hi-Fi audio";
+            profiles.SelectedItem = "SuperBetaHiFi";
             var state = Control<TextBlock>("AudioState");
             var left = Control<ProgressBar>("AudioLeft");
             var right = Control<ProgressBar>("AudioRight");
-            bool Locked() => state.Text == profiles.SelectedItem as string && left.Value > 0 && right.Value > 0;
+            bool Locked() => state.Text == "SuperBetaHiFi · Hi-Fi audio" && left.Value > 0 && right.Value > 0;
             Press(Control<Button>("PlayButton"));
             await Until(Locked, "SuperBeta Hi-Fi stereo meter");
             await Until(() => state.Text == "Waiting for audio" && left.Value == 0 && right.Value == 0,
@@ -170,7 +247,10 @@ public static partial class StartupHook
                 Control<Button>("PlayButton").IsEnabled, "silent Hi-Fi field step");
             if (left.Value != 0 || right.Value != 0 || workspace.GetType().GetField("decodedSpeaker", Members)!.GetValue(workspace) != null)
                 throw new InvalidOperationException("Paused field step reopened the speaker");
-            profiles.SelectedItem = "SuperBeta · video";
+            Control<CheckBox>("BetaAudio").IsChecked = false;
+            if (Control<StackPanel>("DecodedAudio").Visibility != Visibility.Collapsed || !Equals(profiles.SelectedItem, "SuperBetaHiFi"))
+                throw new InvalidOperationException("Hi-Fi switch did not preserve the Betamax tape profile.");
+            profiles.SelectedItem = "SuperBeta";
             if (Control<StackPanel>("DecodedAudio").Visibility != Visibility.Collapsed || left.Value != 0 || right.Value != 0)
                 throw new InvalidOperationException("Stale stereo reading on a video-only track.");
             File.WriteAllText(Path.Combine(Evidence, "rf-audio-window.json"), JsonSerializer.Serialize(

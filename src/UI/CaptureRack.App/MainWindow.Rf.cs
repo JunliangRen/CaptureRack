@@ -391,11 +391,8 @@ public sealed partial class MainWindow
     private RealtimePreviewOptions GetRfDecodeOptions(RfPreviewType type, int rate)
     {
         var bar = rfInspector.PreviewOptions;
-        return RfDecoderOptions.Create(type, rate, bar.PalPreview, bar.RestoreCvbs, bar.BetaProfileIndex, bar.LdAudioIndex) with
-        {
-            DecodeThreads = bar.Threads,
-            LaserDiscAc3PresentationDelay = TimeSpan.FromMilliseconds(bar.Ac3DelayMs)
-        };
+        return RfDecoderOptions.Create(type, rate, bar.PalPreview, bar.RestoreCvbs, bar.BetaProfileIndex,
+            bar.LdAudioIndex, bar.Threads, bar.Ac3DelayMs);
     }
 
     private async Task RefreshRfInspectionAsync(int version, RealtimePreviewOptions options, RfPreviewDecoder.FieldPair pair,
@@ -480,34 +477,15 @@ public sealed partial class MainWindow
             int component = mode - 2;
             var field = rfInspector.PreviewOptions.FieldMode switch { 2 => pair.Top, 3 => pair.Bottom, _ => firstField ? pair.First : pair.Second };
             var row = RfSignalLine.CenterRow(field, rfInspector.PreviewOptions.FullRaster);
-            int width = row.Length / 3;
-            if (width > 0)
-            {
-                double low = double.PositiveInfinity, high = double.NegativeInfinity;
-                for (int x = 0; x < width; x++)
-                {
-                    double value = RfSignalLine.Level(row[x * 3 + component], component);
-                    low = Math.Min(low, value);
-                    high = Math.Max(high, value);
-                    points.Add(new Point(x * 255d / Math.Max(1, width - 1),
-                        RfSignalLine.PlotY(value, component)));
-                }
-                RfScopeValue.Text = $"{low:0.##} … {high:0.##}" + (component == 0 ? " IRE" : "");
-                RfScopeValue.Foreground = ThemeBrush("StudioTextSecondaryBrush");
-            }
+            var range = RfSignalLine.Plot(row, component, (x, y) => points.Add(new Point(x, y)));
+            RfScopeValue.Text = RfSignalLine.RangeText(range, component);
+            RfScopeValue.Foreground = ThemeBrush("StudioTextSecondaryBrush");
             RfTraceA.Points = points;
             return;
         }
-        if (pair.SwitchTrace is not { } trace)
-        {
-            RfTraceA.Points.Clear();
-            RfScopeValue.Text = L("RfHeadSwitchNone");
-            RfScopeValue.Foreground = ThemeBrush("StudioTextMutedBrush");
-            return;
-        }
-        for (int i = 0; i < trace.Length; i++) points.Add(new Point(i, 50 - trace[i] * 49.0 / 32768));
-        RfScopeValue.Text = L("RfHeadSwitchLocked");
-        RfScopeValue.Foreground = ThemeBrush("StudioSignalLockBrush");
+        bool triggered = RfSignalLine.PlotSwitch(pair.SwitchTrace, (x, y) => points.Add(new Point(x, y)));
+        RfScopeValue.Text = L(triggered ? "RfHeadSwitchLocked" : "RfHeadSwitchNone");
+        RfScopeValue.Foreground = ThemeBrush(triggered ? "StudioSignalLockBrush" : "StudioTextMutedBrush");
         RfTraceA.Points = points;
     }
 #endif

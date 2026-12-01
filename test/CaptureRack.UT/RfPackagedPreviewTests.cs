@@ -13,6 +13,110 @@ namespace CaptureRack.UT;
 public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
 {
     [Theory]
+    [InlineData((int)RfPreviewType.VideoOnly, 0, 0, PreviewSourceFormat.Cvbs, PreviewAudioTrack.None, true)]
+    [InlineData((int)RfPreviewType.BetamaxHifi, 3, 0, PreviewSourceFormat.Betamax, PreviewAudioTrack.BetamaxHiFi, false)]
+    [InlineData((int)RfPreviewType.Betamax, 3, 0, PreviewSourceFormat.Betamax, PreviewAudioTrack.None, false)]
+    [InlineData((int)RfPreviewType.LaserDisc, 0, 3, PreviewSourceFormat.LaserDisc, PreviewAudioTrack.LaserDiscAc3Rf, false)]
+    [InlineData((int)RfPreviewType.VhsHifi, 0, 0, PreviewSourceFormat.Vhs, PreviewAudioTrack.VhsHiFi, false)]
+    public void WindowsDecoderSelectionReference(int type, int beta, int track,
+        PreviewSourceFormat source, PreviewAudioTrack audio, bool restore)
+    {
+        var options = RfDecoderOptions.Create((RfPreviewType)type, 20_000_000, false, true, beta, track);
+        Assert.Equal(source, options.SourceFormat);
+        Assert.Equal(audio, options.AudioTrack);
+        Assert.Equal(restore, options.Cvbs50Ohms);
+        Assert.Equal(beta == 3 ? BetamaxVideoProfile.SuperBetaHiFi : BetamaxVideoProfile.Standard, options.BetamaxProfile);
+        Assert.Equal(Math.Min(4, Environment.ProcessorCount), options.DecodeThreads);
+        Assert.Equal(TimeSpan.FromMilliseconds(128), options.LaserDiscAc3PresentationDelay);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DesktopDecodeControlsPreserveEverySupportedMode(bool pal)
+    {
+        foreach (var mode in RfDecoderMode.Available(20_000_000, false).Where(m =>
+            m.Standard == (pal ? "PAL" : "NTSC")))
+        {
+            var original = mode.Options;
+            foreach (bool audio in new[] { true, false })
+            {
+                var changed = RfDecoderOptions.Configure(original, 11, -42, true, audio);
+                var expected = original with
+                {
+                    DecodeThreads = 11,
+                    Cvbs50Ohms = original.SourceFormat == PreviewSourceFormat.Cvbs,
+                    LaserDiscAc3PresentationDelay = TimeSpan.FromMilliseconds(-42),
+                    AudioTrack = !audio && original.AudioTrack == PreviewAudioTrack.BetamaxHiFi
+                        ? PreviewAudioTrack.None : original.AudioTrack
+                };
+                var combo = new RealtimePreviewCombination(original.SourceFormat, original.Standard,
+                    original.InputSampleRateHz, original.BetamaxProfile, expected.AudioTrack);
+                var native = WindowsControls(combo, 11, -42);
+                Assert.Equal(expected, native);
+                Assert.Equal(expected, changed);
+                Assert.True(RealtimePreviewCapabilities.IsSupported(changed));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(double.NaN, 0, 128)]
+    [InlineData(double.PositiveInfinity, 0, 128)]
+    [InlineData(-42.5, 1, -42)]
+    [InlineData(6.5, 6, 6)]
+    [InlineData(250.75, 64, 251)]
+    [InlineData(9e15, 64, int.MaxValue)]
+    [InlineData(-9e15, 1, int.MinValue)]
+    public void DecoderNumericControlsKeepWinUiDefaultsAndBounds(double value, int threads, int delay)
+    {
+        Assert.Equal(threads == 0 ? Math.Min(4, Environment.ProcessorCount) : threads, RfDecoderOptions.ThreadCount(value));
+        Assert.Equal(delay, RfDecoderOptions.Ac3DelayMilliseconds(value));
+    }
+
+    [Theory]
+    [InlineData(0, -128, 128)]
+    [InlineData(1, -2, 2)]
+    [InlineData(2, -1, 1)]
+    public void SignalRangeUsesUnclippedSignedSamplesAndClampsOnlyTheTrace(int component, double low, double high)
+    {
+        short[] samples = [-8192, 8192, 4096, 8192, -8192, -4096, 0, 0, 0];
+        var points = new List<(double X, double Y)>();
+        var range = RfSignalLine.Plot(samples, component, (x, y) => points.Add((x, y)));
+        Assert.Equal((low, high), range);
+        Assert.Equal(new[] { (0d, component == 0 ? 100d : 0d), (127.5, component == 0 ? 0d : 100d), (255d, 50d) }, points);
+        Assert.Equal($"{low} … {high}" + (component == 0 ? " IRE" : ""), RfSignalLine.RangeText(range, component));
+        Assert.Null(RfSignalLine.Plot([], component, (_, _) => Assert.Fail("Empty line drew a point")));
+        Assert.Equal("", RfSignalLine.RangeText(null, component));
+        Assert.Equal((0d, 0d), RfSignalLine.Plot([0, 0, 0], component,
+            (x, y) => Assert.Equal((0d, 50d), (x, y))));
+    }
+
+    [Fact]
+    public void HeadSwitchDisplayClearsAndRecoversAfterDiscontinuity()
+    {
+        const int rate = 20_000_000;
+        var samples = new short[64_000];
+        for (int i = 0; i < samples.Length; i++)
+            samples[i] = (short)((i % 2 == 0 ? -1 : 1) * (i < 39_000 ? 100 : 1200));
+        var trigger = new RfSwitchTrigger();
+        var points = new List<(double X, double Y)>();
+        void Check(long start)
+        {
+            var trace = trigger.Find(TimeSpan.FromSeconds((start + 40_000d) / rate), rate);
+            Assert.True(RfSignalLine.PlotSwitch(trace, (x, y) => points.Add((x, y))));
+            Assert.Equal(256, points.Count);
+            Assert.Equal(Enumerable.Range(0, 256).Select(i => ((double)i, 50 - samples[39_000 - 128 + i] * 49d / 32768)), points);
+        }
+        trigger.Add(samples, 0);
+        Check(0);
+        trigger.Add(samples, 500_000);
+        points.Clear();
+        Assert.False(RfSignalLine.PlotSwitch(trigger.Find(TimeSpan.FromMilliseconds(2), rate), (_, _) => Assert.Fail("Stale trigger")));
+        Check(500_000);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void FieldNavigationPreservesReferenceFields(bool pal)
@@ -227,24 +331,7 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
                 (combo.SourceFormat == PreviewSourceFormat.Betamax && combo.BetamaxProfile == BetamaxVideoProfile.Standard &&
                  combo.AudioTrack == PreviewAudioTrack.BetamaxHiFi)) continue;
 
-            var type = combo.SourceFormat switch
-            {
-                PreviewSourceFormat.Vhs => combo.HasVideo ? RfPreviewType.Vhs : RfPreviewType.VhsHifi,
-                PreviewSourceFormat.Cvbs => RfPreviewType.VideoOnly,
-                PreviewSourceFormat.LaserDisc => RfPreviewType.LaserDisc,
-                PreviewSourceFormat.Betamax => combo.AudioTrack == PreviewAudioTrack.None ? RfPreviewType.Betamax : RfPreviewType.BetamaxHifi,
-                PreviewSourceFormat.SVhs => RfPreviewType.SVhs,
-                PreviewSourceFormat.SecamVhs => RfPreviewType.SecamVhs,
-                PreviewSourceFormat.MesecamVhs => RfPreviewType.MesecamVhs,
-                _ => throw new NotSupportedException(combo.ToString())
-            };
-            int track = combo.AudioTrack switch
-            {
-                PreviewAudioTrack.LaserDiscAnalog => 0, PreviewAudioTrack.LaserDiscDigitalPcm => 1,
-                PreviewAudioTrack.LaserDiscDts => 2, PreviewAudioTrack.LaserDiscAc3Rf => 3, _ => 4
-            };
-            var options = RfDecoderOptions.Create(type, combo.InputSampleRateHz, combo.Standard == PreviewVideoStandard.Pal,
-                true, (int)combo.BetamaxProfile, track);
+            var options = WindowsControls(combo);
             Assert.Equal(combo, new RealtimePreviewCombination(options.SourceFormat, options.Standard,
                 options.InputSampleRateHz, options.BetamaxProfile, options.AudioTrack));
             Assert.Equal(combo.HasVideo, options.IncludeSignalScopes);
@@ -259,6 +346,31 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
             tested.Add(combo);
         }
         output.WriteLine($"Opened {tested.Count} distinct source/standard/rate/profile/track combinations.");
+    }
+
+    private static RealtimePreviewOptions WindowsControls(RealtimePreviewCombination combo, double threads = double.NaN, int delay = 128)
+    {
+        var type = combo.SourceFormat switch
+        {
+            PreviewSourceFormat.Vhs => combo.HasVideo ? RfPreviewType.Vhs : RfPreviewType.VhsHifi,
+            PreviewSourceFormat.Cvbs => RfPreviewType.VideoOnly,
+            PreviewSourceFormat.LaserDisc => RfPreviewType.LaserDisc,
+            PreviewSourceFormat.Betamax => combo.AudioTrack == PreviewAudioTrack.None ? RfPreviewType.Betamax : RfPreviewType.BetamaxHifi,
+            PreviewSourceFormat.SVhs => RfPreviewType.SVhs,
+            PreviewSourceFormat.SecamVhs => RfPreviewType.SecamVhs,
+            PreviewSourceFormat.MesecamVhs => RfPreviewType.MesecamVhs,
+            _ => throw new NotSupportedException(combo.ToString())
+        };
+        int track = combo.AudioTrack switch
+        {
+            PreviewAudioTrack.LaserDiscAnalog => 0,
+            PreviewAudioTrack.LaserDiscDigitalPcm => 1,
+            PreviewAudioTrack.LaserDiscDts => 2,
+            PreviewAudioTrack.LaserDiscAc3Rf => 3,
+            _ => 4
+        };
+        return RfDecoderOptions.Create(type, combo.InputSampleRateHz, combo.Standard == PreviewVideoStandard.Pal,
+            true, (int)combo.BetamaxProfile, track, threads, delay);
     }
 
     private sealed class MediaTheoryAttribute : TheoryAttribute

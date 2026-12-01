@@ -168,14 +168,13 @@ public sealed partial class MainWindow
         UpdatePreviewAspectRatio(lastSignalWidth, lastSignalHeight);
 
     private bool NtscGuideAvailable => IsRfActive
-        ? !IsRfHifiFile && rfInspector.PreviewOptions.HasNtscPicture
+        ? !IsRfHifiFile && rfInspector.PreviewOptions.HasNtscPicture && rfGuide?.Crop != null
         : FullscreenRenderPolicy.IsNtscDisplayMode(IsTestSignalActive ? TestSignal.Mode.Id :
             IsDeckLinkActive ? deckLinkInspector.SelectedMode?.Id ?? (observedPreviewModeIsFallback ? null : observedPreviewMode?.Id) : null);
 
     private PreviewRaster? CurrentGuideRaster => IsRfActive ? rfGuide : PreviewRaster.Ntsc486Reference;
 
-    private bool NtscGuideEnabled => NtscGuideAvailable && showNtsc480Guide &&
-        (!IsRfActive || rfGuide?.Crop is not null);
+    private bool NtscGuideEnabled => NtscGuideAvailable && showNtsc480Guide;
 
     private void UpdateNtsc480GuideLayout()
     {

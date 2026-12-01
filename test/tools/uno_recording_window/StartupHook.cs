@@ -36,6 +36,7 @@ public static partial class StartupHook
 
     private static async Task Until(Func<bool> condition, string operation)
     {
+        Console.WriteLine(operation);
         var elapsed = Stopwatch.StartNew();
         while (!condition())
         {
@@ -146,6 +147,9 @@ public static partial class StartupHook
             clips.Add(clip);
             Control<ComboBox>("Instrument").SelectedIndex = 3;
             Control<ComboBox>("SplitInstrument").SelectedIndex = index == 0 ? 1 : 0;
+            Control<ComboBox>("SignalPlane").SelectedIndex = index == 0 ? 3 : 0;
+            Control<NumberBox>("Threads").Value = index + 1;
+            Control<ComboBox>("Aspect").SelectedIndex = index + 1;
             long start = receiver.Latest!.Frames;
             await Until(() => receiver.Latest.Frames > start + 40_000_000 && receiver.Latest.Fifo != null, "ADC and FIFO");
             if (Field<CaptureRack.SignalCapture.RfReceiverMonitor>("receiver") != receiver ||

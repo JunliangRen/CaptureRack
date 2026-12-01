@@ -70,6 +70,7 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition x:Name="SplitWidth" Width="0" /></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <Grid Grid.ColumnSpan="2" ColumnSpacing="12">
@@ -105,33 +106,69 @@
                                 <CheckBox x:Name="Safe" Content="Safe guides" />
                             </StackPanel>
                         </ScrollViewer>
-                        <StackPanel x:Name="TraceLegend" Grid.Column="2" Orientation="Horizontal" Spacing="8"
-                                    VerticalAlignment="Center" Visibility="Collapsed">
-                            <TextBlock x:Name="TraceALabel" Text="ADC" Foreground="{ThemeResource StudioSignalLockBrush}" />
-                            <TextBlock x:Name="TraceBLabel" Text="Q" Foreground="{ThemeResource StudioInfoBrush}"
-                                       Visibility="Collapsed" />
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                            <ToggleButton x:Name="OptionsButton" Content="Options" Visibility="Collapsed" />
+                            <StackPanel x:Name="TraceLegend" Orientation="Horizontal" Spacing="8"
+                                        VerticalAlignment="Center" Visibility="Collapsed">
+                                <TextBlock x:Name="TraceALabel" Text="ADC" Foreground="{ThemeResource StudioSignalLockBrush}" />
+                                <TextBlock x:Name="TraceBLabel" Text="Q" Foreground="{ThemeResource StudioInfoBrush}"
+                                           Visibility="Collapsed" />
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
-                    <instruments:RfSpectrumPlot x:Name="SpectrumPlot" Grid.Row="1" ShowFrame="True"
+                    <ScrollViewer x:Name="OptionsPanel" Grid.Row="1" Grid.ColumnSpan="2" Visibility="Collapsed"
+                                  HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                            <ComboBox x:Name="Aspect" Header="Display aspect" SelectedIndex="0" Width="150">
+                                <ComboBoxItem Content="Auto" /><ComboBoxItem Content="4:3" />
+                                <ComboBoxItem Content="16:9" /><ComboBoxItem Content="Square pixels" />
+                            </ComboBox>
+                            <NumberBox x:Name="Threads" Header="Decode threads" Width="132" Minimum="1" Maximum="64"
+                                       SmallChange="1" SpinButtonPlacementMode="Compact" />
+                            <CheckBox x:Name="RestoreCvbs" Content="CVBS 50 Ω" />
+                            <CheckBox x:Name="BetaAudio" Content="Hi-Fi audio" IsChecked="True" />
+                            <NumberBox x:Name="Ac3Delay" Header="AC-3 RF delay (ms)" Width="150" Value="128"
+                                       SmallChange="1" SpinButtonPlacementMode="Compact" />
+                            <CheckBox x:Name="Crop480" Visibility="Collapsed" />
+                        </StackPanel>
+                    </ScrollViewer>
+                    <instruments:RfSpectrumPlot x:Name="SpectrumPlot" Grid.Row="2" ShowFrame="True"
                                                 IdleText="Waiting for RF samples" AutomationProperties.Name="RF FFT" />
-                    <Grid x:Name="DecodedPanel" Grid.Row="1" Visibility="Collapsed" RowDefinitions="*,Auto,Auto">
+                    <Grid x:Name="DecodedPanel" Grid.Row="2" Visibility="Collapsed" RowDefinitions="*,Auto,Auto">
                         <Grid x:Name="PictureCanvas" DoubleTapped="Picture_DoubleTapped" Background="{ThemeResource StudioStageCanvasBrush}">
                             <Grid x:Name="PictureBounds" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Image x:Name="DecodedPicture" Stretch="Fill" AutomationProperties.Name="Decoded RF picture" />
                                 <Grid x:Name="ActiveBounds" IsHitTestVisible="False" Visibility="Collapsed">
-                                    <Border x:Name="ActionGuide" BorderThickness="1" BorderBrush="#80FFFFFF" />
-                                    <Border x:Name="TitleGuide" BorderThickness="1" BorderBrush="#80FFFFFF" />
+                                    <Border x:Name="ActionGuide" Margin="18" BorderThickness="1" BorderBrush="#80FFFFFF" />
+                                    <Border x:Name="TitleGuide" Margin="36" BorderThickness="1" BorderBrush="#80FFFFFF" />
+                                    <Rectangle Width="18" Height="1" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="#A6FFFFFF" />
+                                    <Rectangle Width="1" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="#A6FFFFFF" />
+                                </Grid>
+                                <Grid x:Name="CropBands" Visibility="Collapsed" IsHitTestVisible="False">
+                                    <Border x:Name="CropTop" VerticalAlignment="Top" Background="#66F59E0B" BorderBrush="#CCF59E0B" BorderThickness="0,0,0,1" />
+                                    <Border x:Name="CropBottom" VerticalAlignment="Bottom" Background="#66F59E0B" BorderBrush="#CCF59E0B" BorderThickness="0,1,0,0" />
                                 </Grid>
                             </Grid>
                         </Grid>
-                        <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                            <ComboBox x:Name="SignalPlane" Width="75" SelectedIndex="0" AutomationProperties.Name="Signal waveform">
+                        <Grid Grid.Row="1" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <ComboBox x:Name="SignalPlane" Width="148" SelectedIndex="0" AutomationProperties.Name="Signal waveform">
                                 <ComboBoxItem Content="Y" /><ComboBoxItem Content="U" /><ComboBoxItem Content="V" />
+                                <ComboBoxItem x:Name="SwitchPlane" Content="Head switch" Visibility="Collapsed" />
                             </ComboBox>
-                            <Viewbox Grid.Column="1" Height="42" Stretch="Fill">
-                                <Canvas Width="256" Height="100"><Polyline x:Name="DecodedTrace" Stroke="{ThemeResource StudioSignalLockBrush}" StrokeThickness="1" /></Canvas>
-                            </Viewbox>
-                            <TextBlock x:Name="DecoderStatus" Grid.Column="2" VerticalAlignment="Center" />
+                            <Grid Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="4">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="ScopeScaleHigh" Text="+120" FontSize="10" />
+                                    <TextBlock Text="0" FontSize="10" />
+                                    <TextBlock x:Name="ScopeScaleLow" Text="−120" FontSize="10" />
+                                </StackPanel>
+                                <Viewbox x:Name="SignalPlot" Grid.Column="1" Height="42" Stretch="Fill">
+                                    <Canvas Width="256" Height="100"><Polyline x:Name="DecodedTrace" Stroke="{ThemeResource StudioSignalLockBrush}" StrokeThickness="1" /></Canvas>
+                                </Viewbox>
+                            </Grid>
+                            <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                <TextBlock x:Name="ScopeReading" />
+                                <TextBlock x:Name="DecoderStatus" Grid.Column="1" TextWrapping="Wrap" />
+                            </Grid>
                         </Grid>
                         <StackPanel x:Name="DecodedAudio" Grid.Row="2" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
                             <ToggleButton x:Name="Listen" Content="Listen" Click="Listen_Click" />
@@ -140,7 +177,7 @@
                             <TextBlock Text="R" /><ProgressBar x:Name="AudioRight" Maximum="1" Width="84" VerticalAlignment="Center" />
                         </StackPanel>
                     </Grid>
-                    <Border x:Name="WaveformPanel" Grid.Row="1" Visibility="Collapsed"
+                    <Border x:Name="WaveformPanel" Grid.Row="2" Visibility="Collapsed"
                             Background="{ThemeResource StudioStageCanvasBrush}" BorderBrush="{ThemeResource StudioMonitorBezelBrush}"
                             BorderThickness="1" CornerRadius="2" Padding="6,5">
                         <Grid ColumnSpacing="6">

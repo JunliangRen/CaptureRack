@@ -39,7 +39,7 @@ public sealed partial class RfFileWorkspace
         if (CanInspect && held != null) _ = InspectAsync(held);
     }
 
-    private async Task InspectAsync(RfFieldInspection? selection = null, bool? forward = null)
+    private async Task InspectAsync(RfFieldInspection? selection = null, bool? forward = null, int fieldMode = 0)
     {
         if (!CanInspect || session is not { } active || selectedMode is not { Options: var options }) return;
         inspectionRequest?.Cancel();
@@ -55,6 +55,8 @@ public sealed partial class RfFileWorkspace
             {
                 string? ffmpeg = active.File.ContainerRate == 0 ? null : FfmpegTools.FindTool("ffmpeg");
                 var cursor = selection ?? RfFieldInspection.Locate(active.File, options, target, ffmpeg, token);
+                if (selection == null && cursor != null && fieldMode is 2 or 3)
+                    cursor = cursor with { Mode = fieldMode };
                 if (forward is bool direction && cursor != null)
                     cursor = cursor.Step(active.File, options, direction, ffmpeg, token) ?? cursor;
                 token.ThrowIfCancellationRequested();
@@ -109,7 +111,8 @@ public sealed partial class RfFileWorkspace
         decodedFrame = null;
         DecodedPicture.Source = null;
         DecodedTrace.Points.Clear();
-        ActiveBounds.Visibility = Visibility.Collapsed;
+        ScopeReading.Text = "";
+        Crop480.Visibility = CropBands.Visibility = ActiveBounds.Visibility = Visibility.Collapsed;
         DecoderStatus.Text = message;
     }
 

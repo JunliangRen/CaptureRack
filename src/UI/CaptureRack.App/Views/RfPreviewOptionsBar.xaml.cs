@@ -47,8 +47,8 @@ public sealed partial class RfPreviewOptionsBar : UserControl
         _ => (LdTrack.SelectedItem as ComboBoxItem)?.Content as string ?? "LD"
     };
 
-    internal int Threads => double.IsFinite(ThreadBudget.Value) ? (int)Math.Clamp(Math.Round(ThreadBudget.Value), 1, 64) : Math.Min(4, Environment.ProcessorCount);
-    internal int Ac3DelayMs => double.IsFinite(Ac3Delay.Value) ? (int)Math.Clamp(Math.Round(Ac3Delay.Value), int.MinValue, int.MaxValue) : 128;
+    internal int Threads => RfDecoderOptions.ThreadCount(ThreadBudget.Value);
+    internal int Ac3DelayMs => RfDecoderOptions.Ac3DelayMilliseconds(Ac3Delay.Value);
     internal int BetaProfileIndex => Math.Max(0, BetaProfile.SelectedIndex);
     internal bool HasAudio => PreviewType.HasAudio(LdAudioIndex);
     private int StandardIndex => (PreviewTypeBox.SelectedIndex == 4 ? VhsStandard : VideoStandard).SelectedIndex;

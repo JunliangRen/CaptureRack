@@ -44,11 +44,30 @@ public sealed partial class RfFileWorkspace : UserControl
         SampleRate.Minimum = RfPlaybackFile.MinimumRateMsps;
         SampleRate.Maximum = RfPlaybackFile.MaximumRateMsps;
         ((DecimalFormatter)SampleRate.NumberFormatter).FractionDigits = 6;
+        Threads.Value = Math.Min(4, Environment.ProcessorCount);
+        Threads.ValueChanged += (_, _) => DecodeSettingChanged();
+        Ac3Delay.ValueChanged += (_, _) => DecodeSettingChanged();
+        BetaAudio.Checked += (_, _) => DecodeSettingChanged();
+        BetaAudio.Unchecked += (_, _) => DecodeSettingChanged();
+        RestoreCvbs.Checked += (_, _) => DecodeSettingChanged();
+        RestoreCvbs.Unchecked += (_, _) => DecodeSettingChanged();
+        OptionsButton.Checked += (_, _) => ShowOptionsPanel();
+        OptionsButton.Unchecked += (_, _) => ShowOptionsPanel();
+        Aspect.SelectionChanged += (_, _) => FitDecodedPicture();
+        Crop480.Checked += (_, _) => FitDecodedPicture();
+        Crop480.Unchecked += (_, _) => FitDecodedPicture();
         BindDecoders();
         PictureCanvas.SizeChanged += (_, _) => FitDecodedPicture();
         Safe.Checked += (_, _) => FitDecodedPicture();
         Safe.Unchecked += (_, _) => FitDecodedPicture();
-        SignalPlane.SelectionChanged += (_, _) => DrawSignalLine();
+        SignalPlane.SelectionChanged += (_, _) =>
+        {
+            var scale = SignalPlane.SelectedIndex switch { 0 => "120", 3 => "FS", _ => "1" };
+            ScopeScaleHigh.Text = "+" + scale;
+            ScopeScaleLow.Text = "−" + scale;
+            decoder?.MeasureSwitch = !receiverMode || SignalPlane.SelectedIndex == 3;
+            DrawSignalLine();
+        };
         Raster.SelectionChanged += (_, _) => RepaintHeld();
         Filter.SelectionChanged += (_, _) => RepaintHeld();
         clock.Tick += Paint;

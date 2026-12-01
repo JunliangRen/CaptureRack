@@ -50,12 +50,14 @@ class Desktop:
             # Use screen points both for OCR/clicks and measurements, including Retina hosts.
             return original.convert("RGB").resize(tuple(round(v) for v in self.screen))
 
-    def locate(self, label):
+    def locate(self, label, *, exact=False):
         label = label.casefold()
         for item in self.words:
-            text = item["text"].strip().casefold()
+            text = item["text"].strip(" |").casefold()
             if text == label:
                 return round(item["left"] + item["width"] / 2), round(item["y"])
+        if exact:
+            return None
         for item in self.words:
             text = item["text"].strip().casefold()
             match = re.search(r"\b" + re.escape(label) + r"\b", text)
@@ -64,13 +66,13 @@ class Desktop:
                 return round(item["left"] + item["width"] * offset), round(item["y"])
         return None
 
-    def wait(self, name, label, seconds=30, *, row=None):
+    def wait(self, name, label, seconds=30, *, row=None, exact=False):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             shot = self.shot(name)
             self.words = json.loads(command(self.helper, "ocr", self.folder / f"{name}.png"))
             (self.folder / f"{name}.json").write_text(json.dumps(self.words))
-            location = self.locate(label)
+            location = self.locate(label, exact=exact)
             if location and (row is None or abs(location[1] - row) < 8):
                 return shot
             if any("network" in item["text"].lower() for item in self.words):
@@ -80,9 +82,9 @@ class Desktop:
             time.sleep(.12)
         raise AssertionError(f"{label} absent on {name}: {self.words}")
 
-    def click(self, name, label):
-        self.wait(name, label)
-        command(self.helper, "click", *self.locate(label))
+    def click(self, name, label, *, exact=False):
+        self.wait(name, label, exact=exact)
+        command(self.helper, "click", *self.locate(label, exact=exact))
 
     def frame_number(self):
         for item in self.words:
@@ -112,9 +114,8 @@ def verify_rf_file(ui, out, profile, files):
                 shutil.copyfileobj(source, fixture)
             fixture.flush()
     ui.click("rf-open", "Open RF file")
-    ui.wait("rf-picker", "Cancel")
     ui.click("rf-file-row", "Carrier")
-    ui.click("rf-confirm-carrier", "Open")
+    ui.click("confirm-rf-file-row", "Open", exact=True)
     ui.wait("rf-opened", "Paused")
     ui.wait("rf-reading", "min")
     top = ui.locate("RF spectrum")[1] + 12
@@ -143,7 +144,7 @@ def verify_rf_file(ui, out, profile, files):
     ui.wait("rf-return-paused", "Paused")
     ui.click("rf-open-iq", "Open RF file")
     ui.click("rf-iq-finder", "Quadrature")
-    ui.click("rf-confirm-iq", "Open")
+    ui.click("confirm-rf-iq-finder", "Open", exact=True)
     ui.wait("rf-iq-ready", "Paused")
     ui.click("rf-instrument", "RF spectrum")
     ui.click("rf-select-oscilloscope", "Oscilloscope")
@@ -173,7 +174,7 @@ def verify_rf_file(ui, out, profile, files):
         fixture.flush()
     ui.click("rf-open-cvbs", "Open RF file")
     ui.click("rf-find-cvbs", "Composite")
-    ui.click("rf-confirm-cvbs", "Open")
+    ui.click("confirm-rf-find-cvbs", "Open", exact=True)
     ui.wait("rf-cvbs-ready", "Paused")
     ui.click("rf-decoder", "RF only")
     ui.click("rf-cvbs", "CVBS")
@@ -202,7 +203,7 @@ def verify_rf_file(ui, out, profile, files):
 
     paused = field_sample("rf-paused-pair", "Field pair")
     # The video transport has field controls to the left and its clock at the right.
-    command(ui.helper, "click", round(left + width * .72), ui.locate("Play")[1])
+    command(ui.helper, "click", round(left + width * .57), ui.locate("Play")[1])
     deadline = time.monotonic() + 12
     while (anchor := field_sample("rf-paused-seek", "Field pair")) == paused:
         if time.monotonic() >= deadline:
@@ -214,6 +215,14 @@ def verify_rf_file(ui, out, profile, files):
     ui.click("rf-full-raster", "Full raster")
     ui.wait("rf-full-held", "Full raster")
     assert field_sample("rf-held-sample", "(?:Top|Bottom) field") == following
+    ui.click("rf-options", "Options")
+    ui.wait("rf-controls", "Decode threads")
+    assert ui.locate("NTSC 480") is None, "NTSC crop option visible on PAL"
+    ui.click("rf-aspect", "Auto")
+    ui.click("rf-square", "Square pixels")
+    ui.wait("rf-square-held", "Square pixels")
+    assert field_sample("rf-aspect-sample", "(?:Top|Bottom) field") == following
+    ui.click("rf-close-options", "Options")
     ui.click("rf-step-prev", "Previous")
     deadline = time.monotonic() + 12
     while field_sample("rf-inverse-sample", "(?:Top|Bottom) field") != anchor:
@@ -227,10 +236,12 @@ def verify_rf_file(ui, out, profile, files):
     ui.click("rf-exit-full", "Exit full screen")
     ui.wait("rf-returned", "Studio split")
     (out / "rf-decode.json").write_text(json.dumps(dict(standard="PAL", first=first, last=pictures,
-        anchor=anchor, nextField=following, split=True, fullscreenRoundTrip=True)))
+        anchor=anchor, nextField=following, squarePixelsHeld=True, split=True, fullscreenRoundTrip=True)))
     ui.click("rf-resume", "Play")
     ui.wait("rf-resumed-picture", "Frame")
-    ui.click("rf-pause-after-resume", "Pause")
+    pause = ui.locate("Pause")
+    assert pause, "Missing transport on the resumed picture"
+    command(ui.helper, "click", *pause)
     ui.wait("rf-paused-after-resume", "Field pair")
     ui.click("rf-return", "RF file playback")
     ui.click("rf-return-test", "Test signal")
