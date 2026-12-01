@@ -1,4 +1,3 @@
-#if REALTIME_RF
 using CaptureRack.Monitoring.Rf;
 using VHSDecode.Preview;
 
@@ -22,11 +21,8 @@ internal static class RfDecoderOptions
         };
         var standard = type is RfPreviewType.SecamVhs or RfPreviewType.MesecamVhs
             ? PreviewVideoStandard.Secam : pal ? PreviewVideoStandard.Pal : PreviewVideoStandard.Ntsc;
-        return new(source, standard, rate)
+        return Defaults(source, standard, rate, type != RfPreviewType.VhsHifi) with
         {
-            Region = PreviewRegion.FullRaster,
-            IncludeSignalScopes = type != RfPreviewType.VhsHifi,
-            DecodeThreads = Math.Min(4, Environment.ProcessorCount),
             Cvbs50Ohms = source == PreviewSourceFormat.Cvbs && cvbsRestore,
             BetamaxProfile = source != PreviewSourceFormat.Betamax ? BetamaxVideoProfile.Standard : betaProfile switch
             {
@@ -48,5 +44,12 @@ internal static class RfDecoderOptions
             }
         };
     }
+
+    internal static RealtimePreviewOptions Defaults(PreviewSourceFormat source, PreviewVideoStandard standard, int rate, bool video) =>
+        new(source, standard, rate)
+        {
+            Region = PreviewRegion.FullRaster,
+            IncludeSignalScopes = video,
+            DecodeThreads = Math.Min(4, Environment.ProcessorCount)
+        };
 }
-#endif

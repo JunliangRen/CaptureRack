@@ -10,6 +10,9 @@ on:
       - 'src/Capture/CaptureRack.Core/**'
       - 'src/Capture/CaptureRack.SignalCapture/**'
       - 'RtlSdrAssets.props'
+      - 'RealtimePreview.props'
+      - 'src/Processing/CaptureRack.RfPreview/**'
+      - 'test/CaptureRack.UT/RfPackagedPreviewTests.cs'
       - 'src/Processing/CaptureRack.QualityControl/**'
       - 'src/Processing/CaptureRack.Monitoring/**'
       - 'src/Processing/CaptureRack.Recording/**'
@@ -34,6 +37,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   build:
@@ -47,6 +51,13 @@ jobs:
         with:
           global-json-file: global.json
           architecture: arm64
+      - name: Restore pinned RF decoder
+        env:
+          NuGetPackageSourceCredentials_RealtimePreview: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dotnet nuget add source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" --name RealtimePreview
+          dotnet restore src/Processing/CaptureRack.RfPreview
+          dotnet nuget remove source RealtimePreview
       - name: Run offline QC tests
         run: dotnet test test/CaptureRack.QualityControl.UT/CaptureRack.QualityControl.UT.csproj -c Release
       - name: Publish Apple Silicon app bundle

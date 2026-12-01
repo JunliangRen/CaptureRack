@@ -1,4 +1,3 @@
-#if REALTIME_RF
 using CaptureRack.Monitoring.Video;
 using CaptureRack.Audio;
 using System.Buffers;
@@ -19,9 +18,10 @@ internal sealed class RfPreviewDecoder
     });
     private readonly CancellationTokenSource stop = new();
     private readonly Task worker;
-    private readonly LocalAudioMonitor? speaker;
+    private readonly IPreviewSpeaker? speaker;
     internal sealed record FieldPair(PreviewField First, PreviewField Second, short[]? SwitchTrace)
     {
+        public bool FullRaster { get; init; }
         public PreviewRaster? Geometry { get; init; }
         public PreviewField Top => First.IsTopField ? First : Second;
         public PreviewField Bottom => First.IsTopField ? Second : First;
@@ -131,7 +131,7 @@ internal sealed class RfPreviewDecoder
         int activeBottom = mode switch { 0 => upperBottom + lowerBottom, 2 => upperBottom, _ => lowerBottom };
         var geometry = PreviewRaster.Create(upper.Width, height, left, activeTop,
             upper.Width - left - activeWidth, activeBottom, mode == 0 && field.FieldsPerSecond > 55);
-        pair = pair with { Geometry = geometry };
+        pair = pair with { Geometry = geometry, FullRaster = full };
         if (!streaming || lastPairEnd is { } end &&
             Math.Abs((first.Timestamp - end).TotalSeconds * field.FieldsPerSecond - 1) > 0.45)
             ScopeFeed.ResetFilter();
@@ -150,7 +150,7 @@ internal sealed class RfPreviewDecoder
 
     private TimeSpan? lastPairEnd;
 
-    public RfPreviewDecoder(RealtimePreviewOptions options, RfPreviewAudio? audio, string? trackLabel = null, LocalAudioMonitor? speaker = null)
+    public RfPreviewDecoder(RealtimePreviewOptions options, RfPreviewAudio? audio, string? trackLabel = null, IPreviewSpeaker? speaker = null)
     {
         Options = options;
         this.speaker = speaker;
@@ -243,9 +243,8 @@ internal sealed class RfPreviewDecoder
     {
         if (!drain) stop.Cancel();
         input.Writer.TryComplete();
-        await worker;
+        await worker.ConfigureAwait(false);
         speaker?.Dispose();
         stop.Dispose();
     }
 }
-#endif

@@ -24,6 +24,9 @@ public sealed partial class RfFileWorkspace
         domesdayProbe = null;
         receiverMode = enabled;
         deviceGeneration++;
+        playGeneration++;
+        RetireDecoder();
+        BindDecoders();
         ResetInstruments();
         var show = enabled ? Visibility.Visible : Visibility.Collapsed;
         var hide = enabled ? Visibility.Collapsed : Visibility.Visible;
@@ -198,18 +201,32 @@ public sealed partial class RfFileWorkspace
             }
             else throw new IOException("Refresh the receiver list before starting preview.");
             receiver = active;
-            if (selectedVga is int gain) active.SetVga(gain);
-            State.Text = "Opening receiver…";
-            UpdateReceiverCommands();
-            clock.Start();
-            try { await active.Completion; if (!closed) State.Text = "Stopped"; }
+            try
+            {
+                BindDecoders();
+                ReplaceDecoder();
+                if (domesdayMode) active.PreviewSamples += OfferDecode;
+                if (selectedVga is int gain) active.SetVga(gain);
+                State.Text = "Opening receiver…";
+                UpdateReceiverCommands();
+                clock.Start();
+                await active.Completion;
+                if (!closed) State.Text = "Stopped";
+            }
             finally
             {
+                active.PreviewSamples -= OfferDecode;
                 await active.DisposeAsync();
             }
         }
         catch (Exception ex) { if (!closed) State.Text = ex.GetBaseException().Message; }
-        finally { receiver = null; clock.Stop(); if (!closed) UpdateReceiverCommands(); }
+        finally
+        {
+            receiver = null;
+            RetireDecoder();
+            clock.Stop();
+            if (!closed) UpdateReceiverCommands();
+        }
     }
 
     private async void RecordIq_Click(object sender, RoutedEventArgs e)

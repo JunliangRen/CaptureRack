@@ -411,7 +411,7 @@ public sealed partial class MonitorWorkspace : UserControl
         FilterWarning.Visibility = error is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private static void PaintPixels(Image target, byte[] pixels, int width, int height)
+    internal static void PaintPixels(Image target, byte[] pixels, int width, int height)
     {
         if (target.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != width || bitmap.PixelHeight != height)
         {

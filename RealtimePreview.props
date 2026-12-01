@@ -1,5 +1,9 @@
 <Project>
   <ItemGroup>
-    <PackageReference Include="VHSDecode.Preview.Realtime" Version="[2.36.0-preview.ci.34]" GeneratePathProperty="true" />
+    <PackageReference Include="VHSDecode.Preview.Realtime" Version="[3.0.0-preview.ci.45]" GeneratePathProperty="true" />
+    <None Include="$(PkgVHSDecode_Preview_Realtime)/LICENSE;$(PkgVHSDecode_Preview_Realtime)/THIRD-PARTY-NOTICES.md"
+          Link="licenses/VHSDecode.Preview.Realtime/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(PkgVHSDecode_Preview_Realtime)/licenses/**/*"
+          Link="licenses/VHSDecode.Preview.Realtime/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

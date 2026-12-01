@@ -148,11 +148,49 @@ def verify_rf_file(ui, out, profile, files):
     ui.click("rf-instrument", "RF spectrum")
     ui.click("rf-select-oscilloscope", "Oscilloscope")
     ui.wait("rf-iq-reading", "min")
-    scope_bounds = (round(left + width * .23), ui.locate("Oscilloscope")[1] + 24,
-                    round(left + width) - 24, ui.locate("min")[1] - 12)
+    scope_bounds = (round(left + width * .23), top + 12,
+                    round(left + width) - 24, bottom - 12)
     iq_initial = require_iq_window(lambda: ui.shot("rf-iq-first"), scope_bounds, stepped=True)
     command(ui.helper, "click", round(left + width * .68), transport_y)
     iq_seek = require_iq_window(lambda: ui.shot("rf-iq-seek"), scope_bounds, stepped=False)
+    # Open a 20 MSPS composite through the archived app's native picker.
+    from array import array
+    block = array("h", [3500]) * (640 * 625 * 2)
+    for half in range(625 * 2):
+        local = half % 625
+        if local >= 15 and half % 2:
+            continue
+        start = half * 640
+        width_samples = (546 if local // 5 == 1 else 47) if local < 15 else 94
+        block[start:start + width_samples] = array("h", [-4000]) * width_samples
+        if local >= 15:
+            block[start + 210:start + 1200] = array("h", [12000 + 8 * local]) * 990
+    for documents in {profile / "Documents", Path.home() / "Documents"}:
+        fixture = files.enter_context(tempfile.NamedTemporaryFile(
+            dir=documents, prefix="Composite ", suffix=" 20msps.s16"))
+        for _ in range(480):  # 19.2 seconds for real-time playback and OCR.
+            fixture.write(block)
+        fixture.flush()
+    ui.click("rf-open-cvbs", "Open RF file")
+    ui.click("rf-find-cvbs", "Composite")
+    ui.click("rf-confirm-cvbs", "Open")
+    ui.wait("rf-cvbs-ready", "Paused")
+    ui.click("rf-decoder", "RF only")
+    ui.click("rf-cvbs", "CVBS")
+    ui.click("rf-std", "NTSC")
+    ui.click("rf-pal", "PAL")
+    ui.click("rf-decoded-play", "Play")
+    ui.wait("rf-decoded-first", "Frame")
+    first = ui.frame_number()
+    deadline = time.monotonic() + 15
+    while True:
+        ui.wait("rf-decoded-picture", "Frame")
+        if ui.frame_number() > first + 2:
+            break
+        if time.monotonic() >= deadline:
+            raise AssertionError("Decoded PAL picture did not advance")
+    (out / "rf-decode.json").write_text(json.dumps({"standard": "PAL", "first": first, "last": ui.frame_number()}))
+    ui.click("rf-decoded-pause", "Pause")
     ui.click("rf-return", "RF file playback")
     ui.click("rf-return-test", "Test signal")
     (out / "rf-playback.json").write_text(json.dumps(

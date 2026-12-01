@@ -44,6 +44,11 @@ public sealed partial class RfFileWorkspace : UserControl
         SampleRate.Minimum = RfPlaybackFile.MinimumRateMsps;
         SampleRate.Maximum = RfPlaybackFile.MaximumRateMsps;
         ((DecimalFormatter)SampleRate.NumberFormatter).FractionDigits = 6;
+        BindDecoders();
+        PictureCanvas.SizeChanged += (_, _) => FitDecodedPicture();
+        Safe.Checked += (_, _) => FitDecodedPicture();
+        Safe.Unchecked += (_, _) => FitDecodedPicture();
+        SignalPlane.SelectionChanged += (_, _) => DrawSignalLine();
         clock.Tick += Paint;
         seekDebounce.Tick += CommitSeek;
         Progress.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => dragging = true), true);
@@ -84,7 +89,8 @@ public sealed partial class RfFileWorkspace : UserControl
         if (SpectrumPlot is null || WaveformPanel is null) return;
         bool spectrum = Instrument.SelectedIndex == 0;
         SpectrumPlot.Visibility = spectrum ? Visibility.Visible : Visibility.Collapsed;
-        TraceLegend.Visibility = WaveformPanel.Visibility = spectrum ? Visibility.Collapsed : Visibility.Visible;
+        TraceLegend.Visibility = WaveformPanel.Visibility = Instrument.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        DecodedPanel.Visibility = Instrument.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
         session?.RenderSpectrum = !receiverMode && presented && spectrum;
         RefreshNow();
     }
@@ -132,9 +138,12 @@ public sealed partial class RfFileWorkspace : UserControl
     {
         var ffmpeg = source.ContainerRate == 0 ? null : FfmpegTools.FindTool("ffmpeg")
             ?? throw new IOException("FFmpeg is required to read RF FLAC files.");
+        playGeneration++;
         if (session != null) await session.DisposeAsync();
         if (closed) return;
+        RetireDecoder();
         file = source;
+        BindDecoders();
         session = new RfFileMonitorSession(source, ffmpeg) { RenderSpectrum = presented && Instrument.SelectedIndex == 0 };
         displayedEpoch = -1;
         displayedPosition = null;
@@ -185,8 +194,13 @@ public sealed partial class RfFileWorkspace : UserControl
         UpdateCommands();
         try
         {
-            if (active.Snapshot.IsPlaying) await active.PauseAsync();
-            else active.Play();
+            if (active.Snapshot.IsPlaying)
+            {
+                playGeneration++;
+                await active.PauseAsync();
+                RetireDecoder(clearPicture: false);
+            }
+            else StartPlayback(active);
         }
         catch (Exception ex) { notice = ex.GetBaseException().Message; }
         finally
@@ -224,7 +238,12 @@ public sealed partial class RfFileWorkspace : UserControl
             while (!closed && pendingSeek is { } position)
             {
                 pendingSeek = null;
+                bool resume = active.Snapshot.IsPlaying;
+                playGeneration++;
+                await active.PauseAsync();
+                RetireDecoder();
                 await active.SeekAsync(position);
+                if (!closed && resume && position < file!.Samples) StartPlayback(active);
             }
         }
         catch (Exception ex) { notice = ex.GetBaseException().Message; }
@@ -283,6 +302,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private void Paint(object? sender, object e)
     {
         if (closed || !presented) return;
+        PaintDecoded();
         if (receiverMode) { PaintReceiver(); return; }
         if (session is not { } active || file is not { } source) return;
         var state = active.Snapshot;
@@ -384,6 +404,8 @@ public sealed partial class RfFileWorkspace : UserControl
         pendingSeek = null;
         session?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         session = null;
+        RetireDecoder();
+        retiring.GetAwaiter().GetResult();
         lifetime.Dispose();
     }
 }

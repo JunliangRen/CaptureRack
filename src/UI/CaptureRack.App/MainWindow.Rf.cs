@@ -494,20 +494,18 @@ public sealed partial class MainWindow
         {
             int component = mode - 2;
             var field = rfInspector.PreviewOptions.FieldMode switch { 2 => pair.Top, 3 => pair.Bottom, _ => firstField ? pair.First : pair.Second };
-            var rect = rfInspector.PreviewOptions.FullRaster ? field.RasterRect : field.ActiveVideoRect;
-            var signal = field.SignalYuv.Span;
-            if (!signal.IsEmpty && rect.Width > 0 && rect.Height > 0)
+            var row = RfSignalLine.CenterRow(field, rfInspector.PreviewOptions.FullRaster);
+            int width = row.Length / 3;
+            if (width > 0)
             {
-                int row = (rect.Y + rect.Height / 2) * field.Width + rect.X;
-                double scale = component == 0 ? 64.0 : 4096.0;
                 double low = double.PositiveInfinity, high = double.NegativeInfinity;
-                for (int x = 0; x < rect.Width; x++)
+                for (int x = 0; x < width; x++)
                 {
-                    double value = signal[(row + x) * 3 + component] / scale;
+                    double value = RfSignalLine.Level(row[x * 3 + component], component);
                     low = Math.Min(low, value);
                     high = Math.Max(high, value);
-                    points.Add(new Point(x * 255d / Math.Max(1, rect.Width - 1),
-                        Math.Clamp(50 - 50 * value / (component == 0 ? 120 : 1), 0, 100)));
+                    points.Add(new Point(x * 255d / Math.Max(1, width - 1),
+                        RfSignalLine.PlotY(value, component)));
                 }
                 RfScopeValue.Text = $"{low:0.##} … {high:0.##}" + (component == 0 ? " IRE" : "");
                 RfScopeValue.Foreground = ThemeBrush("StudioTextSecondaryBrush");

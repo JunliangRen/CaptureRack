@@ -34,6 +34,13 @@ jobs:
         with:
           global-json-file: global.json
           architecture: ${{ matrix.arch }}
+      - name: Restore pinned RF decoder
+        env:
+          NuGetPackageSourceCredentials_RealtimePreview: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dotnet nuget add source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" --name RealtimePreview
+          dotnet restore src/Processing/CaptureRack.RfPreview
+          dotnet nuget remove source RealtimePreview
       - name: Install pinned FFmpeg tools
         run: ./tools/install-ci-ffmpeg.ps1 -Architecture ${{ matrix.arch }}
       - name: Run .NET unit tests
@@ -50,9 +57,6 @@ jobs:
         run: dotnet test test/CaptureRack.Monitoring.UT -c Release
       - name: Run offline stream QC tests
         run: dotnet test test/CaptureRack.QualityControl.UT/CaptureRack.QualityControl.UT.csproj -c Release
-      - name: Configure realtime preview package source
-        if: matrix.arch == 'x64'
-        run: dotnet nuget add source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" --name RealtimePreview
       - name: Publish App and Probe
         env:
           NuGetPackageSourceCredentials_RealtimePreview: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
@@ -61,10 +65,9 @@ jobs:
           dotnet publish src/UI/CaptureRack.App/CaptureRack.App.csproj -c Release -r $env:RID --self-contained -o bin/publish/App
           dotnet publish src/CaptureRack.Probe/CaptureRack.Probe.csproj -c Release -r $env:RID --self-contained -o bin/publish/Probe
       - name: Verify packaged RF preview modes
-        if: matrix.arch == 'x64'
         env:
           NuGetPackageSourceCredentials_RealtimePreview: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
-        run: dotnet test test/CaptureRack.UT -c Release -r win-x64 -p:TestRealtimeRf=true --filter FullyQualifiedName~RfPackagedPreviewTests
+        run: dotnet test test/CaptureRack.UT -c Release -r $env:RID -p:TestRealtimeRf=true --filter FullyQualifiedName~RfPackagedPreviewTests
       - name: Verify published executable architecture
         run: |
           $machine = if ($env:RID -eq 'win-arm64') { 0xAA64 } else { 0x8664 }

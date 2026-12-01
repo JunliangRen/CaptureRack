@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 
 // Loaded only by the desktop acceptance runner. Drive the controls of the published application.
-public static class StartupHook
+public static partial class StartupHook
 {
     private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
     private static string Evidence => Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_CHECK")!;
@@ -131,6 +131,9 @@ public static class StartupHook
         Press(preview);
         await Until(() => record.IsEnabled, "first ADC measurements");
         var receiver = Field<CaptureRack.SignalCapture.RfReceiverMonitor>("receiver")!;
+        Control<ComboBox>("Family").SelectedItem = "VHS";
+        Control<ComboBox>("Standard").SelectedItem = "PAL";
+        if (!Equals(Control<ComboBox>("Profile").SelectedItem, "VHS") || Field<object>("decoder") == null) throw new InvalidOperationException("Live RF decoder did not start.");
         var clips = new List<CaptureRack.SignalCapture.RfReceiverClip>();
         var afterStop = new List<long>();
         bool overlap = false;
@@ -170,6 +173,11 @@ public static class StartupHook
             var page = (FrameworkElement)window.Content!;
             await Until(() => page.ActualHeight > 0, "initial layout");
             Press((ToggleButton)page.FindName("MonitorTab"));
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RF_DECODE") == "1")
+            {
+                await ExerciseDecodedFileAsync(page);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_DDD") == "1")
             {
                 await ExerciseDomesdayAsync(page);

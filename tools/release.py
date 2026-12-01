@@ -6,6 +6,7 @@ from pathlib import Path
 import plistlib
 import re
 import shutil
+import stat
 import struct
 import zipfile
 
@@ -16,6 +17,22 @@ LOCK = Path(__file__).with_name("release-dependencies.json")
 def require(ok, message):
     if not ok:
         raise ValueError(message)
+
+
+def verify_decoder(archive, prefix, libraries, rid, lock):
+    require(lock["package"] in libraries, "Incorrect realtime preview dependency")
+    for name, digest in (lock["files"] | lock["native"][rid]).items():
+        require(hashlib.sha256(archive.read(prefix + name)).hexdigest() == digest,
+                f"Incorrect realtime dependency: {name}")
+
+
+def verify_bundle_decoder(archive, contents, lock):
+    members = [entry for entry in archive.infolist() if entry.filename.startswith(contents)
+               and not entry.is_dir() and not stat.S_ISLNK(entry.external_attr >> 16)]
+    for name, digest in (lock["files"] | lock["native"]["osx-arm64"]).items():
+        matches = [entry for entry in members if entry.filename.endswith("/" + name)]
+        require(len(matches) == 1, f"Expected one bundled {name}, found {len(matches)}")
+        require(hashlib.sha256(archive.read(matches[0])).hexdigest() == digest, f"Incorrect bundled {name}")
 
 
 def verify(path, version, commit):
@@ -29,6 +46,7 @@ def verify(path, version, commit):
             plists = [n for n in names if n.endswith(".app/Contents/Info.plist") and not n.startswith("__MACOSX/")]
             require(len(plists) == 1, "Expected one app bundle")
             contents = plists[0][:-len("Info.plist")]
+            verify_bundle_decoder(archive, contents, json.loads(LOCK.read_text()))
             info = plistlib.loads(archive.read(plists[0]))
             require(info["CFBundleShortVersionString"] == version, "Incorrect macOS version")
             image = archive.read(contents + "MacOS/" + info["CFBundleExecutable"])
@@ -58,12 +76,7 @@ def verify(path, version, commit):
                 for assembly in ("CaptureRack.Audio", "NAudio.Wasapi", "CaptureRack.DeckLink"):
                     require(f"{app}/{assembly}.dll" in names, f"Missing {assembly}")
             deps = json.loads(archive.read("App/CaptureRack.App.deps.json"))["libraries"]
-            require((lock["package"] in deps) == x64, "Incorrect realtime preview dependency")
-            for name, digest in lock["files"].items():
-                if x64:
-                    require(hashlib.sha256(archive.read(name)).hexdigest() == digest, f"Incorrect package content: {name}")
-                else:
-                    require(name not in names, f"Unexpected x64 file: {name}")
+            verify_decoder(archive, "App/", deps, "win-x64" if x64 else "win-arm64", lock)
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 

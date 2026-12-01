@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>CaptureRack.App</RootNamespace>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <Import Project="../../../RealtimePreview.props" />
+  <ItemGroup>
+    <ProjectReference Include="../CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
+    <InternalsVisibleTo Include="CaptureRack.App" />
+    <InternalsVisibleTo Include="CaptureRack.Uno" />
+    <InternalsVisibleTo Include="CaptureRack.UT" />
+    <InternalsVisibleTo Include="CaptureRack.Monitoring.UT" />
+  </ItemGroup>
+</Project>

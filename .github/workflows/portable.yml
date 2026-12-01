@@ -7,6 +7,9 @@ on:
       - 'src/Capture/CaptureRack.Core/**'
       - 'src/Capture/CaptureRack.SignalCapture/**'
       - 'RtlSdrAssets.props'
+      - 'RealtimePreview.props'
+      - 'src/Processing/CaptureRack.RfPreview/**'
+      - 'test/CaptureRack.UT/RfPackagedPreviewTests.cs'
       - 'src/Capture/CaptureRack.Audio/**'
       - 'src/Processing/CaptureRack.Monitoring/**'
       - 'src/Processing/CaptureRack.Recording/**'
@@ -29,6 +32,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   test:
@@ -45,6 +49,13 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+      - name: Restore pinned RF decoder
+        env:
+          NuGetPackageSourceCredentials_RealtimePreview: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dotnet nuget add source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" --name RealtimePreview
+          dotnet restore src/Processing/CaptureRack.RfPreview
+          dotnet nuget remove source RealtimePreview
       - name: Install FFmpeg on Windows
         if: runner.os == 'Windows'
         run: ./tools/install-ci-ffmpeg.ps1 -Architecture x64
@@ -88,7 +99,7 @@ jobs:
         env:
           CAPTURERACK_TEST_SIGNAL_QC: '1'
           CAPTURERACK_VALIDATION_OUTPUT: ${{ github.workspace }}/bin/portable-recording
-        run: dotnet test test/CaptureRack.Monitoring.UT -c Release --logger "trx;LogFileName=monitoring.trx" --results-directory bin/portable-results -- xUnit.Culture=invariant
+        run: dotnet test test/CaptureRack.Monitoring.UT -c Release --filter "Category!=PrivateRfFixture" --logger "trx;LogFileName=monitoring.trx" --results-directory bin/portable-results -- xUnit.Culture=invariant
       - name: Compare recorded packets with native Windows
         run: python test/tools/verify_test_signal_movies.py bin/portable-recording/test-signal-recording --output bin/portable-results/recording.json
       - name: Compare decoded FFV1 frames and PCM with native Windows

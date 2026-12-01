@@ -246,7 +246,7 @@ def verify_rf_file(ui):
     ui.submit_path(create_iq_steps(ui.evidence))
     ui.word("rf-iq-ready", "Paused")
     _, selector_y = ui.click_word("rf-instrument", "spectrum")
-    mouse("key", "End", "Return")
+    mouse("key", "Home", "Down", "Return")
     left, width = int(geometry["X"]), int(geometry["WIDTH"])
     scope_bounds = (round(left + width * .23), selector_y + 24,
                     left + width - 24, int(reading["top"]) - 12)

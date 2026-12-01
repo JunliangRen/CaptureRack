@@ -3,6 +3,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <DefineConstants>$(DefineConstants);REALTIME_RF</DefineConstants>
     <OutputType>Exe</OutputType>
     <IsTestProject>true</IsTestProject>
     <IsPackable>false</IsPackable>
@@ -13,10 +14,14 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../tools/uno_recording_window/CompositeFixture.cs" Link="CompositeFixture.cs" />
     <ProjectReference Include="../../src/Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
+    <ProjectReference Include="../../src/Processing/CaptureRack.RfPreview/CaptureRack.RfPreview.csproj" />
     <ProjectReference Include="../../src/Capture/CaptureRack.SignalCapture/CaptureRack.SignalCapture.csproj" />
     <ProjectReference Include="../../src/Processing/CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
     <Compile Include="../tools/domesday/LibUsbCancellationTests.cs" Condition="'$(TestDomesdayLibUsb)' == 'true'" />
+    <Compile Include="../CaptureRack.UT/RfPackagedPreviewTests.cs" Link="RfPackagedPreviewTests.cs" />
+    <Compile Include="../CaptureRack.UT/RfPreviewAudioTests.cs" Link="RfPreviewAudioTests.cs" />
     <Compile Include="../CaptureRack.UT/RfRecordingTests.cs" Link="RfRecordingTests.cs" />
     <Compile Include="../CaptureRack.UT/ValidationEvidence.cs" Link="ValidationEvidence.cs" />
     <Compile Include="../CaptureRack.UT/RfUsbTests.cs" Link="RfUsbTests.cs" />

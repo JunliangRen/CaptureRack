@@ -60,9 +60,11 @@ public sealed partial class MonitorWorkspace
 
     private void SpeakerFlyout_Closed(object sender, object e) => SaveSpeakerPreferences();
 
-    private void SpeakerMute_Click(object sender, RoutedEventArgs e)
+    private void SpeakerMute_Click(object sender, RoutedEventArgs e) => SetListening(SpeakerMute.IsChecked != true);
+
+    internal void SetListening(bool enabled)
     {
-        bool enabled = SpeakerMute.IsChecked != true;
+        SpeakerMute.IsChecked = !enabled;
         SpeakerPreferences = SpeakerPreferences with { AudioMonitorEnabled = enabled };
         speaker?.Enabled = enabled;
         displayedSpeakerState = null;

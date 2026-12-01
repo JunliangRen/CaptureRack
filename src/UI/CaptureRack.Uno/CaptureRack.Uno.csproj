@@ -15,6 +15,7 @@
     <UnoIcon Include="Assets/qc_icon.png" />
     <ProjectReference Include="../../Capture/CaptureRack.Audio/CaptureRack.Audio.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
+    <ProjectReference Include="../../Processing/CaptureRack.RfPreview/CaptureRack.RfPreview.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
     <Compile Include="../CaptureRack.App/Controls/RfSpectrumPlot.cs" Link="Controls/RfSpectrumPlot.cs" />
     <Compile Include="../CaptureRack.App/Controls/RfPeakMeter.xaml.cs" Link="Controls/RfPeakMeter.xaml.cs" />

@@ -4,8 +4,15 @@ using System.Runtime.InteropServices;
 
 namespace CaptureRack.Audio;
 
+public interface IPreviewSpeaker : IDisposable
+{
+    bool Enabled { get; }
+    TimeSpan? PlayedMediaTime { get; }
+    void SubmitPcm16(ReadOnlySpan<short> samples, TimeSpan? mediaEnd = null);
+}
+
 /// <summary>Converts monitoring PCM into an owned, bounded stereo queue. Each endpoint attempt owns a fresh queue.</summary>
-public sealed class SpeakerMonitor : IDisposable
+public sealed class SpeakerMonitor : IPreviewSpeaker
 {
     private const double MuteThreshold = 0.0001;
     private readonly ISpeakerBackend backend;

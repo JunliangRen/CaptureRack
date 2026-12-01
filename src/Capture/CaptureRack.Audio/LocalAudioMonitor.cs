@@ -3,7 +3,7 @@ using System.Runtime.Versioning;
 namespace CaptureRack.Audio;
 
 [SupportedOSPlatform("windows")]
-public sealed class LocalAudioMonitor : IDisposable
+public sealed class LocalAudioMonitor : IPreviewSpeaker
 {
     private readonly WasapiPlayback playback;
     public TimeSpan? PlayedMediaTime => playback.PlayedMediaTime;

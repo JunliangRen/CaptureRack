@@ -22,6 +22,80 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
     public void WeaveStartsAtFirstRetainedRasterLine(int top, int bottom, int cropTop, int cropBottom, bool expected) =>
         Assert.Equal(expected, RfPreviewDecoder.TopStartsDisplayedRaster(top, bottom, cropTop, cropBottom));
 
+    [Theory]
+    [InlineData(8_000_000)]
+    [InlineData(8_192_000)]
+    [InlineData(10_000_000)]
+    [InlineData(20_000_000)]
+    [InlineData(40_000_000)]
+    [InlineData(1_024_000)]
+    public void DesktopSelectorsMatchPackageAtNegotiatedRate(int rate)
+    {
+        var modes = RfDecoderMode.Available(rate, iq: false).ToArray();
+        Assert.Empty(RfDecoderMode.Available(rate, iq: true));
+        Assert.Equal(modes.Length, modes.DistinctBy(m => (m.Family, m.Standard, m.Profile)).Count());
+        var canonical = RealtimePreviewCapabilities.SupportedCombinations.Where(c => c.InputSampleRateHz == rate &&
+            !(c.Standard == PreviewVideoStandard.Pal && c.SourceFormat is PreviewSourceFormat.SecamVhs or PreviewSourceFormat.MesecamVhs) &&
+            !(c.BetamaxProfile == BetamaxVideoProfile.Standard && c.AudioTrack == PreviewAudioTrack.BetamaxHiFi));
+        Assert.Equal(canonical.OrderBy(c => !c.HasVideo), modes.Select(m => new RealtimePreviewCombination(m.Options.SourceFormat, m.Options.Standard,
+            m.Options.InputSampleRateHz, m.Options.BetamaxProfile, m.Options.AudioTrack)));
+        Assert.All(modes, m => Assert.True(RealtimePreviewCapabilities.IsSupported(m.Options)));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task BorrowedCompositeBlocksProduceTheSameWovenRowsAsThePackage(bool pal, bool full)
+    {
+        var options = RfDecoderOptions.Create(RfPreviewType.VideoOnly, 20_000_000, pal, false, 0, 4);
+        var signal = CompositeFixture.Generate(pal);
+        var fields = new List<PreviewField>();
+        using (var reference = new RealtimePreviewSession(options, fields.Add))
+        {
+            reference.Process(signal, 0, TestContext.Current.CancellationToken);
+            reference.Finish();
+        }
+        Assert.True(fields.Count >= 4);
+        var decoder = new RfPreviewDecoder(options, null) { FullRaster = full };
+        decoder.ScopeFeed.DeinterlaceMode = PreviewDeinterlaceMode.Off;
+        var buffer = new byte[131072];
+        for (int i = 0; i < signal.Length;)
+        {
+            int count = Math.Min(buffer.Length / 2, signal.Length - i);
+            Buffer.BlockCopy(signal, i * 2, buffer, 0, count * 2);
+            decoder.Offer(buffer, count * 2, i);
+            Array.Clear(buffer);
+            i += count;
+        }
+        await decoder.StopAsync(drain: true);
+        Assert.Null(decoder.Error);
+        PreviewFrame? frame = null;
+        Assert.True(decoder.ScopeFeed.TryTakeLatest(ref frame));
+        var pair = Assert.IsType<RfPreviewDecoder.FieldPair>(frame!.SourceTag);
+        var top = fields.Single(f => f.Timestamp == pair.Top.Timestamp);
+        var bottom = fields.Single(f => f.Timestamp == pair.Bottom.Timestamp);
+        var a = full ? top.RasterRect : top.ActiveVideoRect;
+        var b = full ? bottom.RasterRect : bottom.ActiveVideoRect;
+        Assert.Equal((a.Width, a.Height + b.Height), (frame.Width, frame.Height));
+        Assert.Equal(full, pair.FullRaster);
+        var referenceRow = top.SignalYuv.Span.Slice(((a.Y + a.Height / 2) * top.Width + a.X) * 3, a.Width * 3);
+        Assert.True(referenceRow.SequenceEqual(RfSignalLine.CenterRow(pair.Top, pair.FullRaster)));
+        Assert.Equal(0, RfSignalLine.PlotY(RfSignalLine.Level(64 * 120, 0), 0));
+        Assert.Equal(100, RfSignalLine.PlotY(RfSignalLine.Level(-4096, 1), 1));
+        Assert.Equal(50, RfSignalLine.PlotY(RfSignalLine.Level(0, 2), 2));
+        Assert.True(top.SignalYuv.Span.SequenceEqual(pair.Top.SignalYuv.Span));
+        Assert.True(bottom.SignalYuv.Span.SequenceEqual(pair.Bottom.SignalYuv.Span));
+        bool topEven = RfPreviewDecoder.TopStartsDisplayedRaster(top.Height, bottom.Height, a.Y, b.Y);
+        for (int y = 0; y < frame.Height; y++)
+        {
+            var (field, rect) = (y % 2 == 0) == topEven ? (top, a) : (bottom, b);
+            var row = field.Bgra.Span.Slice((rect.Y + y / 2) * field.Stride + 4 * rect.X, rect.Width * 4);
+            Assert.True(row.SequenceEqual(frame.Pixels.AsSpan(y * frame.Stride, row.Length)));
+        }
+    }
+
     [Fact]
     public async Task HostOpensEveryDistinctPackagedMode()
     {
@@ -81,6 +155,7 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
         }
     }
 
+    [Trait("Category", "PrivateRfFixture")]
     [MediaTheory("CAPTURERACK_SECAM_FIXTURES")]
     [InlineData("sec.s16", false)]
     [InlineData("mes.s16", true)]
@@ -124,6 +199,7 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
         Assert.True(pairs > 3 && colours > 3);
     }
 
+    [Trait("Category", "PrivateRfFixture")]
     [MediaTheory("CAPTURERACK_TAPE_FIXTURES")]
     [InlineData("svhs-pal", true, 0, false)]
     [InlineData("svhs-ntsc-et", false, 0, false)]
@@ -227,6 +303,7 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
         Assert.Null(decoder.Error);
     }
 
+    [Trait("Category", "PrivateRfFixture")]
     [MediaTheory("CAPTURERACK_PAL_LD_FIXTURES")]
     [InlineData("roger.s16", 40000000)]
     [InlineData("roger20.s16", 20000000)]

@@ -32,8 +32,8 @@ public class RfReceiverMonitor : IAsyncDisposable
         preview = new(input);
         Completion = Task.Run(() =>
         {
-            if (read == null) preview.Run(ReadVga, Report, stop.Token);
-            else preview.Run(read, Report, stop.Token);
+            if (read == null) preview.Run(ReadVga, Report, stop.Token, OfferPreview);
+            else preview.Run(read, Report, stop.Token, OfferPreview);
         });
     }
 
@@ -44,6 +44,11 @@ public class RfReceiverMonitor : IAsyncDisposable
     }
 
     public Task Completion { get; }
+    public int SampleRate => input.HardwareRate;
+    // The capture thread lends this block until the handler returns.
+    public event Action<byte[], int, long>? PreviewSamples;
+    private void OfferPreview(byte[] bytes, int size, long first) => PreviewSamples?.Invoke(bytes, size, first);
+
 
     public void SetVga(int value)
     {

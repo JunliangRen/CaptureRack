@@ -11,6 +11,9 @@ on:
       - 'src/Capture/CaptureRack.Core/**'
       - 'src/Capture/CaptureRack.SignalCapture/**'
       - 'RtlSdrAssets.props'
+      - 'RealtimePreview.props'
+      - 'src/Processing/CaptureRack.RfPreview/**'
+      - 'test/CaptureRack.UT/RfPackagedPreviewTests.cs'
       - 'src/Processing/CaptureRack.Monitoring/**'
       - 'src/Processing/CaptureRack.Recording/**'
       - 'test/tools/verify_test_signal_movies.py'
@@ -34,6 +37,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   desktop:
@@ -46,6 +50,13 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+      - name: Restore pinned RF decoder
+        env:
+          NuGetPackageSourceCredentials_RealtimePreview: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dotnet nuget add source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" --name RealtimePreview
+          dotnet restore src/Processing/CaptureRack.RfPreview
+          dotnet nuget remove source RealtimePreview
       - name: Install X11, GTK portal and QC tools
         run: |
           sudo apt-get update
@@ -71,6 +82,8 @@ jobs:
             python3 -B test/tools/rtl-sdr/window.py bin/uno-linux-app/CaptureRack.Uno bin/uno-linux-rtl --fixture
           xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
             python3 -B test/tools/domesday/window.py bin/uno-linux-app/CaptureRack.Uno bin/uno-linux-ddd --fixture
+          xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
+            python3 -B test/tools/uno_recording_window/rf_decode.py bin/uno-linux-app/CaptureRack.Uno bin/uno-linux-rf-decode
           cc -shared -O2 -fPIC $(pkg-config --cflags libusb-1.0) test/tools/domesday/fixture.c -o "$RUNNER_TEMP/ddd-fixture.so"
           CAPTURERACK_DOMESDAY_LIBUSB="$RUNNER_TEMP/ddd-fixture.so" CAPTURERACK_DDD_CANCEL_TEST=1 dotnet test test/CaptureRack.Monitoring.UT -c Release -p:TestDomesdayLibUsb=true --filter FullyQualifiedName~LibUsbCancellationTests
           python3 test/tools/create_uno_qc_fixtures.py bin/uno-fixtures
@@ -84,6 +97,7 @@ jobs:
           name: uno-linux-qc
           path: |
             bin/uno-linux-audio/speaker-loopback.json
+            bin/uno-linux-rf-decode/*
             bin/uno-linux-qc/*.png
             bin/uno-linux-qc/*.json
             bin/uno-linux-qc/fixtures/*.capture.json

@@ -39,6 +39,12 @@ public sealed partial class MainPage : Page
         InitializeComponent();
         MonitorContent.RecordingStarted += ObserveNewRecording;
         MonitorContent.SourceAvailabilityChanged += UpdateSourceAvailability;
+        RfContent.SetListening = enabled =>
+        {
+            MonitorContent.SetListening(enabled);
+            MonitorContent.SaveSpeakerPreferences();
+        };
+        RfContent.SpeakerSettings = () => MonitorContent.SpeakerPreferences;
         RfContent.SourceAvailabilityChanged += UpdateSourceAvailability;
     }
 
