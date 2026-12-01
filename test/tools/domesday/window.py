@@ -1,0 +1,66 @@
+"""Verify two independent 40 MSPS ramp files in one Uno Domesday receiver session."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+
+
+def build_fixture(directory):
+    suffix = ".dylib" if sys.platform == "darwin" else ".so"
+    library = directory / ("libddd-fixture" + suffix)
+    flags = subprocess.check_output(["pkg-config", "--cflags", "libusb-1.0"], text=True)
+    subprocess.run(["cc", "-dynamiclib" if sys.platform == "darwin" else "-shared", "-O2", "-fPIC",
+                    *shlex.split(flags), str(Path(__file__).with_name("fixture.c")), "-o", library], check=True)
+    return library
+
+
+def check_files(paths):
+    session = None
+    for path in paths:
+        read = lambda suffix: json.loads(Path(str(path) + suffix).read_bytes())
+        fifo, ramp = read(".fifo.json"), read(".ramp.json")
+        assert path.is_file() and fifo["Error"] is None
+        assert fifo["InputSamples"] == fifo["WrittenSamples"] == ramp["VerifiedFileSamples"] == ramp["Live"]["Samples"] > 0
+        assert fifo["ValidIntervals"] > 0 and not any(fifo[key] for key in
+            ("DroppedSamples", "OverflowEvents", "PollingDisabled", "MissedIntervals", "CounterSaturated"))
+        assert fifo["Source"]["SampleRateHz"] == 40_000_000 and fifo["Source"]["FirmwareRelease"] == "3.2.0"
+        assert fifo["Source"]["TestMode"] and fifo["PreviewSessionId"]
+        assert session is None or session == fifo["PreviewSessionId"]
+        session = fifo["PreviewSessionId"]
+    assert len(set(paths)) == 2
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("app", type=Path)
+    parser.add_argument("evidence", type=Path)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--hardware", action="store_true")
+    source.add_argument("--fixture", action="store_true")
+    args = parser.parse_args()
+    app, out = args.app.resolve(), args.evidence.resolve()
+    out.mkdir(parents=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        scratch = Path(tmp)
+        hook = scratch / "hook"
+        subprocess.run(["dotnet", "build", Path(__file__).resolve().parents[1] / "uno_recording_window/WindowCheck.csproj",
+                        "-c", "Release", "-o", hook, f"-p:UnoRuntimeDirectory={app.parent}"], check=True)
+        env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook / "WindowCheck.dll"),
+                   CAPTURERACK_WINDOW_CHECK=str(out), CAPTURERACK_WINDOW_DDD="1")
+        if args.fixture:
+            env["CAPTURERACK_DOMESDAY_LIBUSB"] = str(build_fixture(scratch))
+        with (out / "window.log").open("wb") as log:
+            subprocess.run([app], env=env, stdout=log, stderr=log, check=True, timeout=180)
+    if (out / "error.txt").exists():
+        raise AssertionError((out / "error.txt").read_text())
+    result = json.loads((out / "ddd-window.json").read_bytes())
+    assert result["overlap"] and min(result["afterStop"]) > 0
+    check_files([Path(p) for p in result["paths"]])
+
+
+if __name__ == "__main__":
+    main()

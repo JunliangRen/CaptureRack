@@ -15,6 +15,11 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
     <ProjectReference Include="../../src/Capture/CaptureRack.SignalCapture/CaptureRack.SignalCapture.csproj" />
+    <ProjectReference Include="../../src/Processing/CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
+    <Compile Include="../tools/domesday/LibUsbCancellationTests.cs" Condition="'$(TestDomesdayLibUsb)' == 'true'" />
+    <Compile Include="../CaptureRack.UT/RfRecordingTests.cs" Link="RfRecordingTests.cs" />
+    <Compile Include="../CaptureRack.UT/ValidationEvidence.cs" Link="ValidationEvidence.cs" />
+    <Compile Include="../CaptureRack.UT/RfUsbTests.cs" Link="RfUsbTests.cs" />
     <Compile Include="../../src/UI/CaptureRack.Uno/UnoSpeakerPreferences.cs" Link="UnoSpeakerPreferences.cs" />
   </ItemGroup>
 </Project>

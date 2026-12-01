@@ -30,6 +30,16 @@
                 <ComboBox x:Name="Receivers" Header="RTL-SDR receiver" MinWidth="160" DisplayMemberPath="Name"
                           SelectionChanged="Receiver_Changed" />
                 <Button x:Name="RefreshReceivers" Content="Refresh" Click="RefreshReceivers_Click" VerticalAlignment="Bottom" />
+                <StackPanel x:Name="DomesdayOptionsPanel" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
+                    <ComboBox x:Name="DddRate" Header="Sample rate" MinWidth="150" />
+                    <ComboBox x:Name="DddFormat" Header="Recording format" SelectedIndex="0">
+                        <ComboBoxItem Content="FLAC" />
+                        <ComboBoxItem Content="RAW" />
+                        <ComboBoxItem Content="LDF FLAC (LD standard)" />
+                    </ComboBox>
+                    <ComboBox x:Name="DddSwitches" Header="SW401" MinWidth="120" />
+                    <CheckBox x:Name="DddRamp" Content="FPGA test ramp" VerticalAlignment="Bottom" />
+                </StackPanel>
                 <NumberBox x:Name="FrequencyHz" Header="Frequency (Hz)" Value="1500000" Width="140" SmallChange="1000" />
                 <NumberBox x:Name="InputRate" Header="Rate (MSPS)" Value="1.024" Width="125" SmallChange="0.001" />
                 <NumberBox x:Name="Vga" Header="VGA (8 default)" Minimum="0" Maximum="8" Value="8" Width="125"

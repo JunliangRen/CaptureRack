@@ -58,12 +58,13 @@
                     <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click"
                             CornerRadius="4" Padding="13,5" Visibility="Collapsed" />
                 </StackPanel>
-                <ComboBox x:Name="MonitorSource" Grid.Column="1" Width="150" SelectedIndex="0"
+                <ComboBox x:Name="MonitorSource" Grid.Column="1" Width="212" SelectedIndex="0"
                           HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"
                           AutomationProperties.Name="Monitor source" SelectionChanged="MonitorSource_Changed">
                     <ComboBoxItem Content="Test signal" />
                     <ComboBoxItem Content="RF file playback" />
                     <ComboBoxItem Content="RTL-SDR receiver" />
+                    <ComboBoxItem Content="Domesday Duplicator" />
                 </ComboBox>
             </Grid>
         </Border>

@@ -107,10 +107,10 @@ internal sealed class DomesdayStream(bool legacy, DomesdayRamp? ramp = null, Dom
         if (diagnostics is not null) diagnostics.Position = new(samples, marker, null, null, runLength);
     }
 
-    public static void WithDevice(RfUsbDevice device, Action<WinUsbDevice, RfUsbProbeResult, DomesdaySession> record)
+    public static void WithDevice(RfUsbDevice device, Action<DomesdayTransport, RfUsbProbeResult, DomesdaySession> record)
     {
-        var path = RfUsbDiscovery.GetInterfacePath(device.InstanceId);
-        using var usb = WinUsbDevice.Open(path);
+        var path = DomesdayDevices.PathFor(device);
+        using var usb = DomesdayDevices.Open(path);
         var session = new DomesdaySession(path);
         usb.SetControlTimeout(1000);
         try { record(usb, WinUsbRfProbe.Inspect(device, usb), session); }
@@ -124,7 +124,7 @@ internal sealed class DomesdayStream(bool legacy, DomesdayRamp? ramp = null, Dom
         }
     }
 
-    public static RampResult? Read(WinUsbDevice usb, RfUsbProbeResult probe, DomesdaySession session,
+    public static RampResult? Read(DomesdayTransport usb, RfUsbProbeResult probe, DomesdaySession session,
         bool halfRate, bool testMode, DomesdayDiagnostics diagnostics, Action<byte[], int> consume, CancellationToken stop)
     {
         diagnostics.StreamEndpoint = probe.StreamEndpoint;
@@ -167,7 +167,7 @@ internal sealed class DomesdayStream(bool legacy, DomesdayRamp? ramp = null, Dom
                 diagnostics.UsbCallbackTiming.Stage(CallbackStage.Other);
                 consume(buffer, count);
                 return true;
-            }, stop, legacy ? null : diagnostics, session, diagnostics);
+            }, legacy ? null : diagnostics, session, diagnostics, stop);
         }
         catch (Exception ex) { session.Fail(ex); }
 

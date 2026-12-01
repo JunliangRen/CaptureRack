@@ -25,8 +25,11 @@ public static class WinUsbRfProbe
         if (!device.WinUsbBound)
             throw new IOException($"The selected RF device has driver {device.DriverService ?? "(none)"}. Bind WinUSB before probing.");
 
-        var path = RfUsbDiscovery.GetInterfacePath(device.InstanceId);
-        using var usb = WinUsbDevice.Open(path);
+        return DomesdayDevices.Probe(device);
+    }
+
+    internal static RfUsbProbeResult ProbeOpened(RfUsbDevice device, string path, DomesdayTransport usb)
+    {
         var session = new DomesdaySession(path);
         RfUsbProbeResult? result = null;
         try { result = Inspect(device, usb); }
@@ -36,7 +39,7 @@ public static class WinUsbRfProbe
         return result!;
     }
 
-    internal static RfUsbProbeResult Inspect(RfUsbDevice device, WinUsbDevice usb)
+    internal static RfUsbProbeResult Inspect(RfUsbDevice device, DomesdayTransport usb)
     {
         var (usbVersion, vendor, product, release, productIndex) = usb.ReadDeviceDescriptor();
         if (vendor != device.VendorId || product != device.ProductId)
@@ -66,7 +69,7 @@ public static class WinUsbRfProbe
         };
     }
 
-    private static byte[] ReadRegisterIdentity(WinUsbDevice usb)
+    private static byte[] ReadRegisterIdentity(DomesdayTransport usb)
     {
         usb.SetControlTimeout(1000);
         return ReadRegisterIdentity(buffer => usb.ReadVendorControl(0xb7, buffer, "Read RF firmware identity"));

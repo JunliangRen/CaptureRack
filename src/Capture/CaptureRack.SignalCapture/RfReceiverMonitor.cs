@@ -1,0 +1,169 @@
+using CaptureRack.Monitoring.Rf;
+
+namespace CaptureRack.SignalCapture;
+
+/// <summary>One receiver open for the entire monitoring session. A stopped clip drains independently.</summary>
+public class RfReceiverMonitor : IAsyncDisposable
+{
+    private readonly Lock gate = new();
+    private readonly CancellationTokenSource stop = new();
+    private readonly RfRecording input;
+    private readonly RfPreviewSession preview;
+    private readonly RfFftAnalyzer fft = new();
+    private readonly HashSet<Task> writers = [];
+    private RfReceiverClip? current;
+    private RfMeasurement? pending, latest;
+    private Task? shutdown;
+    private int vga = -1;
+
+    private readonly string? ffmpeg;
+    public RfReceiverMonitor(RfRecording request, string? ffmpeg) : this(request, ffmpeg, null) { }
+
+    internal RfReceiverMonitor(RfRecording request, string? ffmpeg, Action<Action<byte[], int>, CancellationToken>? read)
+    {
+        if ((request.Rtl is null) == (request.Ddd is null)) throw new ArgumentException("Select one RF receiver.");
+        if (request.Rtl != null)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(request.RtlSampleRate);
+            ArgumentOutOfRangeException.ThrowIfZero(request.Frequency);
+        }
+        this.ffmpeg = ffmpeg;
+        input = request;
+        preview = new(input);
+        Completion = Task.Run(() =>
+        {
+            if (read == null) preview.Run(ReadVga, Report, stop.Token);
+            else preview.Run(read, Report, stop.Token);
+        });
+    }
+
+    private int? ReadVga()
+    {
+        int value = Volatile.Read(ref vga);
+        return value >= 0 ? value : null;
+    }
+
+    public Task Completion { get; }
+
+    public void SetVga(int value)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)value, 8u);
+        Volatile.Write(ref vga, value);
+    }
+
+    private void Report(RfMeasurement reading)
+    {
+        lock (gate)
+        {
+            latest = reading;
+            pending = reading.IncludePeaksSince(pending);
+        }
+    }
+
+    public RfMeasurement? Latest { get { lock (gate) return latest; } }
+
+    public RfMeasurement? TakeMeasurement()
+    {
+        lock (gate)
+        {
+            var result = pending;
+            pending = null;
+            return result;
+        }
+    }
+
+    public RfFftFrame? ReadSpectrum(RfMeasurement? fresh)
+    {
+        if (fresh != null) fft.Request(fresh.A.Trace, fresh.B?.Trace, fresh.FullScale, input.HardwareRate);
+        return fft.PeekLatest();
+    }
+
+    internal virtual RfReceiverClip CreateClip(string path) => new(path);
+
+    public RfReceiverClip StartClip(string prefix)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(shutdown != null, this);
+            if (current != null || latest == null || Completion.IsCompleted) throw new InvalidOperationException("Receiver is not ready to record.");
+            if (input.Flac && string.IsNullOrWhiteSpace(ffmpeg)) throw new IOException("Install FFmpeg to record RF FLAC.");
+            var clip = CreateClip(prefix + input.Suffix);
+            current = clip;
+            clip.Completion = Task.Run(() =>
+            {
+                try
+                {
+                    var qc = preview.Record(prefix, ffmpeg, clip.Token, null, () => clip.Attached.TrySetResult(), Detach);
+                    qc?.VerifyAndPublish();
+                }
+                catch (Exception ex) { clip.Attached.TrySetException(ex); throw; }
+                finally
+                {
+                    Detach();
+                    clip.Finish();
+                }
+                void Detach()
+                {
+                    lock (gate)
+                    {
+                        if (current == clip) current = null;
+                        clip.Detached.TrySetResult();
+                    }
+                }
+            });
+            writers.Add(clip.Completion);
+            _ = clip.Completion.ContinueWith(task =>
+            {
+                lock (gate) writers.Remove(task);
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return clip;
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        lock (gate)
+        {
+            if (shutdown == null)
+            {
+                var clip = current;
+                Task[] draining = [.. writers];
+                shutdown = Task.Run(() => ShutdownAsync(clip, draining));
+            }
+            GC.SuppressFinalize(this);
+            return new(shutdown);
+        }
+    }
+
+    private async Task ShutdownAsync(RfReceiverClip? clip, Task[] draining)
+    {
+        // The cancellation callback wakes the preview lock. Never run it under gate.
+        if (clip != null) await clip.StopAsync().ConfigureAwait(false);
+        await stop.CancelAsync().ConfigureAwait(false);
+        try { await Task.WhenAll(draining.Append(Completion)).ConfigureAwait(false); }
+        finally { stop.Dispose(); }
+    }
+}
+
+public class RfReceiverClip
+{
+    internal RfReceiverClip(string path)
+    {
+        Path = path;
+        Token = stop.Token;
+    }
+    private readonly CancellationTokenSource stop = new();
+    internal TaskCompletionSource Attached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal TaskCompletionSource Detached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal CancellationToken Token { get; }
+    public string Path { get; }
+    public Task Ready => Attached.Task;
+    public Task Completion { get; internal set; } = Task.CompletedTask;
+    public Task StopAsync()
+    {
+        lock (stop)
+            if (!Detached.Task.IsCompleted) stop.Cancel();
+        return Detached.Task;
+    }
+    internal void Finish() { lock (stop) stop.Dispose(); }
+}

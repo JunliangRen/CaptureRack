@@ -5,7 +5,8 @@ using Microsoft.Win32.SafeHandles;
 
 namespace CaptureRack.SignalCapture;
 
-internal sealed unsafe partial class WinUsbDevice : IDisposable
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+internal sealed unsafe partial class WinUsbDevice : DomesdayTransport
 {
     private const uint GenericReadWrite = 0xc0000000;
     private const uint ShareReadWrite = 3;
@@ -49,7 +50,7 @@ internal sealed unsafe partial class WinUsbDevice : IDisposable
         }
     }
 
-    public (ushort UsbVersion, ushort Vendor, ushort Product, ushort Release, byte ProductStringIndex) ReadDeviceDescriptor()
+    public override (ushort UsbVersion, ushort Vendor, ushort Product, ushort Release, byte ProductStringIndex) ReadDeviceDescriptor()
     {
         byte* descriptor = stackalloc byte[18];
         Check(GetDescriptor(usb, 1, 0, 0, descriptor, 18, out var length) != 0, "Read USB device descriptor");
@@ -63,7 +64,7 @@ internal sealed unsafe partial class WinUsbDevice : IDisposable
             BinaryPrimitives.ReadUInt16LittleEndian(data[12..]), data[15]);
     }
 
-    public string? ReadProductString(byte index)
+    public override string? ReadProductString(byte index)
     {
         const int capacity = 256;
         byte* data = stackalloc byte[capacity];
@@ -74,7 +75,7 @@ internal sealed unsafe partial class WinUsbDevice : IDisposable
         return System.Text.Encoding.Unicode.GetString(new ReadOnlySpan<byte>(data + 2, (int)length - 2));
     }
 
-    public IReadOnlyList<RfUsbEndpoint> ReadBulkInEndpoints()
+    public override IReadOnlyList<RfUsbEndpoint> ReadBulkInEndpoints()
     {
         Check(GetCurrentAlternateSetting(usb, out var alternate) != 0, "Read the active USB alternate setting");
         UsbInterfaceDescriptor settings;
@@ -98,7 +99,7 @@ internal sealed unsafe partial class WinUsbDevice : IDisposable
         }
     }
 
-    public RfUsbEndpoint SelectLegacyEndpoint()
+    public override RfUsbEndpoint SelectLegacyEndpoint()
     {
         var interfaces = new Dictionary<byte, SafeWinUsbHandle>();
         var endpoints = new List<RfUsbEndpoint>();
@@ -137,17 +138,17 @@ internal sealed unsafe partial class WinUsbDevice : IDisposable
         return endpoint;
     }
 
-    public void RestoreAlternate()
+    public override void RestoreAlternate()
     {
         if (originalAlternate is not byte alternate) return;
         Check(SetAlternate(streamInterface, alternate) != 0, "Restore legacy alternate setting");
         originalAlternate = null;
     }
 
-    public void ClearLegacyHalt(byte endpoint) =>
+    public override void ClearLegacyHalt(byte endpoint) =>
         Check(ResetPipe(streamInterface, endpoint) != 0, "Clear legacy bulk IN halt");
 
-    public uint ReadMaximumTransferSize(byte endpoint)
+    public override uint ReadMaximumTransferSize(byte endpoint)
     {
         uint policyLength = sizeof(uint);
         uint maximumTransfer = 0;
@@ -158,10 +159,10 @@ internal sealed unsafe partial class WinUsbDevice : IDisposable
         return maximumTransfer;
     }
 
-    public void SetControlTimeout(uint milliseconds) =>
+    public override void SetControlTimeout(uint milliseconds) =>
         Check(SetPipePolicy(usb, 0, PipeTransferTimeout, sizeof(uint), &milliseconds) != 0, "Set the WinUSB control timeout");
 
-    public uint ReadVendorControl(byte request, Span<byte> buffer, string operation, ushort value = 0)
+    public override uint ReadVendorControl(byte request, Span<byte> buffer, string operation, ushort value = 0)
     {
         var packet = new SetupPacket { RequestType = 0xc0, Request = request, Value = value, Length = checked((ushort)buffer.Length) };
         fixed (byte* data = buffer)
@@ -171,7 +172,7 @@ internal sealed unsafe partial class WinUsbDevice : IDisposable
         }
     }
 
-    public void Command(byte request, ushort value)
+    public override void Command(byte request, ushort value)
     {
         var packet = new SetupPacket { RequestType = 0x40, Request = request, Value = value };
         Check(ControlTransfer(usb, packet, null, 0, out _, 0) != 0, $"DdD command 0x{request:X2}");
@@ -179,11 +180,11 @@ internal sealed unsafe partial class WinUsbDevice : IDisposable
 
     // All storage addressed by Windows is pinned and owned by one request until
     // completion, including immediate completions that still need to be reaped.
-    private sealed class Request(WinUsbDevice device, int size) : IDisposable
+    private sealed class Request(WinUsbDevice device, int size) : IUsbReadRequest
     {
         private readonly EventWaitHandle ready = new(false, EventResetMode.ManualReset);
         private readonly NativeOverlapped[] operation = GC.AllocateArray<NativeOverlapped>(1, pinned: true);
-        public readonly byte[] Buffer = GC.AllocateUninitializedArray<byte>(size, pinned: true);
+        public byte[] Buffer { get; } = GC.AllocateUninitializedArray<byte>(size, pinned: true);
         public bool Pending { get; private set; }
 
         public void Submit(byte endpoint)
@@ -240,98 +241,12 @@ internal sealed unsafe partial class WinUsbDevice : IDisposable
         public void Dispose() => ready.Dispose();
     }
 
-    // A driver can retain a buffer after CancelIoEx. Root the request and its device
-    // handles for the process lifetime when ownership cannot be established.
-    private static readonly System.Collections.Concurrent.ConcurrentBag<Request> unreaped = [];
-    public bool HasUnreapedRequests { get; private set; }
+    protected override IUsbReadRequest CreateRequest(int size, bool control) => new Request(this, size);
 
-    public void Stream(RfUsbEndpoint endpoint, uint maximum, Func<byte[], int, bool> consume,
-        CancellationToken stop, DomesdayFifoTelemetry? fifo, DomesdaySession session, DomesdayDiagnostics diagnostics)
+    protected override void PrepareBulk(byte endpoint)
     {
-        const int depth = 16;
-        var size = (int)Math.Min(maximum, 256 * 1024u) / endpoint.MaxPacketBytes * endpoint.MaxPacketBytes;
-        diagnostics.BulkTransferBytes = size;
-        if (size == 0) throw new IOException("Invalid WinUSB transfer size.");
         byte raw = 1;
-        Check(SetPipePolicy(streamInterface, endpoint.Address, 7, 1, (uint*)&raw) != 0, "Enable WinUSB RAW_IO");
-        var bulk = new Request[depth];
-        var control = fifo is null ? null : new Request(this, 23);
-        Action? submitControl = control is null ? null : () => control.Submit(0);
-        Func<int?>? completeControl = control is null ? null : control.Complete;
-        int slot = 0, submitted = 0;
-        int? actual = null;
-        string operation = "Submit";
-        UsbRequestState State(Exception? error = null) => new(operation, endpoint.Address, slot, submitted,
-            size, actual, control?.Pending == true, (error?.InnerException as Win32Exception)?.NativeErrorCode);
-        try
-        {
-            for (int i = 0; i < depth; i++)
-            {
-                slot = i;
-                bulk[i] = new Request(this, size);
-                bulk[i].Submit(endpoint.Address);
-                submitted++;
-            }
-            bool stopping = false;
-            for (int i = 0; bulk[i].Pending; i = (i + 1) % depth)
-            {
-                slot = i;
-                actual = null;
-                operation = "Wait";
-                var request = bulk[i];
-                if (!request.Wait(2000)) throw new IOException("DdD stream timed out.");
-                operation = "Complete";
-                int? bytes = actual = request.Complete();
-                if (bytes.HasValue) submitted--;
-                if (bytes != size) throw new IOException($"Short DdD bulk read: requested {size}, received {bytes}.");
-                operation = "Consume";
-                diagnostics.UsbState = State();
-                diagnostics.UsbCallbackTiming.Begin(slot, diagnostics.Position?.SampleIndex ?? 0);
-                bool streaming;
-                try { streaming = consume(request.Buffer, size); }
-                finally { diagnostics.FinishUsbCallback(); }
-                stopping |= stop.IsCancellationRequested;
-                if (stopping) continue;
-                operation = "Resubmit";
-                actual = null;
-                request.Submit(endpoint.Address);
-                submitted++;
-                operation = "CheckUnderflow";
-                slot = (i + depth - 1) % depth;
-                var previous = bulk[slot];
-                if (streaming && previous.Pending && (actual = previous.Complete()).HasValue)
-                {
-                    submitted--;
-                    throw new IOException("DdD USB host underflow: the preceding request was already complete.");
-                }
-                if (streaming && control is not null)
-                    fifo!.Tick(Environment.TickCount64, submitControl!, completeControl!, control.Buffer);
-            }
-        }
-        catch (Exception ex)
-        {
-            submitted = bulk.Count(item => item?.Pending == true);
-            diagnostics.UsbState = State(ex);
-            diagnostics.CaptureFault(ex);
-            session.Fail(ex);
-        }
-        finally
-        {
-            var requests = bulk.Append(control).OfType<Request>().ToArray();
-            foreach (var request in requests)
-                if (request.Pending) session.Cleanup("Cancel request", request.Cancel);
-            long deadline = Environment.TickCount64 + 1000;
-            foreach (var request in requests)
-            {
-                if (request.Pending) session.Cleanup("Reap request", () => request.Reap(deadline));
-                if (request.Pending)
-                {
-                    HasUnreapedRequests = true;
-                    unreaped.Add(request);
-                }
-                else request.Dispose();
-            }
-        }
+        Check(SetPipePolicy(streamInterface, endpoint, 7, 1, (uint*)&raw) != 0, "Enable WinUSB RAW_IO");
     }
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
@@ -347,7 +262,7 @@ internal sealed unsafe partial class WinUsbDevice : IDisposable
     [LibraryImport("winusb.dll", EntryPoint = "WinUsb_GetOverlappedResult", SetLastError = true)]
     private static partial int GetResult(SafeWinUsbHandle usb, NativeOverlapped* operation, out uint size, int wait);
 
-    public void Dispose()
+    public override void Dispose()
     {
         if (HasUnreapedRequests) return;
         foreach (var handle in associated) handle.Dispose();

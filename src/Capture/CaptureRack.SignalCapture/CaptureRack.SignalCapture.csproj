@@ -10,6 +10,5 @@
     <ProjectReference Include="../../Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
     <InternalsVisibleTo Include="CaptureRack.UT" />
     <InternalsVisibleTo Include="CaptureRack.Monitoring.UT" />
-    <Compile Remove="Windows/**/*.cs;Devices/Domesday/WinUsbRfProbe.cs;Devices/Domesday/DomesdayStream.cs;Devices/Domesday/DomesdaySession.cs" Condition="'$(TargetFramework)' == 'net11.0'" />
   </ItemGroup>
 </Project>

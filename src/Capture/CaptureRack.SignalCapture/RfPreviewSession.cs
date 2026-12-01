@@ -70,7 +70,6 @@ public sealed class RfPreviewSession(RfRecording request)
     {
         if (request.Ddd is not { } device)
             RtlSdrProbe.Stream(request.Rtl!, new(request.Frequency, (uint)request.RtlSampleRate, 0, VgaIndex: vga()), vga, consume, stop);
-#if WINDOWS
         else DomesdayStream.WithDevice(device, (usb, probe, session) =>
         {
             live.Source = new(device.UsbId, device.InstanceId, probe.Firmware.ToString(), probe.FirmwareRelease,
@@ -87,9 +86,6 @@ public sealed class RfPreviewSession(RfRecording request)
             };
             DomesdayStream.Read(usb, probe, session, request.HalfRate, request.TestRamp, live, consume, stop);
         });
-#else
-        else throw new PlatformNotSupportedException("Domesday Duplicator capture requires WinUSB.");
-#endif
     }
 
     private void CopyPosition(DomesdayDiagnostics target)

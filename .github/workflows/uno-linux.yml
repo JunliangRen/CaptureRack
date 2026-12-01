@@ -24,6 +24,7 @@ on:
       - 'test/tools/uno_linux_desktop.py'
       - 'test/tools/uno_recording_window/**'
       - 'test/tools/rtl-sdr/**'
+      - 'test/tools/domesday/**'
       - 'global.json'
       - 'Directory.Build.targets'
       - '.github/workflows/uno-linux.yml'
@@ -50,7 +51,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg xvfb xauth x11-utils xdotool openbox dbus-x11 \
             xdg-desktop-portal xdg-desktop-portal-gtk python3-gi python3-pil procps gir1.2-gtk-3.0 at-spi2-core gir1.2-atspi-2.0 imagemagick tesseract-ocr tesseract-ocr-eng \
-            pulseaudio pulseaudio-utils libgl1-mesa-dri libice6 libsm6 fonts-dejavu-core
+            libusb-1.0-0-dev pkg-config pulseaudio pulseaudio-utils libgl1-mesa-dri libice6 libsm6 fonts-dejavu-core
       - name: Verify native speaker loopback
         run: |
           python3 -m unittest discover -s test/tools/speaker
@@ -68,6 +69,10 @@ jobs:
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
             python3 -B test/tools/rtl-sdr/window.py bin/uno-linux-app/CaptureRack.Uno bin/uno-linux-rtl --fixture
+          xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
+            python3 -B test/tools/domesday/window.py bin/uno-linux-app/CaptureRack.Uno bin/uno-linux-ddd --fixture
+          cc -shared -O2 -fPIC $(pkg-config --cflags libusb-1.0) test/tools/domesday/fixture.c -o "$RUNNER_TEMP/ddd-fixture.so"
+          CAPTURERACK_DOMESDAY_LIBUSB="$RUNNER_TEMP/ddd-fixture.so" CAPTURERACK_DDD_CANCEL_TEST=1 dotnet test test/CaptureRack.Monitoring.UT -c Release -p:TestDomesdayLibUsb=true --filter FullyQualifiedName~LibUsbCancellationTests
           python3 test/tools/create_uno_qc_fixtures.py bin/uno-fixtures
           xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
             /usr/bin/python3 -B test/tools/uno_linux_desktop.py --app bin/uno-linux-app/CaptureRack.Uno --fixtures bin/uno-fixtures --evidence bin/uno-linux-qc
@@ -86,6 +91,9 @@ jobs:
             bin/uno-linux-qc/encoded/*.json
             bin/uno-linux-qc/encoded/*.txt
             bin/uno-linux-qc/encoded/window.log
+            bin/uno-linux-ddd/*.json
+            bin/uno-linux-ddd/*.txt
+            bin/uno-linux-ddd/window.log
             bin/uno-linux-rtl/*.json
             bin/uno-linux-rtl/*.txt
             bin/uno-linux-rtl/window.log

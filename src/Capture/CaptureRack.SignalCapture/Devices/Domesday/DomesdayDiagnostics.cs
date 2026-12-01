@@ -6,7 +6,7 @@ namespace CaptureRack.SignalCapture;
 internal sealed record MarkerPosition(long SampleIndex, int? PreviousMarker, int? ExpectedMarker,
     int? ActualMarker, int RunLength);
 internal sealed record UsbRequestState(string Operation, byte Endpoint, int Slot, int SubmittedBulkRequests,
-    int ExpectedBytes, int? ActualBytes, bool FifoRequestPending, int? Win32Error = null);
+    int ExpectedBytes, int? ActualBytes, bool FifoRequestPending, int? Win32Error = null, int? LibUsbError = null);
 internal sealed record DomesdayFault(string Error, MarkerPosition? Sequence, UsbRequestState? Usb,
     FifoReading? LatestFifo, long WrittenSamples, int WriteQueuePeakBlocks);
 

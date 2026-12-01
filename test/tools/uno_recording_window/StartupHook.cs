@@ -116,6 +116,53 @@ public static class StartupHook
         File.WriteAllText(Path.Combine(Evidence, "rtl-window.json"), JsonSerializer.Serialize(new { paths, reports, afterStop }));
     }
 
+    private static async Task ExerciseDomesdayAsync(FrameworkElement page)
+    {
+        var source = (ComboBox)page.FindName("MonitorSource");
+        source.SelectedIndex = 3;
+        var workspace = (UserControl)page.FindName("RfContent");
+        T Control<T>(string name) where T : FrameworkElement => (T)workspace.FindName(name);
+        T? Field<T>(string name) where T : class => workspace.GetType().GetField(name, Members)!.GetValue(workspace) as T;
+        var preview = Control<Button>("ReceiverPreview");
+        var record = Control<Button>("RecordIq");
+        await Until(() => preview.IsEnabled && Control<TextBlock>("State").Text.Contains("3.2.0"), "Domesday 3.2 probe");
+        Control<TextBox>("IqFolder").Text = Evidence;
+        Control<CheckBox>("DddRamp").IsChecked = true;
+        Press(preview);
+        await Until(() => record.IsEnabled, "first ADC measurements");
+        var receiver = Field<CaptureRack.SignalCapture.RfReceiverMonitor>("receiver")!;
+        var clips = new List<CaptureRack.SignalCapture.RfReceiverClip>();
+        var afterStop = new List<long>();
+        bool overlap = false;
+        foreach (int index in new[] { 0, 1 })
+        {
+            Press(record);
+            var clip = Field<CaptureRack.SignalCapture.RfReceiverClip>("recording")!;
+            await clip.Ready;
+            if (index == 1) overlap = !clips[0].Completion.IsCompleted;
+            clips.Add(clip);
+            Control<ComboBox>("Instrument").SelectedIndex = index == 0 ? 1 : 0;
+            long start = receiver.Latest!.Frames;
+            await Until(() => receiver.Latest.Frames > start + 40_000_000 && receiver.Latest.Fifo != null, "ADC and FIFO");
+            if (Field<CaptureRack.SignalCapture.RfReceiverMonitor>("receiver") != receiver ||
+                (index == 0 ? Control<Microsoft.UI.Xaml.Shapes.Polyline>("TraceA").Points.Count == 0 : receiver.ReadSpectrum(null) == null))
+                throw new InvalidOperationException("Lost receiver or RF instrument during recording.");
+            Press(record);
+            long stopped = receiver.Latest.Frames;
+            await Until(() => Field<CaptureRack.SignalCapture.RfReceiverClip>("recording") == null &&
+                record.IsEnabled && receiver.Latest.Frames > stopped, "continued preview after stop");
+            afterStop.Add(receiver.Latest.Frames - stopped);
+        }
+        foreach (var clip in clips) await clip.Completion;
+        if (!overlap) throw new InvalidOperationException("The second clip did not overlap first-clip verification.");
+        Press(preview);
+        await Until(() => source.IsEnabled, "release receiver");
+        File.WriteAllText(Path.Combine(Evidence, "ddd-window.json"), JsonSerializer.Serialize(new
+        {
+            paths = clips.Select(c => c.Path), afterStop, overlap
+        }));
+    }
+
     private static async Task ExerciseAsync(Window window)
     {
         try
@@ -123,6 +170,11 @@ public static class StartupHook
             var page = (FrameworkElement)window.Content!;
             await Until(() => page.ActualHeight > 0, "initial layout");
             Press((ToggleButton)page.FindName("MonitorTab"));
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_DDD") == "1")
+            {
+                await ExerciseDomesdayAsync(page);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RTL") == "1")
             {
                 await ExerciseReceiverAsync(page);

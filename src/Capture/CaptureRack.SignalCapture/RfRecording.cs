@@ -59,7 +59,6 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         if (Ddd is null)
             RecordSamples(prefix, ffmpeg, report, stop, (enqueue, token) =>
                 RtlSdrProbe.Stream(Rtl!, new(Frequency, (uint)RtlSampleRate, 0, VgaIndex: vga()), vga, enqueue, token));
-#if WINDOWS
         else diagnostics!.WithReport(prefix + Suffix + ".fifo.json", () =>
             DomesdayStream.WithDevice(Ddd, (usb, probe, session) =>
             {
@@ -72,9 +71,6 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
                         if (ramp is null || ramp.Samples != frames) throw new InvalidDataException("Live ramp and writer counts differ.");
                     } : null, deferPublish: TestRamp, diagnostics: diagnostics);
             }));
-#else
-        else throw new PlatformNotSupportedException("Domesday Duplicator capture requires WinUSB.");
-#endif
         return TestRamp ? new RfRampQc(prefix + Suffix, Flac, ffmpeg, ramp!, SoftwareDecimation) : null;
     }
 

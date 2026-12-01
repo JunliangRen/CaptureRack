@@ -9,14 +9,19 @@ namespace CaptureRack.Uno;
 
 public sealed partial class RfFileWorkspace
 {
-    private RtlIqMonitor? receiver;
-    private RtlIqClip? recording;
+    private RfReceiverMonitor? receiver;
+    private RfReceiverClip? recording;
     private bool receiverMode, discovering, transitioning, pickingFolder, supportsVga;
     private int deviceGeneration;
 
-    internal void UseReceiver(bool enabled)
+    private bool domesdayMode;
+    private RfUsbProbeResult? domesdayProbe;
+
+    internal void UseReceiver(bool enabled, bool domesday)
     {
-        if (receiverMode == enabled) return;
+        if (receiverMode == enabled && domesdayMode == domesday) return;
+        domesdayMode = domesday;
+        domesdayProbe = null;
         receiverMode = enabled;
         deviceGeneration++;
         ResetInstruments();
@@ -24,7 +29,18 @@ public sealed partial class RfFileWorkspace
         var hide = enabled ? Visibility.Collapsed : Visibility.Visible;
         ReceiverControls.Visibility = ReceiverTransport.Visibility = show;
         FileControls.Visibility = FileTransport.Visibility = SampleRate.Visibility = hide;
-        bool iq = enabled || file?.IsIq == true;
+        DomesdayOptionsPanel.Visibility = domesday ? Visibility.Visible : Visibility.Collapsed;
+        InputRate.Visibility = FrequencyHz.Visibility = Vga.Visibility = domesday ? Visibility.Collapsed : Visibility.Visible;
+        Receivers.Header = domesday ? "Domesday Duplicator" : "RTL-SDR receiver";
+        Receivers.DisplayMemberPath = domesday ? nameof(RfUsbDevice.Model) : nameof(RtlSdrDevice.Name);
+        IqFolder.Header = domesday ? "RF recording folder" : "I/Q recording folder";
+        if (domesday && DddSwitches.Items.Count == 0)
+        {
+            DddSwitches.Items.Add("Unspecified");
+            foreach (var (pattern, gain) in DomesdayOptions.Switches()) DddSwitches.Items.Add($"{pattern} · ×{gain:F2}");
+            DddSwitches.SelectedIndex = 0;
+        }
+        bool iq = enabled ? !domesday : file?.IsIq == true;
         TraceALabel.Text = iq ? "I" : "ADC";
         TraceBLabel.Visibility = MeterB.Visibility = iq ? Visibility.Visible : Visibility.Collapsed;
         if (enabled)
@@ -53,18 +69,19 @@ public sealed partial class RfFileWorkspace
         int generation = ++deviceGeneration;
         discovering = true;
         supportsVga = false;
-        var previous = Receivers.SelectedItem as RtlSdrDevice;
-        State.Text = "Looking for RTL-SDR receivers…";
+        var previous = Receivers.SelectedItem;
+        domesdayProbe = null;
+        State.Text = "Looking for receivers…";
         UpdateReceiverCommands();
         try
         {
-            var devices = await Task.Run(RtlSdrProbe.List);
+            IReadOnlyList<object> devices = domesdayMode ? await Task.Run(DomesdayDevices.List) : await Task.Run(RtlSdrProbe.List);
             if (closed || generation != deviceGeneration) return;
             Receivers.ItemsSource = devices;
             Receivers.SelectedItem = devices.Contains(previous) ? previous : devices.FirstOrDefault();
-            if (Receivers.SelectedItem is RtlSdrDevice selected)
+            if (Receivers.SelectedItem is { } selected)
                 await ReadCapabilitiesAsync(selected, generation);
-            else State.Text = "No RTL-SDR receiver found.";
+            else State.Text = "No receiver found.";
         }
         catch (Exception ex)
         {
@@ -82,7 +99,7 @@ public sealed partial class RfFileWorkspace
 
     private async void Receiver_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (discovering || !receiverMode || Receivers.SelectedItem is not RtlSdrDevice device) return;
+        if (discovering || !receiverMode || Receivers.SelectedItem is not { } device) return;
         int generation = ++deviceGeneration;
         discovering = true;
         UpdateReceiverCommands();
@@ -91,9 +108,24 @@ public sealed partial class RfFileWorkspace
         finally { if (!closed && generation == deviceGeneration) { discovering = false; UpdateReceiverCommands(); } }
     }
 
-    private async Task ReadCapabilitiesAsync(RtlSdrDevice device, int generation)
+    private async Task ReadCapabilitiesAsync(object selected, int generation)
     {
         supportsVga = false;
+        domesdayProbe = null;
+        if (selected is RfUsbDevice usb)
+        {
+            var probe = await Task.Run(() => DomesdayDevices.Probe(usb));
+            if (closed || generation != deviceGeneration) return;
+            domesdayProbe = probe;
+            bool v1 = probe.Firmware == RfUsbFirmware.ProtocolV1;
+            var rates = new[] { 40, 20, 10, 5 };
+            int previous = DddRate.SelectedIndex;
+            DddRate.ItemsSource = rates.Select(rate => $"{rate} MSPS · {(DomesdayOptions.HardwareRateMsps(v1, rate) == rate ? "hardware" : "software")}").ToArray();
+            DddRate.SelectedIndex = previous < 0 ? 0 : previous;
+            State.Text = $"{usb.Model} {probe.FirmwareRelease ?? probe.Firmware.ToString()} · {probe.LinkSpeedHint}";
+            return;
+        }
+        var device = (RtlSdrDevice)selected;
         var capabilities = await Task.Run(() => RtlSdrProbe.Probe(device.Index));
         if (closed || generation != deviceGeneration) return;
         if (capabilities.Device != device) throw new IOException("Receiver changed. Refresh the device list.");
@@ -142,14 +174,30 @@ public sealed partial class RfFileWorkspace
             finally { transitioning = false; if (!closed) UpdateReceiverCommands(); }
             return;
         }
-        if (Receivers.SelectedItem is not RtlSdrDevice device) return;
+        if (Receivers.SelectedItem is not { } device) return;
         try
         {
-            int rate = checked((int)Math.Round(InputRate.Value * 1e6));
-            uint hz = checked((uint)Math.Round(FrequencyHz.Value));
             ResetInstruments();
             int? selectedVga = supportsVga && double.IsFinite(Vga.Value) ? checked((int)Vga.Value) : null;
-            var active = receiver = new RtlIqMonitor(device, hz, rate);
+            RfReceiverMonitor active;
+            if (device is RfUsbDevice usb && domesdayProbe is { } probe)
+            {
+                int output = 40 >> Math.Max(0, DddRate.SelectedIndex);
+                int hardware = DomesdayOptions.HardwareRateMsps(probe.Firmware == RfUsbFirmware.ProtocolV1, output);
+                var format = DddFormat.SelectedIndex switch { 1 => RfFileFormat.Raw, 2 => RfFileFormat.Ldf, _ => RfFileFormat.Flac };
+                var pattern = DddSwitches.SelectedIndex > 0 ? ((string)DddSwitches.SelectedItem)[..4] : null;
+                var request = new RfRecording(usb, null, hardware == 20, 0, false, format, DddRamp.IsChecked == true, pattern, hardware / output);
+                var ffmpeg = request.Flac ? CaptureRack.QualityControl.QcReports.FindTools().FfmpegPath : null;
+                active = new RfReceiverMonitor(request, ffmpeg);
+            }
+            else if (device is RtlSdrDevice rtl)
+            {
+                int rate = checked((int)Math.Round(InputRate.Value * 1e6));
+                uint hz = checked((uint)Math.Round(FrequencyHz.Value));
+                active = new RtlIqMonitor(rtl, hz, rate);
+            }
+            else throw new IOException("Refresh the receiver list before starting preview.");
+            receiver = active;
             if (selectedVga is int gain) active.SetVga(gain);
             State.Text = "Opening receiver…";
             UpdateReceiverCommands();
@@ -174,7 +222,7 @@ public sealed partial class RfFileWorkspace
             return;
         }
         if (receiver == null || !Path.IsPathFullyQualified(IqFolder.Text)) return;
-        RtlIqClip? clip = null;
+        RfReceiverClip? clip = null;
         try
         {
             string directory = IqFolder.Text;
@@ -196,11 +244,12 @@ public sealed partial class RfFileWorkspace
         bool idle = receiver == null && !transitioning && !discovering && !pickingFolder && recording == null;
         if (idle != CanSwitchSource) { CanSwitchSource = idle; SourceAvailabilityChanged?.Invoke(); }
         RefreshReceivers.IsEnabled = Receivers.IsEnabled = FrequencyHz.IsEnabled = InputRate.IsEnabled = idle;
+        DddRate.IsEnabled = DddFormat.IsEnabled = DddSwitches.IsEnabled = DddRamp.IsEnabled = idle;
         Vga.IsEnabled = supportsVga && !discovering && !transitioning;
         IqFolder.IsEnabled = BrowseIq.IsEnabled = !pickingFolder && recording == null;
         ReceiverPreview.Content = receiver == null ? "Start preview" : "Stop preview";
-        ReceiverPreview.IsEnabled = !discovering && !transitioning && recording == null && Receivers.SelectedItem != null;
-        RecordIq.Content = recording == null ? "Record I/Q" : "Stop recording";
+        ReceiverPreview.IsEnabled = !discovering && !transitioning && recording == null && Receivers.SelectedItem != null && (!domesdayMode || domesdayProbe != null);
+        RecordIq.Content = recording != null ? "Stop recording" : domesdayMode ? "Record RF" : "Record I/Q";
         RecordIq.IsEnabled = recording != null ? recording.Ready.IsCompletedSuccessfully :
             !transitioning && !pickingFolder && receiver?.Latest != null && Path.IsPathFullyQualified(IqFolder.Text);
     }
@@ -209,20 +258,29 @@ public sealed partial class RfFileWorkspace
     {
         if (receiver is not { } active) return;
         var reading = active.TakeMeasurement();
-        if (reading?.B is { } q)
+        if (reading != null)
         {
-            MeterA.Show("I", reading.A, reading.FullScale, false);
-            MeterB.Show("Q", q, reading.FullScale, false);
+            var q = reading.B;
+            string channel = q == null ? "ADC" : "I";
+            MeterA.Show(channel, reading.A, reading.FullScale, false);
+            if (q != null) MeterB.Show("Q", q, reading.FullScale, false);
             if (Instrument.SelectedIndex == 1)
             {
                 TraceA.Points = WaveformPoints(reading.A, reading.FullScale);
-                TraceB.Points = WaveformPoints(q, reading.FullScale);
+                if (q != null) TraceB.Points = WaveformPoints(q, reading.FullScale);
             }
             long now = Environment.TickCount64;
             if (now >= nextTextUpdate)
             {
-                State.Text = $"Receiving · {reading.Frames:N0} I/Q pairs · device-side loss unavailable";
-                Reading.Text = $"{LevelsText("I", reading.A)}    {LevelsText("Q", q)}";
+                if (domesdayMode)
+                {
+                    string fifo = reading.FifoDisabled ? "FIFO telemetry unavailable" : reading.Fifo is { } f
+                        ? $"FIFO {f.UsedWords}/{f.DepthWords} · peak {f.RunPeakWords} · near full {f.NearFullSamples:N0} samples"
+                        : reading.LegacyMarkerState ?? "Waiting for FIFO";
+                    State.Text = $"Receiving · {reading.Frames:N0} samples · {fifo}";
+                }
+                else State.Text = $"Receiving · {reading.Frames:N0} I/Q pairs · device-side loss unavailable";
+                Reading.Text = q == null ? LevelsText(channel, reading.A) : $"{LevelsText(channel, reading.A)}    {LevelsText("Q", q)}";
                 UpdateReceiverCommands();
                 nextTextUpdate = now + 150;
             }

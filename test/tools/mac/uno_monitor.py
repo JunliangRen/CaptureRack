@@ -320,7 +320,11 @@ def record_encoded(ui, out, overrides, endpoint):
                 ui.click("codec-options", "Codecs")
                 ui.click("video-codec", "FFV1")
                 ui.click("prores-profile", "ProRes 422 LT")
-                ui.click("audio-codec", "PCM")
+                # Wait for the video menu to close before hitting the audio selector.
+                # The PCM meter remains visible even while the video menu covers the selector.
+                ui.wait("audio-codec", "Audio codec")
+                x, y = ui.locate("Audio codec")
+                command(ui.helper, "click", x, y + 32)
                 ui.click("aac-profile", "AAC-LC")
                 command(ui.helper, "escape")
             ui.click(f"start-clip-{index}", "Record FFV1" if index == 1 else "Record")
@@ -454,6 +458,50 @@ def verify_rtl_receiver(ui, out):
     (out / "rtl-window.json").write_text(json.dumps(results, indent=2))
 
 
+def verify_domesday(ui, out):
+    from domesday.window import check_files
+    out.mkdir()
+    ui.wait("ddd-source", "Settings")
+    # The right-hand selector and device title can contain the same words.
+    source = min((w for w in ui.words if "rtl-sdr" in w["text"].casefold()), key=lambda w: w["y"])
+    command(ui.helper, "click", round(source["left"] + source["width"] / 2), round(source["y"]))
+    ui.click("ddd-choice", "Domesday Duplicator")
+    ui.wait("ddd-ready", "3.2.0")
+    ui.click("ddd-test", "FPGA test ramp")
+    ui.wait("ddd-folder", "RF recording folder")
+    x, y = ui.locate("RF recording folder")
+    command(ui.helper, "click", x, y + 24)
+    command(ui.helper, "paste-path", out)
+    ui.click("ddd-preview", "Start preview")
+    paths, after = [], []
+    for index in (1, 2):
+        ui.click(f"ddd-record-{index}", "Record RF")
+        ui.wait(f"ddd-active-{index}", "Stop recording")
+        label = "RF spectrum" if index == 1 else "Oscilloscope"
+        other = "Oscilloscope" if index == 1 else "RF spectrum"
+        ui.click(f"ddd-instrument-{index}", label)
+        ui.click(f"ddd-display-{index}", other)
+        ui.click(f"ddd-stop-{index}", "Stop recording")
+        ui.wait(f"ddd-live-{index}", "Receiving")
+        def samples():
+            line = " ".join(w["text"] for w in ui.words)
+            match = re.search(r"Receiving\W+([\d, .]+?)\s+samples", line, re.I)
+            assert match, line
+            return int(re.sub(r"\D", "", match[1]))
+        before = samples()
+        ui.wait(f"ddd-after-{index}", "Receiving")
+        after.append(samples() - before)
+    deadline = time.monotonic() + 60
+    while len(paths) < 2 and time.monotonic() < deadline:
+        paths = list(out.glob("*.flac"))
+        time.sleep(.1)
+    check_files(paths)
+    assert min(after) > 0
+    ui.click("ddd-release", "Stop preview")
+    ui.wait("ddd-stopped", "Stopped")
+    (out / "ddd-window.json").write_text(json.dumps(dict(paths=[p.name for p in paths], afterStop=after)))
+
+
 def main(endpoint):
     app, out = (Path(p).resolve() for p in sys.argv[1:3])
     out.mkdir(parents=True, exist_ok=True)
@@ -485,6 +533,8 @@ def main(endpoint):
             record_encoded(ui, out, overrides, endpoint)
             if sys.argv[4:]:
                 verify_rtl_receiver(ui, Path(sys.argv[4]).resolve())
+            if len(sys.argv) > 5:
+                verify_domesday(ui, Path(sys.argv[5]).resolve())
             bounds = json.loads(command(ui.helper, "window", ui.process.pid))
             command(ui.helper, "click", round(bounds["X"]) + 14, round(bounds["Y"]) + 14)
             assert ui.process.wait(timeout=15) == 0

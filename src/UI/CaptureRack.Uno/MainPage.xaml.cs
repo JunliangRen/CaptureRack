@@ -189,7 +189,7 @@ public sealed partial class MainPage : Page
     {
         bool monitor = MonitorTab.IsChecked == true;
         bool rf = MonitorSource.SelectedIndex >= 1;
-        RfContent.UseReceiver(MonitorSource.SelectedIndex == 2);
+        RfContent.UseReceiver(MonitorSource.SelectedIndex >= 2, MonitorSource.SelectedIndex == 3);
         MonitorContent.Visibility = VisibleWhen(monitor && !rf);
         RfContent.Visibility = VisibleWhen(monitor && rf);
         MonitorContent.SetPresented(monitor && !rf);

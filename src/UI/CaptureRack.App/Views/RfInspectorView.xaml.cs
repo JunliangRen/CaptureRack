@@ -437,7 +437,7 @@ public sealed partial class RfInspectorView : UserControl
             selected = 40;
         var rates = new[] { 40, 20, 10, 5 }.Select(output =>
         {
-            int hardware = protocolV1 && output <= 20 ? 20 : 40;
+            int hardware = DomesdayOptions.HardwareRateMsps(protocolV1, output);
             string mode = localize(hardware == output ? "RfHardwareRate" : "RfSoftwareRate");
             return new RateChoice($"{output} MSPS · {mode}", hardware, output);
         }).ToArray();
@@ -449,16 +449,8 @@ public sealed partial class RfInspectorView : UserControl
     private static IEnumerable<SwitchChoice> SwitchChoices(string unknown)
     {
         yield return new(unknown, null);
-        double[] ohms = [1500, 1000, 680, 560];
-        var choices = Enumerable.Range(1, 15).Select(mask =>
-        {
-            double conductance = 0;
-            for (int i = 0; i < ohms.Length; i++)
-                if ((mask & (8 >> i)) != 0) conductance += 1 / ohms[i];
-            return (Pattern: Convert.ToString(mask, 2).PadLeft(4, '0'), Gain: 1 + 1 / (200 * conductance));
-        });
-        foreach (var choice in choices.OrderByDescending(c => c.Gain))
-            yield return new($"{choice.Pattern} · ×{choice.Gain:F2}", choice.Pattern);
+        foreach (var (pattern, gain) in DomesdayOptions.Switches())
+            yield return new($"{pattern} · ×{gain:F2}", pattern);
     }
 
     private void UpdateRtlTuning(bool persist)

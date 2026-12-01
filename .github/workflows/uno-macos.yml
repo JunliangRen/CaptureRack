@@ -19,6 +19,7 @@ on:
       - 'test/tools/mac/**'
       - 'test/tools/uno_recording_window/**'
       - 'test/tools/rtl-sdr/**'
+      - 'test/tools/domesday/**'
       - 'test/tools/uno_monitor_pixels.py'
       - 'test/tools/uno_rf_playback.py'
       - 'src/UI/CaptureRack.App/Controls/RfPeakMeter*'
@@ -53,7 +54,7 @@ jobs:
       - name: Prepare desktop validation tools
         run: |
           command -v ffmpeg || brew install ffmpeg
-          brew install sox switchaudio-osx
+          brew install sox switchaudio-osx libusb pkgconf
           brew install --cask blackhole-2ch
           sudo killall coreaudiod || true
           python3 -m venv "$RUNNER_TEMP/uno-monitor-tools"
@@ -111,14 +112,18 @@ jobs:
           killall Dock
           cmake -S test/tools/rtl-sdr -B "$RUNNER_TEMP/rtl-fixture"
           cmake --build "$RUNNER_TEMP/rtl-fixture" --config Release
+          cc -dynamiclib -O2 -fPIC $(pkg-config --cflags libusb-1.0) test/tools/domesday/fixture.c -o "$RUNNER_TEMP/ddd-fixture.dylib"
+          CAPTURERACK_DOMESDAY_LIBUSB="$RUNNER_TEMP/ddd-fixture.dylib" CAPTURERACK_DDD_CANCEL_TEST=1 dotnet test test/CaptureRack.Monitoring.UT -c Release -p:TestDomesdayLibUsb=true --filter FullyQualifiedName~LibUsbCancellationTests
+          CAPTURERACK_DOMESDAY_LIBUSB="$RUNNER_TEMP/ddd-fixture.dylib" \
           CAPTURERACK_RTLSDR_LIBRARY="$RUNNER_TEMP/rtl-fixture/librtl_fixture.dylib" \
-            "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$app" bin/uno-macos/monitor/encoded --encoded bin/uno-macos/rtl
+            "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$app" bin/uno-macos/monitor/encoded --encoded bin/uno-macos/rtl bin/uno-macos/ddd
           "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$app" bin/uno-macos/monitor
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: uno-macos-monitor-evidence
           path: |
+            bin/uno-macos/ddd/*.json
             bin/uno-macos/rtl/*.json
             bin/uno-macos/rtl/*.txt
             bin/uno-macos/rtl/*.png
