@@ -85,7 +85,9 @@ public class RfReceiverMonitor : IAsyncDisposable
 
     internal virtual RfReceiverClip CreateClip(string path) => new(path);
 
-    public RfReceiverClip StartClip(string prefix)
+    public RfReceiverClip StartClip(string prefix) => StartClip(prefix, createDirectory: false);
+
+    public RfReceiverClip StartClip(string prefix, bool createDirectory)
     {
         lock (gate)
         {
@@ -98,13 +100,17 @@ public class RfReceiverMonitor : IAsyncDisposable
             {
                 try
                 {
-                    var qc = preview.Record(prefix, ffmpeg, clip.Token, null, () => clip.Attached.TrySetResult(), Detach);
-                    qc?.VerifyAndPublish();
+                    if (createDirectory) Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(prefix))!);
+                    var qc = preview.Record(prefix, ffmpeg, clip.Token, clip.Measure, () => clip.Attached.TrySetResult(), Detach,
+                        mediaOpened: () => clip.OwnsMedia = true, reportOpened: () => clip.OwnsReport = true);
+                    clip.WriterFinished.TrySetResult(qc is not null);
+                    qc?.VerifyAndPublish(count => clip.VerifiedSamples = count);
                 }
                 catch (Exception ex) { clip.Attached.TrySetException(ex); throw; }
                 finally
                 {
                     Detach();
+                    clip.WriterFinished.TrySetResult(false);
                     clip.Finish();
                 }
                 void Detach()
@@ -160,6 +166,13 @@ public class RfReceiverClip
     private readonly CancellationTokenSource stop = new();
     internal TaskCompletionSource Attached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal TaskCompletionSource Detached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal bool OwnsMedia { get; set; }
+    internal bool OwnsReport { get; set; }
+    internal long? VerifiedSamples { get; set; }
+    internal TaskCompletionSource<bool> WriterFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private long inputSamples;
+    internal void Measure(RfMeasurement reading) => Interlocked.Exchange(ref inputSamples, reading.Frames);
+    public long InputSamples => Interlocked.Read(ref inputSamples);
     internal CancellationToken Token { get; }
     public string Path { get; }
     public Task Ready => Attached.Task;

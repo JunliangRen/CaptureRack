@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using CaptureRack.Recording;
 
 namespace CaptureRack.SignalCapture;
 
@@ -24,6 +25,9 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
     public int Rate => Rtl is not null && RealRf ? 8_000_000 : HardwareRate / SoftwareDecimation;
     public int HardwareRate => Ddd is not null ? HalfRate ? 20_000_000 : 40_000_000 : RtlSampleRate;
     public double EstimatedSecondsRemaining(ulong bytes) => bytes / ((double)Rate * (Flac ? 1 : 2));
+    public RecordingCapacity Capacity(ulong availableBytes) =>
+        RecordingCapacity.WithLowTimeWarning(availableBytes, EstimatedSecondsRemaining(availableBytes), LowSpaceSeconds);
+
     public const int LowSpaceSeconds = 10 * 60;
     public string Suffix
     {
@@ -137,7 +141,7 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         if (Format == RfFileFormat.Ldf && Ddd is null) throw new ArgumentException("LaserDisc LDF recording requires a Domesday Duplicator source.");
         var final = prefix + Suffix;
         var partial = final + ".partial";
-        if (File.Exists(final)) throw new IOException("RF output already exists.");
+        if (File.Exists(final) || File.Exists(partial)) throw new IOException("RF output already exists.");
         var decimator = SoftwareDecimation > 1 ? new DomesdayDecimator(SoftwareDecimation) : null;
         var converter = Rtl is not null && RealRf ? new RtlHifiConverter(Frequency, RtlSampleRate) : null;
         using var output = new SampleWriter(partial, Flac, ffmpeg, this, diagnostics?.Source);
@@ -213,7 +217,11 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
                 cancel.Cancel();
             }
         });
-        void Enqueue(byte[] buffer, int count) => EnqueueBlock(queue, buffer, count, diagnostics, overflow);
+        void Enqueue(byte[] buffer, int count)
+        {
+            diagnostics?.InputSamples += count / 2;
+            EnqueueBlock(queue, buffer, count, diagnostics, overflow);
+        }
         try
         {
             acquire(Enqueue, cancel.Token);
@@ -240,7 +248,6 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         if (adcA.Count > 0) report(new(frames, iq ? 128 : 512, adcA.Take(), iq ? adcB.Take() : null, diagnostics?.Latest, diagnostics?.PollingDisabled == true, diagnostics?.LegacyMarkerState));
         if (diagnostics is not null)
         {
-            diagnostics.InputSamples = frames;
             diagnostics.PositiveClips = adcA.PositiveClips;
             diagnostics.NegativeClips = adcA.NegativeClips;
         }

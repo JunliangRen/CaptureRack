@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using CaptureRack.Audio;
+using CaptureRack.SignalCapture;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.QualityControl;
 using Microsoft.UI.Xaml;
@@ -13,11 +14,11 @@ using Windows.Storage.Pickers;
 
 namespace CaptureRack.Uno;
 
-internal sealed record RecordedClipEntry(Guid Id, string Path, string Status, QcResult? Report = null, UnoQcBanner? Banner = null)
+internal sealed record RecordedClipEntry(Guid Id, string Path, string Status, QcResult? Report = null, UnoQcBanner? Banner = null, RfClipReport? RfReport = null)
 {
     public string FileName => System.IO.Path.GetFileName(Path);
     public string ReportPath => Report?.CaptureLog ?? Path;
-    public bool HasReport => Report != null;
+    public bool HasReport => Report != null || RfReport != null;
 }
 
 public sealed partial class MainPage : Page
@@ -37,6 +38,7 @@ public sealed partial class MainPage : Page
     public MainPage()
     {
         InitializeComponent();
+        RfContent.ClipChanged += UpdateRfClip;
         MonitorContent.RecordingStarted += ObserveNewRecording;
         MonitorContent.SourceAvailabilityChanged += UpdateSourceAvailability;
         RfContent.SetListening = enabled =>
@@ -116,6 +118,10 @@ public sealed partial class MainPage : Page
             MonitorContent.SetSpeakerDevice(endpoint);
     }
 
+    private void UpdateRfClip(RfClipEntry entry) =>
+        UpdateClip(new(entry.Id, entry.Path, entry.Error is null || entry.Report is null ? entry.Status :
+            $"{entry.Status} · {entry.Report.Summary}", RfReport: entry.Report));
+
     private void UpdateClip(RecordedClipEntry row)
     {
         clipHistory.Record(row);
@@ -170,10 +176,23 @@ public sealed partial class MainPage : Page
         return entry with { Status = $"{title} · {result.Summary}", Report = result, Banner = banner };
     }
 
-    private void ViewClipReport_Click(object sender, RoutedEventArgs e)
+    private async void ViewClipReport_Click(object sender, RoutedEventArgs e)
     {
         if (runningQc is null && sender is FrameworkElement { DataContext: RecordedClipEntry { Report: not null } row })
             ShowClipReport(row);
+        else if (runningQc is null && sender is FrameworkElement { XamlRoot: { } root, DataContext: RecordedClipEntry { RfReport: { } report } rf })
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = root, Title = rf.FileName, CloseButtonText = "Close",
+                Content = new ScrollViewer
+                {
+                    MaxHeight = Math.Max(120, root.Size.Height * 0.6),
+                    Content = new TextBlock { Text = report.Details, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }
+                }
+            };
+            await dialog.ShowAsync();
+        }
     }
 
     private void ShowClipReport(RecordedClipEntry row)
@@ -235,6 +254,7 @@ public sealed partial class MainPage : Page
     internal void Close()
     {
         closing = true;
+        RfContent.ClipChanged -= UpdateRfClip;
         MonitorContent.RecordingStarted -= ObserveNewRecording;
         MonitorContent.SourceAvailabilityChanged -= UpdateSourceAvailability;
         RfContent.SourceAvailabilityChanged -= UpdateSourceAvailability;

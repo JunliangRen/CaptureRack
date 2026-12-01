@@ -202,8 +202,15 @@ def verify_rf_file(ui, out, profile, files):
         raise AssertionError("Missing selected field sample: " + text)
 
     paused = field_sample("rf-paused-pair", "Field pair")
-    # The video transport has field controls to the left and its clock at the right.
-    command(ui.helper, "click", round(left + width * .57), ui.locate("Play")[1])
+    # A fixed screen position can hit the paused thumb itself. Seek into the
+    # early part of the track, leaving time to verify resume and pause with OCR.
+    fields = next(w for w in ui.words if w["text"].strip().casefold() == "both fields")
+    clock = next(w for w in ui.words if re.search(r"\d+:\d+:\d+.*?/", w["text"]))
+    track_left = fields["left"] + fields["width"] + 24
+    track_right = clock["left"] - 14
+    assert track_right - track_left > 80, (fields, clock)
+    fraction = .35 if paused < len(block) * 480 * .2 else .10
+    command(ui.helper, "click", round(track_left + fraction * (track_right - track_left)), round(clock["y"]))
     deadline = time.monotonic() + 12
     while (anchor := field_sample("rf-paused-seek", "Field pair")) == paused:
         if time.monotonic() >= deadline:
@@ -249,6 +256,16 @@ def verify_rf_file(ui, out, profile, files):
         dict(opened=initial, seek=moved, replay=replay, iq_initial=iq_initial, iq_seek=iq_seek), indent=2))
 
 
+def set_output_folder(ui, clips):
+    # The runner's isolated home is next to the recording directory. Finder's
+    # column view exposes both under the same parent.
+    ui.click("browse-output", "Browse")
+    ui.wait("output-panel", "Cancel")
+    ui.click("output-directory-row", clips.name, exact=True)
+    ui.click("confirm-output-directory", "Open", exact=True)
+    ui.wait("output-directory-selected", "Output folder")
+
+
 def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row, pcm_row):
     clips = out / "clips"
     clips.mkdir()
@@ -290,8 +307,7 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row, pcm
 
     pcm_playing = spectrum("pcm-spectrum-playing")
     ui.click("pcm-to-split", "Studio split")
-    ui.click("record-folder", "Choose or enter a folder")
-    command(ui.helper, "paste-path", clips)
+    set_output_folder(ui, clips)
     ui.click("start-first", "Record MOV")
     ui.wait("first-active", "Stop recording")
     ui.click("first-to-scopes", "Scopes")
@@ -386,8 +402,7 @@ def record_encoded(ui, out, overrides, endpoint):
     ui.click("raw-format", "Raw MOV")
     ui.click("ffv1-choice", "FFV1 + PCM")
     ui.wait("ffv1-selected", "Record FFV1")
-    ui.click("folder", "Choose or enter a folder")
-    command(ui.helper, "paste-path", clips)
+    set_output_folder(ui, clips)
     ui.click("start-preview", "Start preview")
     ui.click("split", "Studio split")
     ui.wait("signal", "Input present")
@@ -562,6 +577,7 @@ def verify_domesday(ui, out):
     x, y = ui.locate("RF recording folder")
     command(ui.helper, "click", x, y + 24)
     command(ui.helper, "paste-path", out)
+    ui.wait("ddd-capacity", "GiB free")
     ui.click("ddd-preview", "Start preview")
     paths, after = [], []
     for index in (1, 2):
@@ -589,6 +605,10 @@ def verify_domesday(ui, out):
     assert min(after) > 0
     ui.click("ddd-release", "Stop preview")
     ui.wait("ddd-stopped", "Stopped")
+    ui.click("ddd-qc", "Quality control", exact=True)
+    ui.click("ddd-history-report", "View report", exact=True)
+    ui.wait("ddd-file-check", "ramp verified")
+    ui.click("ddd-report-close", "Close", exact=True)
     (out / "ddd-window.json").write_text(json.dumps(dict(paths=[p.name for p in paths], afterStop=after)))
 
 
@@ -619,8 +639,13 @@ def main(endpoint):
             # macOS can cascade the initial window partly below the hosted display.
             command(ui.helper, "drag-up", initial["X"] + initial["Width"] / 2, initial["Y"] + 14, 42)
         ui.click("qc-home", "Monitor")
-        if sys.argv[3:4] == ["--encoded"]:
-            record_encoded(ui, out, overrides, endpoint)
+        mode = sys.argv[3:4]
+        if mode in (["--rf"], ["--encoded"]):
+            if mode == ["--rf"]:
+                with ExitStack() as rf_files:
+                    verify_rf_file(ui, out, profile, rf_files)
+            else:
+                record_encoded(ui, out, overrides, endpoint)
             if sys.argv[4:]:
                 verify_rtl_receiver(ui, Path(sys.argv[4]).resolve())
             if len(sys.argv) > 5:
@@ -629,8 +654,9 @@ def main(endpoint):
             command(ui.helper, "click", round(bounds["X"]) + 14, round(bounds["Y"]) + 14)
             assert ui.process.wait(timeout=15) == 0
             return
-        with ExitStack() as rf_files:
-            verify_rf_file(ui, out, profile, rf_files)
+        if mode != ["--test-signal"]:
+            with ExitStack() as rf_files:
+                verify_rf_file(ui, out, profile, rf_files)
         ui.click("stopped", "Start preview")
         focus = ui.wait("focus", "Input present", 45)
         frame1 = ui.frame_number()
@@ -667,11 +693,11 @@ def main(endpoint):
         # Split also contains these controls. Its vectorscope sits below the
         # selectors until the Scopes layout has actually been arranged.
         ui.wait("scope-controls", "Vectorscope", row=wave_y)
-        scale_x, scale_y = ui.locate("Code")
-        command(ui.helper, "click", scale_x - 92, scale_y)
-        command(ui.helper, "next-item")
-        ui.click("choose-scale", "Code")
-        command(ui.helper, "next-item")
+        _, scale_y = ui.locate("Code")
+        ui.click("choose-waveform", "Y waveform")
+        ui.click("select-parade", "RGB parade")
+        ui.click("choose-scale", "Code", exact=True)
+        ui.click("select-ire", "IRE", exact=True)
         # Read the scale on the actual instrument. macOS may store app
         # preferences outside the temporary HOME used by the test process.
         current = ui.wait("parade-ire", "100")
@@ -687,10 +713,10 @@ def main(endpoint):
             current = ui.shot("rgb-and-chroma")
         assert not chart_span(current, y, left, right)
         assert ffmpeg_children(process) == original_workers
-        command(ui.helper, "click", scale_x - 92, scale_y)
-        command(ui.helper, "previous-item")
-        command(ui.helper, "click", scale_x, scale_y)
-        command(ui.helper, "previous-item")
+        ui.click("restore-waveform", "RGB parade")
+        ui.click("select-luma", "Y waveform")
+        ui.click("restore-scale", "IRE", exact=True)
+        ui.click("select-code", "Code", exact=True)
         ui.click("restore-split", "Studio split")
         recordings, speakers = record_two_clips(ui, out, overrides, original_workers[0], endpoint, scale_y, pcm[1])
         ui.click("to-qc", "Quality control")

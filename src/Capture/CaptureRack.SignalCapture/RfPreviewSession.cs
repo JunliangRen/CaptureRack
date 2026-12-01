@@ -104,7 +104,7 @@ public sealed class RfPreviewSession(RfRecording request)
     }
 
     internal RfRampQc? Record(string prefix, string? ffmpeg, CancellationToken stop, Action<RfMeasurement>? report,
-        Action? attached, Action? detached)
+        Action? attached, Action? detached, Action? mediaOpened = null, Action? reportOpened = null)
     {
         var diagnostics = request.Ddd is null ? null : new DomesdayDiagnostics
         {
@@ -115,6 +115,7 @@ public sealed class RfPreviewSession(RfRecording request)
         Exception? writerFailure = null;
         void RecordClip() => request.RecordSamples(prefix, ffmpeg, report ?? (_ => { }), stop, (enqueue, token) =>
         {
+            mediaOpened?.Invoke();
             using var wake = token.Register(() => { lock (gate) Monitor.PulseAll(gate); });
             lock (gate)
             {
@@ -149,7 +150,11 @@ public sealed class RfPreviewSession(RfRecording request)
             if (count != ramp.Result.Samples) throw new InvalidDataException("Live ramp and writer counts differ.");
         }, deferPublish: ramp is not null, diagnostics: diagnostics);
         if (diagnostics is null) RecordClip();
-        else diagnostics.WithReport(prefix + request.Suffix + ".fifo.json", RecordClip);
+        else diagnostics.WithReport(prefix + request.Suffix + ".fifo.json", () =>
+        {
+            reportOpened?.Invoke();
+            RecordClip();
+        });
         return ramp is null ? null : new RfRampQc(prefix + request.Suffix, request.Flac, ffmpeg, ramp.Result, request.SoftwareDecimation);
     }
 }

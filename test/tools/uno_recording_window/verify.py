@@ -79,7 +79,9 @@ def check_clip(movie, *, prores=False):
             observed.append(10 * sum(x <= 0 < y for x, y in zip(block, block[1:])))
         assert observed and abs(max(observed) - expected) <= 10, (channel, expected, observed)
         carriers.append(max(observed))
-    return dict(file=movie.name, video_frames=frames, pcm_sample_frames=len(pcm) // 8, channels_hz=carriers)
+    return dict(file=movie.name, video_frames=frames, pcm_sample_frames=len(pcm) // 8, channels_hz=carriers,
+                queue_peak_packets=encoding["queuePeakPackets"], queue_peak_bytes=encoding["queuePeakBytes"],
+                rejected_packets=encoding["queueRejectedPackets"], max_encoder_write_ms=encoding["longestEncoderWriteMilliseconds"])
 
 
 def main(app, evidence):

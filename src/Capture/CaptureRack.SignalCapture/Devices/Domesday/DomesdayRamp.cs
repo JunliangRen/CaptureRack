@@ -117,10 +117,13 @@ public static class DomesdayRampFile
 public sealed record RfRampQc(string FinalPath, bool Flac, string? Ffmpeg, RampResult Live, int SoftwareDecimation = 1)
 {
     public long FileSamples => (Live.Samples + SoftwareDecimation - 1) / SoftwareDecimation;
-    public void VerifyAndPublish()
+    public void VerifyAndPublish() => VerifyAndPublish(null);
+
+    internal void VerifyAndPublish(Action<long>? verified)
     {
         string partial = FinalPath + ".partial";
         DomesdayRampFile.Verify(partial, Flac, Ffmpeg, Live, SoftwareDecimation);
+        verified?.Invoke(FileSamples);
         using (var summary = new FileStream(FinalPath + ".ramp.json", FileMode.CreateNew))
             System.Text.Json.JsonSerializer.Serialize(summary, new { Live, VerifiedFileSamples = FileSamples });
         File.Move(partial, FinalPath);

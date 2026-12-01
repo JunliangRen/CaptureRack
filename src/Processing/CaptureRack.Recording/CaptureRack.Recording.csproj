@@ -18,6 +18,6 @@
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <Compile Include="QuickTime/**/*.cs;Matroska/**/*.cs" />
     <Compile Include="EncodedPacketTimeline.cs;LiveEncodedRecording.cs;LiveEncodingDiagnostics.cs;LiveMatroskaRecovery.cs" />
-    <Compile Include="NativeRecordingContainer.cs;RecordingFile.cs;Windows/WindowsFile.cs" />
+    <Compile Include="NativeRecordingContainer.cs;RecordingFile.cs;Windows/WindowsFile.cs;Windows/WindowsDiskSpace.cs;RecordingFolderSpace.cs" />
   </ItemGroup>
 </Project>

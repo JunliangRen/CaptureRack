@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Session;
+using CaptureRack.Monitoring.TestSignals;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;
 using Xunit;
@@ -116,6 +117,112 @@ public sealed class TestSignalEncodedSessionTests : IDisposable
         Assert.Null(saved.Capture.CaptureError);
         Assert.True(File.Exists(saved.Path + ".encoding.json"));
         Assert.True(session.CanStartRecording);
+    }
+
+    [Theory(Skip = "The live encoder requires FFmpeg.", SkipUnless = nameof(HasMediaTools))]
+    [InlineData(19, false)] // 634 ms of incoming signal covers the observed 602 ms encoder stall.
+    [InlineData(TestSignalMonitorSession.EncodedQueueCapacity, false)]
+    [InlineData(TestSignalMonitorSession.EncodedQueueCapacity + 1, true)]
+    public async Task ProResStallPreservesTheAcceptedVideoAndAudioPackets(int queuedFrames, bool overflow)
+    {
+        const TestSignalScenario scenario = TestSignalScenario.MultiChannel;
+        var profile = new RecordingEncoding(RecordingOutput.ProRes422Lt, AudioCodec: RecordingAudioCodec.Aac320);
+        var source = new TestSignalGenerator(scenario);
+        source.Render(0);
+        var path = Path.Combine(directory.FullName, "stalled.mkv");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var destination = TestSignalRecording.OpenEncoded(path, scenario, () =>
+        {
+            entered.TrySetResult();
+            if (!release.Task.Wait(Timeout, Cancellation))
+                throw new TimeoutException("The simulated encoder stall was not released.");
+        }, profile);
+        var recording = new TestSignalRecording(destination, scenario, source.Elapsed, source.NoInput,
+            TestSignalMonitorSession.EncodedQueueCapacity);
+        try
+        {
+            source.Render(1);
+            recording.Offer(source);
+            await entered.Task.WaitAsync(Timeout, Cancellation);
+            // Advance the source clock deterministically while the first packet is in flight.
+            for (int i = 2; i <= queuedFrames + 1; ++i)
+            {
+                source.Render(i);
+                recording.Offer(source);
+            }
+        }
+        finally
+        {
+            release.TrySetResult();
+            try { await recording.Complete().WaitAsync(Timeout, CancellationToken.None); }
+            catch (IOException) when (overflow) { } // Assert the exact failure and prefix below.
+        }
+
+        int accepted = 1 + Math.Min(queuedFrames, TestSignalMonitorSession.EncodedQueueCapacity);
+        string media;
+        string report;
+        if (overflow)
+        {
+            var error = await Assert.ThrowsAsync<IOException>(() => recording.Completion);
+            Assert.Contains($"queue filled at input frame {accepted + 1}", error.Message);
+            media = destination.Staging;
+            report = media + ".checkpoint.json";
+            Assert.Null(recording.PublishedPath);
+        }
+        else
+        {
+            var clip = await recording.Completion;
+            var qc = await clip.RunQcAsync(Cancellation);
+            Assert.True(qc.Status == QcStatus.Passed, qc.Summary);
+            Assert.Equal(accepted, qc.DecodedVideoFrames);
+            media = clip.Path;
+            report = media + ".encoding.json";
+        }
+        Assert.Equal(accepted, recording.VideoFrames);
+        Assert.Equal((accepted + 1) * 48000L * 1001 / 30000 - 48000L * 1001 / 30000, recording.AudioSampleFrames);
+        using var data = JsonDocument.Parse(await File.ReadAllBytesAsync(report, Cancellation));
+        Assert.Equal(accepted - 1, data.RootElement.GetProperty("queuePeakPackets").GetInt32());
+        Assert.Equal(overflow ? 1 : 0, data.RootElement.GetProperty("queueRejectedPackets").GetInt32());
+
+        // Build a reference from the same generator indices, pacing input by the actual writer.
+        var baseline = TestSignalRecording.OpenEncoded(Path.Combine(directory.FullName, "reference.mkv"), scenario, encoding: profile);
+        var reference = new TestSignalRecording(baseline, scenario, TimeSpan.Zero, false, 1);
+        try
+        {
+            for (int i = 1; i <= accepted; ++i)
+            {
+                source.Render(i);
+                reference.Offer(source);
+                await Until(() => reference.VideoFrames == i || reference.Completion.IsCompleted);
+                if (reference.Completion.IsCompleted) await reference.Completion;
+            }
+        }
+        finally { await reference.Complete().WaitAsync(Timeout, CancellationToken.None); }
+        // The recoverable prefix is Matroska, while the reference may be remuxed to MOV.
+        // Compare ordered elementary packet hashes per stream across container time bases.
+        foreach (var stream in new[] { "v:0", "a:0" })
+            Assert.Equal(await PacketHashes((await reference.Completion).Path, stream), await PacketHashes(media, stream));
+    }
+
+    private static async Task<string[]> PacketHashes(string path, string stream)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(QcReports.FindTools().FfprobePath!)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            CreateNoWindow = true
+        };
+        foreach (var arg in new[] { "-v", "error", "-select_streams", stream, "-show_packets", "-show_data_hash",
+                 "sha256", "-show_entries", "packet=data_hash", "-of", "json", path })
+            start.ArgumentList.Add(arg);
+        using var probe = System.Diagnostics.Process.Start(start)!;
+        using var json = await JsonDocument.ParseAsync(probe.StandardOutput.BaseStream, cancellationToken: Cancellation);
+        await probe.WaitForExitAsync(Cancellation);
+        Assert.Equal(0, probe.ExitCode);
+        var packets = json.RootElement.GetProperty("packets").EnumerateArray().Select(p => p.GetProperty("data_hash").GetString()!).ToArray();
+        Assert.NotEmpty(packets);
+        return packets;
     }
 
     [Fact(Skip = "The live encoder requires FFmpeg.", SkipUnless = nameof(HasMediaTools))]

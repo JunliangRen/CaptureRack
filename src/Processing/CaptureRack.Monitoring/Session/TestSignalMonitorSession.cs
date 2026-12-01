@@ -63,6 +63,9 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
         }
     }
 
+    // 32 queued frame/PCM pairs cover 1.07 s at 30000/1001 fps and rent at most 32 MiB for the test signal.
+    internal const int EncodedQueueCapacity = 32;
+
     public TestSignalRecording StartRecording(string outputPath) => StartRecording(outputPath, 16, null);
 
     public TestSignalRecording StartRecording(string outputPath, RecordingOutput output) => output switch
@@ -74,7 +77,7 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
     };
 
     public TestSignalRecording StartRecording(string outputPath, RecordingEncoding encoding) => encoding.IsSoftware
-        ? StartRecording(16, () => TestSignalRecording.OpenEncoded(outputPath, scenario, encoding: encoding))
+        ? StartRecording(EncodedQueueCapacity, () => TestSignalRecording.OpenEncoded(outputPath, scenario, encoding: encoding))
         : StartRecording(outputPath);
 
     internal TestSignalRecording StartRecording(string outputPath, int capacity, Func<string, Stream>? openStaging) =>

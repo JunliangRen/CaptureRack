@@ -667,8 +667,7 @@ public sealed partial class MainWindow
     private RecordingCapacity GetRecordingCapacity(ulong availableBytes, VideoMode? video, Views.DeckLinkModeOption? mode)
     {
         if (IsRfActive && rfInspector.Selection is { Ddd: not null } rf)
-            return RecordingCapacity.WithLowTimeWarning(availableBytes, rf.EstimatedSecondsRemaining(availableBytes),
-                CaptureRack.SignalCapture.RfRecording.LowSpaceSeconds);
+            return rf.Capacity(availableBytes);
         if (SupportsSoftwareOutput && SelectedRecordingOutput != RecordingOutput.Native)
             return RecordingCapacity.ForSoftware(availableBytes, SoftwareRecordingBytesPerSecond(video));
         if (!HasLiveCapture || LiveMediaSource is not null)

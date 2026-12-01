@@ -70,6 +70,11 @@ public sealed partial class RfFileWorkspace : UserControl
         };
         Raster.SelectionChanged += (_, _) => RepaintHeld();
         Filter.SelectionChanged += (_, _) => RepaintHeld();
+        rfHistory.Changed += PresentClip;
+        spaceClock.Tick += (_, _) => RefreshCapacity();
+        InputRate.ValueChanged += (_, _) => ShowCapacity();
+        DddRate.SelectionChanged += (_, _) => ShowCapacity();
+        DddFormat.SelectionChanged += (_, _) => ShowCapacity();
         clock.Tick += Paint;
         seekDebounce.Tick += CommitSeek;
         Progress.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => dragging = true), true);
@@ -94,6 +99,7 @@ public sealed partial class RfFileWorkspace : UserControl
     internal void SetPresented(bool visible)
     {
         presented = visible;
+        RefreshCapacity();
         session?.RenderSpectrum = !receiverMode && visible && ShowSpectrum;
         if (visible && (receiverMode ? receiver != null : session != null))
         {
@@ -428,6 +434,8 @@ public sealed partial class RfFileWorkspace : UserControl
     internal void Close()
     {
         closed = true;
+        spaceClock.Stop();
+        folderSpace.Clear();
         lifetime.Cancel();
         CloseReceiver();
         clock.Stop();

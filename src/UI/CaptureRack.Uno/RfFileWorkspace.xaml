@@ -214,6 +214,7 @@
                 <Button x:Name="ReceiverPreview" Content="Start preview" Click="ReceiverPreview_Click" />
                 <Button x:Name="RecordIq" Content="Record I/Q" Click="RecordIq_Click" />
             </StackPanel>
+            <TextBlock x:Name="CapacityStatus" TextWrapping="Wrap" />
             <TextBlock x:Name="ClipStatus" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
         </StackPanel>
         <Grid x:Name="FileTransport" Grid.Row="4" ColumnSpacing="12">

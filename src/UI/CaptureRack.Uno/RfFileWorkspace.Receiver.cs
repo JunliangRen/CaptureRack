@@ -1,5 +1,6 @@
 using System.Globalization;
 using CaptureRack.SignalCapture;
+using CaptureRack.Recording;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Globalization.NumberFormatting;
@@ -14,12 +15,21 @@ public sealed partial class RfFileWorkspace
     private bool receiverMode, discovering, transitioning, pickingFolder, supportsVga;
     private int deviceGeneration;
 
+    private readonly RfClipHistory rfHistory = new();
+    internal event Action<RfClipEntry>? ClipChanged;
+    private readonly RecordingFolderSpace folderSpace = new(RecordingFolderSpace.AvailableBytes);
+    private readonly DispatcherTimer spaceClock = new() { Interval = TimeSpan.FromSeconds(5) };
+    private string? measuredFolder;
+    private ulong? freeBytes;
+
     private bool domesdayMode;
     private RfUsbProbeResult? domesdayProbe;
 
     internal void UseReceiver(bool enabled, bool domesday)
     {
         if (receiverMode == enabled && domesdayMode == domesday) return;
+        rfHistory.ClearSelection();
+        ClipStatus.Text = "";
         domesdayMode = domesday;
         domesdayProbe = null;
         receiverMode = enabled;
@@ -75,6 +85,7 @@ public sealed partial class RfFileWorkspace
         supportsVga = false;
         var previous = Receivers.SelectedItem;
         domesdayProbe = null;
+        ShowCapacity();
         State.Text = "Looking for receivers…";
         UpdateReceiverCommands();
         try
@@ -121,6 +132,7 @@ public sealed partial class RfFileWorkspace
             var probe = await Task.Run(() => DomesdayDevices.Probe(usb));
             if (closed || generation != deviceGeneration) return;
             domesdayProbe = probe;
+            ShowCapacity();
             bool v1 = probe.Firmware == RfUsbFirmware.ProtocolV1;
             var rates = new[] { 40, 20, 10, 5 };
             int previous = DddRate.SelectedIndex;
@@ -150,7 +162,9 @@ public sealed partial class RfFileWorkspace
 
     private void IqFolder_Changed(object sender, TextChangedEventArgs e)
     {
-        if (receiverMode) UpdateReceiverCommands();
+        if (!receiverMode) return;
+        UpdateReceiverCommands();
+        RefreshCapacity();
     }
 
     private async void BrowseIq_Click(object sender, RoutedEventArgs e)
@@ -165,6 +179,49 @@ public sealed partial class RfFileWorkspace
         }
         catch (Exception ex) { if (!closed) ClipStatus.Text = ex.GetBaseException().Message; }
         finally { pickingFolder = false; if (!closed) UpdateReceiverCommands(); }
+    }
+
+    private RfRecording DomesdayRequest(RfUsbDevice usb, RfUsbProbeResult probe)
+    {
+        int output = 40 >> Math.Max(0, DddRate.SelectedIndex);
+        int hardware = DomesdayOptions.HardwareRateMsps(probe.Firmware == RfUsbFirmware.ProtocolV1, output);
+        var format = DddFormat.SelectedIndex switch { 1 => RfFileFormat.Raw, 2 => RfFileFormat.Ldf, _ => RfFileFormat.Flac };
+        var pattern = DddSwitches.SelectedIndex > 0 ? ((string)DddSwitches.SelectedItem)[..4] : null;
+        return new RfRecording(usb, null, hardware == 20, 0, false, format, DddRamp.IsChecked == true, pattern, hardware / output);
+    }
+
+    private void RefreshCapacity()
+    {
+        if (closed || !receiverMode || !presented) { folderSpace.Clear(); spaceClock.Stop(); return; }
+        spaceClock.Start();
+        string folder = IqFolder.Text;
+        if (folder != measuredFolder) { measuredFolder = folder; freeBytes = null; }
+        ShowCapacity();
+        if (!Path.IsPathFullyQualified(folder)) { folderSpace.Clear(); return; }
+        _ = folderSpace.RefreshAsync(folder, (_, bytes) => { freeBytes = bytes; ShowCapacity(); });
+    }
+
+    private void ShowCapacity()
+    {
+        if (!receiverMode || closed) return;
+        RfRecording? request = Receivers.SelectedItem switch
+        {
+            RfUsbDevice usb when domesdayMode && domesdayProbe != null => DomesdayRequest(usb, domesdayProbe),
+            RtlSdrDevice rtl when !domesdayMode && InputRate.Value * 1e6 is >= 1 and <= int.MaxValue =>
+                new(null, rtl, false, 0, false, RfFileFormat.Raw, RtlSampleRate: (int)Math.Round(InputRate.Value * 1e6)),
+            _ => null
+        };
+        if (freeBytes is not ulong bytes)
+        {
+            CapacityStatus.Text = string.IsNullOrWhiteSpace(IqFolder.Text) ? "" : "Available space unknown";
+            return;
+        }
+        CapacityStatus.Text = (request?.Capacity(bytes) ?? RecordingCapacity.FreeSpaceOnly(bytes)).Format(key => key switch
+        {
+            "StorageCapacity" => "{0} GiB free", "StorageDuration" => "Estimated remaining: {0}",
+            "RfLowSpace" => "Low space · estimated remaining: {0}", "UnderMinute" => "less than a minute",
+            "Minutes" => "{0} min", "HoursMinutes" => "{0} h {1} min", _ => key
+        }, CultureInfo.CurrentCulture).Inspector;
     }
 
     private async void ReceiverPreview_Click(object sender, RoutedEventArgs e)
@@ -186,11 +243,7 @@ public sealed partial class RfFileWorkspace
             RfReceiverMonitor active;
             if (device is RfUsbDevice usb && domesdayProbe is { } probe)
             {
-                int output = 40 >> Math.Max(0, DddRate.SelectedIndex);
-                int hardware = DomesdayOptions.HardwareRateMsps(probe.Firmware == RfUsbFirmware.ProtocolV1, output);
-                var format = DddFormat.SelectedIndex switch { 1 => RfFileFormat.Raw, 2 => RfFileFormat.Ldf, _ => RfFileFormat.Flac };
-                var pattern = DddSwitches.SelectedIndex > 0 ? ((string)DddSwitches.SelectedItem)[..4] : null;
-                var request = new RfRecording(usb, null, hardware == 20, 0, false, format, DddRamp.IsChecked == true, pattern, hardware / output);
+                var request = DomesdayRequest(usb, probe);
                 var ffmpeg = request.Flac ? CaptureRack.QualityControl.QcReports.FindTools().FfmpegPath : null;
                 active = new RfReceiverMonitor(request, ffmpeg);
             }
@@ -240,21 +293,30 @@ public sealed partial class RfFileWorkspace
             return;
         }
         if (receiver == null || !Path.IsPathFullyQualified(IqFolder.Text)) return;
-        RfReceiverClip? clip = null;
         try
         {
+            rfHistory.ClearSelection();
             string directory = IqFolder.Text;
-            Directory.CreateDirectory(directory);
             string prefix = Path.Combine(directory, DateTime.Now.ToString("'CaptureRack_'yyyyMMdd_HHmmss_fffffff", CultureInfo.InvariantCulture));
-            clip = recording = receiver.StartClip(prefix);
+            recording = receiver.StartClip(prefix, createDirectory: true);
             UpdateReceiverCommands();
-            await clip.Ready;
-            if (!closed) UpdateReceiverCommands();
-            await clip.Completion;
-            if (!closed) ClipStatus.Text = $"Saved {clip.Path}";
+            await rfHistory.ObserveAsync(recording, !domesdayMode);
         }
         catch (Exception ex) { if (!closed) ClipStatus.Text = ex.GetBaseException().Message; }
-        finally { if (recording == clip) recording = null; if (!closed) UpdateReceiverCommands(); }
+    }
+
+    private void PresentClip(RfClipEntry entry)
+    {
+        if (closed) return;
+        if (rfHistory.Latest?.Id == entry.Id)
+        {
+            if (entry.Stage is RfClipStage.Finalizing or RfClipStage.Verifying or RfClipStage.Saved or RfClipStage.Failed)
+                recording = null;
+            ClipStatus.Text = entry.Stage == RfClipStage.Saved ? $"Saved {entry.Path}" :
+                $"{Path.GetFileName(entry.Path)} · {entry.Status}";
+            UpdateReceiverCommands();
+        }
+        ClipChanged?.Invoke(entry);
     }
 
     private void UpdateReceiverCommands()
@@ -298,6 +360,8 @@ public sealed partial class RfFileWorkspace
                     State.Text = $"Receiving · {reading.Frames:N0} samples · {fifo}";
                 }
                 else State.Text = $"Receiving · {reading.Frames:N0} I/Q pairs · device-side loss unavailable";
+                if (recording is { } activeClip && rfHistory.Latest is { Stage: RfClipStage.Recording } entry)
+                    ClipStatus.Text = $"{Path.GetFileName(entry.Path)} · Recording · {activeClip.InputSamples:N0} {(entry.IsIq ? "I/Q pairs" : "samples")}";
                 Reading.Text = q == null ? LevelsText(channel, reading.A) : $"{LevelsText(channel, reading.A)}    {LevelsText("Q", q)}";
                 UpdateReceiverCommands();
                 nextTextUpdate = now + 150;

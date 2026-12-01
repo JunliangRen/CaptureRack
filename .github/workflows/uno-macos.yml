@@ -127,8 +127,9 @@ jobs:
           CAPTURERACK_DOMESDAY_LIBUSB="$RUNNER_TEMP/ddd-fixture.dylib" CAPTURERACK_DDD_CANCEL_TEST=1 dotnet test test/CaptureRack.Monitoring.UT -c Release -p:TestDomesdayLibUsb=true --filter FullyQualifiedName~LibUsbCancellationTests
           CAPTURERACK_DOMESDAY_LIBUSB="$RUNNER_TEMP/ddd-fixture.dylib" \
           CAPTURERACK_RTLSDR_LIBRARY="$RUNNER_TEMP/rtl-fixture/librtl_fixture.dylib" \
-            "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$app" bin/uno-macos/monitor/encoded --encoded bin/uno-macos/rtl bin/uno-macos/ddd
-          "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$app" bin/uno-macos/monitor
+            "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$app" bin/uno-macos/monitor/rf --rf bin/uno-macos/rtl bin/uno-macos/ddd
+          "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$app" bin/uno-macos/monitor/encoded --encoded
+          "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$app" bin/uno-macos/monitor --test-signal
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -143,6 +144,9 @@ jobs:
             bin/uno-macos/monitor/*.json
             bin/uno-macos/monitor/app.log
             bin/uno-macos/monitor/clips/*.capture.json
+            bin/uno-macos/monitor/rf/*.json
+            bin/uno-macos/monitor/rf/*.png
+            bin/uno-macos/monitor/rf/app.log
             bin/uno-macos/monitor/encoded/*.json
             bin/uno-macos/monitor/encoded/*.png
             bin/uno-macos/monitor/encoded/app.log

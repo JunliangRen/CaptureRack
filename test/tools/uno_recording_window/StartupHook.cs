@@ -106,6 +106,12 @@ public static partial class StartupHook
         await Until(() => Receiver()?.Latest != null, "receiver reopen");
         Press(preview);
         await Until(() => Receiver() == null && preview.IsEnabled, "receiver close");
+        var history = (ItemsControl)page.FindName("ClipHistoryItems");
+        await Until(() => history.Items.OfType<object>().Count(row =>
+            row.GetType().GetProperty("RfReport")?.GetValue(row) is CaptureRack.SignalCapture.RfClipReport report &&
+            report.MediaPath != null && paths.Contains(report.MediaPath) && report.InputSamples > 0 &&
+            report.InputSamples == report.WrittenSamples && report.Summary.Contains("Device-side loss unavailable")) == 2,
+            "separate I/Q clip reports");
         var reports = paths.Select(path =>
         {
             var r = JsonSerializer.Deserialize<CaptureRack.SignalCapture.RtlIqReport>(File.ReadAllText(path + ".json"))!;
@@ -128,6 +134,7 @@ public static partial class StartupHook
         var record = Control<Button>("RecordIq");
         await Until(() => preview.IsEnabled && Control<TextBlock>("State").Text.Contains("3.2.0"), "Domesday 3.2 probe");
         Control<TextBox>("IqFolder").Text = Evidence;
+        await Until(() => Control<TextBlock>("CapacityStatus").Text.Contains("GiB free"), "recording capacity");
         Control<CheckBox>("DddRamp").IsChecked = true;
         Press(preview);
         await Until(() => record.IsEnabled, "first ADC measurements");
@@ -155,6 +162,9 @@ public static partial class StartupHook
             if (Field<CaptureRack.SignalCapture.RfReceiverMonitor>("receiver") != receiver ||
                 (index == 0 ? Control<Microsoft.UI.Xaml.Shapes.Polyline>("TraceA").Points.Count == 0 : receiver.ReadSpectrum(null) == null))
                 throw new InvalidOperationException("Lost receiver or RF instrument during recording.");
+            string status = Control<TextBlock>("ClipStatus").Text;
+            if (!status.Contains(Path.GetFileName(clip.Path)) || !status.Contains("Recording") || clip.InputSamples <= 0)
+                throw new InvalidOperationException($"Current clip status: {status}");
             Press(record);
             long stopped = receiver.Latest.Frames;
             await Until(() => Field<CaptureRack.SignalCapture.RfReceiverClip>("recording") == null &&
@@ -162,6 +172,11 @@ public static partial class StartupHook
             afterStop.Add(receiver.Latest.Frames - stopped);
         }
         foreach (var clip in clips) await clip.Completion;
+        var history = (ItemsControl)page.FindName("ClipHistoryItems");
+        await Until(() => history.Items.OfType<object>().Count(row =>
+            row.GetType().GetProperty("RfReport")?.GetValue(row) is CaptureRack.SignalCapture.RfClipReport report &&
+            clips.Any(c => c.Path == report.MediaPath && c.InputSamples == report.InputSamples && report.InputSamples == report.WrittenSamples)
+            && report.Summary.Contains("ramp verified")) == 2, "two independent QC history entries");
         if (!overlap) throw new InvalidOperationException("The second clip did not overlap first-clip verification.");
         Press(preview);
         await Until(() => source.IsEnabled, "release receiver");
