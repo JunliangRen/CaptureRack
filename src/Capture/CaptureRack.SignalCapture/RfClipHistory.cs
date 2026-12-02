@@ -100,10 +100,12 @@ public sealed record RfClipReport(string? MediaPath, long? InputSamples, long? W
 
         var data = ReadSidecar(iq ? ".json" : ".fifo.json");
         long? input = Number(data, iq ? "ReceivedIqPairs" : "InputSamples");
-        long? written = Number(data, iq ? "WrittenIqPairs" : "WrittenSamples");
+        bool hifi = iq && Number(data, "OutputRateHz").HasValue;
+        long? written = Number(data, hifi ? "WrittenRfSamples" : iq ? "WrittenIqPairs" : "WrittenSamples");
         string unit = iq ? "I/Q pairs" : "samples";
         string loss = iq ? "Device-side loss unavailable" : Fifo(data);
-        string summary = $"Input {Format(input)} · written {Format(written)} {unit} · {loss}";
+        string summary = hifi ? $"Input {Format(input)} I/Q pairs · written {Format(written)} RF samples · {loss}" :
+            $"Input {Format(input)} · written {Format(written)} {unit} · {loss}";
         if (verifying)
         {
             if (error is null) ReadSidecar(".ramp.json");

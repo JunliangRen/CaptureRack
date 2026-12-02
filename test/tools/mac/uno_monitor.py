@@ -1,5 +1,6 @@
 """Exercise the archived Apple Silicon app using its real window, pictures and PCM meters."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import json
 import os
@@ -17,9 +18,10 @@ from PIL import Image, ImageChops
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from uno_monitor_pixels import chart_span, chroma_points, meter_lengths, parade_traces, pcm_tone_peaks, trace_pixels
-from speaker.verify_loopback import check_output, test_outputs
+from speaker.verify_loopback import check_output, read_pcm, test_outputs
 from uno_rf_playback import create_carriers, create_iq_steps, require_carrier, require_iq_window
 from uno_recording_window.verify import check_clip
+from uno_recording_window.hifi_fixture import stereo_fixture
 
 
 def command(*args):
@@ -86,6 +88,19 @@ class Desktop:
         self.wait(name, label, exact=exact)
         command(self.helper, "click", *self.locate(label, exact=exact))
 
+    def dismiss_flyout(self, name, marker):
+        # The app subtitle is outside the settings, speaker and codec popups and has no action.
+        # A keyboard Escape can leave the flyout open or consume the next toolbar click on macOS.
+        self.click(name + "-outside", "Signal monitoring")
+        deadline = time.monotonic() + 8
+        while True:
+            self.wait(name + "-closed", "Signal monitoring")
+            if not self.locate(marker, exact=True):
+                return
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"{marker} remained visible after dismissing {name}")
+            command(self.helper, "click", *self.locate("Signal monitoring"))
+
     def frame_number(self):
         for item in self.words:
             if match := re.search(r"\bframe\s*([\d,]+)", item["text"], re.I):
@@ -93,7 +108,7 @@ class Desktop:
         raise AssertionError(f"Cannot read the frame number: {self.words}")
 
 
-def verify_rf_file(ui, out, profile, files):
+def verify_rf_file(ui, out, profile, files, endpoint):
     ui.wait("rf-source", "Test signal")
     source = min((word for word in ui.words if "test signal" in word["text"].casefold()),
                  key=lambda word: word["y"])
@@ -250,6 +265,52 @@ def verify_rf_file(ui, out, profile, files):
     assert pause, "Missing transport on the resumed picture"
     command(ui.helper, "click", *pause)
     ui.wait("rf-paused-after-resume", "Field pair")
+    stereo = samples / "Stereo_RTL-1500000Hz_hifi_8.000msps.s16"
+    stereo_fixture(stereo, durations=(9, 12, 12))
+    for documents in {profile / "Documents", Path.home() / "Documents"}:
+        alias = files.enter_context(tempfile.NamedTemporaryFile(
+            dir=documents, prefix="Stereo ", suffix="_RTL-1500000Hz_hifi_8.000msps.s16"))
+        with stereo.open("rb") as stream:
+            shutil.copyfileobj(stream, alias)
+        alias.flush()
+    ui.click("hifi-open", "Open RF file")
+    ui.click("hifi-file", "Stereo")
+    ui.click("hifi-confirm", "Open", exact=True)
+    ui.wait("hifi-loaded", "Waiting for audio")
+    assert ui.locate("NTSC") and ui.locate("Listen"), "Hi-Fi playback controls absent"
+    ui.click("hifi-play", "Play")
+    ui.click("hifi-listen", "Listen")
+    def stereo_output(stage, seconds=10):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            channels = read_pcm(endpoint)
+            if [c["hz"] for c in channels] == [440, 660] and all(
+                    c["amplitude"] > max(12, 2 * c["other_amplitude"]) for c in channels):
+                return channels
+        raise AssertionError(f"{stage}: decoded stereo missing on {endpoint}: {channels}")
+
+    before = stereo_output("first lock")
+    # Sample the endpoint while taking the screenshot. Vision can finish several seconds
+    # after the frame it inspected, by which point the carriers may have returned.
+    with ThreadPoolExecutor(max_workers=1) as audio:
+        deadline = time.monotonic() + 23
+        while True:
+            reading = audio.submit(read_pcm, endpoint)
+            ui.wait("hifi-gap", "Pause")
+            quiet = reading.result()
+            playhead = next((match for word in ui.words
+                             if (match := re.search(r"00:00:(\d+(?:\.\d+)?)\s*/", word["text"]))), None)
+            if (playhead and 9 <= float(playhead[1]) < 21 and ui.locate("Waiting for audio")
+                    and all(channel["rms"] <= 2 for channel in quiet)):
+                break
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"Missing simultaneous carrier loss and silent PCM: {ui.words}, {quiet}")
+    after = stereo_output("relock", seconds=17)
+    ui.click("hifi-pause", "Pause")
+    ui.wait("hifi-paused", "Waiting for audio")
+    # Restore this profile's default listening preference for subsequent checks.
+    ui.click("hifi-listen-off", "Listen")
+    (out / "rf-hifi-loopback.json").write_text(json.dumps(dict(before=before, gap=True, gapSeconds=float(playhead[1]), quiet=quiet, after=after), indent=2))
     ui.click("rf-return", "RF file playback")
     ui.click("rf-return-test", "Test signal")
     (out / "rf-playback.json").write_text(json.dumps(
@@ -260,7 +321,6 @@ def set_output_folder(ui, clips):
     # The runner's isolated home is next to the recording directory. Finder's
     # column view exposes both under the same parent.
     ui.click("browse-output", "Browse")
-    ui.wait("output-panel", "Cancel")
     ui.click("output-directory-row", clips.name, exact=True)
     ui.click("confirm-output-directory", "Open", exact=True)
     ui.wait("output-directory-selected", "Output folder")
@@ -285,12 +345,12 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row, pcm
     ui.click("speaker-devices", "System default")
     ui.click("speaker-pin-device", endpoint)
     ui.wait("speaker-pinned", endpoint)
-    command(ui.helper, "escape")
-    ui.click("speaker-controls", "Speakers")
+    ui.dismiss_flyout("speaker-settings", "Refresh devices")
+    ui.click("open-pinned-speakers", "Speakers")
     ui.click("speaker-unmute", "Mute")
     playing = check_output(endpoint, (440, 660), (3277, 2333))
     ui.shot("speaker-playing")
-    command(ui.helper, "escape")
+    ui.dismiss_flyout("playing-speakers", "Mute")
     ui.click("pcm-spectrum-view", "Spectrum")
     ui.wait("pcm-spectrum-heading", "PCM spectrum")
     limits = json.loads(command(ui.helper, "window", ui.process.pid))
@@ -332,7 +392,7 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row, pcm
     ui.click("speaker-mute", "Mute")
     muted = check_output(endpoint, (0, 0), (0, 0))
     ui.shot("speaker-muted")
-    command(ui.helper, "escape")
+    ui.dismiss_flyout("muted-speakers", "Mute")
     ui.click("second-to-spectrum", "Spectrum")
     pcm_muted = spectrum("record-muted-spectrum")
     gate.unlink()
@@ -414,7 +474,7 @@ def record_encoded(ui, out, overrides, endpoint):
         command(ui.helper, "click", *ui.locate("Mute"))
     ui.wait("playing", "Playing")
     playing = check_output(endpoint, (440, 660), (3277, 2333))
-    command(ui.helper, "escape")
+    ui.dismiss_flyout("encoded-speakers", "Mute")
     clips_seen, after_stop = [], []
     gate.touch()
     try:
@@ -431,7 +491,7 @@ def record_encoded(ui, out, overrides, endpoint):
                 x, y = ui.locate("Audio codec")
                 command(ui.helper, "click", x, y + 32)
                 ui.click("aac-profile", "AAC-LC")
-                command(ui.helper, "escape")
+                ui.dismiss_flyout("codec-options", "Audio codec")
             ui.click(f"start-clip-{index}", "Record FFV1" if index == 1 else "Record")
             ui.wait(f"active-{index}", "Stop recording")
             first_frame = ui.frame_number()
@@ -450,7 +510,7 @@ def record_encoded(ui, out, overrides, endpoint):
                 ui.click("monitor-pairs", "1-2")
                 ui.click("choose-silent-pair", "7-8")
                 ui.wait("selected-silent-pair", "7-8")
-                command(ui.helper, "escape")
+                ui.dismiss_flyout("silent-pair", "Mute")
             else:
                 ui.click("switch-spectrum", "Spectrum")
                 ui.wait("recording-spectrum", "PCM spectrum")
@@ -475,7 +535,7 @@ def record_encoded(ui, out, overrides, endpoint):
                 ui.click("restore-pairs", "7-8")
                 ui.click("choose-live-pair", "1-2")
                 ui.wait("selected-live-pair", "1-2")
-                command(ui.helper, "escape")
+                ui.dismiss_flyout("live-pair", "Mute")
             ui.click(f"return-split-{index}", "Studio split")
             image = ui.wait(f"published-{index}", "Input present")
             before = ui.frame_number()
@@ -560,6 +620,35 @@ def verify_rtl_receiver(ui, out):
     ui.wait("receiver-reopened", "Receiving")
     ui.click("receiver-close", "Stop preview")
     ui.wait("receiver-closed", "Stopped")
+    ui.click("rtl-recording-mode", "Native I/Q")
+    ui.click("rtl-hifi-mode", "Hi-Fi RF")
+    for name, extension in (("FLAC", ".flac"), ("RAW", ".s16")):
+        if name == "RAW":
+            ui.click("rtl-format", "FLAC", exact=True)
+            ui.click("rtl-raw", "RAW", exact=True)
+        ui.click("rtl-hifi-preview-" + name, "Start preview")
+        ui.wait("rtl-hifi-input-" + name, "Receiving")
+        ui.click("rtl-hifi-record-" + name, "Record RF")
+        ui.wait("rtl-hifi-active-" + name, "Stop recording")
+        ui.click("rtl-hifi-stop-" + name, "Stop recording")
+        ui.wait("rtl-hifi-saved-" + name, "Saved")
+        media, = out.glob("*" + extension)
+        report = json.loads(Path(str(media) + ".json").read_text())
+        pairs = report["ReceivedIqPairs"]
+        count = (pairs * 8000000 + 1023999) // 1024000
+        assert pairs > 0 and pairs == report["AcceptedIqPairs"] and report["Error"] is None
+        assert count == report["ConvertedRfSamples"] == report["WrittenRfSamples"]
+        assert report["QueueOverflows"] == 0 and report["DeviceDroppedIqPairs"] is None
+        if name == "FLAC":
+            with tempfile.TemporaryFile() as pcm:
+                subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", media, "-f", "s16le", "-"],
+                               stdout=pcm, check=True)
+                assert pcm.tell() == count * 2
+        else:
+            assert media.stat().st_size == count * 2
+        ui.click("rtl-hifi-close-" + name, "Stop preview")
+        ui.wait("rtl-hifi-closed-" + name, "Stopped")
+        results.append(dict(file=media.name, report=report))
     (out / "rtl-window.json").write_text(json.dumps(results, indent=2))
 
 
@@ -643,7 +732,7 @@ def main(endpoint):
         if mode in (["--rf"], ["--encoded"]):
             if mode == ["--rf"]:
                 with ExitStack() as rf_files:
-                    verify_rf_file(ui, out, profile, rf_files)
+                    verify_rf_file(ui, out, profile, rf_files, endpoint)
             else:
                 record_encoded(ui, out, overrides, endpoint)
             if sys.argv[4:]:
@@ -656,7 +745,7 @@ def main(endpoint):
             return
         if mode != ["--test-signal"]:
             with ExitStack() as rf_files:
-                verify_rf_file(ui, out, profile, rf_files)
+                verify_rf_file(ui, out, profile, rf_files, endpoint)
         ui.click("stopped", "Start preview")
         focus = ui.wait("focus", "Input present", 45)
         frame1 = ui.frame_number()

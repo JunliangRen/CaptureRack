@@ -81,19 +81,19 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
     internal void RecordSamples(string prefix, string? ffmpeg, Action<RfMeasurement> report, CancellationToken stop,
         Action<Action<byte[], int>, CancellationToken> acquire, Action<string, long>? inspect = null, bool deferPublish = false, DomesdayDiagnostics? diagnostics = null)
     {
-        if (Rtl is not null && !RealRf && Format == RfFileFormat.Raw)
+        if (Rtl is not null && (RealRf || Format == RfFileFormat.Raw))
         {
-            RecordIqSamples(prefix, ffmpeg, report, stop, acquire, inspect, deferPublish);
+            RecordRtlSamples(prefix, ffmpeg, report, stop, acquire, inspect, deferPublish);
             return;
         }
         WriteSamplesFile(prefix, ffmpeg, report, stop, acquire, inspect, deferPublish, diagnostics);
     }
 
-    private void RecordIqSamples(string prefix, string? ffmpeg, Action<RfMeasurement> report, CancellationToken stop,
+    private void RecordRtlSamples(string prefix, string? ffmpeg, Action<RfMeasurement> report, CancellationToken stop,
         Action<Action<byte[], int>, CancellationToken> acquire, Action<string, long>? inspect, bool deferPublish)
     {
         string final = prefix + Suffix;
-        long received = 0, accepted = 0;
+        long received = 0, accepted = 0, converted = 0;
         int overflows = 0;
         bool owned = false;
         Exception? failure = null;
@@ -113,18 +113,23 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
                 }, token);
             }, (partial, frames) =>
             {
-                if (frames != accepted || received != accepted || new FileInfo(partial).Length != checked(2 * accepted))
+                long expected = RealRf ? checked((long)(((Int128)accepted * Rate + RtlSampleRate - 1) / RtlSampleRate)) : accepted;
+                if (frames != accepted || received != accepted || (RealRf && converted != expected) ||
+                    (!Flac && new FileInfo(partial).Length != checked(2 * expected)))
                     throw new InvalidDataException("RTL-SDR received, queued and recorded sample counts differ.");
                 inspect?.Invoke(partial, frames);
-            }, deferPublish, null, () => overflows++);
+            }, deferPublish, null, () => overflows++, count => converted += count);
         }
         catch (Exception ex) when (owned) { failure = ex; }
 
         string media = failure is null && !deferPublish ? final : final + ".partial";
         try
         {
-            long written = new FileInfo(media).Length / 2;
-            var result = new RtlIqReport(Rtl!, Frequency, RtlSampleRate, received, accepted, written, overflows, null, failure?.Message);
+            // An interrupted encoder may have accepted PCM that never reached a complete FLAC frame.
+            long? written = Flac ? failure is null ? converted : null : File.Exists(media) ? new FileInfo(media).Length / 2 : 0;
+            object result = RealRf
+                ? new RtlHifiReport(Rtl!, Frequency, RtlSampleRate, Rate, received, accepted, converted, written, overflows, null, failure?.Message)
+                : new RtlIqReport(Rtl!, Frequency, RtlSampleRate, received, accepted, written!.Value, overflows, null, failure?.Message);
             using var stream = new FileStream(final + ".json", FileMode.CreateNew, FileAccess.Write, FileShare.None);
             System.Text.Json.JsonSerializer.Serialize(stream, result);
         }
@@ -136,7 +141,7 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
     }
 
     private void WriteSamplesFile(string prefix, string? ffmpeg, Action<RfMeasurement> report, CancellationToken stop,
-        Action<Action<byte[], int>, CancellationToken> acquire, Action<string, long>? inspect, bool deferPublish, DomesdayDiagnostics? diagnostics, Action? overflow = null)
+        Action<Action<byte[], int>, CancellationToken> acquire, Action<string, long>? inspect, bool deferPublish, DomesdayDiagnostics? diagnostics, Action? overflow = null, Action<int>? convertedSamples = null)
     {
         if (Format == RfFileFormat.Ldf && Ddd is null) throw new ArgumentException("LaserDisc LDF recording requires a Domesday Duplicator source.");
         var final = prefix + Suffix;
@@ -172,6 +177,7 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
             {
                 var count = converter.Process(data.AsSpan(0, length), converted);
                 output.Write(MemoryMarshal.AsBytes(converted.AsSpan(0, count)));
+                convertedSamples?.Invoke(count);
             }
             frames += length / 2;
             if (clock.IsDue())
@@ -208,7 +214,11 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
                     diagnostics?.Wrote(count);
                 }
                 if (converter is not null)
-                    output.Write(MemoryMarshal.AsBytes(converted.AsSpan(0, converter.Finish(converted))));
+                {
+                    int count = converter.Finish(converted);
+                    output.Write(MemoryMarshal.AsBytes(converted.AsSpan(0, count)));
+                    convertedSamples?.Invoke(count);
+                }
             }
             catch (Exception ex)
             {

@@ -25,20 +25,23 @@ public sealed partial class RfFileWorkspace
     private readonly BroadcastMeterBallistics audioMeter = new();
     internal Func<UnoSpeakerPreferences>? SpeakerSettings { get; set; }
 
-    private void BindDecoders()
+    private void BindDecoders(bool selectHifiFile = false)
     {
         bindingDecoders = true;
         try
         {
             int rate = receiverMode ? receiver?.SampleRate ?? 0 : file?.Rate ?? 0;
             var modes = RfDecoderMode.Available(rate, receiverMode ? !domesdayMode : file?.IsIq == true).ToArray();
-            Select(Family, modes.Select(mode => mode.Family).Distinct().Prepend("RF only"));
+            var preferred = selectHifiFile && file is { IsHifiRecording: true } source
+                ? modes.FirstOrDefault(m => m.Options.AudioTrack == PreviewAudioTrack.VhsHiFi &&
+                    m.Standard == (source.CenterFrequency == 1_600_000 ? "PAL" : "NTSC")) : null;
+            Select(Family, modes.Select(mode => mode.Family).Distinct().Prepend("RF only"), preferred?.Family);
             var family = modes.Where(mode => mode.Family == Family.SelectedItem as string).ToArray();
-            Select(Standard, new[] { "NTSC", "PAL", "SECAM", "MESECAM" }.Where(s => family.Any(mode => mode.Standard == s)));
+            Select(Standard, new[] { "NTSC", "PAL", "SECAM", "MESECAM" }.Where(s => family.Any(mode => mode.Standard == s)), preferred?.Standard);
             var profiles = family.Where(mode => mode.Standard == Standard.SelectedItem as string).ToArray();
             static string ProfileName(RfDecoderMode mode) => mode.Options.SourceFormat == PreviewSourceFormat.Betamax
                 ? mode.Options.BetamaxProfile.ToString() : mode.Profile;
-            Select(Profile, profiles.Select(ProfileName).Distinct());
+            Select(Profile, profiles.Select(ProfileName).Distinct(), preferred?.Profile);
             var variants = profiles.Where(mode => ProfileName(mode) == Profile.SelectedItem as string).ToArray();
             bool hasBetaAudio = variants.Any(mode => mode.Options.AudioTrack == PreviewAudioTrack.BetamaxHiFi);
             var choice = variants.FirstOrDefault(mode => mode.Options.AudioTrack == PreviewAudioTrack.BetamaxHiFi)
@@ -63,6 +66,7 @@ public sealed partial class RfFileWorkspace
             if (!tape && SignalPlane.SelectedIndex == 3) SignalPlane.SelectedIndex = 0;
             DecodedItem.IsEnabled = selectedMode != null;
             DecodedItem.Visibility = selectedMode != null ? Visibility.Visible : Visibility.Collapsed;
+            if (preferred != null) Instrument.SelectedIndex = 2;
             SplitItem.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
             InspectionButtons.Visibility = video && !receiverMode ? Visibility.Visible : Visibility.Collapsed;
             if (!video && Instrument.SelectedIndex == 3) Instrument.SelectedIndex = selectedMode == null ? 0 : 2;
@@ -72,13 +76,13 @@ public sealed partial class RfFileWorkspace
         }
         finally { bindingDecoders = false; }
 
-        static void Select(ComboBox box, IEnumerable<string> choices)
+        static void Select(ComboBox box, IEnumerable<string> choices, string? preferred = null)
         {
             var items = choices.ToArray();
             var previous = box.SelectedItem as string;
-            if (box.ItemsSource is string[] current && current.SequenceEqual(items)) return;
-            box.ItemsSource = items;
-            box.SelectedIndex = items.Length == 0 ? -1 : Math.Max(0, Array.IndexOf(items, previous));
+            if (box.ItemsSource is not string[] current || !current.SequenceEqual(items)) box.ItemsSource = items;
+            else if (preferred == null) return;
+            box.SelectedIndex = items.Length == 0 ? -1 : Math.Max(0, Array.IndexOf(items, preferred ?? previous));
         }
     }
 

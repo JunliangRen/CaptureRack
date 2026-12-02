@@ -1,0 +1,158 @@
+using System.Text.Json;
+#if WINDOW_LOOPBACK
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+using System.Runtime.InteropServices;
+#endif
+using CaptureRack.Audio;
+using CaptureRack.QualityControl;
+using CaptureRack.SignalCapture;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+
+#if WINDOW_LOOPBACK
+[System.Runtime.Versioning.SupportedOSPlatform("windows10.0.19041")]
+#endif
+public static partial class StartupHook
+{
+    private static async Task<object> ExerciseRtlHifiAsync(UserControl workspace, ComboBox source)
+    {
+        T Control<T>(string name) where T : FrameworkElement => (T)workspace.FindName(name);
+        T? Field<T>(string name) where T : class => workspace.GetType().GetField(name, Members)!.GetValue(workspace) as T;
+        var preview = Control<Button>("ReceiverPreview");
+        var record = Control<Button>("RecordIq");
+        var (ffmpeg, ffprobe) = QcReports.FindTools();
+        Control<ComboBox>("RtlMode").SelectedIndex = 1;
+        var formats = Control<ComboBox>("HifiFormat");
+        var files = new List<string>();
+        bool overlap = false;
+        for (int format = 0; format < 2; format++)
+        {
+            formats.SelectedIndex = format;
+            Press(preview);
+            await Until(() => record.IsEnabled, "Hi-Fi receiver ready");
+            var live = Field<RfReceiverMonitor>("receiver")!;
+            using var resume = new ManualResetEventSlim();
+            Task? verification = null;
+            try
+            {
+                for (int segment = 0; segment < (format == 0 ? 2 : 1); segment++)
+                {
+                    Press(record);
+                    var clip = Field<RfReceiverClip>("recording")!;
+                    await clip.Ready;
+                    if (verification != null)
+                    {
+                        overlap = !verification.IsCompleted && Field<RfReceiverMonitor>("receiver") == live;
+                        resume.Set();
+                        await verification;
+                    }
+                    long first = live.Latest!.Frames;
+                    await Until(() => live.Latest.Frames > first + 524288, "Hi-Fi clip input");
+                    Press(record);
+                    await clip.Completion;
+                    files.Add(clip.Path);
+                    long stopped = live.Latest.Frames;
+                    await Until(() => record.IsEnabled && Field<RfReceiverClip>("recording") == null &&
+                        live.Latest.Frames > stopped, "Hi-Fi monitoring after stop");
+                    var report = JsonSerializer.Deserialize<RtlHifiReport>(File.ReadAllText(clip.Path + ".json"))!;
+                    var file = RfPlaybackFile.Open(clip.Path, ffprobe);
+                    if (!file.IsHifiRecording || file.IsIq || file.Rate != 8000000 ||
+                        file.Samples != report.WrittenRfSamples || report.Error != null ||
+                        report.ReceivedIqPairs != report.AcceptedIqPairs || report.QueueOverflows != 0 ||
+                        file.Samples != (report.AcceptedIqPairs * 8000000 + 1023999) / 1024000)
+                        throw new InvalidDataException(clip.Path);
+                    if (format == 0 && segment == 0)
+                    {
+                        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                        verification = Task.Run(() =>
+                        {
+                            long count = 0;
+                            file.ReadBlocks(0, file.Samples, ffmpeg, (_, length, _) =>
+                            {
+                                reading.TrySetResult();
+                                if (!resume.Wait(TimeSpan.FromSeconds(20))) throw new TimeoutException("QC overlap");
+                                count += length / 2;
+                            }, CancellationToken.None);
+                            if (count != report.WrittenRfSamples) throw new InvalidDataException("Decoded FLAC count");
+                        });
+                        await (await Task.WhenAny(reading.Task, verification));
+                    }
+                }
+            }
+            finally { resume.Set(); if (verification != null) await verification; }
+            Press(preview);
+            await Until(() => preview.IsEnabled && Field<RfReceiverMonitor>("receiver") == null, "Hi-Fi receiver close");
+        }
+        if (!overlap) throw new InvalidOperationException("First FLAC verification did not overlap the second clip");
+        source.SelectedIndex = 1;
+        async Task Open(string path)
+        {
+            Func<Task<string?>> choose = () => Task.FromResult<string?>(path);
+            await (Task)workspace.GetType().GetMethod("OpenAsync", Members)!.Invoke(workspace, [choose])!;
+            if (Control<TextBlock>("PlaybackPath").Text != path) throw new InvalidOperationException("RF file did not open: " + path);
+            if (!Equals(Control<ComboBox>("Profile").SelectedItem, "Hi-Fi audio") ||
+                !Equals(Control<ComboBox>("Standard").SelectedItem, "NTSC") || Control<ComboBox>("Instrument").SelectedIndex != 2)
+                throw new InvalidOperationException("Hi-Fi playback defaults");
+        }
+        foreach (var path in files) await Open(path);
+        await Open(Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RTL_AUDIO")!);
+        var play = Control<Button>("PlayButton");
+        var listen = Control<ToggleButton>("Listen");
+        var left = Control<ProgressBar>("AudioLeft");
+        var right = Control<ProgressBar>("AudioRight");
+        var state = Control<TextBlock>("AudioState");
+        bool Locked() => state.Text == "Hi-Fi audio" && left.Value > 0 && right.Value > 0;
+#if WINDOW_LOOPBACK
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041)) throw new PlatformNotSupportedException("WASAPI process loopback");
+        using var endpoints = new MMDeviceEnumerator();
+        bool hasOutput = endpoints.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active).Count > 0;
+        using var loopback = !hasOutput ? null : await Task.Run(async () => await new WasapiRecorderBuilder()
+            .WithProcessLoopback((uint)Environment.ProcessId, ProcessLoopbackMode.IncludeTargetProcessTree)
+            .WithFormat(new WaveFormat(48000, 16, 2)).BuildAsync()).WaitAsync(TimeSpan.FromSeconds(12));
+        var peaks = new int[2];
+        if (loopback != null) loopback.DataAvailable += (bytes, flags, _, _) =>
+        {
+            if ((flags & AudioClientBufferFlags.Silent) != 0) return;
+            var pcm = MemoryMarshal.Cast<byte, short>(bytes);
+            lock (peaks)
+                for (int i = 0; i < pcm.Length; i++)
+                    peaks[i % 2] = Math.Max(peaks[i % 2], Math.Abs((int)pcm[i]));
+        };
+        bool Audible() { lock (peaks) return peaks.All(peak => peak > 10); }
+        loopback?.StartRecording();
+#endif
+        Press(play);
+        await Until(Locked, "Hi-Fi file stereo lock");
+        if (listen.IsChecked != true) Press(listen);
+        await Until(() => Field<SpeakerMonitor>("decodedSpeaker")?.Enabled == true, "Hi-Fi speaker enabled");
+#if WINDOW_LOOPBACK
+        if (hasOutput) await Until(() =>
+        {
+            if (Audible()) return true;
+            var speaker = Field<SpeakerMonitor>("decodedSpeaker");
+            if (speaker == null) throw new InvalidOperationException("Playback ended before WASAPI loopback received stereo PCM.");
+            if (speaker.State == SpeakerPlaybackState.Unavailable)
+                throw new InvalidOperationException("WASAPI endpoint unavailable during RF playback.");
+            return false;
+        }, "WASAPI process loopback received both Hi-Fi channels");
+#endif
+        await Until(() => state.Text == "Waiting for audio" && left.Value == 0 && right.Value == 0, "Hi-Fi RF gap");
+#if WINDOW_LOOPBACK
+        await Task.Delay(250);
+        lock (peaks) Array.Clear(peaks);
+        await Task.Delay(250);
+        lock (peaks)
+            if (peaks.Any(peak => peak > 2)) throw new InvalidDataException("Audible PCM during carrier loss.");
+#endif
+        await Until(Locked, "Hi-Fi stereo reacquired");
+#if WINDOW_LOOPBACK
+        if (hasOutput) await Until(Audible, "WASAPI process loopback recovered");
+        File.WriteAllText(Path.Combine(Evidence, "rtl-speaker.json"), JsonSerializer.Serialize(new { available = hasOutput, peaks, silentGap = hasOutput ? true : (bool?)null }));
+#endif
+        Press(play);
+        await Until(() => left.Value == 0 && right.Value == 0 && Field<SpeakerMonitor>("decodedSpeaker") == null, "Hi-Fi pause");
+        return new { files, overlap, stereo = true, loss = true, relock = true };
+    }
+}

@@ -4,6 +4,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(OS)' == 'Windows_NT'">
+    <DefineConstants>$(DefineConstants);WINDOW_LOOPBACK</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
+    <Reference Include="$(UnoRuntimeDirectory)/NAudio.Core.dll;$(UnoRuntimeDirectory)/NAudio.Wasapi.dll" Private="false" />
+  </ItemGroup>
   <ItemGroup>
     <Reference Include="$(UnoRuntimeDirectory)/Uno.UI.dll;$(UnoRuntimeDirectory)/Uno.WinRT.dll;$(UnoRuntimeDirectory)/Uno.UI.Dispatching.dll;$(UnoRuntimeDirectory)/Uno.Xaml.dll;$(UnoRuntimeDirectory)/Uno.Foundation.dll;$(UnoRuntimeDirectory)/CaptureRack.SignalCapture.dll;$(UnoRuntimeDirectory)/CaptureRack.Monitoring.dll;$(UnoRuntimeDirectory)/CaptureRack.QualityControl.dll;$(UnoRuntimeDirectory)/VHSDecode.Preview.Realtime.dll">
       <Private>false</Private>

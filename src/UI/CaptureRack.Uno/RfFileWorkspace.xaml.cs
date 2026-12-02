@@ -72,7 +72,14 @@ public sealed partial class RfFileWorkspace : UserControl
         Filter.SelectionChanged += (_, _) => RepaintHeld();
         rfHistory.Changed += PresentClip;
         spaceClock.Tick += (_, _) => RefreshCapacity();
-        InputRate.ValueChanged += (_, _) => ShowCapacity();
+        FrequencyPreset.ItemsSource = RtlTuning.Frequencies("Custom…");
+        RatePreset.ItemsSource = RtlTuning.Rates("{0} (default)", "Custom…");
+        FrequencyPreset.SelectedIndex = 0;
+        RatePreset.SelectedIndex = 1;
+        foreach (var menu in new[] { RtlMode, HifiFormat, FrequencyPreset, RatePreset })
+            menu.SelectionChanged += (_, _) => RtlTuningChanged();
+        FrequencyHz.ValueChanged += (_, _) => RtlTuningChanged();
+        InputRate.ValueChanged += (_, _) => RtlTuningChanged();
         DddRate.SelectionChanged += (_, _) => ShowCapacity();
         DddFormat.SelectionChanged += (_, _) => ShowCapacity();
         clock.Tick += Paint;
@@ -176,8 +183,9 @@ public sealed partial class RfFileWorkspace : UserControl
         if (session != null) await session.DisposeAsync();
         if (closed) return;
         RetireDecoder();
+        bool newlyOpened = file?.Path != source.Path;
         file = source;
-        BindDecoders();
+        BindDecoders(selectHifiFile: newlyOpened);
         session = new RfFileMonitorSession(source, ffmpeg) { RenderSpectrum = presented && ShowSpectrum };
         displayedEpoch = -1;
         displayedPosition = null;

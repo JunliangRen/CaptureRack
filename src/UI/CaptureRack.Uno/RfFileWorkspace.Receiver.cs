@@ -3,7 +3,6 @@ using CaptureRack.SignalCapture;
 using CaptureRack.Recording;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Windows.Globalization.NumberFormatting;
 using Windows.Storage.Pickers;
 
 namespace CaptureRack.Uno;
@@ -43,7 +42,7 @@ public sealed partial class RfFileWorkspace
         ReceiverControls.Visibility = ReceiverTransport.Visibility = show;
         FileControls.Visibility = FileTransport.Visibility = SampleRate.Visibility = hide;
         DomesdayOptionsPanel.Visibility = domesday ? Visibility.Visible : Visibility.Collapsed;
-        InputRate.Visibility = FrequencyHz.Visibility = Vga.Visibility = domesday ? Visibility.Collapsed : Visibility.Visible;
+        RtlOptionsPanel.Visibility = Vga.Visibility = domesday ? Visibility.Collapsed : Visibility.Visible;
         Receivers.Header = domesday ? "Domesday Duplicator" : "RTL-SDR receiver";
         Receivers.DisplayMemberPath = domesday ? nameof(RfUsbDevice.Model) : nameof(RtlSdrDevice.Name);
         IqFolder.Header = domesday ? "RF recording folder" : "I/Q recording folder";
@@ -58,7 +57,7 @@ public sealed partial class RfFileWorkspace
         TraceBLabel.Visibility = MeterB.Visibility = iq ? Visibility.Visible : Visibility.Collapsed;
         if (enabled)
         {
-            ((DecimalFormatter)InputRate.NumberFormatter).FractionDigits = 3;
+            RtlTuningChanged();
             _ = RefreshReceiversAsync();
         }
         else
@@ -190,6 +189,27 @@ public sealed partial class RfFileWorkspace
         return new RfRecording(usb, null, hardware == 20, 0, false, format, DddRamp.IsChecked == true, pattern, hardware / output);
     }
 
+    private bool HifiRecording => RtlMode.SelectedIndex == 1;
+    private uint RtlFrequency => RtlTuning.Hertz(FrequencyPreset.SelectedItem as RtlPreset, FrequencyHz.Value);
+    private int RtlRate => checked((int)Math.Min(int.MaxValue, RtlTuning.Hertz(RatePreset.SelectedItem as RtlPreset, InputRate.Value)));
+    private string? TuningError => RtlTuning.ValidationError(RtlFrequency, RtlRate, HifiRecording);
+    private RfRecording RtlRequest(RtlSdrDevice rtl) => RtlTuning.Recording(rtl, RtlFrequency, RtlRate,
+        HifiRecording, HifiRecording && HifiFormat.SelectedIndex == 0 ? RfFileFormat.Flac : RfFileFormat.Raw);
+
+    private void RtlTuningChanged()
+    {
+        FrequencyHz.Visibility = FrequencyPreset.SelectedItem is RtlPreset { Hertz: 0 } ? Visibility.Visible : Visibility.Collapsed;
+        InputRate.Visibility = RatePreset.SelectedItem is RtlPreset { Hertz: 0 } ? Visibility.Visible : Visibility.Collapsed;
+        HifiFormat.Visibility = HifiRecording ? Visibility.Visible : Visibility.Collapsed;
+        string? error = receiverMode && !domesdayMode ? TuningError : null;
+        TuningWarning.Text = error == "RtlUseIq" ? "The tuned band must fit between DC and 4 MHz for Hi-Fi RF. Choose I/Q for this frequency." :
+            error != null ? "Enter a valid center frequency and a supported RTL-SDR sample rate." : "";
+        TuningWarning.Visibility = error != null ? Visibility.Visible : Visibility.Collapsed;
+        IqFolder.Header = domesdayMode || HifiRecording ? "RF recording folder" : "I/Q recording folder";
+        ShowCapacity();
+        UpdateReceiverCommands();
+    }
+
     private void RefreshCapacity()
     {
         if (closed || !receiverMode || !presented) { folderSpace.Clear(); spaceClock.Stop(); return; }
@@ -207,8 +227,7 @@ public sealed partial class RfFileWorkspace
         RfRecording? request = Receivers.SelectedItem switch
         {
             RfUsbDevice usb when domesdayMode && domesdayProbe != null => DomesdayRequest(usb, domesdayProbe),
-            RtlSdrDevice rtl when !domesdayMode && InputRate.Value * 1e6 is >= 1 and <= int.MaxValue =>
-                new(null, rtl, false, 0, false, RfFileFormat.Raw, RtlSampleRate: (int)Math.Round(InputRate.Value * 1e6)),
+            RtlSdrDevice rtl when !domesdayMode && TuningError == null => RtlRequest(rtl),
             _ => null
         };
         if (freeBytes is not ulong bytes)
@@ -249,9 +268,10 @@ public sealed partial class RfFileWorkspace
             }
             else if (device is RtlSdrDevice rtl)
             {
-                int rate = checked((int)Math.Round(InputRate.Value * 1e6));
-                uint hz = checked((uint)Math.Round(FrequencyHz.Value));
-                active = new RtlIqMonitor(rtl, hz, rate);
+                if (TuningError != null) return;
+                var request = RtlRequest(rtl);
+                active = request.RealRf ? new RfReceiverMonitor(request, request.Flac ? CaptureRack.QualityControl.QcReports.FindTools().FfmpegPath : null)
+                    : new RtlIqMonitor(rtl, request.Frequency, request.RtlSampleRate);
             }
             else throw new IOException("Refresh the receiver list before starting preview.");
             receiver = active;
@@ -323,13 +343,15 @@ public sealed partial class RfFileWorkspace
     {
         bool idle = receiver == null && !transitioning && !discovering && !pickingFolder && recording == null;
         if (idle != CanSwitchSource) { CanSwitchSource = idle; SourceAvailabilityChanged?.Invoke(); }
-        RefreshReceivers.IsEnabled = Receivers.IsEnabled = FrequencyHz.IsEnabled = InputRate.IsEnabled = idle;
+        RefreshReceivers.IsEnabled = Receivers.IsEnabled = idle;
+        FrequencyPreset.IsEnabled = FrequencyHz.IsEnabled = RatePreset.IsEnabled = InputRate.IsEnabled = idle;
+        RtlMode.IsEnabled = HifiFormat.IsEnabled = idle;
         DddRate.IsEnabled = DddFormat.IsEnabled = DddSwitches.IsEnabled = DddRamp.IsEnabled = idle;
         Vga.IsEnabled = supportsVga && !discovering && !transitioning;
         IqFolder.IsEnabled = BrowseIq.IsEnabled = !pickingFolder && recording == null;
         ReceiverPreview.Content = receiver == null ? "Start preview" : "Stop preview";
-        ReceiverPreview.IsEnabled = !discovering && !transitioning && recording == null && Receivers.SelectedItem != null && (!domesdayMode || domesdayProbe != null);
-        RecordIq.Content = recording != null ? "Stop recording" : domesdayMode ? "Record RF" : "Record I/Q";
+        ReceiverPreview.IsEnabled = !discovering && !transitioning && recording == null && Receivers.SelectedItem != null && (domesdayMode ? domesdayProbe != null : TuningError == null);
+        RecordIq.Content = recording != null ? "Stop recording" : domesdayMode || HifiRecording ? "Record RF" : "Record I/Q";
         RecordIq.IsEnabled = recording != null ? recording.Ready.IsCompletedSuccessfully :
             !transitioning && !pickingFolder && receiver?.Latest != null && Path.IsPathFullyQualified(IqFolder.Text);
     }

@@ -17,6 +17,22 @@ public sealed class PortableEncodingTests : IDisposable
     public static bool HasTools => QcReports.FindTools() is (not null, not null);
 
     [Fact]
+    public void StreamHashesReadBothFfmpegFormatsAndRequireEveryOrderedSha256()
+    {
+        string video = new('a', 64), audio = new('b', 64);
+        string v1 = $"0,v,SHA256={video}\n1,a,SHA256={audio}\n";
+        string v2 = $"#format: stream checksums\r\n#version: 2\r\n#tb 0: 1/1000\r\n#stream#, size, hash\r\n0,   100, {video}\r\n1, 50, {audio}\r\n";
+        Assert.Equal(video + "\n" + audio, NativeRecordingContainer.ParseStreamHashes(v1, 2));
+        Assert.Equal(video + "\n" + audio, NativeRecordingContainer.ParseStreamHashes(v2, 2));
+        Assert.Null(NativeRecordingContainer.ParseStreamHashes($"#extradata 0, 20, {video}\n", 1));
+        Assert.Null(NativeRecordingContainer.ParseStreamHashes(v1, 1));
+        Assert.Null(NativeRecordingContainer.ParseStreamHashes($"0,10,{video}\n0,20,{audio}", 2));
+        Assert.Null(NativeRecordingContainer.ParseStreamHashes("0,10,not-a-hash", 1));
+        Assert.NotEqual(NativeRecordingContainer.ParseStreamHashes(v1, 2),
+            NativeRecordingContainer.ParseStreamHashes(v2.Replace(video, audio), 2));
+    }
+
+    [Fact]
     public async Task ConcurrentPublishersKeepTheWinningFileAndEveryUnpublishedSource()
     {
         var target = Path.Combine(folder.FullName, "拍攝.mkv");

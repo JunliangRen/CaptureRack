@@ -3,6 +3,10 @@ namespace CaptureRack.SignalCapture;
 public sealed record RtlIqReport(RtlSdrDevice Device, uint CenterFrequencyHz, int SampleRateHz,
     long ReceivedIqPairs, long AcceptedIqPairs, long WrittenIqPairs, int QueueOverflows, long? DeviceDroppedIqPairs, string? Error);
 
+public sealed record RtlHifiReport(RtlSdrDevice Device, uint CenterFrequencyHz, int SampleRateHz, int OutputRateHz,
+    long ReceivedIqPairs, long AcceptedIqPairs, long ConvertedRfSamples, long? WrittenRfSamples,
+    int QueueOverflows, long? DeviceDroppedIqPairs, string? Error);
+
 public sealed class RtlIqMonitor : RfReceiverMonitor
 {
     public RtlIqMonitor(RtlSdrDevice device, uint frequency = 1_500_000, int sampleRate = RfRecording.DefaultRtlSampleRate)

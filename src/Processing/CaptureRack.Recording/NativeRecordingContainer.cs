@@ -104,7 +104,8 @@ internal static class NativeRecordingContainer
         // Compare stream payloads independently of container-specific packet boundaries (notably PCM).
         var hash = await RunAsync(ffmpeg, "-nostdin", "-v", "error", "-xerror", "-i", path, "-map", "0:v:0",
             "-map", "0:a:0?", "-c", "copy", "-f", "streamhash", "-hash", "sha256", "-").ConfigureAwait(false);
-        if (hash is null || hash.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length != streams.Length)
+        var payloadHashes = ParseStreamHashes(hash, streams.Length);
+        if (payloadHashes is null)
             return null;
         var layout = string.Join('\n', streams.Select(s => string.Join('|',
             s.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={Normalize(p.Key, p.Value)}"))));
@@ -123,8 +124,26 @@ internal static class NativeRecordingContainer
             if (string.IsNullOrWhiteSpace(decodedAudio))
                 return null;
         }
-        return frame is null ? null : new MediaSignature(layout, hash.Trim(), frame[(frame.LastIndexOf(',') + 1)..].Trim(), decodedAudio,
+        return frame is null ? null : new MediaSignature(layout, payloadHashes, frame[(frame.LastIndexOf(',') + 1)..].Trim(), decodedAudio,
             streams.Any(s => s.GetValueOrDefault("color_range") is "tv" or "pc"));
+    }
+
+    internal static string? ParseStreamHashes(string? output, int streamCount)
+    {
+        if (output is null || streamCount < 1) return null;
+        var hashes = new List<string>(streamCount);
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            // streamhash v2 adds comment headers, including container-specific time bases and codec data.
+            if (line.StartsWith('#')) continue;
+            var fields = line.Split(',', StringSplitOptions.TrimEntries);
+            if (fields.Length != 3 || !int.TryParse(fields[0], out int index) || index != hashes.Count) return null;
+            string hash = fields[2];
+            if (hash.StartsWith("SHA256=", StringComparison.Ordinal)) hash = hash[7..];
+            if (hash.Length != 64 || !hash.All(char.IsAsciiHexDigit)) return null;
+            hashes.Add(hash);
+        }
+        return hashes.Count == streamCount ? string.Join('\n', hashes) : null;
     }
 
     private static string Normalize(string key, string value) =>

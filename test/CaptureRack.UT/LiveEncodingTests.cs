@@ -621,9 +621,13 @@ public sealed class LiveEncodingTests
         => await Run(executable, "-v", "error", "-show_entries",
             "stream=codec_name,field_order,pix_fmt,bits_per_raw_sample", "-of", "csv=p=0", path);
 
-    private static Task<string> HashDecoded(string ffmpeg, string path) => Run(ffmpeg, "-v", "error", "-apply_cropping", "0", "-i", path,
-        "-map", "0:v:0", "-map", "0:a:0", "-fps_mode", "passthrough", "-c:v", "rawvideo", "-pix_fmt", "yuv422p10le",
-        "-c:a", "pcm_s16le", "-f", "streamhash", "-hash", "sha256", "pipe:1");
+    private static async Task<string> HashDecoded(string ffmpeg, string path)
+    {
+        var output = await Run(ffmpeg, "-v", "error", "-apply_cropping", "0", "-i", path,
+            "-map", "0:v:0", "-map", "0:a:0", "-fps_mode", "passthrough", "-c:v", "rawvideo", "-pix_fmt", "yuv422p10le",
+            "-c:a", "pcm_s16le", "-f", "streamhash", "-hash", "sha256", "pipe:1");
+        return Assert.IsType<string>(NativeRecordingContainer.ParseStreamHashes(output, 2));
+    }
 
     private static async Task<string> Run(string executable, params string[] arguments)
     {

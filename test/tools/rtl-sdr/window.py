@@ -4,7 +4,11 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from uno_recording_window.hifi_fixture import stereo_fixture
 
 
 def main():
@@ -26,6 +30,12 @@ def main():
                         "-c", "Release", "-o", hook, f"-p:UnoRuntimeDirectory={runtime}"], check=True)
         env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook / "WindowCheck.dll"),
                    CAPTURERACK_WINDOW_CHECK=str(evidence), CAPTURERACK_WINDOW_RTL="1")
+        audio = scratch / "stereo_RTL-1500000Hz_hifi_8.000msps.s16"
+        if supplied := os.environ.get("CAPTURERACK_WINDOW_RTL_AUDIO"):
+            audio = Path(supplied).resolve(strict=True)
+        else:
+            stereo_fixture(audio)
+        env["CAPTURERACK_WINDOW_RTL_AUDIO"] = str(audio)
         if args.fixture:
             build = scratch / "fixture"
             subprocess.run(["cmake", "-S", tools, "-B", build], check=True)
@@ -50,6 +60,8 @@ def main():
         if args.fixture:
             tone = bytes((192, 128, 128, 192, 64, 128, 128, 64))
             assert data == tone * (len(data) // len(tone))
+    assert all(result["hifi"][key] for key in ("overlap", "stereo", "loss", "relock"))
+    assert [Path(p).suffix for p in result["hifi"]["files"]] == [".flac", ".flac", ".s16"]
     print(result)
 
 

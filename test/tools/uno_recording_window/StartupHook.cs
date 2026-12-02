@@ -120,7 +120,8 @@ public static partial class StartupHook
                 r.QueueOverflows != 0 || r.DeviceDroppedIqPairs != null) throw new InvalidDataException(path);
             return r;
         }).ToArray();
-        File.WriteAllText(Path.Combine(Evidence, "rtl-window.json"), JsonSerializer.Serialize(new { paths, reports, afterStop }));
+        var hifi = await ExerciseRtlHifiAsync(workspace, source);
+        File.WriteAllText(Path.Combine(Evidence, "rtl-window.json"), JsonSerializer.Serialize(new { paths, reports, afterStop, hifi }));
     }
 
     private static async Task ExerciseDomesdayAsync(FrameworkElement page)

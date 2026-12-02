@@ -7,14 +7,14 @@
 typedef volatile LONG counter;
 static int get(counter *v) { return InterlockedCompareExchange(v, 0, 0); }
 static void set(counter *v, int n) { InterlockedExchange(v, n); }
-static void delay(void) { Sleep(2); }
+static void delay(uint32_t us) { Sleep((us + 999) / 1000); }
 #else
 #include <stdatomic.h>
 #include <unistd.h>
 typedef _Atomic int counter;
 static int get(counter *v) { return atomic_load(v); }
 static void set(counter *v, int n) { atomic_store(v, n); }
-static void delay(void) { usleep(2000); }
+static void delay(uint32_t us) { usleep(us); }
 #endif
 
 static counter mode, opens, closes, cancels, reading, vga;
@@ -68,6 +68,8 @@ int rtlsdr_read_async(void *d, callback cb, void *ctx, uint32_t blocks, uint32_t
     if (!buf) return -1;
     int error = 0;
     uint32_t sequence = 0;
+    /* One unsigned byte per component. Deliver each block at the configured pair rate. */
+    uint32_t interval_us = rate ? (uint32_t)((uint64_t)len * 500000 / rate) : 2000;
     set(&reading,1);
     while (get(&reading)) {
         int m=get(&mode);
@@ -81,7 +83,7 @@ int rtlsdr_read_async(void *d, callback cb, void *ctx, uint32_t blocks, uint32_t
             cb(buf,m==5 ? len-2 : len,ctx);
             memset(buf, 0, len);
         }
-        delay();
+        delay(interval_us);
     }
     set(&reading,0); free(buf); return error;
 }

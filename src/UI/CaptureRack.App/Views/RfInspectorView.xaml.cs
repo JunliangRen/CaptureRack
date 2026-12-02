@@ -12,7 +12,6 @@ namespace CaptureRack.App.Views;
 public sealed partial class RfInspectorView : UserControl
 {
     private sealed record Choice(string Key, string Label, RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool Vga, bool File = false);
-    private sealed record Preset(string Label, uint Hertz);
     private sealed record SwitchChoice(string Label, string? Pattern);
     private sealed record RateChoice(string Label, int Hardware, int Output);
 
@@ -20,13 +19,9 @@ public sealed partial class RfInspectorView : UserControl
     private int SelectedRate => (int)Hertz(RatePreset, CustomRate);
 
     private static uint Hertz(ComboBox menu, NumberBox custom) =>
-        menu.SelectedItem is Preset { Hertz: > 0 } preset ? preset.Hertz :
-        double.IsFinite(custom.Value) && custom.Value == Math.Truncate(custom.Value) ? (uint)custom.Value : 0;
+        RtlTuning.Hertz(menu.SelectedItem as RtlPreset, custom.Value);
 
-    private string? RtlSettingError => SelectedFrequency == 0 || SelectedRate is <= 225000 or > 3200000 or (> 300000 and <= 900000)
-        ? "RtlInvalidTuning"
-        : RtlMode.SelectedIndex == 0 && (2L * SelectedFrequency <= SelectedRate || 2L * SelectedFrequency + SelectedRate >= 8_000_000)
-            ? "RtlUseIq" : null;
+    private string? RtlSettingError => RtlTuning.ValidationError(SelectedFrequency, SelectedRate, RtlMode.SelectedIndex == 0);
 
     private bool? halfSupported;
     private bool initialized, refreshing, recording, restoring;
@@ -165,8 +160,8 @@ public sealed partial class RfInspectorView : UserControl
         var currentDeviceKey = isFallbackDevice
             ? savedSettings.DeviceKey
             : (DeviceBox.SelectedItem as Choice)?.Key ?? activeDeviceKey ?? savedSettings.DeviceKey;
-        var freqCustom = FrequencyPreset.SelectedItem is Preset { Hertz: 0 };
-        var rateCustom = RatePreset.SelectedItem is Preset { Hertz: 0 };
+        var freqCustom = FrequencyPreset.SelectedItem is RtlPreset { Hertz: 0 };
+        var rateCustom = RatePreset.SelectedItem is RtlPreset { Hertz: 0 };
         var current = savedSettings with
         {
             DeviceKey = currentDeviceKey,
@@ -219,11 +214,20 @@ public sealed partial class RfInspectorView : UserControl
         return () => supported ? Volatile.Read(ref vgaIndex) : null;
     }
 
-    public RfRecording? Selection => DeviceBox.SelectedItem is Choice { File: false } device
-        ? new(device.Ddd, device.Rtl, device.Ddd is not null && DddRate.SelectedItem is RateChoice { Hardware: 20 },
-            SelectedFrequency, RtlMode.SelectedIndex == 0, Format.SelectedIndex switch { 1 => RfFileFormat.Raw, 2 => RfFileFormat.Ldf, _ => RfFileFormat.Flac }, device.Ddd is not null && TestRamp.IsChecked == true,
-            device.Ddd is null ? null : (Sw401.SelectedItem as SwitchChoice)?.Pattern,
-            device.Ddd is not null && DddRate.SelectedItem is RateChoice rate ? rate.Hardware / rate.Output : 1, device.Rtl is null ? RfRecording.DefaultRtlSampleRate : SelectedRate) : null;
+    public RfRecording? Selection
+    {
+        get
+        {
+            if (DeviceBox.SelectedItem is not Choice { File: false } device) return null;
+            var format = Format.SelectedIndex switch { 1 => RfFileFormat.Raw, 2 => RfFileFormat.Ldf, _ => RfFileFormat.Flac };
+            if (device.Rtl is { } rtl)
+                return RtlTuning.Recording(rtl, SelectedFrequency, SelectedRate, RtlMode.SelectedIndex == 0, format);
+            var rate = DddRate.SelectedItem as RateChoice;
+            return new(device.Ddd, null, rate?.Hardware == 20, SelectedFrequency, RtlMode.SelectedIndex == 0,
+                format, TestRamp.IsChecked == true, (Sw401.SelectedItem as SwitchChoice)?.Pattern,
+                rate is null ? 1 : rate.Hardware / rate.Output);
+        }
+    }
 
     public void Bind(Func<string, string> labels)
     {
@@ -268,25 +272,11 @@ public sealed partial class RfInspectorView : UserControl
 
             BindRates((DeviceBox.SelectedItem as Choice)?.Ddd?.VendorId == 0x1209);
 
-            var custom = new Preset(labels("RtlCustom"), 0);
-            var freqPresets = new Preset[]
-            {
-                new("1.500 MHz (NTSC Hi-Fi)", 1_500_000),
-                new("1.600 MHz (PAL Hi-Fi)", 1_600_000),
-                new("100 MHz (FM)", 100_000_000),
-                new("1090 MHz (ADS-B)", 1_090_000_000),
-                custom
-            };
-            var ratePresets = new uint[] { 250_000, 1_024_000, 1_200_000, 1_536_000, 2_000_000, 2_048_000, 2_400_000 }
-                .Select(rate =>
-                {
-                    var label = $"{rate / 1e6:F3} MSPS";
-                    return new Preset(rate == RfRecording.DefaultRtlSampleRate
-                        ? string.Format(labels("RtlDefaultRateFormat"), label) : label, rate);
-                }).Append(custom).ToArray();
+            var freqPresets = RtlTuning.Frequencies(labels("RtlCustom"));
+            var ratePresets = RtlTuning.Rates(labels("RtlDefaultRateFormat"), labels("RtlCustom"));
 
-            var prevFreqPreset = FrequencyPreset.SelectedItem as Preset;
-            var prevRatePreset = RatePreset.SelectedItem as Preset;
+            var prevFreqPreset = FrequencyPreset.SelectedItem as RtlPreset;
+            var prevRatePreset = RatePreset.SelectedItem as RtlPreset;
             FrequencyPreset.ItemsSource = freqPresets;
             RatePreset.ItemsSource = ratePresets;
 
@@ -376,13 +366,13 @@ public sealed partial class RfInspectorView : UserControl
             Sw401.SelectedItem = swItems.FirstOrDefault(s => s.Pattern == savedSettings.Sw401) ?? swItems[0];
         if (DddRate.ItemsSource is RateChoice[] rateItems)
             DddRate.SelectedItem = rateItems.FirstOrDefault(r => r.Output == savedSettings.DddRateMsps) ?? rateItems[0];
-        if (FrequencyPreset.ItemsSource is Preset[] freqPresets)
+        if (FrequencyPreset.ItemsSource is RtlPreset[] freqPresets)
             SelectFrequencyFromSaved(freqPresets);
-        if (RatePreset.ItemsSource is Preset[] ratePresets)
+        if (RatePreset.ItemsSource is RtlPreset[] ratePresets)
             SelectRateFromSaved(ratePresets);
     }
 
-    private void SelectFrequencyFromSaved(Preset[] presets)
+    private void SelectFrequencyFromSaved(RtlPreset[] presets)
     {
         if (savedSettings.RtlCustomFrequency)
         {
@@ -406,7 +396,7 @@ public sealed partial class RfInspectorView : UserControl
         }
     }
 
-    private void SelectRateFromSaved(Preset[] presets)
+    private void SelectRateFromSaved(RtlPreset[] presets)
     {
         if (savedSettings.RtlCustomRate)
         {
@@ -456,8 +446,8 @@ public sealed partial class RfInspectorView : UserControl
     private void UpdateRtlTuning(bool persist)
     {
         if (restoring) return;
-        var customFreq = FrequencyPreset.SelectedItem is Preset { Hertz: 0 };
-        var customRate = RatePreset.SelectedItem is Preset { Hertz: 0 };
+        var customFreq = FrequencyPreset.SelectedItem is RtlPreset { Hertz: 0 };
+        var customRate = RatePreset.SelectedItem is RtlPreset { Hertz: 0 };
         Frequency.Visibility = customFreq ? Visibility.Visible : Visibility.Collapsed;
         CustomRate.Visibility = customRate ? Visibility.Visible : Visibility.Collapsed;
 
