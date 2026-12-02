@@ -383,50 +383,6 @@ public static class RecordingFileNaming
         RecordingPaths.BuildMovPath(directory, rawLabel, localTime, videoTag, audioTag, fileExists);
 }
 
-public enum QcEntryKind { Mov, TransportStream, Dv, RfRamp }
-
-public sealed record QcSessionHistoryEntry(
-    Guid Id,
-    string FilePath,
-    string FileName,
-    QcEntryKind Kind,
-    DateTimeOffset CheckedAt,
-    string TitleKey,
-    string Summary,
-    TelemetrySeverity Severity,
-    IReadOnlyList<string> Warnings,
-    string? SummaryKey = null,
-    QcStage? LastStage = null,
-    QcResult? MovResult = null,
-    QcCaptureLog? CaptureLog = null,
-    TsFileReport? TsReport = null,
-    DvFileReport? DvReport = null,
-    long? RfSampleCount = null)
-{
-    internal QcReportFiles ReportFiles => new(FilePath, MovResult);
-}
-
-public static class QcWarningFormatter
-{
-    public static IReadOnlyList<string> BuildMovWarnings(
-        QcCaptureLog? capture,
-        QcResult? result,
-        Func<string, string> localize,
-        IFormatProvider formatProvider) =>
-        QcOutcome.MediaWarnings(capture, result).Select(warning => warning.Format(localize, formatProvider)).ToArray();
-}
-
-public sealed class QcSessionHistory(int maxEntries = 30)
-{
-    private readonly QcHistory<QcSessionHistoryEntry> history = new(entry => entry.Id, maxEntries);
-
-    public IReadOnlyList<QcSessionHistoryEntry> Entries => history.Entries;
-    public void Record(QcSessionHistoryEntry entry) => history.Record(entry);
-    public void TransformAll(Func<QcSessionHistoryEntry, QcSessionHistoryEntry> transform) => history.TransformAll(transform);
-    public QcSessionHistoryEntry? Find(Guid id) => history.Find(id);
-    public void Clear() => history.Clear();
-}
-
 public static class MonitoringSeverity
 {
     public static TelemetrySeverity ClassifyLumaExcursion(double? outsideLegalFraction) => outsideLegalFraction switch
@@ -435,35 +391,6 @@ public static class MonitoringSeverity
         < 0.05 => TelemetrySeverity.Caution,
         _ => TelemetrySeverity.Danger
     };
-}
-
-public static class QcPresentationHelper
-{
-    public static string OpenMediaLabelKey(string? filePath)
-    {
-        var ext = string.IsNullOrWhiteSpace(filePath) ? "" : Path.GetExtension(filePath);
-        return ext.ToLowerInvariant() switch
-        {
-            ".mp4" => "OpenRecordedMp4",
-            ".mkv" => "OpenRecordedMkv",
-            ".ts" or ".ts192" or ".m2t" => "OpenRecordedTs",
-            ".dv" => "OpenRecordedDv",
-            _ => "OpenRecordedMov"
-        };
-    }
-
-    public static string SaveReportLabelKey(QcEntryKind kind) => kind switch
-    {
-        QcEntryKind.Dv => "SaveDvJson",
-        _ => "SaveTsJson"
-    };
-
-    public static bool ShouldShowStatusFileName(bool recordingActive, bool qcActive, string? statusTitle) =>
-        recordingActive || qcActive ||
-        (!string.IsNullOrEmpty(statusTitle) &&
-         (statusTitle.StartsWith("Qc", StringComparison.Ordinal) ||
-          statusTitle.StartsWith("Ts", StringComparison.Ordinal) ||
-          statusTitle.StartsWith("Dv", StringComparison.Ordinal)));
 }
 
 public static class CameraControlEditHelper
@@ -477,101 +404,6 @@ public static class CameraControlEditHelper
 
     public static bool CanResetToDefault(int? defaultValue, int editedValue, bool editedIsAuto, bool supportsManual) =>
         defaultValue is { } target && supportsManual && (editedIsAuto || editedValue != target);
-}
-
-public readonly record struct WrapItemRect(double X, double Y, double Width, double Height);
-
-public static class WrapLayoutCalculator
-{
-    public static double NormalizeChildAvailableWidth(double availableWidth) =>
-        double.IsInfinity(availableWidth) || double.IsNaN(availableWidth)
-            ? double.PositiveInfinity
-            : Math.Max(0, availableWidth);
-
-    public static (double Width, double Height) Measure(
-        IReadOnlyList<(double Width, double Height)> items,
-        double availableWidth,
-        double horizontalSpacing,
-        double verticalSpacing)
-    {
-        var maxWidth = double.IsInfinity(availableWidth) || double.IsNaN(availableWidth)
-            ? double.PositiveInfinity
-            : Math.Max(0, availableWidth);
-        var hSpacing = Math.Max(0, horizontalSpacing);
-        var vSpacing = Math.Max(0, verticalSpacing);
-
-        double lineWidth = 0;
-        double lineHeight = 0;
-        double totalWidth = 0;
-        double totalHeight = 0;
-        var hasItemOnLine = false;
-
-        foreach (var (rawW, rawH) in items)
-        {
-            var w = Math.Max(0, double.IsNaN(rawW) ? 0 : rawW);
-            var h = Math.Max(0, double.IsNaN(rawH) ? 0 : rawH);
-            var candidateWidth = hasItemOnLine ? lineWidth + hSpacing + w : w;
-
-            if (hasItemOnLine && candidateWidth > maxWidth)
-            {
-                totalWidth = Math.Max(totalWidth, lineWidth);
-                totalHeight += lineHeight + vSpacing;
-                lineWidth = w;
-                lineHeight = h;
-                hasItemOnLine = true;
-            }
-            else
-            {
-                lineWidth = candidateWidth;
-                lineHeight = Math.Max(lineHeight, h);
-                hasItemOnLine = true;
-            }
-        }
-
-        totalWidth = Math.Max(totalWidth, lineWidth);
-        totalHeight += lineHeight;
-        return (totalWidth, totalHeight);
-    }
-
-    public static WrapItemRect[] Arrange(
-        IReadOnlyList<(double Width, double Height)> items,
-        double finalWidth,
-        double horizontalSpacing,
-        double verticalSpacing)
-    {
-        var maxWidth = double.IsInfinity(finalWidth) || double.IsNaN(finalWidth)
-            ? double.PositiveInfinity
-            : Math.Max(0, finalWidth);
-        var hSpacing = Math.Max(0, horizontalSpacing);
-        var vSpacing = Math.Max(0, verticalSpacing);
-
-        var rects = new WrapItemRect[items.Count];
-        double x = 0;
-        double y = 0;
-        double lineHeight = 0;
-        var hasItemOnLine = false;
-
-        for (var i = 0; i < items.Count; i++)
-        {
-            var w = Math.Max(0, double.IsNaN(items[i].Width) ? 0 : items[i].Width);
-            var h = Math.Max(0, double.IsNaN(items[i].Height) ? 0 : items[i].Height);
-            var startX = hasItemOnLine ? x + hSpacing : 0;
-
-            if (hasItemOnLine && startX + w > maxWidth)
-            {
-                y += lineHeight + vSpacing;
-                lineHeight = 0;
-                startX = 0;
-            }
-
-            rects[i] = new WrapItemRect(startX, y, w, h);
-            x = startX + w;
-            lineHeight = Math.Max(lineHeight, h);
-            hasItemOnLine = true;
-        }
-
-        return rects;
-    }
 }
 
 internal sealed record DirectShowFormatSnapshot(

@@ -831,7 +831,7 @@
                                 </Border>
 
                                 <!-- Pluggable Slot: Active Backend Configuration Cards (DeckLink / DirectShow / FireWire / TestSignal / Planned) -->
-                                <ContentPresenter x:Name="InspectorSlot" />
+                                <studio:StudioInspectorSlot x:Name="InspectorSlot" />
 
                                 <!-- Shared Output, Tape Label & Storage Capacity Card -->
                                 <Border x:Name="OutputStorageCard" Style="{StaticResource StudioInspectorCardStyle}">
@@ -855,32 +855,16 @@
                                         <StackPanel x:Name="RecordingEncodingPanel" Spacing="8" Visibility="Collapsed">
                                             <StackPanel>
                                                 <TextBlock x:Name="RecordingOutputLabel" Style="{StaticResource StudioFieldLabelStyle}" />
-                                                <ComboBox x:Name="RecordingOutputPicker" CornerRadius="3" HorizontalAlignment="Stretch"
-                                                          SelectionChanged="RecordingOutputChanged" SelectedIndex="0">
-                                                    <ComboBoxItem x:Name="NativeOutputItem" />
-                                                    <ComboBoxItem x:Name="SoftwareOutputItem" />
-                                                </ComboBox>
+                                                <studio:StudioOutputPicker x:Name="RecordingOutputPicker" CornerRadius="3" HorizontalAlignment="Stretch"
+                                                          SelectionChanged="RecordingOutputChanged" SelectedIndex="0" />
                                             </StackPanel>
                                             <StackPanel x:Name="VideoCodecPanel" Visibility="Collapsed">
                                                 <TextBlock x:Name="VideoCodecLabel" Style="{StaticResource StudioFieldLabelStyle}" />
-                                                <ComboBox x:Name="VideoCodecPicker" CornerRadius="3" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="RecordingOutputChanged">
-                                                    <ComboBoxItem Tag="Ffv1" Content="FFV1" />
-                                                    <ComboBoxItem Tag="H264" Content="H.264" />
-                                                    <ComboBoxItem Tag="H265" Content="H.265" />
-                                                    <ComboBoxItem Tag="Av1" Content="AV1" />
-                                                    <ComboBoxItem Tag="Mpeg2" Content="MPEG-2" />
-                                                    <ComboBoxItem Tag="ProRes422Lt" Content="ProRes 422 LT" />
-                                                    <ComboBoxItem Tag="ProRes422" Content="ProRes 422" />
-                                                </ComboBox>
+                                                <studio:StudioVideoPicker x:Name="VideoCodecPicker" CornerRadius="3" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="RecordingOutputChanged" />
                                             </StackPanel>
                                             <StackPanel x:Name="AudioCodecPanel" Visibility="Collapsed" Spacing="4">
                                                 <TextBlock x:Name="AudioCodecLabel" Style="{StaticResource StudioFieldLabelStyle}" Margin="0" />
-                                                <ComboBox x:Name="AudioCodecPicker" CornerRadius="3" HorizontalAlignment="Stretch" SelectedIndex="1" SelectionChanged="RecordingOutputChanged">
-                                                    <ComboBoxItem Content="PCM" />
-                                                    <ComboBoxItem x:Name="FlacCodecItem" Content="FLAC 8" />
-                                                    <ComboBoxItem x:Name="AacCodecItem" Content="AAC-LC · 320 kb/s" />
-                                                    <ComboBoxItem x:Name="Mp2CodecItem" Content="MP2 · 384 kb/s" />
-                                                </ComboBox>
+                                                <studio:StudioAudioPicker x:Name="AudioCodecPicker" CornerRadius="3" HorizontalAlignment="Stretch" SelectedIndex="1" SelectionChanged="RecordingOutputChanged" />
                                                 <TextBlock x:Name="AudioCodecFallbackHint" FontSize="11" TextWrapping="Wrap" Visibility="Collapsed"
                                                            Foreground="{ThemeResource StudioCautionBrush}" />
                                             </StackPanel>

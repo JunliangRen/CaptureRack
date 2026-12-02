@@ -77,6 +77,18 @@ public sealed class TestSignalRecording
         });
     }
 
+    public static RecordingCapacity EstimateCapacity(ulong available, RecordingEncoding encoding, bool validBitrate, int channels)
+    {
+        const double fps = (double)TestSignalGenerator.TimeScale / TestSignalGenerator.FrameDuration;
+        if (!encoding.IsSoftware)
+            return RecordingCapacity.AtRate(available, TestSignalGenerator.RowBytes * TestSignalGenerator.Height * fps
+                + channels * sizeof(short) * TestSignalGenerator.SampleRate);
+        var rate = validBitrate ? RecordingEncodingRules.EstimateSoftwareBytesPerSecond(encoding.Output, encoding.VideoKbps,
+            (uint)channels, 16, encoding.AudioCodec ?? RecordingAudioCodec.Pcm, TestSignalGenerator.Width,
+            TestSignalGenerator.Height, fps, TestSignalGenerator.SampleRate) : null;
+        return RecordingCapacity.ForSoftware(available, rate);
+    }
+
     private static int ChannelCount(TestSignalScenario scenario) => scenario == TestSignalScenario.MultiChannel ? 8 : 2;
 
     internal static Destination Open(string path, Func<string, Stream>? openStaging = null)

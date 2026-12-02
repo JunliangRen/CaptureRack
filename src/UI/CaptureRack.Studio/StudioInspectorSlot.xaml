@@ -1,0 +1,10 @@
+<ContentControl x:Class="CaptureRack.Studio.StudioInspectorSlot"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False">
+    <ContentControl.Template>
+        <ControlTemplate TargetType="ContentControl">
+            <ContentPresenter Content="{TemplateBinding Content}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        </ControlTemplate>
+    </ContentControl.Template>
+</ContentControl>

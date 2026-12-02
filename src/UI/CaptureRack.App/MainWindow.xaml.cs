@@ -229,8 +229,8 @@ public sealed partial class MainWindow : Window
                 await RunMediaQcFileAsync(path);
         };
         QcCenterPage.OpenArtifactRequested += async (_, tag) => await OpenQcArtifactAsync(tag);
-        QcCenterPage.SaveTsReportRequested += async (_, report) => await SaveStreamReportAsync(report.InputPath, ".ts-qc.json", report.ToJson(indented: true));
-        QcCenterPage.SaveDvReportRequested += async (_, report) => await SaveStreamReportAsync(report.InputPath, ".dv-qc.json", report.ToJson());
+        QcCenterPage.SaveTsReportRequested += async (_, report) => await SaveStreamReportAsync(QcJsonExport.From(report));
+        QcCenterPage.SaveDvReportRequested += async (_, report) => await SaveStreamReportAsync(QcJsonExport.From(report));
         QcCenterPage.HistoryEntrySelected += (_, id) =>
         {
             if (qcHistory.Find(id) is { } entry)
@@ -2027,19 +2027,15 @@ public sealed partial class MainWindow : Window
                     SetMediaProgress(stage);
             }, cancellation.Token);
             var outcome = QcOutcome.From(result, log);
-            var (severity, barSeverity) = outcome.Severity switch
+            var barSeverity = outcome.Severity switch
             {
-                QcSeverity.Success => (TelemetrySeverity.Normal, InfoBarSeverity.Success),
-                QcSeverity.Warning => (TelemetrySeverity.Caution, InfoBarSeverity.Warning),
-                _ => (TelemetrySeverity.Danger, InfoBarSeverity.Error)
+                QcSeverity.Success => InfoBarSeverity.Success,
+                QcSeverity.Warning => InfoBarSeverity.Warning,
+                _ => InfoBarSeverity.Error
             };
             string Detail() => outcome.Detail.Format(L, settingsCulture);
-            var entry = new QcSessionHistoryEntry(
-                Guid.NewGuid(), path, Path.GetFileName(path), kind, DateTimeOffset.UtcNow,
-                outcome.TitleKey, Detail(), severity, outcome.Warnings.Select(w => w.Format(L, settingsCulture)).ToArray(),
-                SummaryKey: media ? null : outcome.Detail.Key, LastStage: media ? activeQcStage : null,
-                MovResult: (result as OfflineQcResult.Media)?.Report, CaptureLog: media ? log : null,
-                TsReport: (result as OfflineQcResult.TransportStream)?.Report, DvReport: (result as OfflineQcResult.Dv)?.Report);
+            var entry = QcSessionHistoryEntry.FromResult(path, kind, result, media ? log : null,
+                media ? activeQcStage : null, L, settingsCulture, outcome);
             RecordAndDisplayQcEntry(entry);
             if (media)
                 SetStatus(outcome.TitleKey, () => QcDetail(Detail()), barSeverity);
@@ -2088,16 +2084,7 @@ public sealed partial class MainWindow : Window
             QcCenterPage.ClearArtifactOpenError();
             var files = entry.ReportFiles;
             var output = files.MediaPath;
-            var path = artifact switch
-            {
-                "video" => output,
-                "log" => files.CaptureLog,
-                "recording-report" => files.RecordingReport,
-                "rf-fifo" => files.RfFifoReport,
-                "hash" => files.FrameMd5,
-                "report" => files.QcToolsReport,
-                _ => null
-            };
+            var path = files.ResolveArtifact(artifact);
             if (artifact == "folder")
             {
                 var folder = await StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(output)!);
@@ -2126,7 +2113,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task SaveStreamReportAsync(string inputPath, string suffix, string json)
+    private async Task SaveStreamReportAsync(QcJsonExport report)
     {
         pickingOutput = true;
         UpdateControls();
@@ -2134,28 +2121,13 @@ public sealed partial class MainWindow : Window
         {
             var picker = new FileSavePicker(AppWindow.Id)
             {
-                SuggestedFileName = Path.GetFileNameWithoutExtension(inputPath) + suffix
+                SuggestedFileName = report.SuggestedFileName
             };
             picker.FileTypeChoices.Add("JSON report", [".json"]);
             var file = await picker.PickSaveFileAsync();
             if (file is null || closing)
                 return;
-            if (string.Equals(Path.GetFullPath(file.Path), inputPath, StringComparison.OrdinalIgnoreCase))
-                throw new IOException(L("TsSaveDifferentFile"));
-
-            var temporary = Path.Combine(Path.GetDirectoryName(file.Path)!, $".CaptureRack-{Guid.NewGuid():N}.json.tmp");
-            try
-            {
-                await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                await using (var writer = new StreamWriter(output))
-                    await writer.WriteAsync(json);
-                File.Move(temporary, file.Path, overwrite: true);
-            }
-            finally
-            {
-                try { File.Delete(temporary); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            }
+            await report.SaveAsync(file.Path, L("TsSaveDifferentFile"));
             QcCenterPage.ShowTsSaveStatus(L("TsJsonSaved"), file.Path, InfoBarSeverity.Success);
         }
         catch (Exception ex) when (IsSessionError(ex))

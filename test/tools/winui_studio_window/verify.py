@@ -12,6 +12,8 @@ import sys
 
 def exercise(checkout, output, background, *, rf=False):
     output.mkdir()
+    if not rf:
+        subprocess.run([sys.executable, Path(__file__).resolve().parents[1] / "create_uno_qc_fixtures.py", output / "fixtures"], check=True)
     binary = output / "app"
     targets = Path(__file__).with_name("Fixture.targets").resolve()
     subprocess.run(["dotnet", "publish", checkout / "src/UI/CaptureRack.App", "-c", "Release",
@@ -71,4 +73,10 @@ if __name__ == "__main__":
         print("Native RF geometry, paused field and waveform parity verified.")
         sys.exit(0)
     compare(exercise(baseline, evidence / "before", args.baseline_background_qc), exercise(candidate, evidence / "after", True))
-    print("Native studio geometry, commands and two recordings verified.")
+    def profiles(folder):
+        return json.loads((evidence / folder / "profiles.json").read_bytes())
+    def configuration(folder):
+        return json.loads((evidence / folder / "configuration.json").read_bytes())
+    assert configuration("before") == configuration("after"), "Native appearance or QC results changed"
+    assert profiles("before") == profiles("after"), "Native recording profiles changed"
+    print("Native recording profiles, studio geometry, commands and two recordings verified.")

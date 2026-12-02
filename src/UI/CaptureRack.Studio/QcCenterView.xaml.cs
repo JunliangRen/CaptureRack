@@ -531,6 +531,7 @@ public sealed partial class QcCenterView : UserControl
     private async void QcDropZone_Drop(object sender, DragEventArgs e)
     {
         SetDropHighlight(false);
+        e.Handled = true;
         if (!CheckFileButton.IsEnabled || !e.DataView.Contains(StandardDataFormats.StorageItems))
             return;
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.Recording;
 using Microsoft.UI.Xaml;
@@ -27,25 +28,86 @@ public sealed partial class MonitorWorkspace
 
     private (RecordingEncoding Encoding, bool BitrateValid) SelectedEncoding() => RecordingFormat.SelectedIndex switch
     {
-        1 => (TestSignalRecording.Ffv1Pcm, true),
-        2 => RecordingEncodingRules.ReadSelection(VideoOutput, preferredAudio, SourceChannels, 48000,
+        1 => RecordingEncodingRules.ReadSelection(VideoOutput, preferredAudio, SourceChannels, 48000,
             VideoBitrate.Text, VideoLevel.Text, Deinterlace.IsChecked == true),
         _ => (new RecordingEncoding(), true)
     };
 
+    internal void ApplyRecordingLanguage()
+    {
+        CodecOptions.Content = StudioLabels.Get("StudioCodecOptions");
+        ChooseDirectory.Content = StudioLabels.Get("Browse");
+        RecordingFormat.Header = StudioLabels.Get("EncodingOutputLabel");
+        RecordingFormat.ApplyLanguage(StudioLabels.Get);
+        VideoLevel.PlaceholderText = StudioLabels.Get("EncodingAuto");
+        VideoCodec.Header = StudioLabels.Get("EncodingVideoLabel");
+        AudioCodec.Header = StudioLabels.Get("EncodingAudioLabel");
+        VideoBitrate.Header = StudioLabels.Get("EncodingBitrateLabel");
+        VideoLevel.Header = StudioLabels.Get("EncodingLevelLabel");
+        Deinterlace.Content = StudioLabels.Get("EncodingDeinterlace");
+        UpdateCommands();
+    }
+
+    private readonly RecordingFolderSpace space = new(RecordingFolderSpace.AvailableBytes);
+    private readonly DispatcherTimer spaceTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private string? capacityFolder;
+    private ulong? freeBytes;
+
+    private void RestoreEncoding()
+    {
+        var encoding = SpeakerPreferences.CustomEncoding;
+        RecordingFormat.SelectedIndex = SpeakerPreferences.SoftwareEncoding ? 1 : 0;
+        VideoCodec.SelectedItem = VideoCodec.Items.Cast<ComboBoxItem>().First(item => Equals(item.Tag, encoding.Output.ToString()));
+        preferredAudio = encoding.AudioCodec is { } audio && Enum.IsDefined(audio) ? audio : RecordingAudioCodec.Pcm;
+        VideoBitrate.Text = encoding.VideoKbps?.ToString(CultureInfo.InvariantCulture) ?? "";
+        VideoLevel.Text = encoding.Level ?? "";
+        Deinterlace.IsChecked = encoding.Deinterlace;
+    }
+
+    private void RememberEncoding()
+    {
+        if (updatingEncoding || !encodingControlsReady || closed) return;
+        var (valid, rate) = RecordingEncodingRules.ValidateBitrateText(VideoBitrate.Text);
+        if (!valid) return;
+        var encoding = new RecordingEncoding(VideoOutput, rate, VideoLevel.Text.Trim(), Deinterlace.IsChecked == true, preferredAudio);
+        SpeakerPreferences = SpeakerPreferences with { SoftwareEncoding = RecordingFormat.SelectedIndex == 1, CustomEncoding = encoding };
+    }
+
+    private void RefreshCapacity(bool query = false)
+    {
+        var folder = OutputDirectory.Text;
+        if (folder != capacityFolder)
+        {
+            capacityFolder = folder;
+            freeBytes = null;
+            query = true;
+        }
+        if (!presented || closed || !Path.IsPathFullyQualified(folder))
+        {
+            space.Clear();
+            CapacityText.Text = "";
+            return;
+        }
+        if (query) _ = space.RefreshAsync(folder, (_, bytes) => { freeBytes = bytes; RefreshCapacity(); });
+        var (encoding, valid) = SelectedEncoding();
+        if (freeBytes is not ulong available) { CapacityText.Text = ""; return; }
+        var capacity = TestSignalRecording.EstimateCapacity(available, encoding, valid, SourceChannels);
+        CapacityText.Text = capacity.Format(StudioLabels.Get, StudioLabels.Culture).Inspector;
+    }
+
     private bool UpdateEncodingControls()
     {
-        bool custom = RecordingFormat.SelectedIndex == 2;
+        bool custom = RecordingFormat.SelectedIndex == 1;
         CodecOptions.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
         if (!custom) return true;
         var state = new RecordingEncodingControls(VideoOutput, preferredAudio, SourceChannels, 48000);
         updatingEncoding = true;
         try
         {
+            AudioCodec.ApplyAvailability(state, SourceChannels, 48000, StudioLabels.Get);
             foreach (ComboBoxItem option in AudioCodec.Items)
             {
                 var codec = Enum.Parse<RecordingAudioCodec>((string)option.Tag);
-                option.IsEnabled = state.AudioOption(codec).Enabled;
                 if (codec == state.SelectedAudio) AudioCodec.SelectedItem = option;
             }
         }
@@ -54,9 +116,9 @@ public sealed partial class MonitorWorkspace
         VideoParameters.Visibility = state.ShowsVideoParameters ? Visibility.Visible : Visibility.Collapsed;
         var (encoding, valid) = SelectedEncoding();
         bool requiresFilter = RecordingEncodingRules.RequiresProgressiveDeinterlaceWarning(encoding.Output, true, encoding.Deinterlace);
-        CodecWarning.Text = !valid ? "Enter a bitrate between 1 and 1,000,000 kb/s." :
-            requiresFilter ? "Enable software deinterlacing for this interlaced signal." :
-            state.ShowsAudioFallback ? $"Recording {SourceChannels} channels as PCM." : "";
+        CodecWarning.Text = !valid ? StudioLabels.Get("EncodingBadBitrate") :
+            requiresFilter ? StudioLabels.Get("EncodingInterlacedWarning") :
+            state.ShowsAudioFallback ? string.Format(StudioLabels.Culture, StudioLabels.Get("EncodingAudioFallbackPcm"), SourceChannels) : "";
         CodecWarning.Visibility = CodecWarning.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         return valid && !requiresFilter;
     }

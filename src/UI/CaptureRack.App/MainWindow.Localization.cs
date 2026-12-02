@@ -84,23 +84,7 @@ public sealed partial class MainWindow
         if (qcHistory.Entries.Count == 0)
             return;
 
-        qcHistory.TransformAll(entry =>
-        {
-            if (entry.Kind == QcEntryKind.Mov)
-            {
-                var summary = entry.MovResult is { } movResult ? DescribeQcResult(movResult) : entry.Summary;
-                var warnings = BuildMovWarnings(entry.CaptureLog, entry.MovResult);
-                return entry with { Summary = summary, Warnings = warnings };
-            }
-
-            if (entry.Kind == QcEntryKind.RfRamp && entry.RfSampleCount is { } samples)
-                return entry with { Summary = LocalFormat("RfQcSamples", samples) };
-
-            if (entry.SummaryKey is { } summaryKey)
-                return entry with { Summary = L(summaryKey) };
-
-            return entry;
-        });
+        qcHistory.TransformAll(entry => entry.Relocalize(L, settingsCulture));
 
         if (latestQcEntry is not null && qcHistory.Find(latestQcEntry.Id) is { } updatedLatest)
             latestQcEntry = updatedLatest;
@@ -288,8 +272,6 @@ public sealed partial class MainWindow
                 telemetryItems.Add(new TelemetryChipItem(metric.Label, metric.Value, metric.Tooltip ?? "", bg, border, fg));
         }
     }
-
-    private string DescribeQcResult(QcResult result) => QcOutcome.MediaDetail(result).Format(L, settingsCulture);
 
     private void RenderQcSummaryBadge()
     {

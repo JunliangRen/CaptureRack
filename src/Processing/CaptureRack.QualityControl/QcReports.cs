@@ -147,7 +147,7 @@ public static class QcReports
                 stageChanged?.Invoke(stage);
                 progress?.Invoke(StageDescription(stage));
                 counts = await WriteAtomicallyAsync(output.FrameMd5, stream =>
-                    DecodeAndHashAsync(ffmpeg, path, media, stream, cancellation, native is not null || encoded || !isMov));
+                    DecodeAndHashAsync(ffmpeg, path, media, stream, cancellation, native is not null || encoded || !isMov, capture is not null));
                 hashesPath = output.FrameMd5;
                 var tailPadding = encoded ? await UpdateEncodingReportAsync(path, counts, status, began, warnings) : 0;
 
@@ -162,7 +162,7 @@ public static class QcReports
                 stageChanged?.Invoke(stage);
                 progress?.Invoke(StageDescription(stage));
                 scopeCounts = await WriteAtomicallyAsync(output.QcTools, stream =>
-                    WriteQcToolsAsync(ffprobe, path, metadata, media, stream, cancellation));
+                    WriteQcToolsAsync(ffprobe, path, metadata, media, stream, cancellation, capture is not null));
                 scopesPath = output.QcTools;
 
                 Compare("QCTools video frames", scopeCounts.VideoFrames, counts.VideoFrames, problems);
@@ -428,8 +428,9 @@ public static class QcReports
     }
 
     private static Task<DecodedCounts> DecodeAndHashAsync(string executable, string path, MediaFacts media,
-        Stream target, CancellationToken cancellation, bool useDemuxTimeBase)
+        Stream target, CancellationToken cancellation, bool useDemuxTimeBase, bool background)
     {
+        string[] decoderThreads = background && media.HasVideo ? ["-threads:v", "1"] : [];
         string[] timeBase = useDemuxTimeBase ? ["-enc_time_base:v", "demux"] : [];
         string[] videoArgs = media.HasVideo
             ? ["-map", "0:v:0", "-c:v", "rawvideo", "-threads:v", "1", "-fps_mode", "passthrough", .. timeBase] : [];
@@ -437,7 +438,7 @@ public static class QcReports
         string[] audioArgs = media.HasAudio ? ["-map", "0:a:0", "-c:a", pcmCodec] : [];
         var audioStream = media.HasVideo ? "1" : "0";
         return RunProcessAsync(executable, Path.GetDirectoryName(path)!,
-            ["-v", "error", "-nostdin", "-xerror", "-err_detect", "explode", "-apply_cropping", "0", "-i", path,
+            ["-v", "error", "-nostdin", "-xerror", "-err_detect", "explode", "-apply_cropping", "0", .. decoderThreads, "-i", path,
                 .. videoArgs, .. audioArgs, "-abort_on", "empty_output_stream", "-f", "framemd5", "-"],
             async reader =>
             {
@@ -473,11 +474,11 @@ public static class QcReports
                 if ((media.HasVideo && videoFrames == 0) || (media.HasAudio && pcmFrames == 0))
                     throw new InvalidOperationException("Full decoding produced no samples for a declared track.");
                 return new DecodedCounts(videoFrames, pcmFrames);
-            }, cancellation);
+            }, cancellation, background);
     }
 
     private static Task<QcToolsCounts> WriteQcToolsAsync(string executable, string path, XElement metadata,
-        MediaFacts media, Stream target, CancellationToken cancellation)
+        MediaFacts media, Stream target, CancellationToken cancellation, bool background)
     {
         // Filter arguments are parsed first as a graph and then as AVOptions. A local relative
         // file name avoids drive-letter and protocol syntax, and is escaped through both layers.
@@ -487,7 +488,8 @@ public static class QcReports
         var audioOutput = media.HasVideo ? "out1" : "out0";
         var audioGraph = media.HasAudio
             ? $";[a]aformat=sample_fmts=fltp,aphasemeter=video=0,astats=metadata=1:reset=1,ebur128=metadata=1[{audioOutput}]" : "";
-        var graph = $"movie=filename={filename}:streams={selection}{videoGraph}{audioGraph}";
+        var decoderOptions = background ? ":dec_threads=1" : "";
+        var graph = $"movie=filename={filename}{decoderOptions}:streams={selection}{videoGraph}{audioGraph}";
         return RunProcessAsync(executable, Path.GetDirectoryName(path)!,
             ["-v", "error", "-f", "lavfi", "-i", graph, "-show_frames", "-of", "xml", "-noprivate"],
             async reader =>
@@ -546,7 +548,7 @@ public static class QcReports
                 report.WriteEndElement();
                 report.WriteEndDocument();
                 return new QcToolsCounts(video, audio, mismatched, unknown);
-            }, cancellation);
+            }, cancellation, background);
     }
 
     private static bool? CheckFrameFields(XElement frame, string declaredOrder)
@@ -590,7 +592,7 @@ public static class QcReports
     }
 
     private static async Task<T> RunProcessAsync<T>(string executable, string workingDirectory, string[] arguments,
-        Func<StreamReader, Task<T>> consume, CancellationToken cancellation)
+        Func<StreamReader, Task<T>> consume, CancellationToken cancellation, bool background = false)
     {
         cancellation.ThrowIfCancellationRequested();
         using var process = new Process
@@ -609,6 +611,15 @@ public static class QcReports
         foreach (var argument in arguments)
             process.StartInfo.ArgumentList.Add(argument);
         process.Start();
+        if (background)
+        {
+            // Keep offline analysis from starving the encoder attached to the next recording.
+            try { process.PriorityClass = ProcessPriorityClass.BelowNormal; }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
+            {
+                // Priority is best effort, including when a short-lived child already exited.
+            }
+        }
 
         using var registration = cancellation.Register(() => StopProcess(process));
         var diagnostics = ReadDiagnosticsAsync(process.StandardError);

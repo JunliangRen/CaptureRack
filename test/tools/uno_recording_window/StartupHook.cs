@@ -177,7 +177,7 @@ public static partial class StartupHook
         var record = Control<Button>("RecordIq");
         await Until(() => preview.IsEnabled && Control<TextBlock>("State").Text.Contains("3.2.0"), "Domesday 3.2 probe");
         Control<TextBox>("IqFolder").Text = Evidence;
-        await Until(() => Control<TextBlock>("CapacityStatus").Text.Contains("GiB free"), "recording capacity");
+        await Until(() => Control<TextBlock>("CapacityStatus").Text.Contains("GiB"), "recording capacity");
         Control<CheckBox>("DddRamp").IsChecked = true;
         Press(preview);
         await Until(() => record.IsEnabled, "first ADC measurements");
@@ -251,6 +251,7 @@ public static partial class StartupHook
                 await ExerciseReceiverAsync(page);
                 return;
             }
+            await CheckStudioSettingsAndReportsAsync(page);
             var workspace = (UserControl)page.FindName("MonitorContent");
             T Control<T>(string name) where T : FrameworkElement => (T)workspace.FindName(name);
             T? Field<T>(string name) where T : class =>
@@ -259,7 +260,7 @@ public static partial class StartupHook
             void Button(string name) => Press(Control<ButtonBase>(name));
             var format = Control<ComboBox>("RecordingFormat");
             if (format.SelectedIndex != 0) throw new InvalidOperationException("Raw MOV must be the startup format.");
-            format.SelectedIndex = 2;
+            format.SelectedIndex = 1;
             var track = FlyoutControl<ComboBox>("AudioCodec");
             track.SelectedIndex = 3;
             var scenario = Control<ComboBox>("Scenario");
@@ -269,9 +270,11 @@ public static partial class StartupHook
             scenario.SelectedIndex = 0;
             if (track.SelectedIndex != 3 || !((ComboBoxItem)track.Items[3]).IsEnabled)
                 throw new InvalidOperationException("Stereo MP2 preference did not return.");
+            track.SelectedIndex = 0;
             scenario.SelectedIndex = 2;
             format.SelectedIndex = 1;
             Control<TextBox>("OutputDirectory").Text = Evidence;
+            await Until(() => Control<TextBlock>("CapacityText").Text.Contains("GiB"), "recording volume capacity");
             Button("PreviewButton");
             Button("SplitButton");
             var record = Control<Button>("RecordButton");
@@ -299,7 +302,7 @@ public static partial class StartupHook
                 {
                     if (index == 1)
                     {
-                        format.SelectedIndex = 2;
+                        format.SelectedIndex = 1;
                         var videoCodec = FlyoutControl<ComboBox>("VideoCodec");
                         var audioCodec = FlyoutControl<ComboBox>("AudioCodec");
                         if (((ComboBoxItem)audioCodec.Items[3]).IsEnabled)

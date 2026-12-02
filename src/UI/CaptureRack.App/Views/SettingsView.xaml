@@ -1,6 +1,7 @@
 <UserControl
     x:Class="CaptureRack.App.Views.SettingsView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:studio="using:CaptureRack.Studio"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
     <Grid Background="Transparent" RowSpacing="6">
@@ -36,24 +37,15 @@
                         <toolkit:SettingsCard.HeaderIcon>
                             <FontIcon Glyph="&#xE790;" />
                         </toolkit:SettingsCard.HeaderIcon>
-                        <ComboBox x:Name="ThemePicker" MinWidth="170" CornerRadius="3"
-                                  SelectionChanged="ThemePicker_SelectionChanged">
-                            <ComboBoxItem x:Name="ThemeDarkItem" Tag="Dark" Content="Dark Studio" />
-                            <ComboBoxItem x:Name="ThemeSystemItem" Tag="System" Content="Use system setting" />
-                            <ComboBoxItem x:Name="ThemeLightItem" Tag="Light" Content="Light Studio" />
-                        </ComboBox>
+                        <studio:StudioThemePicker x:Name="ThemePicker" MinWidth="170" CornerRadius="3"
+                                  SelectionChanged="ThemePicker_SelectionChanged" />
                     </toolkit:SettingsCard>
                     <toolkit:SettingsCard x:Name="LanguageCard" CornerRadius="4">
                         <toolkit:SettingsCard.HeaderIcon>
                             <FontIcon Glyph="&#xE774;" />
                         </toolkit:SettingsCard.HeaderIcon>
-                        <ComboBox x:Name="LanguagePicker" MinWidth="170" CornerRadius="3"
-                                  SelectionChanged="LanguagePicker_SelectionChanged">
-                            <ComboBoxItem Tag="en" Content="English" />
-                            <ComboBoxItem Tag="zh-Hans" Content="简体中文" />
-                            <ComboBoxItem Tag="zh-Hant" Content="繁體中文" />
-                            <ComboBoxItem Tag="ja" Content="日本語" />
-                        </ComboBox>
+                        <studio:StudioLanguagePicker x:Name="LanguagePicker" MinWidth="170" CornerRadius="3"
+                                  SelectionChanged="LanguagePicker_SelectionChanged" />
                     </toolkit:SettingsCard>
                     <toolkit:SettingsCard x:Name="DefaultLayoutCard" CornerRadius="4">
                         <toolkit:SettingsCard.HeaderIcon>

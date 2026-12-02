@@ -10,7 +10,8 @@ namespace CaptureRack.Uno;
 
 public sealed partial class MonitorWorkspace
 {
-    private readonly SettingsFile<UnoSpeakerPreferences> preferenceStore = UnoSpeakerPreferences.Store(Path.Combine(
+    private readonly SettingsFile<UnoSpeakerPreferences> preferenceStore = UnoSpeakerPreferences.Store(
+        Environment.GetEnvironmentVariable("CAPTURERACK_UNO_PREFERENCES") ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CaptureRack", "Uno", "preferences.json"));
     private Task preferenceWrite = Task.CompletedTask;
     private UnoSpeakerPreferences? savedPreferences;
@@ -34,6 +35,12 @@ public sealed partial class MonitorWorkspace
         updatingSpeakerControls = false;
         UpdateSpeakerRoutes();
         UpdateSpeakerStatus();
+    }
+
+    internal void SetAppearance(string theme, string language)
+    {
+        SpeakerPreferences = SpeakerPreferences with { Theme = theme, LanguageOverride = language };
+        SaveSpeakerPreferences();
     }
 
     internal void SetSpeakerDevice(PlaybackDevice device)

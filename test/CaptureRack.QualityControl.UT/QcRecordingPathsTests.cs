@@ -12,6 +12,24 @@ public sealed class QcRecordingPathsTests : IDisposable
     public void Dispose() => folder.Delete(recursive: true);
 
     [Fact]
+    public async Task ExportThroughDirectoryAliasPreservesTheInputAndAllowsASeparateReport()
+    {
+        Directory.CreateDirectory(At("media"));
+        LinkDirectory("alias", "media");
+        var token = TestContext.Current.CancellationToken;
+        var source = At("media/tape.dv");
+        await File.WriteAllTextAsync(source, "input", token);
+        var export = new QcJsonExport(source, ".dv-qc.json", "{}");
+        await Assert.ThrowsAsync<IOException>(() => export.SaveAsync(At("alias/tape.dv"), "input"));
+        Assert.Equal("input", await File.ReadAllTextAsync(source, token));
+
+        var target = At("alias/tape.json");
+        await File.WriteAllTextAsync(target, "old report", token);
+        await export.SaveAsync(target, "input");
+        Assert.Equal("{}", await File.ReadAllTextAsync(At("media/tape.json"), token));
+    }
+
+    [Fact]
     public async Task ExactPublishedAndRequestedNamesNeedNoFilesystemAccess()
     {
         var requested = At("absent.mkv");

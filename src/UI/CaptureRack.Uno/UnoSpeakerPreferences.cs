@@ -1,11 +1,14 @@
 using System.Text.Json;
 using CaptureRack.Audio;
+using CaptureRack.Recording;
 using CaptureRack.Core.Settings;
 
 namespace CaptureRack.Uno;
 
 internal sealed record UnoSpeakerPreferences : DesktopPreferences
 {
+    public bool SoftwareEncoding { get; init; }
+    public RecordingEncoding CustomEncoding { get; init; } = new(RecordingOutput.Ffv1, AudioCodec: RecordingAudioCodec.Pcm);
     public string DeviceId { get; init; } = "";
     public string DeviceName { get; init; } = "";
     public AudioMonitorRoute Route { get; init; } = AudioMonitorRoute.Default;
@@ -16,6 +19,8 @@ internal sealed record UnoSpeakerPreferences : DesktopPreferences
         var profile = json.Deserialize<UnoSpeakerPreferences>() ?? defaults;
         return profile with
         {
+            CustomEncoding = profile.CustomEncoding is { IsSoftware: true } codec && Enum.IsDefined(codec.Output)
+                ? codec : defaults.CustomEncoding,
             DeviceId = profile.DeviceId ?? "",
             DeviceName = profile.DeviceName ?? "",
             AudioMonitorVolume = double.IsFinite(profile.AudioMonitorVolume)

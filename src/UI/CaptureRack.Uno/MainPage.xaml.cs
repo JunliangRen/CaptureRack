@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using CaptureRack.Audio;
+using CaptureRack.App;
 using CaptureRack.SignalCapture;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.QualityControl;
@@ -14,7 +15,7 @@ using Windows.Storage.Pickers;
 
 namespace CaptureRack.Uno;
 
-internal sealed record RecordedClipEntry(Guid Id, string Path, string Status, QcResult? Report = null, UnoQcBanner? Banner = null, RfClipReport? RfReport = null)
+internal sealed record RecordedClipEntry(Guid Id, string Path, string Status, QcResult? Report = null, UnoQcBanner? Banner = null, QcCaptureLog? Capture = null, RfClipReport? RfReport = null)
 {
     public string FileName => System.IO.Path.GetFileName(Path);
     public string ReportPath => Report?.CaptureLog ?? Path;
@@ -24,9 +25,8 @@ internal sealed record RecordedClipEntry(Guid Id, string Path, string Status, Qc
 public sealed partial class MainPage : Page
 {
     private CancellationTokenSource? runningQc;
-    private QcResult? lastResult;
-    private TsFileReport? lastTsReport;
-    private DvFileReport? lastDvReport;
+    private readonly QcSessionHistory reports = new();
+    private bool savingReport;
 
     private readonly QcHistory<RecordedClipEntry> clipHistory = new(entry => entry.Id);
     private readonly List<(Task<TestSignalRecording> Opening, Task Check)> clipChecks = [];
@@ -41,6 +41,8 @@ public sealed partial class MainPage : Page
         InitializeComponent();
         Navigation.Capture.Click += SelectWorkspace_Click;
         Navigation.QualityControl.Click += SelectWorkspace_Click;
+        ApplyAppearance();
+        ConfigureReports();
         UpdateNavigation();
         RfContent.ClipChanged += UpdateRfClip;
         MonitorContent.RecordingStarted += ObserveNewRecording;
@@ -77,6 +79,47 @@ public sealed partial class MainPage : Page
         KeyboardAccelerators.Add(escape);
     }
 
+    private bool applyingAppearance;
+
+    private void ApplyAppearance()
+    {
+        applyingAppearance = true;
+        try
+        {
+            var settings = MonitorContent.SpeakerPreferences;
+            StudioLabels.SetLanguage(settings.LanguageOverride);
+            RequestedTheme = settings.Theme switch { "Dark" => ElementTheme.Dark, "Light" => ElementTheme.Light, _ => ElementTheme.Default };
+            var language = StudioLabels.Culture.Name;
+            foreach (ComboBoxItem item in ThemeChoice.Items)
+                item.Content = StudioLabels.Get("Theme" + item.Tag);
+            ThemeChoice.SelectedItem = ThemeChoice.Items.Cast<ComboBoxItem>().FirstOrDefault(x => Equals(x.Tag, settings.Theme))
+                ?? ThemeChoice.Items[1];
+            LanguageChoice.SelectedItem = LanguageChoice.Items.Cast<ComboBoxItem>().First(x => Equals(x.Tag, language));
+            ThemeChoice.Header = StudioLabels.Get("Theme");
+            LanguageChoice.Header = StudioLabels.Get("Language");
+            Navigation.SetLabels(StudioLabels.Get("CaptureModeTab"), StudioLabels.Get("QcCenterTab"));
+            RefreshDevices.Content = StudioLabels.Get("Refresh");
+            StudioSettingsButton.Content = StudioLabels.Get("Settings");
+            SpeakerDevice.Header = StudioLabels.Get("AudioOutputLabel");
+            var selected = Reports.DisplayedEntry?.Id;
+            reports.TransformAll(entry => entry.Relocalize(StudioLabels.Get, StudioLabels.Culture));
+            Reports.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
+            if (selected is Guid id && reports.Find(id) is { } entry) Reports.RenderEntry(entry);
+            Reports.RenderHistory(reports.Entries, selected);
+            MonitorContent.ApplyRecordingLanguage();
+        }
+        finally { applyingAppearance = false; }
+    }
+
+    private void Appearance_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (applyingAppearance || MonitorContent == null ||
+            ThemeChoice.SelectedItem is not ComboBoxItem { Tag: string theme } ||
+            LanguageChoice.SelectedItem is not ComboBoxItem { Tag: string language }) return;
+        MonitorContent.SetAppearance(theme, language);
+        ApplyAppearance();
+    }
+
     private async void Settings_Opened(object sender, object e) => await RefreshSpeakerDevicesAsync();
 
     private void Settings_Closed(object sender, object e) => MonitorContent.SaveSpeakerPreferences();
@@ -88,18 +131,18 @@ public sealed partial class MainPage : Page
         if (loadingDevices) return;
         loadingDevices = true;
         RefreshDevices.IsEnabled = SpeakerDevice.IsEnabled = false;
-        DeviceListStatus.Text = "Looking for audio outputs…";
+        DeviceListStatus.Text = StudioLabels.Get("StudioLoadingOutputs");
         IReadOnlyList<PlaybackDevice> devices = [];
         try
         {
             devices = await Task.Run(MonitorContent.SpeakerBackend.ListDevices);
-            if (!closing) DeviceListStatus.Text = devices.Count == 0 ? "No audio outputs found." : "";
+            if (!closing) DeviceListStatus.Text = devices.Count == 0 ? StudioLabels.Get("StudioNoOutputs") : "";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
             ArgumentException or NotSupportedException or COMException or Win32Exception or DllNotFoundException or
             EntryPointNotFoundException or BadImageFormatException)
         {
-            if (!closing) DeviceListStatus.Text = $"Could not list audio outputs. {ex.Message}";
+            if (!closing) DeviceListStatus.Text = string.Format(StudioLabels.Culture, StudioLabels.Get("StudioOutputListError"), ex.Message);
         }
         finally
         {
@@ -107,7 +150,7 @@ public sealed partial class MainPage : Page
             {
                 var profile = MonitorContent.SpeakerPreferences;
                 var (choices, selected) = PlaybackDeviceChoices.Create(devices, profile.DeviceId, profile.DeviceName,
-                    "System default", "{0} (unavailable)");
+                    StudioLabels.Get("AudioOutputDefault"), StudioLabels.Get("AudioOutputUnavailable"));
                 SpeakerDevice.ItemsSource = choices;
                 SpeakerDevice.SelectedItem = selected;
                 RefreshDevices.IsEnabled = SpeakerDevice.IsEnabled = true;
@@ -129,6 +172,15 @@ public sealed partial class MainPage : Page
     private void UpdateClip(RecordedClipEntry row)
     {
         clipHistory.Record(row);
+        if (row.Report is { } result)
+        {
+            var selected = Reports.DisplayedEntry?.Id;
+            var entry = QcSessionHistoryEntry.FromResult(row.Path, QcEntryKind.Mov, new OfflineQcResult.Media(result),
+                row.Capture, null, StudioLabels.Get, StudioLabels.Culture) with { Id = row.Id };
+            reports.Record(entry);
+            if (runningQc == null && (selected is null || selected == entry.Id)) Reports.RenderEntry(entry);
+            Reports.RenderHistory(reports.Entries, Reports.DisplayedEntry?.Id);
+        }
         ClipHistoryPanel.Visibility = Visibility.Visible;
         ClipHistoryItems.ItemsSource = clipHistory.Entries.ToArray();
     }
@@ -161,7 +213,7 @@ public sealed partial class MainPage : Page
                     Publish(entry with { Status = "Checking recording" });
                     var result = await clip.RunQcAsync(clipQcCancellation.Token);
                     var banner = UnoQcBanner.From(new OfflineQcResult.Media(result), clip.Capture);
-                    Publish(WithReport(entry, result, banner));
+                    Publish(WithReport(entry with { Capture = clip.Capture }, result, banner));
                 }
                 finally { clipQcSlot.Release(); }
             }
@@ -201,20 +253,12 @@ public sealed partial class MainPage : Page
 
     private void ShowClipReport(RecordedClipEntry row)
     {
-        var report = row.Report!;
-        lastTsReport = null;
-        lastDvReport = null;
-        TsResults.Visibility = Visibility.Collapsed;
-        TsSaveStatus.IsOpen = false;
-        InputName.Text = row.FileName;
-        InputPath.Text = row.Path;
-        InputPath.Visibility = Visibility.Visible;
-        ReportText.Text = "";
-        ReportText.Visibility = Visibility.Collapsed;
-        ViewLogButton.Content = "View QC log";
-        var banner = row.Banner!;
-        ShowMediaReport(report, banner.Warnings);
-        ShowStatus(row.Status, report.CaptureLog, ToInfoBarSeverity(banner.Severity));
+        if (reports.Find(row.Id) is { } existing)
+        {
+            Reports.RenderEntry(existing);
+            Reports.RenderHistory(reports.Entries, existing.Id);
+        }
+        else TrackResult(row.Path, QcEntryKind.Mov, new OfflineQcResult.Media(row.Report!), null, row.Id, row.Capture);
     }
 
     private void SelectWorkspace_Click(object sender, RoutedEventArgs e)
@@ -222,11 +266,9 @@ public sealed partial class MainPage : Page
         monitoring = sender == Navigation.Capture;
         UpdateNavigation();
         bool monitor = monitoring;
-        QcActions.Visibility = QcContent.Visibility = VisibleWhen(!monitor);
+        QcContent.Visibility = VisibleWhen(!monitor);
         MonitorSource.Visibility = VisibleWhen(monitor);
         UpdateMonitorPresentation();
-        if (monitor)
-            SetDropHighlight(false);
     }
 
     private void UpdateNavigation()
@@ -277,28 +319,25 @@ public sealed partial class MainPage : Page
 
     private void Page_DragOver(object sender, DragEventArgs e)
     {
-        bool qc = QcContent.Visibility == Visibility.Visible && runningQc is null && OpenFileButton.IsEnabled;
+        bool qc = QcContent.Visibility == Visibility.Visible && Reports.CanCheckFile;
         bool rf = RfContent.Visibility == Visibility.Visible && RfContent.CanOpenFile;
         var accept = (qc || rf) && e.DataView.Contains(StandardDataFormats.StorageItems);
         e.AcceptedOperation = accept ? DataPackageOperation.Copy : DataPackageOperation.None;
-        SetDropHighlight(accept && qc);
     }
-
-    private void Page_DragLeave(object sender, DragEventArgs e) => SetDropHighlight(false);
 
     private async void Page_Drop(object sender, DragEventArgs e)
     {
-        SetDropHighlight(false);
+
         if (RfContent.Visibility == Visibility.Visible && RfContent.CanOpenFile && e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             await RfContent.OpenDroppedAsync(e.DataView);
             return;
         }
-        if (QcContent.Visibility != Visibility.Visible || runningQc is not null || !OpenFileButton.IsEnabled ||
+        if (QcContent.Visibility != Visibility.Visible || runningQc is not null || !Reports.CanCheckFile ||
             !e.DataView.Contains(StandardDataFormats.StorageItems))
             return;
 
-        OpenFileButton.IsEnabled = false;
+        Reports.CanCheckFile = false;
         try
         {
             var items = await e.DataView.GetStorageItemsAsync();
@@ -315,27 +354,13 @@ public sealed partial class MainPage : Page
         }
         finally
         {
-            OpenFileButton.IsEnabled = true;
+            Reports.CanCheckFile = true;
         }
     }
 
-    private void SetDropHighlight(bool active)
+    private async Task OpenFileAsync()
     {
-        if (active)
-        {
-            InputCard.BorderBrush = (Brush)Application.Current.Resources["UnoStudioAccentBrush"];
-            InputCard.Background = (Brush)Application.Current.Resources["UnoStudioAccentSoftBrush"];
-        }
-        else
-        {
-            InputCard.BorderBrush = (Brush)Application.Current.Resources["UnoStudioHairlineBrush"];
-            InputCard.Background = (Brush)Application.Current.Resources["UnoStudioCardBrush"];
-        }
-    }
-
-    private async void OpenFile_Click(object sender, RoutedEventArgs e)
-    {
-        OpenFileButton.IsEnabled = false;
+        Reports.CanCheckFile = false;
         try
         {
             var file = await DesktopFilePicker.PickAsync(OfflineFileQc.SupportedExtensions);
@@ -350,7 +375,7 @@ public sealed partial class MainPage : Page
         }
         finally
         {
-            OpenFileButton.IsEnabled = true;
+            Reports.CanCheckFile = true;
         }
     }
 
@@ -365,29 +390,16 @@ public sealed partial class MainPage : Page
         using var cancellation = new CancellationTokenSource();
         runningQc = cancellation;
         ClipHistoryItems.IsEnabled = false;
-        lastResult = null;
-        lastTsReport = null;
-        lastDvReport = null;
-        InputName.Text = Path.GetFileName(path);
-        InputPath.Text = path;
-        InputPath.Visibility = Visibility.Visible;
-        MovResults.Visibility = Visibility.Collapsed;
-        TsResults.Visibility = Visibility.Collapsed;
-        TsSaveStatus.IsOpen = false;
-        ReportText.Text = "";
-        ReportText.Visibility = Visibility.Collapsed;
-        ViewLogButton.Content = "View QC log";
-        Progress.Visibility = Visibility.Visible;
-        Progress.IsIndeterminate = true;
-        CancelButton.IsEnabled = true;
-        CancelButton.Visibility = Visibility.Visible;
-        var checkingTitle = check.Kind switch
+        var entryKind = check.Kind switch
         {
-            OfflineFileKind.Media => "Checking media",
-            OfflineFileKind.Dv => "Checking DV stream",
-            _ => "Checking transport stream"
+            OfflineFileKind.Media => QcEntryKind.Mov,
+            OfflineFileKind.Dv => QcEntryKind.Dv,
+            _ => QcEntryKind.TransportStream
         };
-        ShowStatus(checkingTitle, "Starting offline QC.");
+        Status.IsOpen = false;
+        Reports.BeginRunning(path, entryKind);
+        Reports.IsCancelVisible = Reports.IsCancelEnabled = true;
+        QcStage? latest = null;
 
         var dispatcher = DispatcherQueue;
         void UpdateStage(QcStage stage)
@@ -395,7 +407,10 @@ public sealed partial class MainPage : Page
             void Render()
             {
                 if (ReferenceEquals(runningQc, cancellation) && !cancellation.IsCancellationRequested)
-                    ShowStatus(checkingTitle, QcReports.StageDescription(stage));
+                {
+                    latest = stage;
+                    Reports.UpdateMovStage(stage);
+                }
             }
 
             if (dispatcher.HasThreadAccess)
@@ -407,28 +422,20 @@ public sealed partial class MainPage : Page
         try
         {
             var result = await check.RunAsync(stageChanged: UpdateStage, cancellation: cancellation.Token);
-            var banner = UnoQcBanner.From(result);
-            switch (result)
-            {
-                case OfflineQcResult.Media media:
-                    ShowMediaReport(media.Report, banner.Warnings);
-                    break;
-                case OfflineQcResult.TransportStream stream:
-                    ShowTsReport(stream.Report);
-                    break;
-                case OfflineQcResult.Dv dv:
-                    ShowDvReport(dv.Report);
-                    break;
-            }
-            ShowStatus(banner.Title, banner.Detail, ToInfoBarSeverity(banner.Severity));
+            TrackResult(path, entryKind, result, latest);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
+            InvalidOperationException or ArgumentException or Win32Exception)
+        {
+            Display(new(Guid.NewGuid(), path, Path.GetFileName(path), entryKind, DateTimeOffset.UtcNow,
+                QcOutcome.FailureTitle(check.Kind), ex.Message, TelemetrySeverity.Danger, [], LastStage: latest));
         }
         finally
         {
             runningQc = null;
             ClipHistoryItems.IsEnabled = true;
-            Progress.IsIndeterminate = false;
-            Progress.Visibility = Visibility.Collapsed;
-            CancelButton.Visibility = Visibility.Collapsed;
+            Reports.FinishRunning();
+            Reports.IsCancelVisible = false;
         }
     }
 
@@ -459,218 +466,147 @@ public sealed partial class MainPage : Page
         return pending != QcRecordingPathMatch.Independent || closing;
     }
 
-    private static InfoBarSeverity ToInfoBarSeverity(QcSeverity severity) => severity switch
+    private void ConfigureReports()
     {
-        QcSeverity.Success => InfoBarSeverity.Success,
-        QcSeverity.Warning => InfoBarSeverity.Warning,
-        _ => InfoBarSeverity.Error
-    };
-
-    private void ShowMediaReport(QcResult result, IReadOnlyList<string> warnings)
-    {
-        lastResult = result;
-        Warnings.ItemsSource = warnings;
-        Warnings.Visibility = VisibleWhen(warnings.Count > 0);
-        LogName.Text = Path.GetFileName(result.CaptureLog);
-        SetReportName(FrameMd5Name, result.FrameMd5);
-        SetReportName(QctoolsName, result.QcToolsReport);
-        MovResults.Visibility = Visibility.Visible;
-    }
-
-    private sealed record Metric(string Label, string Value);
-
-    private void ShowTsReport(TsFileReport report)
-    {
-        lastTsReport = report;
-        lastDvReport = null;
-        StreamHeading.Text = "TRANSPORT STREAM DIAGNOSTICS";
-        StreamDecodeNote.Text = "Audio/video decoding was not run for this TS check.";
-        var stats = report.Analysis;
-        TsFormat.Text = $"{report.Format.ToUpperInvariant()} · {stats.Packets:N0} packets · {stats.InputBytes:N0} bytes";
-        Metric[] metrics =
-        [
-            new("Sync errors", $"{stats.SyncErrors:N0}"),
-            new("Malformed packets", $"{stats.MalformedPackets:N0}"),
-            new("Transport error indicator (TEI)", $"{stats.Tei:N0}"),
-            new("Continuity errors", $"{stats.ContinuityErrors:N0}"),
-            new("Trailing bytes", $"{stats.TrailingBytes:N0}"),
-            new("PCR timestamps", $"{stats.PcrCount:N0}"),
-            new("Backward PCR timestamps", $"{stats.PcrBackwards:N0}"),
-            new("PTS timestamps", $"{stats.PtsCount:N0}")
-        ];
-        TsMetrics.ItemsSource = metrics;
-        (string Label, long? Index)[] firstErrors =
-        [
-            ("Sync", stats.FirstSyncErrorPacket),
-            ("Malformed", stats.FirstMalformedPacket),
-            ("TEI", stats.FirstTeiPacket),
-            ("Continuity", stats.FirstContinuityErrorPacket),
-            ("Backward PCR", stats.FirstPcrBackwardsPacket)
-        ];
-        var positions = firstErrors.Where(error => error.Index.HasValue)
-            .Select(error => $"{error.Label} · packet {error.Index:N0}").ToArray();
-        TsFirstErrors.Text = $"First affected packets (zero-based)\n{string.Join("\n", positions)}";
-        TsFirstErrorsCard.Visibility = VisibleWhen(positions.Length > 0);
-        TsResults.Visibility = Visibility.Visible;
-    }
-
-    private void ShowDvReport(DvFileReport report)
-    {
-        lastDvReport = report;
-        lastTsReport = null;
-        StreamHeading.Text = "DV STREAM DIAGNOSTICS";
-        var stats = report.Analysis;
-        var format = stats.LastFrame is { } frame
-            ? $"{frame.Encoding.DisplayName()} · {frame.Width} × {frame.Height} · {frame.FramesPerSecond:0.###} fps"
-            : "DV";
-        TsFormat.Text = $"{format} · {stats.InputBytes:N0} bytes";
-        TsMetrics.ItemsSource = new Metric[]
+        Reports.CanCheckFile = true;
+        Reports.RecoverMkvRequested += async (_, _) => await RecoverAsync();
+        Reports.CheckFileRequested += async (_, _) => await OpenFileAsync();
+        Reports.CancelQcRequested += (_, _) => { runningQc?.Cancel(); Reports.IsCancelEnabled = false; };
+        Reports.FileDropped += async (_, path) =>
         {
-            new("Frames", $"{stats.Frames:N0}"),
-            new("Invalid frames", $"{stats.InvalidFrames:N0}"),
-            new("Trailing bytes", $"{stats.TrailingBytes:N0}"),
-            new("Format changes", $"{stats.FormatChanges:N0}"),
-            new("Timecode", $"{stats.FirstFrame?.Timecode ?? "—"} → {stats.LastFrame?.Timecode ?? "—"}"),
-            new("Recording date", stats.FirstFrame?.RecordingDate ?? "—")
+            if (!Reports.CanCheckFile || runningQc != null) return;
+            Reports.CanCheckFile = false;
+            try { await CheckFileAsync(path); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
+                InvalidOperationException or ArgumentException or Win32Exception)
+            {
+                Reports.ShowArtifactOpenError(ex.Message);
+            }
+            finally { Reports.CanCheckFile = true; }
         };
-        TsFirstErrorsCard.Visibility = Visibility.Collapsed;
-        StreamDecodeNote.Text = report.Success
-            ? "DV DIF structure check passed."
-            : "Review the invalid frames or trailing bytes above.";
-        TsResults.Visibility = Visibility.Visible;
+        Reports.OpenArtifactRequested += (_, artifact) => OpenArtifact(artifact);
+        Reports.SaveTsReportRequested += async (_, report) => await SaveReportAsync(QcJsonExport.From(report));
+        Reports.SaveDvReportRequested += async (_, report) => await SaveReportAsync(QcJsonExport.From(report));
+        Reports.HistoryEntrySelected += (_, id) =>
+        {
+            if (reports.Find(id) is { } entry) Reports.RenderEntry(entry);
+        };
+        Reports.ClearHistoryRequested += (_, _) =>
+        {
+            reports.Clear();
+            Reports.RenderHistory(reports.Entries, null);
+            Reports.ClearDisplayedEntry();
+        };
     }
 
-    private async void SaveTs_Click(object sender, RoutedEventArgs e)
+    private void TrackResult(string path, QcEntryKind kind, OfflineQcResult result, QcStage? stage, Guid? id = null, QcCaptureLog? capture = null)
     {
-        string inputPath;
-        string suffix;
-        string json;
-        if (lastTsReport is { } tsReport)
-        {
-            inputPath = tsReport.InputPath;
-            suffix = ".ts-qc.json";
-            json = tsReport.ToJson(indented: true);
-        }
-        else if (lastDvReport is { } dvReport)
-        {
-            inputPath = dvReport.InputPath;
-            suffix = ".dv-qc.json";
-            json = dvReport.ToJson();
-        }
-        else
-        {
-            return;
-        }
+        var entry = QcSessionHistoryEntry.FromResult(path, kind, result, capture, stage, StudioLabels.Get, StudioLabels.Culture);
+        if (id.HasValue) entry = entry with { Id = id.Value };
+        Display(entry);
+    }
 
-        SaveTsButton.IsEnabled = false;
-        OpenFileButton.IsEnabled = false;
+    private void Display(QcSessionHistoryEntry entry)
+    {
+        reports.Record(entry);
+        Reports.RenderEntry(entry);
+        Reports.RenderHistory(reports.Entries, entry.Id);
+    }
+
+    private async Task SaveReportAsync(QcJsonExport report)
+    {
+        if (savingReport) return;
+        savingReport = true;
+        Reports.CanCheckFile = false;
         try
         {
             var picker = new FileSavePicker
             {
-                SuggestedFileName = Path.GetFileNameWithoutExtension(inputPath) + suffix
+                SuggestedFileName = report.SuggestedFileName
             };
             picker.FileTypeChoices.Add("JSON report", [".json"]);
             var file = await picker.PickSaveFileAsync();
             if (file is null)
                 return;
-            if (string.Equals(Path.GetFullPath(file.Path), inputPath, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Choose a report filename different from the source file.");
-
-            await FileIO.WriteTextAsync(file, json);
-            ShowTsSaveStatus("JSON saved", file.Path, InfoBarSeverity.Success);
+            await report.SaveAsync(file.Path, StudioLabels.Get("TsSaveDifferentFile"));
+            Reports.ShowTsSaveStatus(StudioLabels.Get("TsJsonSaved"), file.Path, InfoBarSeverity.Success);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
             InvalidOperationException or ArgumentException or Win32Exception)
         {
-            ShowTsSaveStatus("Could not save JSON", ex.Message, InfoBarSeverity.Error);
+            Reports.ShowTsSaveStatus(StudioLabels.Get("TsJsonSaveFailed"), ex.Message, InfoBarSeverity.Error);
         }
         finally
         {
-            SaveTsButton.IsEnabled = true;
-            OpenFileButton.IsEnabled = true;
+            savingReport = false;
+            Reports.CanCheckFile = true;
         }
     }
 
-    private void ShowTsSaveStatus(string title, string message, InfoBarSeverity severity)
+    private async Task RecoverAsync()
     {
-        TsSaveStatus.Title = title;
-        TsSaveStatus.Message = message;
-        TsSaveStatus.Severity = severity;
-        TsSaveStatus.IsOpen = true;
-    }
-
-    private void Cancel_Click(object sender, RoutedEventArgs e)
-    {
-        runningQc?.Cancel();
-        CancelButton.IsEnabled = false;
-        ShowStatus("Cancelling QC", "Stopping the current check.");
-    }
-
-    private async void ViewLog_Click(object sender, RoutedEventArgs e)
-    {
-        if (lastResult is not { } result)
-            return;
-
-        if (ReportText.Visibility == Visibility.Visible)
-        {
-            ReportText.Visibility = Visibility.Collapsed;
-            ViewLogButton.Content = "View QC log";
-            return;
-        }
-
-        ViewLogButton.IsEnabled = false;
+        if (closing || !Reports.CanCheckFile) return;
+        Reports.CanCheckFile = false;
         try
         {
-            var text = await File.ReadAllTextAsync(result.CaptureLog);
-            if (ReferenceEquals(lastResult, result))
+            var source = await DesktopFilePicker.PickAsync([".mkv"]);
+            if (source is null || closing) return;
+            var picker = new FolderPicker();
+            picker.FileTypeFilter.Add("*");
+            var folder = await picker.PickSingleFolderAsync();
+            if (folder is null || closing) return;
+            var stem = Path.GetFileNameWithoutExtension(source.Path);
+            if (stem.EndsWith(".partial", StringComparison.OrdinalIgnoreCase)) stem = Path.GetFileNameWithoutExtension(stem);
+            var target = Path.Combine(folder.Path, stem + "_recovered.mkv");
+            using (var stop = new CancellationTokenSource())
             {
-                ReportText.Text = text;
-                ReportText.Visibility = Visibility.Visible;
-                ViewLogButton.Content = "Hide QC log";
+                runningQc = stop;
+                Reports.IsCancelVisible = Reports.IsCancelEnabled = true;
+                try { await Task.Run(() => CaptureRack.Recording.LiveMatroskaRecovery.RecoverAsync(source.Path, target, stop.Token)); }
+                finally { runningQc = null; }
             }
+            runningQc = null;
+            if (!closing) await CheckFileAsync(target);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (OperationCanceledException) { ShowStatus(StudioLabels.Get("QcCancelled"), ""); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or
+            InvalidOperationException or NotSupportedException or COMException or Win32Exception)
         {
-            if (ReferenceEquals(lastResult, result))
-                ShowStatus("Could not open QC log", ex.Message, InfoBarSeverity.Error);
+            ShowStatus(StudioLabels.Get("MkvRecoverFailed"), ex.Message, InfoBarSeverity.Error);
         }
         finally
         {
-            ViewLogButton.IsEnabled = true;
+            runningQc = null;
+            Reports.IsCancelVisible = false;
+            Reports.CanCheckFile = true;
         }
     }
 
-    private void OpenFolder_Click(object sender, RoutedEventArgs e)
+    private void OpenArtifact(string artifact)
     {
-        if (lastResult is not { } result)
-            return;
-
-        var folder = Path.GetDirectoryName(result.CaptureLog)!;
+        if (Reports.DisplayedEntry is not { } entry) return;
+        Reports.ClearArtifactOpenError();
+        var path = entry.ReportFiles.ResolveArtifact(artifact);
+        if (path == null) return;
         try
         {
-            var startInfo = OperatingSystem.IsMacOS()
-                ? new ProcessStartInfo("/usr/bin/open") { ArgumentList = { folder } }
-                : new ProcessStartInfo(folder) { UseShellExecute = true };
-            using var process = Process.Start(startInfo);
+            var start = OperatingSystem.IsMacOS()
+                ? new ProcessStartInfo("/usr/bin/open") { ArgumentList = { path } }
+                : new ProcessStartInfo(path) { UseShellExecute = true };
+            using var launched = Process.Start(start);
         }
         catch (Exception ex) when (ex is Win32Exception or IOException or InvalidOperationException)
         {
-            ShowStatus("Could not open report folder", ex.Message, InfoBarSeverity.Error);
+            Reports.ShowArtifactOpenError(ex.Message);
         }
     }
 
     private void ShowStatus(string title, string message, InfoBarSeverity severity = InfoBarSeverity.Informational)
     {
+        Status.IsOpen = true;
         Status.Title = title;
         Status.Message = message;
         Status.Severity = severity;
-    }
-
-    private static void SetReportName(TextBlock label, string? path)
-    {
-        label.Text = Path.GetFileName(path) ?? "";
-        label.Visibility = VisibleWhen(path is not null);
     }
 
     private static Visibility VisibleWhen(bool show) => show ? Visibility.Visible : Visibility.Collapsed;

@@ -1940,4 +1940,9 @@
   <data name="TooltipStopRecordingFirst" xml:space="preserve"><value>请先停止录制，再停止预览。</value></data>
   <data name="TooltipWaitForQc" xml:space="preserve"><value>请等待当前 QC 校验完成，或先取消校验。</value></data>
   <data name="TooltipAudioFormatMismatch" xml:space="preserve"><value>当前输入信号不支持所选的音频格式。</value></data>
+  <data name="StudioLoadingOutputs" xml:space="preserve"><value>正在查找音频输出…</value></data>
+  <data name="StudioNoOutputs" xml:space="preserve"><value>未找到音频输出。</value></data>
+  <data name="StudioOutputListError" xml:space="preserve"><value>无法列出音频输出。{0}</value></data>
+  <data name="StudioFreeSpaceUnknown" xml:space="preserve"><value>可用空间未知</value></data>
+  <data name="StudioCodecOptions" xml:space="preserve"><value>编码选项…</value></data>
 </root>

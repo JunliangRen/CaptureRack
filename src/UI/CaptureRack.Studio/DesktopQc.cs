@@ -1,0 +1,114 @@
+using CaptureRack.QualityControl;
+
+namespace CaptureRack.App;
+
+public enum QcEntryKind { Mov, TransportStream, Dv, RfRamp }
+
+public sealed record QcSessionHistoryEntry(
+    Guid Id,
+    string FilePath,
+    string FileName,
+    QcEntryKind Kind,
+    DateTimeOffset CheckedAt,
+    string TitleKey,
+    string Summary,
+    TelemetrySeverity Severity,
+    IReadOnlyList<string> Warnings,
+    string? SummaryKey = null,
+    QcStage? LastStage = null,
+    QcResult? MovResult = null,
+    QcCaptureLog? CaptureLog = null,
+    TsFileReport? TsReport = null,
+    DvFileReport? DvReport = null,
+    long? RfSampleCount = null)
+{
+    internal static QcSessionHistoryEntry FromResult(string path, QcEntryKind kind, OfflineQcResult result,
+        QcCaptureLog? capture, QcStage? stage, Func<string, string> localize, IFormatProvider culture, QcOutcome? outcome = null)
+    {
+        outcome ??= QcOutcome.From(result, capture);
+        var severity = outcome.Severity switch
+        {
+            QcSeverity.Success => TelemetrySeverity.Normal,
+            QcSeverity.Warning => TelemetrySeverity.Caution,
+            _ => TelemetrySeverity.Danger
+        };
+        return new(Guid.NewGuid(), path, Path.GetFileName(path), kind, DateTimeOffset.UtcNow, outcome.TitleKey,
+            outcome.Detail.Format(localize, culture), severity,
+            outcome.Warnings.Select(w => w.Format(localize, culture)).ToArray(),
+            kind == QcEntryKind.Mov ? null : outcome.Detail.Key, stage, (result as OfflineQcResult.Media)?.Report,
+            capture, (result as OfflineQcResult.TransportStream)?.Report, (result as OfflineQcResult.Dv)?.Report);
+    }
+
+    internal QcSessionHistoryEntry Relocalize(Func<string, string> localize, IFormatProvider culture)
+    {
+        OfflineQcResult? result = MovResult is not null ? new OfflineQcResult.Media(MovResult) :
+            TsReport is not null ? new OfflineQcResult.TransportStream(TsReport) :
+            DvReport is not null ? new OfflineQcResult.Dv(DvReport) : null;
+        if (result is not null)
+        {
+            var outcome = QcOutcome.From(result, CaptureLog);
+            return this with
+            {
+                Summary = outcome.Detail.Format(localize, culture),
+                Warnings = outcome.Warnings.Select(warning => warning.Format(localize, culture)).ToArray()
+            };
+        }
+        if (RfSampleCount is { } samples)
+            return this with { Summary = string.Format(culture, localize("RfQcSamples"), samples) };
+        if (SummaryKey is not null) return this with { Summary = localize(SummaryKey) };
+        return Kind == QcEntryKind.Mov
+            ? this with { Warnings = QcWarningFormatter.BuildMovWarnings(CaptureLog, null, localize, culture) } : this;
+    }
+
+    internal QcReportFiles ReportFiles => new(FilePath, MovResult);
+}
+
+public static class QcWarningFormatter
+{
+    public static IReadOnlyList<string> BuildMovWarnings(
+        QcCaptureLog? capture,
+        QcResult? result,
+        Func<string, string> localize,
+        IFormatProvider formatProvider) =>
+        QcOutcome.MediaWarnings(capture, result).Select(warning => warning.Format(localize, formatProvider)).ToArray();
+}
+
+public sealed class QcSessionHistory(int maxEntries = 30)
+{
+    private readonly QcHistory<QcSessionHistoryEntry> history = new(entry => entry.Id, maxEntries);
+
+    public IReadOnlyList<QcSessionHistoryEntry> Entries => history.Entries;
+    public void Record(QcSessionHistoryEntry entry) => history.Record(entry);
+    public void TransformAll(Func<QcSessionHistoryEntry, QcSessionHistoryEntry> transform) => history.TransformAll(transform);
+    public QcSessionHistoryEntry? Find(Guid id) => history.Find(id);
+    public void Clear() => history.Clear();
+}
+
+public static class QcPresentationHelper
+{
+    public static string OpenMediaLabelKey(string? filePath)
+    {
+        var ext = string.IsNullOrWhiteSpace(filePath) ? "" : Path.GetExtension(filePath);
+        return ext.ToLowerInvariant() switch
+        {
+            ".mp4" => "OpenRecordedMp4",
+            ".mkv" => "OpenRecordedMkv",
+            ".ts" or ".ts192" or ".m2t" => "OpenRecordedTs",
+            ".dv" => "OpenRecordedDv",
+            _ => "OpenRecordedMov"
+        };
+    }
+
+    public static string SaveReportLabelKey(QcEntryKind kind) => kind switch
+    {
+        QcEntryKind.Dv => "SaveDvJson",
+        _ => "SaveTsJson"
+    };
+
+    public static bool ShouldShowStatusFileName(bool recordingActive, bool qcActive, string? statusTitle) =>
+        recordingActive || qcActive ||
+        (!string.IsNullOrEmpty(statusTitle) &&
+         (statusTitle.StartsWith("Qc", StringComparison.Ordinal) ||
+          statusTitle.StartsWith("Ts", StringComparison.Ordinal) ||
+          statusTitle.StartsWith("Dv", StringComparison.Ordinal)));
+}

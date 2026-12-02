@@ -48,6 +48,19 @@ public sealed partial class MainWindow
         {
             await Until(() => settingsReady && IsTestSignalActive && RootShell.ActualWidth > 0, "configured test source");
             await Task.Delay(300);
+            var profiles = new List<object>();
+            var initialProfile = ReadRecordingEncoding(savePreference: true);
+            foreach (var video in Enum.GetValues<CaptureRack.Recording.RecordingOutput>())
+            foreach (var audio in Enum.GetValues<CaptureRack.Recording.RecordingAudioCodec>())
+            {
+                RestoreRecordingEncoding(new(video, 15000, "4.1", true, audio));
+                profiles.Add(new { video, audio, saved = ReadRecordingEncoding(savePreference: true),
+                    active = ReadRecordingEncoding(), videoVisible = VideoCodecPanel.Visibility.ToString(),
+                    audioVisible = AudioCodecPanel.Visibility.ToString(), parameters = RecordingEncoderParameters.Visibility.ToString(),
+                    options = AudioCodecPicker.Items.Cast<ComboBoxItem>().Select(x => new { x.Content, x.IsEnabled }).ToArray() });
+            }
+            RestoreRecordingEncoding(initialProfile);
+            File.WriteAllText(Path.Combine(evidence, "profiles.json"), JsonSerializer.Serialize(profiles));
             foreach (var name in new[] { "TitleBarGrid", "CaptureModeButton", "QcModeButton", "StageGrid", "InspectorPanel", "CaptureFooter", "StartButton", "RecordButton" })
             {
                 var element = Find(RootShell, name)!;
@@ -72,6 +85,29 @@ public sealed partial class MainWindow
             await Until(() => Math.Abs(RootShell.ActualWidth - originalWidth) <= 1, "restore width");
             Press("QcModeButton");
             await Until(() => QcCenterPage.Visibility == Visibility.Visible, "QC navigation");
+            var settings = new List<object>();
+            foreach (var theme in new[] { "Dark", "System", "Light" })
+            foreach (var language in new[] { "en", "ja", "zh-Hans", "zh-Hant" })
+            {
+                SettingsPage.SyncSelections(theme, language, "Split", "Off", false, "Auto", "Auto");
+                string? Choice(string name) => (((ComboBox)SettingsPage.FindName(name)).SelectedItem as ComboBoxItem)?.Tag as string;
+                if (Choice("ThemePicker") != theme || Choice("LanguagePicker") != language)
+                    throw new InvalidOperationException("Settings selection failed");
+                settings.Add(new { theme, language });
+            }
+            var reports = new List<object>();
+            foreach (var file in new[] { "clean.mov", "continuity.ts", "truncated.dv" })
+            {
+                var path = Path.Combine(evidence, "fixtures", file);
+                await RunMediaQcFileAsync(path);
+                var entry = QcCenterPage.DisplayedEntry ?? throw new InvalidOperationException(file);
+                if (entry.FilePath != path || qcHistory.Find(entry.Id) == null) throw new InvalidOperationException(file);
+                reports.Add(new { file, entry.TitleKey, entry.Summary, entry.Severity, entry.Warnings, entry.Kind,
+                    frames = entry.MovResult?.DecodedVideoFrames, samples = entry.MovResult?.DecodedAudioSampleFrames,
+                    ts = entry.TsReport?.Analysis, dv = entry.DvReport?.Analysis,
+                    canCheck = QcCenterPage.CanCheckFile, cancel = QcCenterPage.IsCancelVisible });
+            }
+            File.WriteAllText(Path.Combine(evidence, "configuration.json"), JsonSerializer.Serialize(new { settings, reports }));
             Press("CaptureModeButton");
             await Until(() => WorkspacePage.Visibility == Visibility.Visible, "capture navigation");
             Press("StartButton");
@@ -109,7 +145,7 @@ public sealed partial class MainWindow
                 await Until(() => previewFrame != null && !ReferenceEquals(previewFrame, prior), "picture advances after stop");
                 if (!ReferenceEquals(receiver, captureTask)) throw new InvalidOperationException("Preview session reopened.");
             }
-            await Until(() => qcHistory.Entries.Count(e => e.MovResult != null) >= 2, "both reports");
+            await Until(() => clips.All(path => qcHistory.Entries.Any(e => e.FilePath == path && e.MovResult != null)), "both reports");
             foreach (var path in clips)
             {
                 var entry = qcHistory.Entries.Single(e => Path.GetFullPath(e.FilePath) == Path.GetFullPath(path));

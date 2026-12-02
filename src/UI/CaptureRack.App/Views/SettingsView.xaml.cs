@@ -59,6 +59,10 @@ public sealed partial class SettingsView : UserControl
 
     public void FocusBack() => BackButton.Focus(FocusState.Programmatic);
 
+    private ComboBoxItem ThemeDarkItem => (ComboBoxItem)ThemePicker.Items[0];
+    private ComboBoxItem ThemeSystemItem => (ComboBoxItem)ThemePicker.Items[1];
+    private ComboBoxItem ThemeLightItem => (ComboBoxItem)ThemePicker.Items[2];
+
     public void SyncSelections(string theme, string language, string layout,
         string deinterlace, bool deinterlaceLocked, string aspect, string matrix)
     {

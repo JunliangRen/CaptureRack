@@ -6,6 +6,44 @@ namespace CaptureRack.Monitoring.UT;
 
 public sealed class UnoSpeakerPreferencesTests
 {
+    [Theory]
+    [InlineData("{}", false)]
+    [InlineData("{\"CustomEncoding\":null}", false)]
+    [InlineData("{\"SoftwareEncoding\":true,\"CustomEncoding\":{\"Output\":999}}", true)]
+    public void MissingOrUnknownEncodingKeepsUsableDefaults(string json, bool software)
+    {
+        var store = UnoSpeakerPreferences.Store("unused.json");
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
+        var saved = store.Read(stream);
+        Assert.Equal(software, saved.SoftwareEncoding);
+        Assert.Equal(CaptureRack.Recording.RecordingOutput.Ffv1, saved.CustomEncoding.Output);
+    }
+
+    [Theory]
+    [InlineData("zh-Hans", "Dark", true)]
+    [InlineData("ja", "Light", false)]
+    [InlineData("en", "System", true)]
+    public void SavingAppearanceRetainsCustomEncodingAndPinnedDevice(string language, string theme, bool software)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var store = UnoSpeakerPreferences.Store(Path.Combine(root.FullName, "preferences.json"));
+            var saved = new UnoSpeakerPreferences
+            {
+                DeviceId = "device",
+                SoftwareEncoding = software,
+                CustomEncoding = new(CaptureRack.Recording.RecordingOutput.Mpeg2, 15000, "4", true,
+                    CaptureRack.Recording.RecordingAudioCodec.Mp2384),
+                LanguageOverride = language,
+                Theme = theme
+            };
+            store.Save(saved);
+            Assert.Equal(saved, store.Load());
+        }
+        finally { root.Delete(true); }
+    }
+
     [Fact]
     public void DeviceDisappearingAndReturningRetainsThePinnedIdAndName()
     {

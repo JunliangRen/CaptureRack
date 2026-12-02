@@ -10,6 +10,26 @@ import sys
 import tempfile
 
 
+def check_carrier(samples, expected):
+    # The 330/550 Hz tones wrap at half a cycle in the generator's 50 ms table.
+    # Measure spectral power in a sustained 100 ms window, including neighboring
+    # bins. A gate transition or AAC priming can introduce extra zero crossings.
+    blocks = (samples[i:i + 4800] for i in range(0, len(samples) - 4799, 4800))
+    block = max(blocks, key=lambda b: sum(x * x for x in b))
+
+    def power(hz):
+        coeff = 2 * math.cos(2 * math.pi * hz / 48000)
+        prev = prev2 = 0.0
+        for value in block:
+            prev, prev2 = value + coeff * prev - prev2, prev
+        return prev * prev + prev2 * prev2 - coeff * prev * prev2
+
+    peaks = sorted(((sum(power(hz + offset) for offset in (-10, 0, 10)), hz)
+                    for hz in (330, 440, 550, 660, 880, 1100)), reverse=True)
+    assert peaks[0][1] == expected and peaks[0][0] > 4 * peaks[1][0], (expected, peaks)
+    return peaks[0][1]
+
+
 def check_clip(movie, *, prores=False):
     def load(path):
         return json.loads(path.read_text(encoding="utf-8-sig"))
@@ -39,8 +59,6 @@ def check_clip(movie, *, prores=False):
     assert len(pcm) == 8 * qc["decoded"]["audioSampleFrames"]
     delta = len(pcm) // 8 - capture["expected"]["audioSampleFrames"]
     assert abs(delta) <= (2048 if prores else 0), delta
-    # Find a full active 0.1 s window on each modulated channel. Count upward
-    # zero crossings of the actual PCM so swapped routes cannot pass this check.
     carriers = []
     for channel, expected in enumerate((440, 660, 880, 1100, 330, 550, 0, 0)):
         samples = pcm[channel::8]
@@ -53,32 +71,7 @@ def check_clip(movie, *, prores=False):
             assert max(map(abs, samples)) < 1800, "unexpected full-band signal on LFE"
             carriers.append(None)
             continue
-        if prores:
-            # AAC priming and block transitions can add zero crossings. Measure the
-            # strongest carrier in the loudest 100 ms block instead.
-            blocks = (samples[i:i + 4800] for i in range(0, len(samples) - 4799, 4800))
-            block = max(blocks, key=lambda b: sum(x * x for x in b))
-
-            def power(hz):
-                coeff = 2 * math.cos(2 * math.pi * hz / 48000)
-                prev = prev2 = 0.0
-                for value in block:
-                    prev, prev2 = value + coeff * prev - prev2, prev
-                return prev * prev + prev2 * prev2 - coeff * prev * prev2
-
-            # The generator repeats a 50 ms table. Its 330/550 Hz tones
-            # contain a half-cycle at the wrap and split across adjacent FFT bins.
-            peaks = sorted(((sum(power(hz + offset) for offset in (-10, 0, 10)), hz)
-                            for hz in (330, 440, 550, 660, 880, 1100)), reverse=True)
-            assert peaks[0][1] == expected and peaks[0][0] > 4 * peaks[1][0], (channel, peaks)
-            carriers.append(peaks[0][1])
-            continue
-        observed = []
-        for i in range(0, len(samples) - 4799, 4800):
-            block = samples[i:i + 4800]
-            observed.append(10 * sum(x <= 0 < y for x, y in zip(block, block[1:])))
-        assert observed and abs(max(observed) - expected) <= 10, (channel, expected, observed)
-        carriers.append(max(observed))
+        carriers.append(check_carrier(samples, expected))
     return dict(file=movie.name, video_frames=frames, pcm_sample_frames=len(pcm) // 8, channels_hz=carriers,
                 queue_peak_packets=encoding["queuePeakPackets"], queue_peak_bytes=encoding["queuePeakBytes"],
                 rejected_packets=encoding["queueRejectedPackets"], max_encoder_write_ms=encoding["longestEncoderWriteMilliseconds"])
@@ -107,7 +100,10 @@ def main(app, evidence):
                         "-c:a", "pcm_s16le", str(prior)], check=True)
         subprocess.run(["dotnet", "build", Path(__file__).with_name("WindowCheck.csproj"), "-c", "Release",
                         "-o", folder, f"-p:UnoRuntimeDirectory={runtime}"], check=True)
+        (evidence / "settings.json").write_text(json.dumps({"LanguageOverride": "en", "Theme": "Dark"}), encoding="utf-8")
+        subprocess.run([sys.executable, Path(__file__).resolve().parents[1] / "create_uno_qc_fixtures.py", evidence / "fixtures"], check=True)
         env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook), CAPTURERACK_WINDOW_CHECK=str(evidence),
+                   CAPTURERACK_UNO_PREFERENCES=str(evidence / "settings.json"),
                    CAPTURERACK_WINDOW_PRIOR_MOV=str(prior), CAPTURERACK_WINDOW_DIRECTORY_ALIAS=str(alias))
         with (evidence / "window.log").open("wb") as log:
             subprocess.run([app], env=env, stdout=log, stderr=subprocess.STDOUT, timeout=210, check=True)
@@ -117,6 +113,9 @@ def main(app, evidence):
     state = json.loads((evidence / "window.json").read_text())
     paths = [Path(name) for name in state["files"]]
     assert len(set(paths)) == len(paths) == 2 and all(p.parent == evidence for p in paths)
+    saved = json.loads((evidence / "settings.json").read_bytes())
+    assert saved["SoftwareEncoding"] and saved["CustomEncoding"]["Output"] == 6 and saved["CustomEncoding"]["AudioCodec"] == 2, saved
+    assert (saved["Theme"], saved["LanguageOverride"]) == ("Dark", "en"), saved
     checks = [check_clip(path, prores=index == 1) for index, path in enumerate(paths)]
     (evidence / "verified.json").write_text(json.dumps(checks, indent=2))
     print(checks)

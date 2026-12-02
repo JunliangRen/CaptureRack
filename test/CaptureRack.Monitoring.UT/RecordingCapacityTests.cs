@@ -7,6 +7,30 @@ namespace CaptureRack.Monitoring.UT;
 public sealed class RecordingCapacityTests
 {
     private const ulong Available = 3UL << 29;
+    [Theory]
+    [InlineData(2)]
+    [InlineData(8)]
+    public void TestSignalRawEstimateUsesTheRecordedV210AndPcm16PacketLayout(int channels)
+    {
+        double rate = 1920d * 486 * 30000 / 1001 + channels * 48000 * 2;
+        Assert.Equal(RecordingCapacity.AtRate(Available, rate),
+            CaptureRack.Monitoring.Session.TestSignalRecording.EstimateCapacity(Available, new(), true, channels));
+    }
+
+    [Theory]
+    [InlineData(RecordingOutput.H264, true)]
+    [InlineData(RecordingOutput.H265, false)]
+    [InlineData(RecordingOutput.Ffv1, true)]
+    [InlineData(RecordingOutput.ProRes422Lt, true)]
+    public void TestSignalSoftwareEstimateMatchesTheNativeProfileEstimate(RecordingOutput output, bool valid)
+    {
+        var encoding = new RecordingEncoding(output, 15000, AudioCodec: RecordingAudioCodec.Aac320);
+        var rate = valid ? RecordingEncodingRules.EstimateSoftwareBytesPerSecond(output, 15000, 2, 16,
+            RecordingAudioCodec.Aac320, 720, 486, 30000d / 1001, 48000) : null;
+        Assert.Equal(RecordingCapacity.ForSoftware(Available, rate),
+            CaptureRack.Monitoring.Session.TestSignalRecording.EstimateCapacity(Available, encoding, valid, 2));
+    }
+
     private const string Free = "Free 1.5 GiB";
 
     private static string Resource(string key) => key switch

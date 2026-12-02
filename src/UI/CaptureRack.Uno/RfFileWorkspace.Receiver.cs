@@ -232,15 +232,10 @@ public sealed partial class RfFileWorkspace
         };
         if (freeBytes is not ulong bytes)
         {
-            CapacityStatus.Text = string.IsNullOrWhiteSpace(IqFolder.Text) ? "" : "Available space unknown";
+            CapacityStatus.Text = string.IsNullOrWhiteSpace(IqFolder.Text) ? "" : StudioLabels.Get("StudioFreeSpaceUnknown");
             return;
         }
-        CapacityStatus.Text = (request?.Capacity(bytes) ?? RecordingCapacity.FreeSpaceOnly(bytes)).Format(key => key switch
-        {
-            "StorageCapacity" => "{0} GiB free", "StorageDuration" => "Estimated remaining: {0}",
-            "RfLowSpace" => "Low space · estimated remaining: {0}", "UnderMinute" => "less than a minute",
-            "Minutes" => "{0} min", "HoursMinutes" => "{0} h {1} min", _ => key
-        }, CultureInfo.CurrentCulture).Inspector;
+        CapacityStatus.Text = (request?.Capacity(bytes) ?? RecordingCapacity.FreeSpaceOnly(bytes)).Format(StudioLabels.Get, StudioLabels.Culture).Inspector;
     }
 
     private async void ReceiverPreview_Click(object sender, RoutedEventArgs e)

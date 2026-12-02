@@ -72,6 +72,7 @@ jobs:
       - name: Verify native speaker loopback
         run: |
           python3 -m unittest discover -s test/tools/speaker
+          python3 -m unittest discover -s test/tools/uno_recording_window
           dotnet build test/tools/speaker/Loopback.csproj -c Release
           python3 test/tools/speaker/verify_loopback.py test/tools/speaker/bin/Release/net11.0/Loopback.dll bin/uno-macos/test-results/speaker-loopback.json
       - name: Verify portable monitoring on Apple Silicon
@@ -81,7 +82,7 @@ jobs:
         run: dotnet test test/CaptureRack.Monitoring.UT/CaptureRack.Monitoring.UT.csproj -c Release --logger "trx;LogFileName=monitoring.trx" --results-directory bin/uno-macos/test-results -- xUnit.Culture=invariant
       - name: Verify recorded MOV packets and timestamps
         run: python3 test/tools/verify_test_signal_movies.py bin/uno-macos/reference/test-signal-recording --output bin/uno-macos/test-results/recording.json
-      - name: Archive and launch the restored app bundle
+      - name: Archive and verify the restored app bundle
         run: |
           shopt -s nullglob
           apps=(src/UI/CaptureRack.Uno/bin/Release/net11.0-desktop/osx-arm64/publish/*.app)
@@ -107,6 +108,18 @@ jobs:
             echo "Unexpected debug symbols in release bundle: $pdb"
             exit 1
           fi
+          echo "archived_app=$app" >> "$GITHUB_OUTPUT"
+        id: archive
+      - name: Verify native file picker, QC and appearance
+        env:
+          ARCHIVED_APP: ${{ steps.archive.outputs.archived_app }}
+        run: '"$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$ARCHIVED_APP" bin/uno-macos/configuration --configuration'
+      - name: Exercise monitoring and consecutive recordings in the archived window
+        if: ${{ !cancelled() && steps.archive.outcome == 'success' }}
+        env:
+          ARCHIVED_APP: ${{ steps.archive.outputs.archived_app }}
+        run: |
+          app="$ARCHIVED_APP"
           # The 1024x768 hosted display puts the Dock over the lower PCM channel.
           old_autohide=$(defaults read com.apple.dock autohide 2>/dev/null || echo unset)
           restore_dock() {
@@ -148,6 +161,9 @@ jobs:
             bin/uno-macos/monitor/rf/*.json
             bin/uno-macos/monitor/rf/*.png
             bin/uno-macos/monitor/rf/app.log
+            bin/uno-macos/configuration/*.json
+            bin/uno-macos/configuration/*.png
+            bin/uno-macos/configuration/app.log
             bin/uno-macos/monitor/encoded/*.json
             bin/uno-macos/monitor/encoded/*.png
             bin/uno-macos/monitor/encoded/app.log

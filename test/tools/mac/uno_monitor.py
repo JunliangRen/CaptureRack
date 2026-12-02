@@ -17,6 +17,7 @@ import time
 from PIL import Image, ImageChops
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from create_uno_qc_fixtures import create_fixtures
 from uno_monitor_pixels import chart_span, chroma_points, rail_lengths, parade_traces, pcm_tone_peaks, trace_pixels
 from speaker.verify_loopback import check_output, read_pcm, test_outputs
 from uno_rf_playback import create_carriers, create_iq_steps, require_carrier, require_iq_window
@@ -61,7 +62,8 @@ class Desktop:
         if exact:
             return None
         # Vision sometimes merges the initial I of the input badge with its status dot.
-        pattern = r"\bi?nput present\b" if label == "input present" else r"\b" + re.escape(label) + r"\b"
+        pattern = {"input present": r"\b(?:i?n)?put present\b", "open rf file": r"\bopen rf? file\b"}.get(
+            label, r"\b" + re.escape(label) + r"\b")
         for item in self.words:
             text = item["text"].strip().casefold()
             match = re.search(pattern, text)
@@ -237,6 +239,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.click("rf-open-cvbs", "Open RF file")
     ui.click("rf-find-cvbs", "Composite")
     ui.click("confirm-rf-find-cvbs", "Open", exact=True)
+    ui.wait("rf-composite-path", "Composite")
     ui.wait("rf-cvbs-ready", "Paused")
     ui.click("rf-decoder", "RF only")
     ui.click("rf-cvbs", "CVBS")
@@ -448,13 +451,16 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
     deadline = time.monotonic() + 150
     while True:
         ui.wait("recorded-results", "Recorded clips")
-        if sum("qc passed" in word["text"].casefold() for word in ui.words) >= 2:
+        movies = sorted(clips.glob("*.mov"))
+        # The selected report and its history row can both say "QC passed".
+        # Wait for the final result of each distinct recording.
+        if (len(movies) == 2 and all(movie.with_suffix(".capture.json").is_file() for movie in movies)
+                and sum("qc passed" in word["text"].casefold() for word in ui.words) >= 2):
             break
         if time.monotonic() >= deadline:
             raise AssertionError(f"Recorded clip results unavailable: {ui.words}")
         time.sleep(.3)
-    movies = sorted(clips.glob("*.mov"))
-    assert len(movies) == 2 and movies[0] == first, movies
+    assert movies[0] == first, movies
     checks = []
     for movie in movies:
         report = json.loads(movie.with_suffix(".capture.json").read_text(encoding="utf-8-sig"))
@@ -467,7 +473,7 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
         assert Path(qc["artifacts"]["frameMd5"]).is_file() and Path(qc["artifacts"]["qcToolsReport"]).is_file()
         checks.append(dict(file=movie.name, frames=video, pcm_sample_frames=audio))
     ui.click("select-recorded-report", "View report")
-    ui.wait("opened-recorded-report", "View QC log")
+    ui.wait("opened-recorded-report", "File QC passed")
     probe.unlink()
     ui.click("return-recorded", "Capture")
     ui.wait("returned-recorded", "Input present")
@@ -502,9 +508,9 @@ def record_encoded(ui, out, overrides, endpoint):
     ui.wait("initial-format", "Record MOV")
     ui.click("scenario", "Normal")
     ui.click("multichannel", "Multichannel")
-    ui.click("raw-format", "Raw MOV")
-    ui.click("ffv1-choice", "FFV1 + PCM")
-    ui.wait("ffv1-selected", "Record FFV1")
+    ui.click("raw-format", "Device original")
+    ui.click("ffv1-choice", "Software encoding")
+    ui.wait("ffv1-selected", "Codecs")
     set_output_folder(ui, clips)
     ui.click("start-preview", "Start preview")
     ui.click("split", "Studio split")
@@ -523,8 +529,6 @@ def record_encoded(ui, out, overrides, endpoint):
     try:
         for index in (1, 2):
             if index == 2:
-                ui.click("current-format", "FFV1 + PCM")
-                ui.click("software-format", "Software encoding")
                 ui.click("codec-options", "Codecs")
                 ui.click("video-codec", "FFV1")
                 ui.click("prores-profile", "ProRes 422 LT")
@@ -535,7 +539,7 @@ def record_encoded(ui, out, overrides, endpoint):
                 command(ui.helper, "click", x, y + 32)
                 ui.click("aac-profile", "AAC-LC")
                 ui.dismiss_flyout("codec-options", "Audio codec")
-            ui.click(f"start-clip-{index}", "Record FFV1" if index == 1 else "Record")
+            ui.click(f"start-clip-{index}", "Record", exact=True)
             ui.wait(f"active-{index}", "Stop recording")
             first_frame = ui.frame_number()
             if index == 2:
@@ -707,7 +711,7 @@ def verify_domesday(ui, out):
     x, y = ui.locate("RF recording folder")
     command(ui.helper, "click", x, y + 24)
     command(ui.helper, "paste-path", out)
-    ui.wait("ddd-capacity", "GiB free")
+    ui.wait("ddd-capacity", "GiB")
     ui.click("ddd-preview", "Start preview")
     paths, after = [], []
     for index in (1, 2):
@@ -742,6 +746,73 @@ def verify_domesday(ui, out):
     (out / "ddd-window.json").write_text(json.dumps(dict(paths=[p.name for p in paths], afterStop=after)))
 
 
+def check_configuration(ui, profile, preferences):
+    # Exercise the restored .app through the native open panel and the real XAML selectors.
+    fixtures = ui.folder / "fixtures"
+    create_fixtures(fixtures)
+    cases = [("clean.mov", "Baseline", "File QC passed"),
+             ("continuity.ts", "Continuity", "TS transport warnings"),
+             ("truncated.dv", "Truncated", "DV structure check failed")]
+    ui.click("configuration-qc", "QC Center")
+    with ExitStack() as stack:
+        for filename, label, _ in cases:
+            for docs in {profile / "Documents", Path.home() / "Documents"}:
+                docs.mkdir(exist_ok=True)
+                fixture = stack.enter_context(tempfile.NamedTemporaryFile(
+                    dir=docs, prefix=label + " ", suffix=Path(filename).suffix))
+                fixture.write((fixtures / filename).read_bytes())
+                fixture.flush()
+        for filename, label, title in cases:
+            ui.click(label + "-pick", "Check MOV")
+            ui.click(label + "-file", label)
+            ui.click(label + "-open", "Open", exact=True)
+            ui.wait(label + "-report", title)
+            assert ui.locate(label), (filename, ui.words)
+
+        ui.click("configuration-settings", "Settings")
+
+        def saved(key, expected):
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                if json.loads(preferences.read_text(encoding="utf-8-sig")).get(key) == expected:
+                    return
+                time.sleep(.05)
+            raise AssertionError((key, expected, preferences.read_text()))
+
+        for before, after, value in [("Dark Studio", "Use system setting", "System"),
+                                     ("Use system setting", "Light Studio", "Light"),
+                                     ("Light Studio", "Dark Studio", "Dark")]:
+            ui.wait(value + "-menu", before, exact=True)
+            if not ui.locate(after):
+                command(ui.helper, "click", *ui.locate(before, exact=True))
+            ui.click(value + "-choice", after)
+            saved("Theme", value)
+            deadline = time.monotonic() + 8
+            while True:
+                ui.wait(value + "-applied", after)
+                if not ui.locate(before):
+                    break
+                if time.monotonic() >= deadline:
+                    raise AssertionError("Theme selector remained expanded: " + value)
+                time.sleep(.1)
+
+        # Language captions change with the selection. Click the center of the same
+        # arranged combo, using its keyboard selection to exercise every language.
+        ui.wait("language-choices", "English")
+        point = ui.locate("English")
+        for language, direction in [("zh-Hans", "next-item"), ("zh-Hant", "next-item"), ("ja", "next-item"),
+                                    ("zh-Hant", "previous-item"), ("zh-Hans", "previous-item"), ("en", "previous-item")]:
+            command(ui.helper, "click", *point)
+            command(ui.helper, direction)
+            saved("LanguageOverride", language)
+            ui.shot("configuration-" + language)
+        ui.dismiss_flyout("configuration-settings", "Dark Studio")
+        ui.wait("report-after-settings", "DV structure check failed")
+    (ui.folder / "verified.json").write_text(json.dumps({
+        "reports": {name: title for name, _, title in cases},
+        "themes": ["System", "Light", "Dark"], "languages": ["en", "zh-Hans", "zh-Hant", "ja"]}))
+
+
 def main(endpoint):
     app, out = (Path(p).resolve() for p in sys.argv[1:3])
     out.mkdir(parents=True, exist_ok=True)
@@ -754,8 +825,10 @@ def main(endpoint):
     # Give the window its own preferences on repeat runs, including Foundation home-directory lookups.
     profile = out / "home"
     profile.mkdir()
+    preferences = profile / "preferences.json"
+    preferences.write_text(json.dumps({"Theme": "Dark", "LanguageOverride": "en"}))
     env = dict(os.environ, PATH=str(overrides) + os.pathsep + os.environ["PATH"],
-               HOME=str(profile), CFFIXED_USER_HOME=str(profile))
+               HOME=str(profile), CFFIXED_USER_HOME=str(profile), CAPTURERACK_UNO_PREFERENCES=str(preferences))
     with (out / "app.log").open("wb") as log:
         process = subprocess.Popen([app / "Contents/MacOS" / executable], env=env, stdout=log,
                                    stderr=subprocess.STDOUT, start_new_session=True)
@@ -770,8 +843,10 @@ def main(endpoint):
             command(ui.helper, "drag-up", initial["X"] + initial["Width"] / 2, initial["Y"] + 14, 42)
         ui.click("qc-home", "Capture")
         mode = sys.argv[3:4]
-        if mode in (["--rf"], ["--encoded"]):
-            if mode == ["--rf"]:
+        if mode in (["--configuration"], ["--rf"], ["--encoded"]):
+            if mode == ["--configuration"]:
+                check_configuration(ui, profile, preferences)
+            elif mode == ["--rf"]:
                 with ExitStack() as rf_files:
                     verify_rf_file(ui, out, profile, rf_files, endpoint)
             else:
@@ -851,7 +926,7 @@ def main(endpoint):
         ui.click("restore-split", "Studio split")
         recordings, speakers = record_two_clips(ui, out, overrides, original_workers[0], endpoint, scale_y)
         ui.click("to-qc", "QC Center")
-        ui.wait("qc-active", "Open file")
+        ui.wait("qc-active", "Check MOV")
         ui.click("return", "Capture")
         resumed = ui.wait("resumed", "Input present")
         frame3 = ui.frame_number()

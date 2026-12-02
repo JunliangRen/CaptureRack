@@ -24,36 +24,38 @@
         </Grid>
         <ScrollViewer x:Name="ReceiverControls" Visibility="Collapsed" HorizontalScrollBarVisibility="Auto"
                       VerticalScrollBarVisibility="Disabled">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <ComboBox x:Name="Receivers" Header="RTL-SDR receiver" MinWidth="160" DisplayMemberPath="Name"
-                          SelectionChanged="Receiver_Changed" />
-                <Button x:Name="RefreshReceivers" Content="Refresh" Click="RefreshReceivers_Click" VerticalAlignment="Bottom" />
-                <StackPanel x:Name="DomesdayOptionsPanel" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
-                    <ComboBox x:Name="DddRate" Header="Sample rate" MinWidth="150" />
-                    <ComboBox x:Name="DddFormat" Header="Recording format" SelectedIndex="0">
-                        <ComboBoxItem Content="FLAC" />
-                        <ComboBoxItem Content="RAW" />
-                        <ComboBoxItem Content="LDF FLAC (LD standard)" />
-                    </ComboBox>
-                    <ComboBox x:Name="DddSwitches" Header="SW401" MinWidth="120" />
-                    <CheckBox x:Name="DddRamp" Content="FPGA test ramp" VerticalAlignment="Bottom" />
+            <studio:StudioInspectorSlot>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ComboBox x:Name="Receivers" Header="RTL-SDR receiver" MinWidth="160" DisplayMemberPath="Name"
+                              SelectionChanged="Receiver_Changed" />
+                    <Button x:Name="RefreshReceivers" Content="Refresh" Click="RefreshReceivers_Click" VerticalAlignment="Bottom" />
+                    <StackPanel x:Name="DomesdayOptionsPanel" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
+                        <ComboBox x:Name="DddRate" Header="Sample rate" MinWidth="150" />
+                        <ComboBox x:Name="DddFormat" Header="Recording format" SelectedIndex="0">
+                            <ComboBoxItem Content="FLAC" />
+                            <ComboBoxItem Content="RAW" />
+                            <ComboBoxItem Content="LDF FLAC (LD standard)" />
+                        </ComboBox>
+                        <ComboBox x:Name="DddSwitches" Header="SW401" MinWidth="120" />
+                        <CheckBox x:Name="DddRamp" Content="FPGA test ramp" VerticalAlignment="Bottom" />
+                    </StackPanel>
+                    <StackPanel x:Name="RtlOptionsPanel" Orientation="Horizontal" Spacing="8">
+                        <ComboBox x:Name="RtlMode" Header="Recording" SelectedIndex="0">
+                            <ComboBoxItem Content="Native I/Q (CU8)" />
+                            <ComboBoxItem Content="Hi-Fi RF (8 MSPS)" />
+                        </ComboBox>
+                        <ComboBox x:Name="HifiFormat" Header="Format" SelectedIndex="0" Visibility="Collapsed">
+                            <ComboBoxItem Content="FLAC" /><ComboBoxItem Content="RAW" />
+                        </ComboBox>
+                        <ComboBox x:Name="FrequencyPreset" Header="Frequency" DisplayMemberPath="Label" />
+                        <NumberBox x:Name="FrequencyHz" Header="Frequency (Hz)" Value="1500000" Width="140" SmallChange="1000" Visibility="Collapsed" />
+                        <ComboBox x:Name="RatePreset" Header="Sample rate" DisplayMemberPath="Label" />
+                        <NumberBox x:Name="InputRate" Header="Custom rate (Hz)" Value="1024000" Width="135" SmallChange="1000" Visibility="Collapsed" />
+                    </StackPanel>
+                    <NumberBox x:Name="Vga" Header="VGA (8 default)" Minimum="0" Maximum="8" Value="8" Width="125"
+                               SmallChange="1" ValueChanged="Vga_Changed" />
                 </StackPanel>
-                <StackPanel x:Name="RtlOptionsPanel" Orientation="Horizontal" Spacing="8">
-                    <ComboBox x:Name="RtlMode" Header="Recording" SelectedIndex="0">
-                        <ComboBoxItem Content="Native I/Q (CU8)" />
-                        <ComboBoxItem Content="Hi-Fi RF (8 MSPS)" />
-                    </ComboBox>
-                    <ComboBox x:Name="HifiFormat" Header="Format" SelectedIndex="0" Visibility="Collapsed">
-                        <ComboBoxItem Content="FLAC" /><ComboBoxItem Content="RAW" />
-                    </ComboBox>
-                    <ComboBox x:Name="FrequencyPreset" Header="Frequency" DisplayMemberPath="Label" />
-                    <NumberBox x:Name="FrequencyHz" Header="Frequency (Hz)" Value="1500000" Width="140" SmallChange="1000" Visibility="Collapsed" />
-                    <ComboBox x:Name="RatePreset" Header="Sample rate" DisplayMemberPath="Label" />
-                    <NumberBox x:Name="InputRate" Header="Custom rate (Hz)" Value="1024000" Width="135" SmallChange="1000" Visibility="Collapsed" />
-                </StackPanel>
-                <NumberBox x:Name="Vga" Header="VGA (8 default)" Minimum="0" Maximum="8" Value="8" Width="125"
-                           SmallChange="1" ValueChanged="Vga_Changed" />
-            </StackPanel>
+            </studio:StudioInspectorSlot>
         </ScrollViewer>
         <Grid Grid.Row="1" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
@@ -74,8 +76,8 @@
             </Grid.ColumnDefinitions>
             <instruments:RfPeakMeter x:Name="MeterA" />
             <instruments:RfPeakMeter x:Name="MeterB" Grid.Column="1" Visibility="Collapsed" />
-            <Border Grid.Column="2" CornerRadius="4" Background="{StaticResource UnoStudioPanelBrush}"
-                    BorderThickness="1" BorderBrush="{StaticResource UnoStudioHairlineBrush}" Padding="8">
+            <Border Grid.Column="2" CornerRadius="4" Background="{ThemeResource StudioPanelSecondaryBrush}"
+                    BorderThickness="1" BorderBrush="{ThemeResource StudioHairlineBrush}" Padding="8">
                 <Grid RowSpacing="4">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition x:Name="SplitWidth" Width="0" /></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>

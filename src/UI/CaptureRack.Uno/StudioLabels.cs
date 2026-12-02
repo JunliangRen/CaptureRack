@@ -5,8 +5,12 @@ namespace CaptureRack.Uno;
 
 internal static class StudioLabels
 {
-    // The Uno shell currently presents its controls in English.
     private static readonly ResourceManager Labels = new("CaptureRack.Studio.Labels", typeof(StudioLabels).Assembly);
 
-    internal static string Get(string key) => Labels.GetString(key, CultureInfo.InvariantCulture) ?? key;
+    internal static CultureInfo Culture { get; private set; } = CultureInfo.GetCultureInfo("en");
+
+    internal static void SetLanguage(string? saved) => Culture = CultureInfo.GetCultureInfo(
+        CaptureRack.Core.Settings.SettingsLanguage.Resolve(saved, CultureInfo.CurrentUICulture.Name));
+
+    internal static string Get(string key) => Labels.GetString(key, Culture) ?? key;
 }

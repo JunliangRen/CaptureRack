@@ -233,6 +233,15 @@ public sealed class OfflineFileQcTests : IDisposable
         Assert.Equal(expectedMd5, await File.ReadAllTextAsync(result.Report.FrameMd5!, Token));
         Assert.NotEqual(baseline.QcToolsReport, result.Report.QcToolsReport);
         Assert.Equal(expectedScopes, await ReadScopesAsync(result.Report.QcToolsReport!));
+        var capture = new QcCaptureLog("Fixture", "", "", "", "", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch,
+            new QcExpectedMedia(3, 0, "progressive", 0, "FFV1", 64, 48), 3, 0, 0, 0, 0, null, null, []);
+        var background = await QcReports.RunAsync(path, capture, cancellation: Token);
+        Assert.Equal(result.Status, background.Status);
+        Assert.Equal(result.Report.DecodedVideoFrames, background.DecodedVideoFrames);
+        Assert.Equal(result.Report.DecodedAudioSampleFrames, background.DecodedAudioSampleFrames);
+        Assert.Equal(expectedMd5, await File.ReadAllTextAsync(background.FrameMd5!, Token));
+        Assert.Equal(expectedScopes, await ReadScopesAsync(background.QcToolsReport!));
+
         using var after = JsonDocument.Parse(await File.ReadAllTextAsync(result.Report.CaptureLog, Token));
         foreach (var field in new[] { "status", "media", "decoded", "qcTools", "warnings", "problems" })
             Assert.Equal(before.RootElement.GetProperty("qc").GetProperty(field).GetRawText(),

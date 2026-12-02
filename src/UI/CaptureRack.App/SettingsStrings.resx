@@ -1940,4 +1940,9 @@
   <data name="TooltipStopRecordingFirst" xml:space="preserve"><value>Stop recording before stopping preview.</value></data>
   <data name="TooltipWaitForQc" xml:space="preserve"><value>Wait for the active QC check to finish or cancel it first.</value></data>
   <data name="TooltipAudioFormatMismatch" xml:space="preserve"><value>The selected audio format is not supported by the current input signal.</value></data>
+  <data name="StudioLoadingOutputs" xml:space="preserve"><value>Looking for audio outputs…</value></data>
+  <data name="StudioNoOutputs" xml:space="preserve"><value>No audio outputs found.</value></data>
+  <data name="StudioOutputListError" xml:space="preserve"><value>Could not list audio outputs. {0}</value></data>
+  <data name="StudioFreeSpaceUnknown" xml:space="preserve"><value>Available space unknown</value></data>
+  <data name="StudioCodecOptions" xml:space="preserve"><value>Codecs…</value></data>
 </root>

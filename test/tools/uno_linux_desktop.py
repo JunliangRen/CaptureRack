@@ -132,7 +132,7 @@ class Desktop:
         wait("return from GTK file chooser", lambda: active_window() == self.app)
 
     def open(self, path, *, browse=False):
-        self.click_control("OpenFileButton")
+        self.click_control("CheckFileButton")
         if not browse:
             self.submit_path(path)
             return
@@ -171,7 +171,7 @@ class Desktop:
             time.sleep(0.25)
 
     def export(self, path, screenshot):
-        self.click_word(screenshot, "Save")
+        self.click_control("SaveTsJsonButton")
         self.submit_path(path, save=True)
         wait("saved JSON", lambda: path.is_file() and path.stat().st_size)
         return json.loads(path.read_text(encoding="utf-8-sig"))
@@ -301,7 +301,7 @@ def verify_rf_file(ui):
 
 
 def verify_monitor(ui, app, endpoint):
-    prefs = ui.evidence / "desktop-data" / "CaptureRack" / "Uno" / "preferences.json"
+    prefs = ui.evidence / "preferences.json"
 
     def preferences_match(**expected):
         try:
@@ -548,7 +548,9 @@ def verify(executable, fixtures, evidence):
     hook = evidence / "window-hook"
     subprocess.run(["dotnet", "build", str(Path(__file__).with_name("uno_recording_window") / "WindowCheck.csproj"),
                     "-c", "Release", "-o", str(hook), "-p:UnoRuntimeDirectory=" + str(executable.parent)], check=True)
-    env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook / "WindowCheck.dll"),
+    preferences = evidence / "preferences.json"
+    preferences.write_text(json.dumps({"Theme": "Dark", "LanguageOverride": "en"}))
+    env = dict(os.environ, CAPTURERACK_UNO_PREFERENCES=str(preferences), DOTNET_STARTUP_HOOKS=str(hook / "WindowCheck.dll"),
                CAPTURERACK_WINDOW_CHECK=str(evidence), CAPTURERACK_STUDIO_BOUNDS=str(evidence / "studio-bounds.json"), PATH=str(evidence) + ":" + os.environ["PATH"], XDG_CONFIG_HOME=str(config),
                XDG_DATA_HOME=str(evidence / "desktop-data"))
     with ExitStack() as stack:
@@ -560,10 +562,10 @@ def verify(executable, fixtures, evidence):
         env["PULSE_SERVER"] = os.environ["PULSE_SERVER"]
         application = stack.enter_context(process([str(executable)], env=env))
         ui = Desktop(evidence)
-        ui.word("ready", "Ready")
+        ui.bounds("CheckFileButton")
         ui.open(clean, browse=True)
-        ui.click_word("mov", "View")
-        ui.word("mov-log", "Hide")
+        ui.click_control("QcToggleInlineLogButton")
+        ui.bounds("QcInlineLogText")
         log = json.loads((media / "clean.capture.json").read_text(encoding="utf-8-sig"))["qc"]
         assert log["status"] == "Passed", log
         assert (log["decoded"]["videoFrames"], log["decoded"]["audioSampleFrames"]) == (3, 5760), log
@@ -571,7 +573,7 @@ def verify(executable, fixtures, evidence):
 
         ui.open(media / "cancel.mov")
         wait("running ffprobe on cancellation input", started.is_file)
-        ui.click_control("CancelButton")
+        ui.click_control("QcCancelButton")
         ui.word("cancelled", "cancelled")
         cancelled = json.loads((media / "cancel.capture.json").read_text(encoding="utf-8-sig"))["qc"]
         assert cancelled["status"] == "Cancelled" and cancelled["decoded"] is None, cancelled

@@ -30,8 +30,7 @@ public sealed partial class MainWindow
     private void BindRecordingOutput()
     {
         updatingEncoding = true;
-        NativeOutputItem.Content = L("EncodingNative");
-        SoftwareOutputItem.Content = L("EncodingSoftware");
+        RecordingOutputPicker.ApplyLanguage(L);
         var outputIdx = RecordingOutputPicker.SelectedIndex;
         if (outputIdx >= 0)
         {
@@ -154,32 +153,7 @@ public sealed partial class MainWindow
         AudioCodecPanel.Visibility = controls.ShowsAudioCodec ? Visibility.Visible : Visibility.Collapsed;
 
         VideoCodecPicker.IsEnabled = AudioCodecPicker.IsEnabled = editable;
-        (FlacCodecItem.IsEnabled, var flacReason) = controls.AudioOption(RecordingAudioCodec.Flac8);
-        (AacCodecItem.IsEnabled, var aacReason) = controls.AudioOption(RecordingAudioCodec.Aac320);
-        (Mp2CodecItem.IsEnabled, var mp2Reason) = controls.AudioOption(RecordingAudioCodec.Mp2384);
-
-        var flacLabel = flacReason is not null
-            ? string.Format(L("EncodingMaxEightChannelsUnavailable"), "FLAC 8", channels) : "FLAC 8";
-        if (!Equals(FlacCodecItem.Content, flacLabel))
-            FlacCodecItem.Content = flacLabel;
-
-        var aacLabel = aacReason switch
-        {
-            RecordingAudioSupport.UnsupportedChannels => string.Format(L("EncodingAacChannelsUnavailable"), channels),
-            RecordingAudioSupport.UnsupportedSampleRate => string.Format(L("EncodingAudioRateUnavailable"), "AAC-LC · 320 kb/s", rate),
-            _ => "AAC-LC · 320 kb/s"
-        };
-        if (!Equals(AacCodecItem.Content, aacLabel))
-            AacCodecItem.Content = aacLabel;
-
-        var mp2Label = mp2Reason switch
-        {
-            RecordingAudioSupport.UnsupportedChannels => string.Format(L("EncodingMp2Unavailable"), channels),
-            RecordingAudioSupport.UnsupportedSampleRate => string.Format(L("EncodingAudioRateUnavailable"), "MP2 · 384 kb/s", rate),
-            _ => "MP2 · 384 kb/s"
-        };
-        if (!Equals(Mp2CodecItem.Content, mp2Label))
-            Mp2CodecItem.Content = mp2Label;
+        AudioCodecPicker.ApplyAvailability(controls, channels, rate, L);
 
         updatingEncoding = true;
         AudioCodecPicker.SelectedIndex = (int)controls.SelectedAudio;

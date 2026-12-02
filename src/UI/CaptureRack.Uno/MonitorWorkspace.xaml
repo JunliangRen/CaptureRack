@@ -14,76 +14,63 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <Border x:Name="InspectorPanel" Style="{StaticResource StudioInspectorPanelStyle}" Width="Auto">
-            <Grid x:Name="InspectorControls" ColumnSpacing="8">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <ComboBox x:Name="Scenario" Header="Test signal" Width="156" HorizontalAlignment="Left" SelectedIndex="0"
-                          SelectionChanged="Scenario_SelectionChanged">
-                    <ComboBoxItem Content="Normal" />
-                    <ComboBoxItem Content="Timing faults" />
-                    <ComboBoxItem Content="Multichannel" />
-                </ComboBox>
-                <Grid x:Name="DirectoryControls" Grid.Column="1" ColumnSpacing="4" VerticalAlignment="Bottom">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+            <studio:StudioInspectorSlot>
+                <Grid x:Name="InspectorControls" ColumnSpacing="8">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <StackPanel x:Name="EncodingControls" Orientation="Horizontal" Spacing="4">
-                        <ComboBox x:Name="RecordingFormat" Header="Recording format" AutomationProperties.Name="Recording format"
-                                  SelectedIndex="0" Width="132" SelectionChanged="RecordingFormat_SelectionChanged">
-                            <ComboBoxItem Content="Raw MOV" />
-                            <ComboBoxItem Content="FFV1 + PCM" />
-                            <ComboBoxItem Content="Software encoding" />
-                        </ComboBox>
-                        <Button x:Name="CodecOptions" Content="Codecs…" Visibility="Collapsed" VerticalAlignment="Bottom">
-                            <Button.Flyout>
-                                <Flyout>
-                                    <StackPanel Width="232" Spacing="8">
-                                        <ComboBox x:Name="VideoCodec" Header="Video codec" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="Encoding_SelectionChanged">
-                                            <ComboBoxItem Tag="Ffv1" Content="FFV1" />
-                                            <ComboBoxItem Tag="H264" Content="H.264" />
-                                            <ComboBoxItem Tag="H265" Content="H.265" />
-                                            <ComboBoxItem Tag="Av1" Content="AV1" />
-                                            <ComboBoxItem Tag="Mpeg2" Content="MPEG-2" />
-                                            <ComboBoxItem Tag="ProRes422Lt" Content="ProRes 422 LT" />
-                                            <ComboBoxItem Tag="ProRes422" Content="ProRes 422" />
-                                        </ComboBox>
-                                        <ComboBox x:Name="AudioCodec" Header="Audio codec" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="Encoding_SelectionChanged">
-                                            <ComboBoxItem Tag="Pcm" Content="PCM" />
-                                            <ComboBoxItem Tag="Flac8" Content="FLAC 8" />
-                                            <ComboBoxItem Tag="Aac320" Content="AAC-LC · 320 kb/s" />
-                                            <ComboBoxItem Tag="Mp2384" Content="MP2 · 384 kb/s (stereo)" />
-                                        </ComboBox>
-                                        <StackPanel x:Name="VideoParameters" Spacing="8">
-                                            <TextBox x:Name="VideoBitrate" Header="Target bitrate (kb/s)" PlaceholderText="Automatic" TextChanged="Directory_TextChanged" />
-                                            <TextBox x:Name="VideoLevel" Header="Codec level" PlaceholderText="Automatic" TextChanged="Directory_TextChanged" />
-                                            <CheckBox x:Name="Deinterlace" Content="Software deinterlacing" Click="Deinterlace_Click" />
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="Scenario" Header="Test signal" Width="156" HorizontalAlignment="Left" SelectedIndex="0"
+                              SelectionChanged="Scenario_SelectionChanged">
+                        <ComboBoxItem Content="Normal" />
+                        <ComboBoxItem Content="Timing faults" />
+                        <ComboBoxItem Content="Multichannel" />
+                    </ComboBox>
+                    <Grid x:Name="DirectoryControls" Grid.Column="1" ColumnSpacing="4" VerticalAlignment="Bottom">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="CapacityText" Grid.Row="2" Grid.ColumnSpan="3" TextWrapping="Wrap" FontSize="12" />
+                        <StackPanel x:Name="EncodingControls" Orientation="Horizontal" Spacing="4">
+                            <studio:StudioOutputPicker x:Name="RecordingFormat" Header="Recording format" AutomationProperties.Name="Recording format"
+                                      SelectedIndex="0" MinWidth="132" MaxWidth="230" SelectionChanged="RecordingFormat_SelectionChanged" />
+                            <Button x:Name="CodecOptions" Content="Codecs…" Visibility="Collapsed" VerticalAlignment="Bottom">
+                                <Button.Flyout>
+                                    <Flyout>
+                                        <StackPanel Width="232" Spacing="8">
+                                            <studio:StudioVideoPicker x:Name="VideoCodec" Header="Video codec" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="Encoding_SelectionChanged" />
+                                            <studio:StudioAudioPicker x:Name="AudioCodec" Header="Audio codec" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="Encoding_SelectionChanged" />
+                                            <StackPanel x:Name="VideoParameters" Spacing="8">
+                                                <TextBox x:Name="VideoBitrate" Header="Target bitrate (kb/s)" PlaceholderText="Automatic" TextChanged="Directory_TextChanged" />
+                                                <TextBox x:Name="VideoLevel" Header="Codec level" PlaceholderText="Automatic" TextChanged="Directory_TextChanged" />
+                                                <CheckBox x:Name="Deinterlace" Content="Software deinterlacing" Click="Deinterlace_Click" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="CodecWarning" TextWrapping="Wrap" />
                                         </StackPanel>
-                                        <TextBlock x:Name="CodecWarning" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </Flyout>
-                            </Button.Flyout>
-                        </Button>
-                    </StackPanel>
-                    <TextBox x:Name="OutputDirectory" Grid.Column="1" Header="Output folder" PlaceholderText="Choose or enter a folder"
-                             TextChanged="Directory_TextChanged" />
-                    <Button x:Name="ChooseDirectory" Grid.Column="2" Content="Browse…" VerticalAlignment="Bottom"
-                            Click="ChooseDirectory_Click" />
+                                    </Flyout>
+                                </Button.Flyout>
+                            </Button>
+                        </StackPanel>
+                        <TextBox x:Name="OutputDirectory" Grid.Column="1" Header="Output folder" PlaceholderText="Choose or enter a folder"
+                                 TextChanged="Directory_TextChanged" />
+                        <Button x:Name="ChooseDirectory" Grid.Column="2" Content="Browse…" VerticalAlignment="Bottom"
+                                Click="ChooseDirectory_Click" />
+                    </Grid>
                 </Grid>
-            </Grid>
+            </studio:StudioInspectorSlot>
         </Border>
         <Grid Grid.Row="1" ColumnSpacing="8">
             <Grid.RowDefinitions>
@@ -137,7 +124,7 @@
                 <RowDefinition Height="3*" />
                 <RowDefinition x:Name="WaveRow" Height="0" />
             </Grid.RowDefinitions>
-            <Border x:Name="PicturePanel" Background="#090B0F" BorderBrush="{StaticResource UnoStudioHairlineBrush}" BorderThickness="1" CornerRadius="4">
+            <Border x:Name="PicturePanel" Background="#090B0F" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1" CornerRadius="4">
                 <Grid x:Name="PictureArea" SizeChanged="PictureArea_SizeChanged">
                     <studio:StudioPreviewPicture x:Name="PictureLayers"
                                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -145,13 +132,13 @@
                         <StackPanel MaxWidth="320">
                             <TextBlock x:Name="InputState" Text="Stopped" FontSize="12" />
                             <TextBlock x:Name="FilterWarning" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed"
-                                       Foreground="{StaticResource UnoStudioCautionBrush}" />
+                                       Foreground="{ThemeResource StudioCautionBrush}" />
                         </StackPanel>
                     </Border>
                 </Grid>
             </Border>
             <Border x:Name="SpectrumPanel" Visibility="Collapsed" Padding="8" CornerRadius="4"
-                    Background="{StaticResource UnoStudioPanelBrush}" BorderBrush="{StaticResource UnoStudioHairlineBrush}" BorderThickness="1">
+                    Background="{ThemeResource StudioPanelSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
                 <Grid RowSpacing="4">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -163,7 +150,7 @@
                 </Grid>
             </Border>
             <Border x:Name="EventsPanel" Visibility="Collapsed" Padding="12" CornerRadius="4"
-                    Background="{StaticResource UnoStudioPanelBrush}" BorderBrush="{StaticResource UnoStudioHairlineBrush}" BorderThickness="1">
+                    Background="{ThemeResource StudioPanelSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
                 <Grid RowSpacing="6">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -188,7 +175,7 @@
                 </Grid>
             </Border>
             <Border x:Name="WavePanel" Grid.Column="1" Visibility="Collapsed" Padding="8" CornerRadius="4"
-                    Background="{StaticResource UnoStudioPanelBrush}" BorderBrush="{StaticResource UnoStudioHairlineBrush}" BorderThickness="1">
+                    Background="{ThemeResource StudioPanelSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
                 <Grid RowSpacing="4" ColumnSpacing="4">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />

@@ -48,6 +48,8 @@ public sealed partial class MonitorWorkspace : UserControl
         WaveformMode.SelectedIndex = SpeakerPreferences.ScopeWaveformMode == "RgbParade" ? 1 : 0;
         WaveformScale.SelectedIndex = SpeakerPreferences.ScopeLumaScale == "Ire" ? 1 : 0;
         scopeControlsReady = true;
+        RestoreEncoding();
+        spaceTimer.Tick += (_, _) => RefreshCapacity(true);
         encodingControlsReady = true;
         UpdateCommands();
         clock.Tick += Paint;
@@ -56,6 +58,8 @@ public sealed partial class MonitorWorkspace : UserControl
     internal void SetPresented(bool visible)
     {
         presented = visible;
+        if (visible) spaceTimer.Start(); else spaceTimer.Stop();
+        RefreshCapacity(true);
         RefreshLayout();
         UpdateClock();
     }
@@ -256,8 +260,10 @@ public sealed partial class MonitorWorkspace : UserControl
             Scenario.IsEnabled = commands.Idle;
             SourceAvailabilityChanged?.Invoke();
         }
-        RecordButton.Content = recording != null ? "Stop recording" : RecordingFormat.SelectedIndex switch { 1 => "Record FFV1", 2 => "Record", _ => "Record MOV" };
+        RecordButton.Content = recording != null ? "Stop recording" : RecordingFormat.SelectedIndex == 0 ? "Record MOV" : "Record";
         var valid = UpdateEncodingControls();
+        RememberEncoding();
+        RefreshCapacity();
         RecordButton.IsEnabled = commands.Recording.Enabled && (recording != null || valid);
         CodecOptions.IsEnabled = commands.CanChooseOutput;
         RecordingFormat.IsEnabled = OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
@@ -437,6 +443,8 @@ public sealed partial class MonitorWorkspace : UserControl
     internal void Close()
     {
         closed = true;
+        spaceTimer.Stop();
+        space.Clear();
         clock.Stop();
         clock.Tick -= Paint;
         // Window.Closed has no deferral. The producer uses a dedicated worker and never waits on this dispatcher.

@@ -42,16 +42,16 @@ public static partial class StartupHook
                     Press(record);
                     var clip = Field<RfReceiverClip>("recording")!;
                     await clip.Ready;
+                    long first = live.Latest!.Frames;
                     if (verification != null)
                     {
                         overlap = !verification.IsCompleted && Field<RfReceiverMonitor>("receiver") == live;
                         resume.Set();
-                        await verification;
                     }
-                    long first = live.Latest!.Frames;
                     await Until(() => live.Latest.Frames > first + 524288, "Hi-Fi clip input");
                     Press(record);
                     await clip.Completion;
+                    if (verification != null) await verification;
                     files.Add(clip.Path);
                     long stopped = live.Latest.Frames;
                     await Until(() => record.IsEnabled && Field<RfReceiverClip>("recording") == null &&
