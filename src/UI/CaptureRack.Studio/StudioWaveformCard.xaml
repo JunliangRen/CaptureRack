@@ -1,0 +1,87 @@
+<UserControl
+    x:Class="CaptureRack.Studio.StudioWaveformCard"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:studio="using:CaptureRack.Studio"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Style="{StaticResource StudioInstrumentCardStyle}"
+                Padding="10,8">
+            <Grid RowSpacing="6">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock x:FieldModifier="internal" x:Name="LumaHeading" Text="Luma waveform" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource StudioTextPrimaryBrush}" />
+                        <TextBlock x:FieldModifier="internal" x:Name="LumaScaleDescription" Text="Y′ · Waiting" FontSize="12"
+                                   Foreground="{ThemeResource StudioTextSecondaryBrush}"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock x:FieldModifier="internal" x:Name="ScopeStatus" FontSize="11"
+                                   Foreground="{ThemeResource StudioTextMutedBrush}"
+                                   VerticalAlignment="Center" />
+                        <Border Background="{ThemeResource StudioSegmentTrackBrush}"
+                                BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
+                                CornerRadius="3" Padding="1">
+                            <StackPanel Orientation="Horizontal" Spacing="1">
+                                <Button x:FieldModifier="internal" x:Name="ScopeLumaBtn" Height="22" Padding="6,0" FontSize="11"
+                                        CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
+                                        Tag="Luma" Content="Y′" />
+                                <Button x:FieldModifier="internal" x:Name="ScopeParadeBtn" Height="22" Padding="6,0" FontSize="11"
+                                        CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
+                                        Tag="RgbParade" Content="RGB" />
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{ThemeResource StudioSegmentTrackBrush}"
+                                BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
+                                CornerRadius="3" Padding="1">
+                            <StackPanel Orientation="Horizontal" Spacing="1">
+                                <Button x:FieldModifier="internal" x:Name="ScopeScaleCodeBtn" Height="22" Padding="6,0" FontSize="11"
+                                        CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
+                                        Tag="Code" />
+                                <Button x:FieldModifier="internal" x:Name="ScopeScaleIreBtn" Height="22" Padding="6,0" FontSize="11"
+                                        CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
+                                        Tag="Ire" Content="IRE" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+                <Border Grid.Row="1" Background="{ThemeResource StudioStageCanvasBrush}"
+                        BorderBrush="{ThemeResource StudioMonitorBezelBrush}" BorderThickness="1"
+                        CornerRadius="2" Padding="6,5">
+                    <Grid ColumnSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:FieldModifier="internal" x:Name="LumaAxisColumn" Width="34" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid x:FieldModifier="internal" x:Name="LumaAxis" AutomationProperties.AccessibilityView="Raw">
+                            <TextBlock x:FieldModifier="internal" x:Name="LumaScaleTop" Text="—" Style="{StaticResource StudioMonoTextStyle}"
+                                       FontSize="10" Height="12" Foreground="#9BA5B8" HorizontalAlignment="Right" VerticalAlignment="Top" />
+                            <TextBlock x:FieldModifier="internal" x:Name="LumaScaleHigh" Text="—" Style="{StaticResource StudioMonoTextStyle}"
+                                       FontSize="10" Height="12" Foreground="#9BA5B8" HorizontalAlignment="Right" VerticalAlignment="Top" />
+                            <TextBlock x:FieldModifier="internal" x:Name="LumaScaleMid" Text="—" Style="{StaticResource StudioMonoTextStyle}"
+                                       FontSize="10" Height="12" Foreground="#9BA5B8" HorizontalAlignment="Right" VerticalAlignment="Top" />
+                            <TextBlock x:FieldModifier="internal" x:Name="LumaScaleLow" Text="—" Style="{StaticResource StudioMonoTextStyle}"
+                                       FontSize="10" Height="12" Foreground="#9BA5B8" HorizontalAlignment="Right" VerticalAlignment="Top" />
+                            <TextBlock x:FieldModifier="internal" x:Name="LumaScaleZero" Text="0" Style="{StaticResource StudioMonoTextStyle}"
+                                       FontSize="10" Height="12" Foreground="#9BA5B8" HorizontalAlignment="Right" VerticalAlignment="Top" />
+                            <TextBlock x:FieldModifier="internal" x:Name="LumaCodeWhite" Style="{StaticResource StudioMonoTextStyle}"
+                                       FontSize="10" Height="12" Foreground="#E8BA67" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" />
+                            <TextBlock x:FieldModifier="internal" x:Name="LumaCodeBlack" Style="{StaticResource StudioMonoTextStyle}"
+                                       FontSize="10" Height="12" Foreground="#E8BA67" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" />
+                            <TextBlock x:FieldModifier="internal" x:Name="LumaScaleSetup" Text="7.5" Style="{StaticResource StudioMonoTextStyle}"
+                                       FontSize="10" Height="12" Foreground="#E8BA67" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" />
+                        </Grid>
+                        <Image x:FieldModifier="internal" x:Name="WaveformPlot" Grid.Column="1" Stretch="Fill"
+                               AutomationProperties.Name="Luma waveform" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+</UserControl>

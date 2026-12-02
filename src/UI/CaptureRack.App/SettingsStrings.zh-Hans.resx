@@ -1947,4 +1947,24 @@
   <data name="StudioCodecOptions" xml:space="preserve"><value>编码选项…</value></data>
   <data name="ClipSaved" xml:space="preserve"><value>录制已保存</value></data>
   <data name="ClipQcQueued" xml:space="preserve"><value>等待质检</value></data>
+  <data name="StudioRfReceiving" xml:space="preserve"><value>正在接收 · {0:N0} 个样本</value></data>
+  <data name="StudioRfReceivingIq" xml:space="preserve"><value>正在接收 · {0:N0} 对 I/Q 样本 · 设备未报告丢样</value></data>
+  <data name="StudioRfOpening" xml:space="preserve"><value>正在打开接收器…</value></data>
+  <data name="StudioRfRecordedSamples" xml:space="preserve"><value>{0} · 录制中 · {1:N0} 个样本</value></data>
+  <data name="StudioRfRecordedIq" xml:space="preserve"><value>{0} · 录制中 · {1:N0} 对 I/Q 样本</value></data>
+  <data name="StudioNoRfFile" xml:space="preserve"><value>尚未选择 RF 文件</value></data>
+  <data name="StudioMonitorStopped" xml:space="preserve"><value>已停止</value></data>
+  <data name="StudioRfOpeningFile" xml:space="preserve"><value>正在打开 RF 文件…</value></data>
+  <data name="StudioRfPlaying" xml:space="preserve"><value>播放中</value></data>
+  <data name="StudioRfPaused" xml:space="preserve"><value>已暂停</value></data>
+  <data name="StudioRfFileEnd" xml:space="preserve"><value>已到达文件末尾</value></data>
+  <data name="StudioRfRecord" xml:space="preserve"><value>录制 RF</value></data>
+  <data name="StudioIqRecord" xml:space="preserve"><value>录制 I/Q</value></data>
+  <data name="StudioRtlManualGain" xml:space="preserve"><value>{0} · 手动增益 0 dB</value></data>
+  <data name="StudioLockSummary" xml:space="preserve"><value>{0} · 失锁 {1:N0} 次 · 累计失锁 {2:F3} 秒</value></data>
+  <data name="StudioFrameSummary" xml:space="preserve"><value>无输入帧 {0:N0} · 疑似输入丢帧 {1:N0} · 预览跳帧 {2:N0}</value></data>
+  <data name="StudioPcmSpectrum" xml:space="preserve"><value>PCM 频谱</value></data>
+  <data name="StudioFilterError" xml:space="preserve"><value>BWDIF 不可用，正在显示隔行画面。{0}</value></data>
+  <data name="StudioRfOutputFolder" xml:space="preserve"><value>RF 录制目录</value></data>
+  <data name="StudioIqOutputFolder" xml:space="preserve"><value>I/Q 录制目录</value></data>
 </root>

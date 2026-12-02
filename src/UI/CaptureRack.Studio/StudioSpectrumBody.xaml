@@ -1,0 +1,43 @@
+<UserControl
+    x:Class="CaptureRack.Studio.StudioSpectrumBody"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CaptureRack.App.Controls">
+    <Grid RowSpacing="4">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:FieldModifier="internal" x:Name="SpectrumLevelColumn" Width="36" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Border Grid.ColumnSpan="2" Background="{ThemeResource StudioStageCanvasBrush}"
+                BorderBrush="{ThemeResource StudioMonitorBezelBrush}" BorderThickness="1"
+                CornerRadius="2" />
+        <Canvas x:FieldModifier="internal" x:Name="SpectrumLevelAxis" Margin="4,8,4,8" IsHitTestVisible="False" />
+        <Grid x:FieldModifier="internal" x:Name="SpectrumPlot" Grid.Column="1" Margin="0,8,8,8"
+              AutomationProperties.Name="Stereo frequency spectrum">
+            <Canvas x:FieldModifier="internal" x:Name="SpectrumGridLines" IsHitTestVisible="False" />
+            <Polygon x:FieldModifier="internal" x:Name="SpectrumFill" Fill="{StaticResource StudioSpectrumFillBrush}"
+                     IsHitTestVisible="False" />
+            <Polyline x:FieldModifier="internal" x:Name="SpectrumPeakHold" Stroke="#66A7F3D0" StrokeThickness="1"
+                      StrokeLineJoin="Round" IsHitTestVisible="False" />
+            <Polyline x:FieldModifier="internal" x:Name="SpectrumTrace" Stroke="#34D399" StrokeThickness="1.75"
+                      StrokeLineJoin="Round" IsHitTestVisible="False" />
+        </Grid>
+        <TextBlock Grid.Row="1" Text="dBFS" HorizontalAlignment="Right" Margin="0,0,4,0"
+                   FontSize="10" Foreground="{ThemeResource StudioTextMutedBrush}" />
+        <Grid Grid.Row="1" Grid.Column="1" Margin="2,0,8,0">
+            <TextBlock x:FieldModifier="internal" x:Name="SpectrumMinFrequency" Text="0 Hz" Style="{StaticResource StudioMonoTextStyle}"
+                       FontSize="10" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
+            <TextBlock x:FieldModifier="internal" x:Name="SpectrumMidFrequency" Text="—" HorizontalAlignment="Center"
+                       Style="{StaticResource StudioMonoTextStyle}" FontSize="10"
+                       Foreground="{ThemeResource StudioTextSecondaryBrush}" />
+            <TextBlock x:FieldModifier="internal" x:Name="SpectrumMaxFrequency" Text="—" HorizontalAlignment="Right"
+                       Style="{StaticResource StudioMonoTextStyle}" FontSize="10"
+                       Foreground="{ThemeResource StudioTextSecondaryBrush}" />
+        </Grid>
+        <controls:RfSpectrumPlot x:FieldModifier="internal" x:Name="InstrumentFft" ShowFrame="True" Grid.ColumnSpan="2" Grid.RowSpan="2" Visibility="Collapsed" />
+    </Grid>
+</UserControl>

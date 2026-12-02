@@ -1,0 +1,26 @@
+<UserControl
+    x:Class="CaptureRack.Studio.StudioPreviewHud"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Padding="8,4" CornerRadius="3"
+                Background="{ThemeResource StudioHudBackdropBrush}"
+            BorderBrush="{ThemeResource StudioHudBorderBrush}" BorderThickness="1"
+            IsHitTestVisible="False">
+        <Grid ColumnSpacing="7">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Rectangle x:FieldModifier="internal" x:Name="PreviewHudDot" Width="6" Height="6" RadiusX="1" RadiusY="1"
+                       Fill="{ThemeResource StudioSignalLockBrush}" VerticalAlignment="Top" Margin="0,5,0,0" />
+            <StackPanel Grid.Column="1" Spacing="2">
+                <TextBlock x:FieldModifier="internal" x:Name="PreviewDetail" Style="{StaticResource StudioMonoTextStyle}"
+                           FontSize="11" Foreground="#F1F5F9" TextWrapping="Wrap" />
+                <TextBlock x:FieldModifier="internal" x:Name="PreviewAudioDetail" Style="{StaticResource StudioMonoTextStyle}"
+                           FontSize="11" Foreground="#F1F5F9" TextWrapping="Wrap" Visibility="Collapsed" />
+                <TextBlock x:FieldModifier="internal" x:Name="PreviewTapeDetail" Style="{StaticResource StudioMonoTextStyle}"
+                           FontSize="11" Foreground="#F1F5F9" TextWrapping="Wrap" Visibility="Collapsed" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

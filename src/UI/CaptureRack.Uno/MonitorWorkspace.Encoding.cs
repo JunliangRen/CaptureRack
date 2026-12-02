@@ -93,13 +93,15 @@ public sealed partial class MonitorWorkspace
         {
             space.Clear();
             CapacityText.Text = "";
+            StatusFooter.StorageStatus.Text = StudioLabels.Get("ChooseStorage");
             return;
         }
         if (query) _ = space.RefreshAsync(folder, (_, bytes) => { freeBytes = bytes; RefreshCapacity(); });
         var (encoding, valid) = SelectedEncoding();
-        if (freeBytes is not ulong available) { CapacityText.Text = ""; return; }
+        if (freeBytes is not ulong available) { CapacityText.Text = "";
+            StatusFooter.StorageStatus.Text = StudioLabels.Get("ChooseStorage"); return; }
         var capacity = TestSignalRecording.EstimateCapacity(available, encoding, valid, SourceChannels);
-        CapacityText.Text = capacity.Format(StudioLabels.Get, StudioLabels.Culture).Inspector;
+        (CapacityText.Text, StatusFooter.StorageStatus.Text) = capacity.Format(StudioLabels.Get, StudioLabels.Culture);
     }
 
     private bool UpdateEncodingControls()

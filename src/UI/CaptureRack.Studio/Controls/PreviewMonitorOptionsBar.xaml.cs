@@ -151,6 +151,7 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
         AutomationProperties.SetName(AudioMonitorRoutePicker, localize("AudioMonitorRouteLabel"));
         AudioMonitorNoticeText.Text = localize("AudioMonitorNotice");
         ToolTipService.SetToolTip(AudioMonitorVolumeButton, localize("AudioMonitorTitle"));
+        AutomationProperties.SetName(AudioMonitorVolumeButton, localize("AudioMonitorTitle"));
 
         DeinterlaceBobWeaveItem.Content = localize("DeinterlaceBobWeave");
         DeinterlaceBobWeave2xItem.Content = localize("DeinterlaceBobWeave2x");

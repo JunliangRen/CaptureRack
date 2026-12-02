@@ -23,7 +23,7 @@ public static partial class StartupHook
         var preview = Control<Button>("ReceiverPreview");
         var record = Control<Button>("RecordIq");
         var (ffmpeg, ffprobe) = QcReports.FindTools();
-        Control<ComboBox>("RtlMode").SelectedIndex = 1;
+        Control<ComboBox>("RtlMode").SelectedIndex = 0;
         var formats = Control<ComboBox>("HifiFormat");
         var files = new List<string>();
         bool overlap = false;
@@ -99,7 +99,7 @@ public static partial class StartupHook
         foreach (var path in files) await Open(path);
         await Open(Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RTL_AUDIO")!);
         var play = Control<Button>("PlayButton");
-        var listen = Control<ToggleButton>("Listen");
+        var listen = Control<Button>("Listen");
         var left = Control<TextBlock>("LeftLevel");
         var right = Control<TextBlock>("RightLevel");
         var state = Control<TextBlock>("PreviewTrackStatus");
@@ -125,7 +125,7 @@ public static partial class StartupHook
 #endif
         Press(play);
         await Until(Locked, "Hi-Fi file stereo lock");
-        if (listen.IsChecked != true) Press(listen);
+        if (Field<SpeakerMonitor>("decodedSpeaker")?.Enabled != true) Press(listen);
         await Until(() => Field<SpeakerMonitor>("decodedSpeaker")?.Enabled == true, "Hi-Fi speaker enabled");
 #if WINDOW_LOOPBACK
         if (hasOutput) await Until(() =>

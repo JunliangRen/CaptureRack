@@ -33,6 +33,15 @@ class CaptureLayoutTests(unittest.TestCase):
             with self.subTest(current=current), self.assertRaises(ValueError):
                 compare_bounds(reference, current, overlay=True)
 
+    def test_fractional_dpi_rounds_one_physical_pixel(self):
+        with TemporaryDirectory() as folder:
+            image = Image.effect_noise((1921, 1200), 40).convert("RGB")
+            image.save(Path(folder) / "preview.bmp")
+            self.assertEqual((1280, 800), snapshot(Path(folder), "preview").size)
+            image.resize((1923, 1200)).save(Path(folder) / "preview.bmp")
+            with self.assertRaises(ValueError):
+                snapshot(Path(folder), "preview")
+
     def test_blank_and_wrong_size_captures_fail(self):
         with TemporaryDirectory() as folder:
             for size in ((1280, 800), (1024, 768)):

@@ -44,21 +44,8 @@
         </Border>
 
         <!-- Recording Tally Badge -->
-        <Border x:Name="RecTally" HorizontalAlignment="Right" VerticalAlignment="Top"
-                Margin="14" Padding="8,4" CornerRadius="3" Visibility="Collapsed"
-                Background="#E6B91C1C" BorderBrush="#88FCA5A5" BorderThickness="1"
-                IsHitTestVisible="False">
-            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                <Ellipse x:Name="RecTallyDot" Width="7" Height="7" Fill="#FFFFFF" VerticalAlignment="Center" />
-                <TextBlock Text="REC" Style="{StaticResource StudioMonoTextStyle}"
-                           FontSize="11" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center" />
-                <StackPanel Orientation="Horizontal" Spacing="2" Height="10" VerticalAlignment="Center">
-                    <Border x:Name="RecBar1" Width="2" Height="10" Background="#FFFFFF" RenderTransformOrigin="0.5,1" />
-                    <Border x:Name="RecBar2" Width="2" Height="10" Background="#FFFFFF" RenderTransformOrigin="0.5,1" />
-                    <Border x:Name="RecBar3" Width="2" Height="10" Background="#FFFFFF" RenderTransformOrigin="0.5,1" />
-                </StackPanel>
-            </StackPanel>
-        </Border>
+        <studio:StudioRecordingTally x:Name="RecTally" HorizontalAlignment="Right" VerticalAlignment="Top"
+            Margin="14" Visibility="Collapsed" />
 
         <!-- Auto-Hiding Bottom Mini Control Bar -->
         <Border x:Name="MiniBar" HorizontalAlignment="Center" VerticalAlignment="Bottom"
@@ -71,70 +58,7 @@
                 DoubleTapped="MiniBar_DoubleTapped"
                 GotFocus="MiniBar_GotFocus"
                 LostFocus="MiniBar_LostFocus">
-            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Rectangle x:Name="SignalDot" Width="7" Height="7" RadiusX="1" RadiusY="1"
-                               Fill="{ThemeResource StudioTextMutedBrush}" />
-                    <TextBlock x:Name="StatusText" FontSize="12" Foreground="#E2E8F0" VerticalAlignment="Center" />
-                </StackPanel>
-                <TextBlock x:Name="ClockText" Style="{StaticResource StudioTimecodeTextStyle}"
-                           FontSize="13" Foreground="#FFFFFF" Visibility="Collapsed" VerticalAlignment="Center" />
-                <Border x:Name="PlaybackButtonHost" Background="Transparent" Visibility="Collapsed">
-                    <Button x:Name="PlaybackButton" CornerRadius="3" Padding="8,4" MinHeight="28"
-                            Visibility="Collapsed" AllowFocusOnInteraction="False"
-                            Style="{StaticResource SubtleButtonStyle}" Click="PlaybackButton_Click">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
-                            <FontIcon x:Name="PlaybackIcon" Glyph="&#xE768;" FontSize="12" />
-                            <TextBlock x:Name="PlaybackLabel" FontSize="12" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                </Border>
-                <Button x:Name="StepBackButton" CornerRadius="3" Padding="7,4" MinHeight="28"
-                        Visibility="Collapsed" AllowFocusOnInteraction="False"
-                        Style="{StaticResource SubtleButtonStyle}" Click="StepBackButton_Click">
-                    <FontIcon Glyph="&#xE892;" FontSize="12" />
-                </Button>
-                <Button x:Name="StepForwardButton" CornerRadius="3" Padding="7,4" MinHeight="28"
-                        Visibility="Collapsed" AllowFocusOnInteraction="False"
-                        Style="{StaticResource SubtleButtonStyle}" Click="StepForwardButton_Click">
-                    <FontIcon Glyph="&#xE893;" FontSize="12" />
-                </Button>
-                <Button x:Name="AudioMuteButton" CornerRadius="3" Padding="7,4" MinHeight="28"
-                        Visibility="Collapsed" AllowFocusOnInteraction="False"
-                        Style="{StaticResource SubtleButtonStyle}" Click="AudioMuteButton_Click">
-                    <StackPanel Orientation="Horizontal" Spacing="5">
-                        <FontIcon x:Name="AudioMuteIcon" Glyph="&#xE74F;" FontSize="12" />
-                        <TextBlock x:Name="AudioRouteText" Style="{StaticResource StudioMonoTextStyle}"
-                                   FontSize="10" Visibility="Collapsed" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-                <Border x:Name="RecordButtonHost" Background="Transparent">
-                    <Button x:Name="RecordButton" CornerRadius="3" Padding="10,4" MinHeight="28"
-                            AllowFocusOnInteraction="False"
-                            Style="{StaticResource StudioRecordIdleButtonStyle}"
-                            Click="RecordButton_Click">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon x:Name="RecordIcon" Glyph="&#xE7C8;" FontSize="12" />
-                            <ProgressRing x:Name="RecordSpinner" Width="12" Height="12"
-                                          IsActive="False" Visibility="Collapsed" VerticalAlignment="Center" />
-                            <TextBlock x:Name="RecordLabel" FontSize="12" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                </Border>
-                <Button x:Name="SwitchDisplayButton" CornerRadius="3" Padding="7,4" MinHeight="28"
-                        Visibility="Collapsed" AllowFocusOnInteraction="False"
-                        Style="{StaticResource SubtleButtonStyle}" Click="SwitchDisplayButton_Click">
-                    <FontIcon Glyph="&#xE7F4;" FontSize="12" />
-                </Button>
-                <Button x:Name="ExitButton" CornerRadius="3" Padding="9,4" MinHeight="28"
-                        AllowFocusOnInteraction="False"
-                        Style="{StaticResource SubtleButtonStyle}" Click="ExitButton_Click">
-                    <StackPanel Orientation="Horizontal" Spacing="5">
-                        <FontIcon Glyph="&#xE73F;" FontSize="12" />
-                        <TextBlock x:Name="ExitLabel" FontSize="12" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Button>
-            </StackPanel>
+            <studio:StudioFullscreenCommands x:Name="Commands" />
         </Border>
     </Grid>
 </Window>

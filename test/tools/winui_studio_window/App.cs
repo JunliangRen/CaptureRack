@@ -21,7 +21,7 @@ public partial class App : Application
         File.WriteAllText(profile, JsonSerializer.Serialize(new
         {
             CaptureBackendId = rf ? "windows.signalcapture" : "builtin.test-signal", Rf = new { DeviceKey = "rf:playback" }, DeckLink = new { }, OutputFolder = evidence,
-            LanguageOverride = "en", WorkspaceLayout = "Focus"
+            LanguageOverride = Environment.GetEnvironmentVariable("CAPTURERACK_CAPTURE_LANGUAGE") ?? "en", WorkspaceLayout = "Focus"
         }));
         // Isolate all settings reads and deferred saves without changing production configuration.
         var store = typeof(CaptureSettingsStore).GetField("Store", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;

@@ -21,19 +21,11 @@
                                         <Flyout Placement="BottomEdgeAlignedRight">
                                             <StackPanel Width="250" Spacing="10">
                                                 <studio:StudioRfDecoderMenu x:Name="DecoderMenu" />
-                                                <ComboBox x:Name="Filter" SelectedIndex="1" Header="Deinterlacing" AutomationProperties.Name="Deinterlacing">
-                                                    <ComboBoxItem Content="Original" /><ComboBoxItem Content="BobWeaver" /><ComboBoxItem Content="BobWeaver ×2" />
-                                                </ComboBox>
-                                                <CheckBox x:Name="Safe" Content="Safe guides" />
-                                                <ComboBox x:Name="Aspect" Header="Display aspect" SelectedIndex="0">
-                                                    <ComboBoxItem Content="Auto" /><ComboBoxItem Content="4:3" />
-                                                    <ComboBoxItem Content="16:9" /><ComboBoxItem Content="Square pixels" />
-                                                </ComboBox>
-                                                <CheckBox x:Name="Crop480" Visibility="Collapsed" />
                                             </StackPanel>
                                         </Flyout>
                                     </studio:StudioRfOptionsButton.Flyout>
                                 </studio:StudioRfOptionsButton>
+                                <instruments:PreviewMonitorOptionsBar x:Name="MonitorOptions" />
                                 <StackPanel x:Name="TraceLegend" Orientation="Horizontal" Spacing="8"
                                     VerticalAlignment="Center" Visibility="Collapsed">
                                     <TextBlock x:Name="TraceALabel" Text="ADC" Foreground="{ThemeResource StudioSignalLockBrush}" />
@@ -64,16 +56,20 @@
                                     IdleText="Waiting for RF samples" AutomationProperties.Name="RF FFT" />
                                 <Grid x:Name="DecodedPanel" Grid.Row="1" Visibility="Collapsed" RowDefinitions="*,Auto">
                                     <Grid x:Name="PictureCanvas" DoubleTapped="Picture_DoubleTapped" Background="{ThemeResource StudioStageCanvasBrush}">
+                                        <Border CornerRadius="3" BorderThickness="2" BorderBrush="{ThemeResource StudioRecBrush}"
+                                            IsHitTestVisible="False" Visibility="{Binding Visibility, ElementName=ClipClock}" />
                                         <Grid x:Name="PictureBounds" HorizontalAlignment="Center" VerticalAlignment="Center">
                                             <studio:StudioPreviewPicture x:Name="PictureLayers" />
                                         </Grid>
                                         <studio:StudioPreviewPlaceholder x:Name="IdlePreview" />
+                                        <studio:StudioPreviewHud x:Name="PictureHud" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                            Margin="8" IsHitTestVisible="False" Visibility="Collapsed" />
+                                        <studio:StudioRecordingTally x:Name="PreviewRecTally" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                            Margin="8" Visibility="{Binding Visibility, ElementName=ClipClock}" />
                                     </Grid>
                                     <Grid x:Name="DecodedTools" Grid.Row="1" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                                        <ComboBox x:Name="SignalPlane" Width="148" SelectedIndex="0" AutomationProperties.Name="Signal waveform">
-                                            <ComboBoxItem Content="Y" /><ComboBoxItem Content="U" /><ComboBoxItem Content="V" />
-                                            <ComboBoxItem x:Name="SwitchPlane" Content="Head switch" Visibility="Collapsed" />
-                                        </ComboBox>
+                                        <ComboBox x:Name="SignalPlane" Width="148" Style="{StaticResource StudioRfScopeSelectorStyle}"
+                                            AutomationProperties.Name="Signal waveform" />
                                         <Grid Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="4">
                                             <StackPanel VerticalAlignment="Center">
                                                 <TextBlock x:Name="ScopeScaleHigh" Text="+120" FontSize="10" />
@@ -112,7 +108,6 @@
                         </Border>
                         <Grid x:Name="DecodedAudio" Grid.Column="3" RowDefinitions="*,Auto" Visibility="Collapsed">
                             <instruments:BroadcastMeterControl x:Name="AudioMeter" />
-                            <ToggleButton x:Name="Listen" Grid.Row="1" Content="Listen" Click="Listen_Click" HorizontalAlignment="Center" />
                         </Grid>
                     </Grid>
                     <Grid x:Name="FileTransport" Grid.Row="2" ColumnSpacing="12">
@@ -142,74 +137,34 @@
             </studio:StudioCaptureWorkbench.Stage>
             <studio:StudioCaptureWorkbench.Inspector>
                 <StackPanel Padding="10" Spacing="8">
-                    <Border Style="{StaticResource StudioInspectorCardStyle}">
-                        <StackPanel Spacing="9">
-                            <TextBlock x:Name="SourceHeading" Style="{StaticResource StudioSectionHeadingStyle}" />
-                            <ComboBox x:Name="SourceKind" HorizontalAlignment="Stretch" SelectedIndex="0">
-                                <ComboBoxItem x:Name="FileChoice" />
-                                <ComboBoxItem Content="RTL-SDR" />
-                                <ComboBoxItem Content="Domesday Duplicator" />
-                            </ComboBox>
-                            <Grid x:Name="FileControls">
-                                <studio:StudioRfFilePicker x:Name="FilePicker" />
-                            </Grid>
-                            <StackPanel x:Name="ReceiverControls" Visibility="Collapsed">
-                                <studio:StudioInspectorSlot>
-                                    <StackPanel Orientation="Vertical" Spacing="8">
-                                        <ComboBox x:Name="Receivers" Header="RTL-SDR receiver" MinWidth="160" DisplayMemberPath="Name"
-                                            SelectionChanged="Receiver_Changed" />
-                                        <Button x:Name="RefreshReceivers" Content="Refresh" Click="RefreshReceivers_Click" VerticalAlignment="Bottom" />
-                                        <StackPanel x:Name="DomesdayOptionsPanel" Orientation="Vertical" Spacing="8" Visibility="Collapsed">
-                                            <ComboBox x:Name="DddRate" Header="Sample rate" MinWidth="150" />
-                                            <ComboBox x:Name="DddFormat" Header="Recording format" SelectedIndex="0">
-                                                <ComboBoxItem Content="FLAC" />
-                                                <ComboBoxItem Content="RAW" />
-                                                <ComboBoxItem Content="LDF FLAC (LD standard)" />
-                                            </ComboBox>
-                                            <ComboBox x:Name="DddSwitches" Header="SW401" MinWidth="120" />
-                                            <CheckBox x:Name="DddRamp" Content="FPGA test ramp" VerticalAlignment="Bottom" />
-                                        </StackPanel>
-                                        <StackPanel x:Name="RtlOptionsPanel" Orientation="Vertical" Spacing="8">
-                                            <ComboBox x:Name="RtlMode" Header="Recording" SelectedIndex="0">
-                                                <ComboBoxItem Content="Native I/Q (CU8)" />
-                                                <ComboBoxItem Content="Hi-Fi RF (8 MSPS)" />
-                                            </ComboBox>
-                                            <ComboBox x:Name="HifiFormat" Header="Format" SelectedIndex="0" Visibility="Collapsed">
-                                                <ComboBoxItem Content="FLAC" /><ComboBoxItem Content="RAW" />
-                                            </ComboBox>
-                                            <ComboBox x:Name="FrequencyPreset" Header="Frequency" DisplayMemberPath="Label" />
-                                            <NumberBox x:Name="FrequencyHz" Header="Frequency (Hz)" Value="1500000" Width="140" SmallChange="1000" Visibility="Collapsed" />
-                                            <ComboBox x:Name="RatePreset" Header="Sample rate" DisplayMemberPath="Label" />
-                                            <NumberBox x:Name="InputRate" Header="Custom rate (Hz)" Value="1024000" Width="135" SmallChange="1000" Visibility="Collapsed" />
-                                        </StackPanel>
-                                        <NumberBox x:Name="Vga" Header="VGA (8 default)" Minimum="0" Maximum="8" Value="8" Width="125"
-                                            SmallChange="1" ValueChanged="Vga_Changed" />
-                                    </StackPanel>
-                                </studio:StudioInspectorSlot>
-                                <TextBlock x:Name="TuningWarning" Visibility="Collapsed" TextWrapping="Wrap" />
-                                <TextBlock x:Name="ClipStatus" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <Grid Grid.Row="1" ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <NumberBox x:Name="SampleRate" Header="Sample rate (MSPS)"
-                                    Width="150" SmallChange="1" IsEnabled="False" ValueChanged="SampleRate_Changed" />
-                            </Grid>
-                        </StackPanel>
-                    </Border>
+                    <studio:StudioRfSourceCard x:Name="SourceCard" />
+                    <StackPanel x:Name="ReceiverControls" Visibility="Collapsed">
+                        <TextBlock x:Name="TuningWarning" Visibility="Collapsed" TextWrapping="Wrap" />
+                        <TextBlock x:Name="ClipStatus" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <studio:StudioRfTuning x:Name="Tuning" Visibility="Collapsed" />
+                    <studio:StudioRfTelemetry x:Name="Telemetry" />
                     <studio:StudioOutputCard x:Name="ReceiverOutput" Visibility="Collapsed" />
                 </StackPanel>
             </studio:StudioCaptureWorkbench.Inspector>
         </studio:StudioCaptureWorkbench>
-        <studio:StudioTransportFooter Grid.Row="1">
+        <studio:StudioTransportFooter x:Name="TransportFooter" Grid.Row="1">
             <studio:StudioFooterGrid x:Name="FooterLayout">
-                <studio:StudioCaptureCommands x:Name="ReceiverCommands" Visibility="Collapsed" />
-                <TextBlock x:Name="Reading" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                <TextBlock x:Name="State" Grid.Column="2" MaxWidth="280" Text="No RF file" VerticalAlignment="Center"
-                    TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <studio:StudioCaptureCommands x:Name="ReceiverCommands" Visibility="Collapsed" />
+                    <studio:StudioRecordingClock x:Name="ClipClock" Visibility="Collapsed" />
+                </StackPanel>
+                <StackPanel x:Name="MeterSummary" Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <studio:StudioRfMeasurements x:Name="RfMeasurements" />
+                    <studio:StudioTelemetryStrip x:Name="Metrics" />
+                </StackPanel>
+                <studio:StudioStatusFooter x:Name="StatusFooter" Grid.Column="2" HorizontalAlignment="Right" />
             </studio:StudioFooterGrid>
         </studio:StudioTransportFooter>
+        <Border x:Name="FullscreenBar" Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+            RequestedTheme="Dark" Margin="0,0,0,22" Padding="10,6" CornerRadius="4" Visibility="Collapsed"
+            Background="#E810131A" BorderBrush="#3AFFFFFF" BorderThickness="1">
+            <studio:StudioFullscreenCommands x:Name="FullCommands" />
+        </Border>
     </Grid>
 </UserControl>

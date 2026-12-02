@@ -111,7 +111,10 @@ def main(app, evidence):
                             f"-p:CustomAfterMicrosoftCommonTargets={Path(__file__).with_name('MacFixture.targets').resolve()}",
                             f"-p:StudioWindowCheckAssembly={hook}"], check=True)
             app, = publish.glob("*.app/Contents/MacOS/" + app.name)
-        (evidence / "settings.json").write_text(json.dumps({"LanguageOverride": "en", "Theme": "Dark"}), encoding="utf-8")
+        preferences = {"LanguageOverride": os.environ.get("CAPTURERACK_CAPTURE_LANGUAGE", "en"), "Theme": "Dark"}
+        if os.environ.get("CAPTURERACK_CAPTURE_LAYOUT") == "1":
+            preferences["WorkspaceLayout"] = "Focus"
+        (evidence / "settings.json").write_text(json.dumps(preferences), encoding="utf-8")
         subprocess.run([sys.executable, Path(__file__).resolve().parents[1] / "create_uno_qc_fixtures.py", evidence / "fixtures"], check=True)
         env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook), CAPTURERACK_WINDOW_CHECK=str(evidence),
                    CAPTURERACK_UNO_PREFERENCES=str(evidence / "settings.json"),
@@ -134,7 +137,10 @@ def main(app, evidence):
         assert (evidence / "settings-window.json").is_file() and (evidence / "configuration.json").is_file()
         return
     if os.environ.get("CAPTURERACK_CAPTURE_LAYOUT") == "1":
-        for source in ("test-signal", "rf-file", "rf-receiver"):
+        names = ["test-signal", "rf-file", "rf-receiver"]
+        if os.environ.get("CAPTURERACK_CAPTURE_LANGUAGE") == "zh-Hans":
+            names.extend(["preview-menu", "preview", "recording", "after-qc", "loss"])
+        for source in names:
             assert (evidence / (source + ".bmp")).stat().st_size > 1024
         return
     state = json.loads((evidence / "window.json").read_text())

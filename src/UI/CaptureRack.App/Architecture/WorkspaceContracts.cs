@@ -41,32 +41,11 @@ public sealed class DeckLinkWorkspaceModule : ICaptureWorkspaceModule
 
     public IReadOnlyList<TelemetryMetric> BuildIdleTelemetry(Func<string, string> localize) => IdleMetrics(localize);
 
-    internal static TelemetryMetric[] IdleMetrics(Func<string, string> localize) =>
-        [new("valid", localize("MetricValidFrames"), "—"), new("noinput", localize("MetricNoInput"), "—"),
-         new("missing", localize("MetricMissing"), "—"), new("skipped", localize("MetricSkipped"), "—")];
+    internal static TelemetryMetric[] IdleMetrics(Func<string, string> localize) => VideoTelemetry.IdleMetrics(localize);
 
     internal static IReadOnlyList<TelemetryMetric> BuildVideoTelemetry(CaptureStats stats, long previewSkippedFrames,
-        Func<string, string> localize, IFormatProvider formatProvider)
-    {
-        var valid = stats.VideoFrames;
-        var noInput = stats.NoInputFrames;
-        var missing = stats.MissingVideoFrames;
-        var skipped = Math.Max(0, previewSkippedFrames);
-        var audio = stats.AudioPackets;
-        var summary = string.Format(formatProvider, localize("CaptureCounts"), valid, noInput, audio, missing, skipped);
-
-        return new TelemetryMetric[]
-        {
-            new("valid", localize("MetricValidFrames"), valid.ToString("N0", formatProvider),
-                TelemetrySeverity.Normal, summary),
-            new("noinput", localize("MetricNoInput"), noInput.ToString("N0", formatProvider),
-                noInput > 0 ? TelemetrySeverity.Caution : TelemetrySeverity.Normal, summary),
-            new("missing", localize("MetricMissing"), missing.ToString("N0", formatProvider),
-                missing > 0 ? TelemetrySeverity.Danger : TelemetrySeverity.Normal, summary),
-            new("skipped", localize("MetricSkipped"), skipped.ToString("N0", formatProvider),
-                skipped > 0 ? TelemetrySeverity.Caution : TelemetrySeverity.Normal, summary)
-        };
-    }
+        Func<string, string> localize, IFormatProvider formatProvider) =>
+        VideoTelemetry.Format(stats.VideoFrames, stats.NoInputFrames, stats.MissingVideoFrames, previewSkippedFrames, stats.AudioPackets, localize, formatProvider);
 }
 
 public sealed class TestSignalWorkspaceModule : ICaptureWorkspaceModule
@@ -211,17 +190,6 @@ public sealed class FireWireWorkspaceModule : ICaptureWorkspaceModule
                 skipped > 0 ? TelemetrySeverity.Caution : TelemetrySeverity.Normal));
         }
         return metrics;
-    }
-}
-
-internal static class RfFifoMetrics
-{
-    public static TelemetryMetric DroppedSamples(long? observed, bool limited, string label, IFormatProvider format)
-    {
-        var value = observed is null || (limited && observed == 0) ? "—" :
-            (limited ? "≥" : "") + observed.Value.ToString("N0", format);
-        return new("rf-fifo-lost", label, value, observed > 0 ? TelemetrySeverity.Danger :
-            limited ? TelemetrySeverity.Caution : TelemetrySeverity.Normal);
     }
 }
 

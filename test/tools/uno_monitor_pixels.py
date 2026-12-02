@@ -8,7 +8,7 @@ from PIL import ImageChops
 def pcm_tone_peaks(image, bounds):
     """Read the two carrier crests from the plotted 256-band, 0–24 kHz spectrum."""
     red, green, blue = image.convert("RGB").crop(bounds).split()
-    mask = ImageChops.subtract(ImageChops.darker(red, green), blue).point(lambda v: 255 if v >= 20 else 0)
+    mask = ImageChops.subtract(green, ImageChops.lighter(red, blue)).point(lambda v: 255 if v >= 25 else 0)
     extent = mask.getbbox()
     if not extent or extent[2] - extent[0] < mask.width * .8:
         return None

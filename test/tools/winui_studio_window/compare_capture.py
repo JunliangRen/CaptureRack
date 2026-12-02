@@ -41,7 +41,8 @@ def snapshot(folder, source, height=800, width=1280):
         image = bitmap.convert("RGB")
     # RenderTargetBitmap may return physical pixels at the window's rasterization scale.
     # The capture hook separately enforces the paired client viewport in DIPs.
-    if image.width < width or image.height < height or image.width * height != image.height * width:
+    # Fractional display scaling can round one physical edge up by one pixel.
+    if image.width < width or image.height < height or abs(image.width - image.height * width / height) > 1:
         raise ValueError(f"{source}: unexpected client size {image.size}")
     image = image.resize((width, height), Image.Resampling.LANCZOS)
     for box in ((8, 0, 620, 42), (8, 45, width - 350, height - 70), (width - 325, 45, width - 10, height - 70), (8, height - 50, width - 10, height)):
@@ -62,6 +63,22 @@ def compare(reference, candidate, output, height=800, width=1280):
             pair.paste(first, (0, 0))
             pair.paste(second, (width, 0))
             pair.save(output / (view + ".png"))
+
+    states = ("preview", "recording", "after-qc", "loss", "preview-menu")
+    if any((folder / (state + ".bmp")).exists() for folder in (reference, candidate) for state in states):
+        for state in states:
+            if state == "preview-menu":
+                menus = [json.loads((folder / "preview-menu.json").read_text()) for folder in (reference, candidate)]
+                if menus[0] != menus[1] or menus[0]["width"] != 290:
+                    raise ValueError(f"Preview menu width, language or choices differ: {menus}")
+                with Image.open(reference / "preview-menu.bmp") as a, Image.open(candidate / "preview-menu.bmp") as b:
+                    first, second = a.convert("RGB"), b.convert("RGB")
+            else:
+                first, second = (snapshot(folder, state, height, width) for folder in (reference, candidate))
+            pair = Image.new("RGB", (first.width + second.width, max(first.height, second.height)))
+            pair.paste(first)
+            pair.paste(second, (first.width, 0))
+            pair.save(output / (state + ".png"))
 
 
 if __name__ == "__main__":

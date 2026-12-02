@@ -1,0 +1,49 @@
+<UserControl
+    x:Class="CaptureRack.Studio.StudioRfMeasurements"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:studio="using:CaptureRack.Studio"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Button Padding="8,4" CornerRadius="3"
+                            Style="{StaticResource SubtleButtonStyle}" Background="{ThemeResource StudioCardBrush}"
+                            BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock x:FieldModifier="internal" x:Name="RfMeasureLabel" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}"/>
+                            <TextBlock x:FieldModifier="internal" x:Name="RfPeakSpan" Style="{StaticResource StudioMonoTextStyle}" FontSize="12" FontWeight="SemiBold"/>
+                            <FontIcon Glyph="&#xE70E;" FontSize="9"/>
+                        </StackPanel>
+                        <Button.Flyout>
+                            <Flyout Placement="Top" x:FieldModifier="internal" x:Name="RfMeasureFlyout">
+                                <StackPanel Spacing="8" Width="260">
+                                    <Grid ColumnSpacing="12" RowSpacing="4">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <TextBlock x:FieldModifier="internal" x:Name="RfMeasureHeading" Style="{StaticResource StudioSectionHeadingStyle}"/>
+                                        <TextBlock x:FieldModifier="internal" x:Name="RfChannelA" Grid.Column="1" HorizontalAlignment="Right"/>
+                                        <TextBlock x:FieldModifier="internal" x:Name="RfChannelB" Grid.Column="2" HorizontalAlignment="Right"/>
+                                    <TextBlock Grid.Row="1" Text="Min" Foreground="{ThemeResource StudioTextSecondaryBrush}"/>
+                                    <TextBlock x:FieldModifier="internal" x:Name="RfMinA" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
+                                    <TextBlock x:FieldModifier="internal" x:Name="RfMinB" Grid.Row="1" Grid.Column="2" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
+                                    <TextBlock Grid.Row="2" Text="Max" Foreground="{ThemeResource StudioTextSecondaryBrush}"/>
+                                    <TextBlock x:FieldModifier="internal" x:Name="RfMaxA" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
+                                    <TextBlock x:FieldModifier="internal" x:Name="RfMaxB" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
+                                    <TextBlock Grid.Row="3" Text="P-P" Foreground="{ThemeResource StudioTextSecondaryBrush}"/>
+                                    <TextBlock x:FieldModifier="internal" x:Name="RfPpA" Grid.Row="3" Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
+                                    <TextBlock x:FieldModifier="internal" x:Name="RfPpB" Grid.Row="3" Grid.Column="2" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
+                                    <TextBlock Grid.Row="4" Text="RMS" Foreground="{ThemeResource StudioTextSecondaryBrush}"/>
+                                    <TextBlock x:FieldModifier="internal" x:Name="RfRmsA" Grid.Row="4" Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
+                                    <TextBlock x:FieldModifier="internal" x:Name="RfRmsB" Grid.Row="4" Grid.Column="2" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
+                                    <TextBlock Grid.Row="5" Text="CLIP" Foreground="{ThemeResource StudioTextSecondaryBrush}"/>
+                                    <TextBlock x:FieldModifier="internal" x:Name="RfClipsA" Grid.Row="5" Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
+                                    <TextBlock x:FieldModifier="internal" x:Name="RfClipsB" Grid.Row="5" Grid.Column="2" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{ThemeResource StudioHairlineBrush}"/>
+                                    <TextBlock x:FieldModifier="internal" x:Name="RfReading" TextWrapping="Wrap"/>
+                                    <TextBlock x:FieldModifier="internal" x:Name="RfFile" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource StudioTextSecondaryBrush}"/>
+                                </StackPanel>
+                            </Flyout>
+                        </Button.Flyout>
+                    </Button>
+</UserControl>

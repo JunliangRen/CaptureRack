@@ -61,11 +61,13 @@ internal static class StudioWindowContract
                 }
             }
             await SetDrawerAsync(false);
+            if (source == "test-signal") await CheckPreviewMenuAsync(root, directory);
             await WriteCaptureBitmapAsync(root, width, height, Path.Combine(directory, source + "-stage.bmp"));
             await SetDrawerAsync(true);
             await Task.Delay(300);
             root.UpdateLayout();
         }
+        if (!overlay && source == "test-signal") await CheckPreviewMenuAsync(root, directory);
         var names = new[] { "CaptureModeButton", "QcModeButton", "QuickSourceButton", "LayoutScopesBtn",
             "InspectorPanel", "InputHeading", "InspectorScroller", "PinInspectorButton", "CloseInspectorButton" };
         var controls = names.Where(name => !overlay || name != "PinInspectorButton").ToDictionary(name => name, name =>
@@ -87,6 +89,125 @@ internal static class StudioWindowContract
         }
         File.WriteAllText(Path.Combine(directory, source + ".json"), JsonSerializer.Serialize(controls));
         await WriteCaptureBitmapAsync(root, width, height, Path.Combine(directory, source + ".bmp"));
+        if (source == "test-signal" && Environment.GetEnvironmentVariable("CAPTURERACK_CAPTURE_LANGUAGE") == "zh-Hans")
+        {
+            var output = (TextBox?)FindVisible(root, "OutputPath") ?? throw new InvalidDataException("Missing output path");
+            output.Text = directory;
+            if (overlay)
+            {
+                var close = (Button)FindVisible(root, "CloseInspectorButton")!;
+                press(close);
+                await Task.Delay(250);
+            }
+            await CheckChineseCaptureAsync(root, directory, width, height, press);
+        }
+    }
+
+    private static async Task CheckChineseCaptureAsync(FrameworkElement root, string directory, int width, int height, Action<Button> press)
+    {
+        Button ActionButton(string name) => FindVisible(root, name) as Button ?? throw new InvalidDataException(name);
+        string? Signal() => (FindVisible(root, "StageSignalText") as TextBlock)?.Text;
+        async Task WaitAsync(Func<bool> ready, string state)
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            while (!ready())
+            {
+                if (timer.Elapsed.TotalSeconds > 35) throw new InvalidDataException($"{state}, current signal {Signal()}");
+                await Task.Delay(25);
+            }
+        }
+        Task Picture(string state) => WriteCaptureBitmapAsync(root, width, height, Path.Combine(directory, state + ".bmp"));
+        var start = ActionButton("StartButton");
+        var record = ActionButton("RecordButton");
+        if (Signal() != "待机") throw new InvalidDataException("Idle signal " + Signal());
+        press(start);
+        await WaitAsync(() => Signal() == "视频已锁定" && record.IsEnabled, "preview");
+        string? FooterStatus() => (FindVisible(root, "StatusTitleText") as TextBlock)?.Text;
+        await WaitAsync(() => FooterStatus() == "有输入信号", "preview footer");
+        if (FindVisible(root, "PreviewRecTally") != null) throw new InvalidDataException("Recording tally during preview");
+        await Picture("preview");
+        press(ActionButton("LayoutSplitBtn"));
+        foreach (var (button, body) in new[] { ("SplitSpectrumBtn", "SpectrumPlot"), ("SplitEventsBtn", "EventsBody"), ("SplitVectorBtn", "VectorPlot") })
+        {
+            await WaitAsync(() => FindVisible(root, button) != null, button);
+            press(ActionButton(button));
+            bool BodyVisible() => body == "EventsBody" ? FindVisible(root, "EventsEmptyState") != null ||
+                FindVisible(root, "EventList") != null : FindVisible(root, body) != null;
+            await WaitAsync(BodyVisible, body);
+            if (!record.IsEnabled || Signal() != "视频已锁定") throw new InvalidDataException("Split switch interrupted capture");
+        }
+        press(ActionButton("LayoutFocusBtn"));
+        press(record);
+        await WaitAsync(() => FindVisible(root, "RecordingElapsed") != null && FindVisible(root, "PreviewRecTally") != null && record.IsEnabled, "recording");
+        CheckCaptureActions(root, true);
+        await Picture("recording");
+        press(record);
+        await WaitAsync(() => FindVisible(root, "RecordingElapsed") == null && FindVisible(root, "PreviewRecTally") == null && record.IsEnabled &&
+            Directory.EnumerateFiles(directory, "*.capture.json").Any() && FindVisible(root, "QcNavBadgeDot") != null &&
+            FindVisible(root, "FooterQcActivePill") == null, "clip QC");
+        CheckCaptureActions(root, false);
+        await Picture("after-qc");
+        press(start);
+        await WaitAsync(() => Signal() == "待机" && start.IsEnabled, "stopped");
+        bool drawer = FindVisible(root, "InspectorPanel") == null;
+        if (drawer) { press(ActionButton("ToggleInspectorButton")); await Task.Delay(250); }
+        var scenario = (ComboBox?)FindVisible(root, "ScenarioPicker") ?? throw new InvalidDataException("Missing generator");
+        scenario.SelectedIndex = 1;
+        if (drawer) { press(ActionButton("CloseInspectorButton")); await Task.Delay(250); }
+        press(start);
+        await WaitAsync(() => Signal() == "视频未锁定", "loss");
+        await WaitAsync(() => FooterStatus() == "无输入信号", "loss footer");
+        await Picture("loss");
+        await WaitAsync(() => Signal() == "视频已锁定", "relock");
+        press(start);
+        await WaitAsync(() => Signal() == "待机" && start.IsEnabled, "stop after relock");
+    }
+
+    private static async Task CheckPreviewMenuAsync(FrameworkElement root, string directory)
+    {
+        var preview = FindVisible(root, "MonitorOptionsButton") as Button ?? throw new InvalidDataException("Missing preview menu");
+        var mute = FindVisible(root, "AudioMonitorMuteButton") as Button ?? throw new InvalidDataException("Missing monitor mute action");
+        if (preview.Flyout is not Flyout flyout || flyout.Content is not FrameworkElement menu)
+            throw new InvalidDataException("Missing preview settings content");
+        (double X, double Y, double Width) Bounds(FrameworkElement item)
+        {
+            var origin = item.TransformToVisual(root).TransformPoint(new Point());
+            return (origin.X, origin.Y, item.ActualWidth);
+        }
+        var before = (Bounds(preview), Bounds(mute));
+        flyout.ShowAt(preview);
+        try
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (!flyout.IsOpen || FindVisible(menu, "SafeAreaCheckBox") == null)
+            {
+                if (clock.Elapsed.TotalSeconds > 5) throw new InvalidDataException("Preview guides were unavailable in the opened menu");
+                await Task.Delay(30);
+            }
+            if (FindVisible(menu, "PreviewAspectPicker") is not ComboBox aspect || aspect.Items.Count < 2)
+                throw new InvalidDataException("Preview aspect choices unavailable");
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_CAPTURE_LANGUAGE") == "zh-Hans")
+            {
+                if (FindVisible(menu, "SafeAreaCheckBox") is not CheckBox { Content: "安全框与中心十字" })
+                    throw new InvalidDataException("Preview menu did not use Simplified Chinese");
+                File.WriteAllText(Path.Combine(directory, "preview-menu.json"), JsonSerializer.Serialize(new
+                {
+                    width = menu.ActualWidth, aspectChoices = aspect.Items.Count, language = "zh-Hans"
+                }));
+                await WriteCaptureBitmapAsync(menu, (int)Math.Ceiling(menu.ActualWidth), (int)Math.Ceiling(menu.ActualHeight),
+                    Path.Combine(directory, "preview-menu.bmp"));
+            }
+            if (FindVisible(menu, "Ntsc480GuideCheckBox") is not CheckBox crop || crop.Content is not string caption || !caption.Contains("480"))
+                throw new InvalidDataException("NTSC test generator lost the 480 guide option");
+            var original = aspect.SelectedIndex;
+            try { aspect.SelectedIndex = original == 0 ? 1 : 0; root.UpdateLayout(); }
+            finally { aspect.SelectedIndex = original; }
+            if (before != (Bounds(preview), Bounds(mute))) throw new InvalidDataException("Opening preview options moved the monitor toolbar");
+        }
+        finally { flyout.Hide(); }
+        await Task.Delay(150);
+        root.UpdateLayout();
+        if (before != (Bounds(preview), Bounds(mute))) throw new InvalidDataException("Closing preview options moved the monitor toolbar");
     }
 
     private static async Task WriteCaptureBitmapAsync(FrameworkElement root, int width, int height, string path)

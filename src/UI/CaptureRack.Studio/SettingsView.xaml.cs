@@ -67,11 +67,8 @@ public sealed partial class SettingsView : UserControl
             AudioOutputChanged?.Invoke(this, device);
     }
 
-    internal void ShowAppearanceAndAudioOnly()
+    internal void ConfigurePortableSettings()
     {
-        DefaultLayoutCard.Visibility = SettingsDeinterlaceCard.Visibility = SettingsAspectCard.Visibility =
-            SettingsMatrixCard.Visibility = ToolchainSection.Visibility = ShortcutsSection.Visibility =
-            AboutSection.Visibility = Visibility.Collapsed;
         RefreshOutputsButton.Visibility = Visibility.Visible;
     }
 

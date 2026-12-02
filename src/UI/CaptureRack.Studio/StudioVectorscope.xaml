@@ -1,0 +1,18 @@
+<UserControl
+    x:Class="CaptureRack.Studio.StudioVectorscope"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:studio="using:CaptureRack.Studio"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border
+            Background="{ThemeResource StudioStageCanvasBrush}"
+            BorderBrush="{ThemeResource StudioMonitorBezelBrush}" BorderThickness="1"
+            CornerRadius="2" Padding="6">
+        <Grid>
+            <Image x:FieldModifier="internal" x:Name="VectorPlot" Stretch="Uniform"
+                   AutomationProperties.Name="Chroma vectorscope plot" />
+            <TextBlock x:FieldModifier="internal" x:Name="VectorAxes" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                       Margin="4,0" FontSize="10" Foreground="#7A869A"
+                       IsHitTestVisible="False" />
+        </Grid>
+    </Border>
+</UserControl>

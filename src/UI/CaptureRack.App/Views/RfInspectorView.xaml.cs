@@ -11,13 +11,45 @@ namespace CaptureRack.App.Views;
 
 public sealed partial class RfInspectorView : UserControl
 {
+    private TextBlock SourceSectionHeading => SourceCard.SourceSectionHeading;
+    private Button CopyDiagnosticsButton => SourceCard.CopyDiagnosticsButton;
+    private FontIcon CopyDiagnosticsIcon => SourceCard.CopyDiagnosticsIcon;
+    private Button RefreshButton => SourceCard.RefreshButton;
+    private FontIcon RefreshIcon => SourceCard.RefreshIcon;
+    private ProgressRing RefreshRing => SourceCard.RefreshRing;
+    private TextBlock RefreshLabel => SourceCard.RefreshLabel;
+    private TextBlock DeviceLabelText => SourceCard.DeviceLabelText;
+    private ComboBox DeviceBox => SourceCard.DeviceBox;
+    private Border PlaybackFilePanel => SourceCard.PlaybackFilePanel;
+    private Studio.StudioRfFilePicker FilePicker => SourceCard.FilePicker;
+    private StackPanel FileRatePanel => SourceCard.FileRatePanel;
+    private TextBlock FileRateLabel => SourceCard.FileRateLabel;
+    private NumberBox FileRate => SourceCard.FileRate;
+    private Border DiagnosticsBanner => SourceCard.DiagnosticsBanner;
+    private TextBlock Diagnostics => SourceCard.Diagnostics;
+    private StackPanel FormatPanel => CaptureTuningCard.FormatPanel;
+    private ComboBox Format => CaptureTuningCard.Format;
+    private ComboBoxItem LdfFormat => CaptureTuningCard.LdfFormat;
+    private StackPanel DddOptions => CaptureTuningCard.DddOptions;
+    private ComboBox DddRate => CaptureTuningCard.DddRate;
+    private ComboBox Sw401 => CaptureTuningCard.Sw401;
+    private CheckBox TestRamp => CaptureTuningCard.TestRamp;
+    private StackPanel RtlOptions => CaptureTuningCard.RtlOptions;
+    private ComboBox RtlMode => CaptureTuningCard.RtlMode;
+    private ComboBox FrequencyPreset => CaptureTuningCard.FrequencyPreset;
+    private NumberBox Frequency => CaptureTuningCard.Frequency;
+    private ComboBox RatePreset => CaptureTuningCard.RatePreset;
+    private NumberBox CustomRate => CaptureTuningCard.CustomRate;
+    private Border RtlErrorBanner => CaptureTuningCard.RtlErrorBanner;
+    private TextBlock RtlSettingHint => CaptureTuningCard.RtlSettingHint;
+    private global::CaptureRack.Studio.StudioVgaControl VgaControl => CaptureTuningCard.VgaControl;
+
     private Button RfOpenFile => FilePicker.Open;
     private FontIcon RfOpenFileIcon => FilePicker.Icon;
     private ProgressRing RfOpenFileSpinner => FilePicker.Busy;
     private TextBlock RfOpenFileLabel => FilePicker.Label;
     private TextBlock PlaybackFilePath => FilePicker.PathLabel;
 
-    private sealed record Choice(string Key, string Label, RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool Vga, bool File = false);
     private sealed record SwitchChoice(string Label, string? Pattern);
     private sealed record RateChoice(string Label, int Hardware, int Output);
 
@@ -32,7 +64,7 @@ public sealed partial class RfInspectorView : UserControl
     private bool? halfSupported;
     private bool initialized, refreshing, recording, restoring;
     private int vgaIndex = 8;
-    private double? lastFifoPercent;
+    private Slider Vga => VgaControl.Slider;
     private RfSettings savedSettings = new();
     private string? activeDeviceKey;
     private bool isFallbackDevice;
@@ -46,10 +78,10 @@ public sealed partial class RfInspectorView : UserControl
     public event Action? Changed;
     public event Action? SettingsPersistenceRequested;
 
-    public bool IsPlayback => DeviceBox.SelectedItem is Choice { File: true };
+    public bool IsPlayback => DeviceBox.SelectedItem is RfDeviceChoice { File: true };
     internal RfPlaybackFile? PlaybackFile { get; private set; }
-    public string? DeviceLabel => (DeviceBox.SelectedItem as Choice)?.Label;
-    public bool Ready => (!IsPlayback || PlaybackFile is not null) && !refreshing && DeviceBox.SelectedItem is Choice choice && (choice.Rtl is null || RtlSettingError is null);
+    public string? DeviceLabel => (DeviceBox.SelectedItem as RfDeviceChoice)?.Label;
+    public bool Ready => (!IsPlayback || PlaybackFile is not null) && !refreshing && DeviceBox.SelectedItem is RfDeviceChoice choice && (choice.Rtl is null || RtlSettingError is null);
 
     public bool HasOpenDropdown =>
         DeviceBox.IsDropDownOpen ||
@@ -64,6 +96,11 @@ public sealed partial class RfInspectorView : UserControl
     public RfInspectorView()
     {
         InitializeComponent();
+        SourceCard.RefreshButton.Click += RefreshClick;
+        SourceCard.CopyDiagnosticsButton.Click += CopyDiagnosticsClick;
+        SourceCard.PlaybackFilePanel.Drop += PlaybackFilePanel_Drop;
+        SourceCard.PlaybackFilePanel.DragOver += PlaybackFilePanel_DragOver;
+        SourceCard.PlaybackFilePanel.DragLeave += PlaybackFilePanel_DragLeave;
         FileRate.Minimum = RfPlaybackFile.MinimumRateMsps;
         FileRate.Maximum = RfPlaybackFile.MaximumRateMsps;
         ((DecimalFormatter)FileRate.NumberFormatter).FractionDigits = 6;
@@ -85,7 +122,7 @@ public sealed partial class RfInspectorView : UserControl
         DeviceBox.SelectionChanged += (_, _) =>
         {
             if (restoring) return;
-            if (DeviceBox.SelectedItem is Choice chosen)
+            if (DeviceBox.SelectedItem is RfDeviceChoice chosen)
             {
                 activeDeviceKey = chosen.Key;
                 isFallbackDevice = false;
@@ -126,8 +163,6 @@ public sealed partial class RfInspectorView : UserControl
         {
             var value = (int)Math.Round(args.NewValue);
             Volatile.Write(ref vgaIndex, value);
-            VgaValueText.Text = value.ToString();
-            VgaResetButton.IsEnabled = Vga.IsEnabled && value != 8;
             if (!restoring)
                 NotifyPersist();
         };
@@ -148,7 +183,6 @@ public sealed partial class RfInspectorView : UserControl
             var vga = Math.Clamp(savedSettings.RtlVgaIndex, 0, 8);
             Volatile.Write(ref vgaIndex, vga);
             Vga.Value = vga;
-            VgaValueText.Text = vga.ToString();
             PreviewOptions.RestoreSettings(savedSettings);
             ApplyRestoredSelections();
         }
@@ -165,7 +199,7 @@ public sealed partial class RfInspectorView : UserControl
 
         var currentDeviceKey = isFallbackDevice
             ? savedSettings.DeviceKey
-            : (DeviceBox.SelectedItem as Choice)?.Key ?? activeDeviceKey ?? savedSettings.DeviceKey;
+            : (DeviceBox.SelectedItem as RfDeviceChoice)?.Key ?? activeDeviceKey ?? savedSettings.DeviceKey;
         var freqCustom = FrequencyPreset.SelectedItem is RtlPreset { Hertz: 0 };
         var rateCustom = RatePreset.SelectedItem is RtlPreset { Hertz: 0 };
         var current = savedSettings with
@@ -216,7 +250,7 @@ public sealed partial class RfInspectorView : UserControl
 
     public Func<int?> VgaReader()
     {
-        bool supported = DeviceBox.SelectedItem is Choice { Vga: true };
+        bool supported = DeviceBox.SelectedItem is RfDeviceChoice { Vga: true };
         return () => supported ? Volatile.Read(ref vgaIndex) : null;
     }
 
@@ -224,7 +258,7 @@ public sealed partial class RfInspectorView : UserControl
     {
         get
         {
-            if (DeviceBox.SelectedItem is not Choice { File: false } device) return null;
+            if (DeviceBox.SelectedItem is not RfDeviceChoice { File: false } device) return null;
             var format = Format.SelectedIndex switch { 1 => RfFileFormat.Raw, 2 => RfFileFormat.Ldf, _ => RfFileFormat.Flac };
             if (device.Rtl is { } rtl)
                 return RtlTuning.Recording(rtl, SelectedFrequency, SelectedRate, RtlMode.SelectedIndex == 0, format);
@@ -243,31 +277,14 @@ public sealed partial class RfInspectorView : UserControl
         try
         {
             SourceSectionHeading.Text = labels("RfSourceHeading");
-            CaptureSectionHeading.Text = labels("RfCaptureHeading");
-            TelemetrySectionHeading.Text = labels("RfTelemetryHeading");
+            CaptureTuningCard.ApplyLanguage(labels);
+            Telemetry.ApplyLanguage(labels);
             DeviceLabelText.Text = labels("Device");
             RefreshLabel.Text = refreshing ? labels("RfScanningDevices") : labels("Refresh");
             ToolTipService.SetToolTip(CopyDiagnosticsButton, labels("RfCopyDiagnostics"));
             AutomationProperties.SetName(CopyDiagnosticsButton, labels("RfCopyDiagnostics"));
-            FormatLabel.Text = labels("RfFormatLabel");
-            DddRateLabel.Text = labels("RfDddRateLabel");
-            Sw401Label.Text = labels("RfSwitchHeader");
-            RtlModeLabel.Text = labels("RfRtlModeLabel");
-            FrequencyLabel.Text = labels("RfFrequency");
-            RateLabel.Text = labels("RfMetricSampleRate");
             FileRateLabel.Text = $"{labels("RfMetricSampleRate")} (MSPS)";
-            VgaLabel.Text = labels("RtlVgaDefault");
-            VgaResetButton.Content = labels("RfVgaReset");
-            LdfFormat.Content = labels("RfLdfFormat");
-            TestRamp.Content = labels("RfTestRamp");
-            GainText.Text = labels("RfManualGain");
             AutomationProperties.SetName(DeviceBox, labels("Device"));
-            AutomationProperties.SetName(Format, labels("RfFormatLabel"));
-            AutomationProperties.SetName(DddRate, labels("RfDddRateLabel"));
-            AutomationProperties.SetName(Sw401, labels("RfSwitchHeader"));
-            AutomationProperties.SetName(RtlMode, labels("RfRtlModeLabel"));
-            AutomationProperties.SetName(FrequencyPreset, labels("RfFrequency"));
-            AutomationProperties.SetName(RatePreset, labels("RfMetricSampleRate"));
 
             PreviewOptions.Bind(labels);
 
@@ -276,7 +293,7 @@ public sealed partial class RfInspectorView : UserControl
             Sw401.ItemsSource = swItems;
             Sw401.SelectedItem = swItems.FirstOrDefault(s => s.Pattern == currentPattern) ?? swItems[0];
 
-            BindRates((DeviceBox.SelectedItem as Choice)?.Ddd?.VendorId == 0x1209);
+            BindRates((DeviceBox.SelectedItem as RfDeviceChoice)?.Ddd?.VendorId == 0x1209);
 
             var freqPresets = RtlTuning.Frequencies(labels("RtlCustom"));
             var ratePresets = RtlTuning.Rates(labels("RtlDefaultRateFormat"), labels("RtlCustom"));
@@ -297,7 +314,7 @@ public sealed partial class RfInspectorView : UserControl
                 SelectRateFromSaved(ratePresets);
 
             // Re-label the Playback entry if devices were already populated.
-            if (DeviceBox.ItemsSource is List<Choice> existing && existing.Count > 0)
+            if (DeviceBox.ItemsSource is List<RfDeviceChoice> existing && existing.Count > 0)
             {
                 var selectedIdx = DeviceBox.SelectedIndex;
                 var updated = existing.Select(c => c.File ? c with { Label = labels("RfPlayback") } : c).ToList();
@@ -324,27 +341,15 @@ public sealed partial class RfInspectorView : UserControl
 
     public void SetTelemetry(string text, double? fifoUsedPercent = null)
     {
-        lastFifoPercent = fifoUsedPercent;
-        TransportReading.Text = text;
+        Telemetry.SetTelemetry(text, fifoUsedPercent);
         var hasText = !string.IsNullOrWhiteSpace(text);
-        var hasFifo = fifoUsedPercent.HasValue;
-        TelemetryCard.Visibility = hasText || hasFifo ? Visibility.Visible : Visibility.Collapsed;
-        FifoProgressBar.Visibility = FifoPercentText.Visibility = hasFifo ? Visibility.Visible : Visibility.Collapsed;
-        if (fifoUsedPercent is { } pct)
-        {
-            var clamped = Math.Clamp(pct, 0, 100);
-            FifoProgressBar.Value = clamped;
-            FifoPercentText.Text = $"{clamped:F1}%";
-            ApplyFifoBarTheme(clamped);
-        }
         CopyDiagnosticsButton.Visibility = !string.IsNullOrWhiteSpace(Diagnostics.Text) || hasText
             ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void RefreshTheme()
     {
-        if (lastFifoPercent is { } pct)
-            ApplyFifoBarTheme(pct);
+        Telemetry.RefreshTheme();
         RestorePlaybackPanelTheme();
     }
 
@@ -352,18 +357,6 @@ public sealed partial class RfInspectorView : UserControl
     {
         recording = active;
         Update();
-    }
-
-    private void ApplyFifoBarTheme(double percent)
-    {
-        var brushKey = percent >= 85
-            ? "StudioDangerBrush"
-            : percent >= 60
-                ? "StudioCautionBrush"
-                : "StudioAccentBrush";
-        var brush = StudioBrushes.Resolve(this, brushKey);
-        FifoProgressBar.Foreground = brush;
-        FifoPercentText.Foreground = percent >= 60 ? brush : StudioBrushes.Resolve(this, "StudioTextSecondaryBrush");
     }
 
     private void ApplyRestoredSelections()
@@ -467,7 +460,7 @@ public sealed partial class RfInspectorView : UserControl
 
     private void Update()
     {
-        var choice = DeviceBox.SelectedItem as Choice;
+        var choice = DeviceBox.SelectedItem as RfDeviceChoice;
         if (choice?.Ddd is null && Format.SelectedIndex == 2) Format.SelectedIndex = 0;
         LdfFormat.Visibility = choice?.Ddd is null ? Visibility.Collapsed : Visibility.Visible;
         LdfFormat.IsEnabled = choice?.Ddd is not null;
@@ -505,8 +498,7 @@ public sealed partial class RfInspectorView : UserControl
         bool supportsHalf = choice?.Ddd?.VendorId == 0x1209;
         if (halfSupported != supportsHalf) BindRates(supportsHalf);
         Vga.IsEnabled = choice?.Vga == true;
-        VgaResetButton.IsEnabled = choice?.Vga == true && Volatile.Read(ref vgaIndex) != 8;
-        CopyDiagnosticsButton.Visibility = !string.IsNullOrWhiteSpace(Diagnostics.Text) || !string.IsNullOrWhiteSpace(TransportReading.Text)
+        CopyDiagnosticsButton.Visibility = !string.IsNullOrWhiteSpace(Diagnostics.Text) || !string.IsNullOrWhiteSpace(Telemetry.Reading)
             ? Visibility.Visible : Visibility.Collapsed;
         Changed?.Invoke();
     }
@@ -515,12 +507,6 @@ public sealed partial class RfInspectorView : UserControl
     {
         if (!restoring && initialized)
             SettingsPersistenceRequested?.Invoke();
-    }
-
-    private void VgaResetClick(object sender, RoutedEventArgs args)
-    {
-        if (Vga.IsEnabled)
-            Vga.Value = 8;
     }
 
     private void PlaybackFilePanel_DragOver(object sender, DragEventArgs e)
@@ -570,8 +556,8 @@ public sealed partial class RfInspectorView : UserControl
             lines.Add($"Source: {DeviceLabel}");
         if (!string.IsNullOrWhiteSpace(Diagnostics.Text))
             lines.Add(Diagnostics.Text);
-        if (!string.IsNullOrWhiteSpace(TransportReading.Text))
-            lines.Add(TransportReading.Text);
+        if (!string.IsNullOrWhiteSpace(Telemetry.Reading))
+            lines.Add(Telemetry.Reading);
         if (lines.Count == 0)
             return;
 
@@ -585,54 +571,9 @@ public sealed partial class RfInspectorView : UserControl
     {
         if (refreshing || recording) return;
         refreshing = true;
-        var preferredKey = isFallbackDevice ? savedSettings.DeviceKey : (DeviceBox.SelectedItem as Choice)?.Key ?? activeDeviceKey;
+        var preferredKey = isFallbackDevice ? savedSettings.DeviceKey : (DeviceBox.SelectedItem as RfDeviceChoice)?.Key ?? activeDeviceKey;
         Update();
-        var (choices, messages) = await Task.Run(() =>
-        {
-            List<Choice> devices = [];
-            List<Func<string>> errors = [];
-            try
-            {
-                foreach (var d in WinUsbRfProbe.ListDevices())
-                {
-                    if (!d.WinUsbBound)
-                    {
-                        errors.Add(() => $"{d.UsbId} · WinUSB required ({d.DriverService})");
-                        continue;
-                    }
-                    string? version = d.VendorId == 0x1d50 ? "Legacy" : null;
-                    try
-                    {
-                        var probe = WinUsbRfProbe.Probe(d.InstanceId);
-                        version ??= probe.FirmwareRelease;
-                        if (probe.RecommendUsb3) errors.Add(() => $"{d.UsbId} · {probe.LinkSpeedHint} · {localize("RfUsbSpeedWarning")}");
-                    }
-                    catch (DomesdayIdentityException ex) { errors.Add(() => ex.Localize(localize)); }
-                    catch (IOException ex) { errors.Add(() => ex.Message); }
-                    catch (InvalidDataException ex) { errors.Add(() => ex.Message); }
-                    devices.Add(new(RfDeviceSelectionHelper.BuildDddKey(d.InstanceId),
-                        version is null ? d.Model : $"{d.Model} {version}", d, null, false));
-                }
-            }
-            catch (Exception ex) { errors.Add(() => ex.Message); }
-            try
-            {
-                foreach (var r in RtlSdrProbe.List())
-                {
-                    try
-                    {
-                        var caps = RtlSdrProbe.Probe(r.Index);
-                        devices.Add(new(RfDeviceSelectionHelper.BuildRtlKey(r.Index, r.Name),
-                            r.Name, null, r, caps.SupportsManualVga));
-                    }
-                    catch (Exception ex) { errors.Add(() => ex.Message); }
-                }
-            }
-            catch (Exception ex) { errors.Add(() => ex.Message); }
-            return (devices, errors);
-        });
-        if (choices.Count == 0) messages.Insert(0, () => localize("RfNoDevice"));
-        choices.Add(new(RfDeviceSelectionHelper.PlaybackDeviceKey, localize("RfPlayback"), null, null, false, true));
+        var (choices, messages) = await Task.Run(() => RfDeviceCatalog.Discover(localize));
 
         restoring = true;
         try

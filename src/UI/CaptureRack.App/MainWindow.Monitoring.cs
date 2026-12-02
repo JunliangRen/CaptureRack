@@ -17,7 +17,6 @@ namespace CaptureRack.App;
 
 public sealed partial class MainWindow
 {
-    private enum EventFilterMode { All, Drops, Signal }
     private enum ScopeLumaScaleMode { Code, Ire }
 
     private IReadOnlyList<CaptureEvent>? visibleEvents;
@@ -25,19 +24,12 @@ public sealed partial class MainWindow
     private TimeSpan visibleSignalLossDuration;
     private VideoScopes? visibleScopes;
     private StereoLevels? visibleAudio;
-    private EventFilterMode eventFilter = EventFilterMode.All;
     private VideoScopeWaveformMode scopeWaveformMode = VideoScopeWaveformMode.Luma;
     private ScopeLumaScaleMode scopeLumaScale = ScopeLumaScaleMode.Code;
 
-    private float[]? spectrumPeakHoldValues;
-    private IReadOnlyList<float>? lastPaintedSpectrum;
-    private long lastSpectrumPaint;
     private long nextMonitorFrame;
     private static readonly long MonitorFrameTicks = (long)Math.Round(Stopwatch.Frequency / 60d);
     private static readonly long RenderToleranceTicks = Stopwatch.Frequency / 1000;
-
-    private Brush SpectrumGridBrush => ThemeBrush("StudioSpectrumGridBrush");
-    private Brush SpectrumAxisBrush => ThemeBrush("StudioSpectrumAxisBrush");
 
     private void RefreshMonitoringTheme()
     {
@@ -90,25 +82,15 @@ public sealed partial class MainWindow
         visibleSignalLossDuration = TimeSpan.Zero;
         visibleAudio = null;
         visibleScopes = null;
-        spectrumPeakHoldValues = null;
-        lastPaintedSpectrum = null;
-        lastSpectrumPaint = 0;
 
-        EventList.ItemsSource = null;
-        EventList.Visibility = Visibility.Collapsed;
-        EventsEmptyState.Visibility = Visibility.Visible;
-        EventsSummary.Text = L("EventsEmpty");
+        EventsBody.Show(null, L, settingsCulture);
         ScopeStatus.Text = L("ScopeWaiting");
         WaveformPlot.Source = null;
         RenderScopeScaleAxis(null);
         LumaScaleDescription.Text = L("LumaWaiting");
         AutomationProperties.SetName(WaveformPlot, L("LumaHeading"));
         VectorPlot.Source = null;
-        SpectrumTrace.Points.Clear();
-        SpectrumFill.Points.Clear();
-        SpectrumPeakHold.Points.Clear();
-        PaintSpectrumScale(null);
-        SpectrumMidFrequency.Text = SpectrumMaxFrequency.Text = "—";
+        SpectrumBody.Clear();
         StereoMeter.Reset();
         ResetAudioMonitorRoute();
         UpdateSecondaryInstrumentHeader(GetDisplayedSecondaryInstrument());
@@ -201,80 +183,16 @@ public sealed partial class MainWindow
         LumaHeading.Text = L(scopeWaveformMode == VideoScopeWaveformMode.RgbParade ? "RgbParadeHeading" : "LumaHeading");
     }
 
-    private void EventsFilter_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string tag } && Enum.TryParse<EventFilterMode>(tag, out var filter))
-        {
-            eventFilter = filter;
-            UpdateEventFilterButtons();
-            RenderEvents();
-        }
-    }
-
-    private void UpdateEventFilterButtons()
-    {
-        ApplySegmentState(EventsFilterAllBtn, eventFilter == EventFilterMode.All);
-        ApplySegmentState(EventsFilterDropsBtn, eventFilter == EventFilterMode.Drops);
-        ApplySegmentState(EventsFilterSignalBtn, eventFilter == EventFilterMode.Signal);
-    }
-
-    private void CopyEvents_Click(object sender, RoutedEventArgs e)
-    {
-        if (visibleEvents is not { Count: > 0 })
-            return;
-
-        var lines = visibleEvents.Select(item => $"{item.TimeLabel}\t{LocalEventDescription(item)}");
-        var package = new DataPackage();
-        package.SetText(string.Join(Environment.NewLine, lines));
-        Clipboard.SetContent(package);
-        Controls.StudioFeedback.FlashCopied(CopyEventsIcon, "\uE8C8", themeRoot: RootShell);
-    }
-
-    private string LocalEventDescription(CaptureEvent item) => item.Kind switch
-    {
-        CaptureEventKind.TimestampRegression => L("EventTimestampRegression"),
-        CaptureEventKind.FrameGap => LocalFormat("EventFrameGap", item.MissingFrames),
-        CaptureEventKind.NoInputAtStart => L("EventNoInputAtStart"),
-        CaptureEventKind.SignalLost => L("EventSignalLost"),
-        CaptureEventKind.SignalRestored when item.SignalLossDuration is { } duration =>
-            LocalFormat("EventLockRestoredWithDuration", duration.TotalSeconds),
-        CaptureEventKind.SignalRestored => L("EventSignalRestored"),
-        _ => item.Description
-    };
-
-    private Brush EventAccentBrush(CaptureEventKind kind) => kind switch
-    {
-        CaptureEventKind.TimestampRegression or CaptureEventKind.FrameGap => ThemeBrush("StudioDangerBrush"),
-        CaptureEventKind.NoInputAtStart or CaptureEventKind.SignalLost => ThemeBrush("StudioCautionBrush"),
-        CaptureEventKind.SignalRestored => ThemeBrush("StudioSignalLockBrush"),
-        _ => ThemeBrush("StudioInfoBrush")
-    };
-
     private void RenderEvents()
     {
-        UpdateEventFilterButtons();
-        var filtered = visibleEvents?.Where(item => eventFilter switch
-        {
-            EventFilterMode.Drops => item.Kind is CaptureEventKind.FrameGap or CaptureEventKind.TimestampRegression,
-            EventFilterMode.Signal => item.Kind is CaptureEventKind.NoInputAtStart or CaptureEventKind.SignalLost or CaptureEventKind.SignalRestored,
-            _ => true
-        }).Select(item => new EventRow(item.TimeLabel, LocalEventDescription(item), EventAccentBrush(item.Kind))).ToArray();
-
-        var hasRows = filtered is { Length: > 0 };
-        EventsSummary.Text = L("EventsEmpty");
-        EventsEmptyState.Visibility = hasRows ? Visibility.Collapsed : Visibility.Visible;
-        EventList.Visibility = hasRows ? Visibility.Visible : Visibility.Collapsed;
-        EventList.ItemsSource = filtered;
+        EventsBody.Show(visibleEvents, L, settingsCulture);
         if (GetDisplayedSecondaryInstrument() == SplitSecondaryInstrument.Events)
             UpdateSecondaryInstrumentHeader(SplitSecondaryInstrument.Events);
     }
 
     private void RenderSpectrumLabels(StereoLevels audio)
     {
-        SpectrumMinFrequency.Text = "0 Hz";
-        SpectrumMidFrequency.Text = (audio.SampleRate / 4000d).ToString("0.##", settingsCulture) + " kHz";
-        SpectrumMaxFrequency.Text = (audio.SampleRate / 2000d).ToString("0.##", settingsCulture) + " kHz";
-        PaintSpectrumScale(audio.SpectrumFloorDbfs);
+        SpectrumBody.SetScale(audio.SampleRate, audio.SpectrumFloorDbfs, settingsCulture);
         if (GetDisplayedSecondaryInstrument() == SplitSecondaryInstrument.Spectrum)
             UpdateSecondaryInstrumentHeader(SplitSecondaryInstrument.Spectrum);
     }
@@ -337,7 +255,6 @@ public sealed partial class MainWindow
         UpdateSecondaryInstrumentHeader(GetDisplayedSecondaryInstrument());
     }
 
-    private sealed record EventRow(string TimeLabel, string Description, Brush AccentBrush);
 
     private void ShowVideoScopes()
     {
@@ -381,66 +298,20 @@ public sealed partial class MainWindow
             PaintPlot(VectorPlot, scopes.Vectorscope, vectorSize, vectorSize);
     }
 
-    private void LumaAxis_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (LumaScaleSetup is not null)
-            PositionLumaAxis(visibleScopes);
-    }
+    private TextBlock LumaHeading => LumaCard.LumaHeading;
+    private TextBlock LumaScaleDescription => LumaCard.LumaScaleDescription;
+    private TextBlock ScopeStatus => LumaCard.ScopeStatus;
+    private Button ScopeLumaBtn => LumaCard.ScopeLumaBtn;
+    private Button ScopeParadeBtn => LumaCard.ScopeParadeBtn;
+    private Button ScopeScaleCodeBtn => LumaCard.ScopeScaleCodeBtn;
+    private Button ScopeScaleIreBtn => LumaCard.ScopeScaleIreBtn;
+    private Image WaveformPlot => LumaCard.WaveformPlot;
 
-    private void PositionLumaAxis(VideoScopes? scopes)
-    {
-        var height = LumaAxis.ActualHeight;
-        const double labelHeight = 12;
-        var axis = new VideoScopeAxis(scopeWaveformMode, scopeLumaScale == ScopeLumaScaleMode.Ire, scopes?.LumaScaleBits);
-        var showCodeGuides = axis.ShowsCodeReferences;
-        // Give full-range ticks and reference codes separate columns when the axis is short.
-        var extraColumn = showCodeGuides && height < 300;
-        var tickX = extraColumn ? -36 : 0;
-        var width = new GridLength(extraColumn ? 72 : 38);
-        if (LumaAxisColumn.Width != width)
-            LumaAxisColumn.Width = width;
-        void Position(TextBlock label, double y, double x = 0) =>
-            label.Translation = new Vector3((float)x, (float)Math.Clamp(y - labelHeight / 2, 0, Math.Max(0, height - labelHeight)), 0);
+    private Image VectorPlot => VectorBody.VectorPlot;
+    private TextBlock VectorAxes => VectorBody.VectorAxes;
 
-        Position(LumaScaleTop, axis.Tick(4).FromTop * height, tickX);
-        Position(LumaScaleHigh, axis.Tick(3).FromTop * height, tickX);
-        Position(LumaScaleMid, axis.Tick(2).FromTop * height, tickX);
-        Position(LumaScaleLow, axis.Tick(1).FromTop * height, tickX);
-        Position(LumaScaleZero, axis.Tick(0).FromTop * height, tickX);
-        LumaCodeWhite.Visibility = LumaCodeBlack.Visibility = showCodeGuides ? Visibility.Visible : Visibility.Collapsed;
-        LumaScaleSetup.Visibility = axis.ShowsSetup ? Visibility.Visible : Visibility.Collapsed;
-        var setup = axis.Reference(VideoScopes.SetupIre).FromTop * height;
-        var black = axis.Reference(0).FromTop * height;
-        if (showCodeGuides)
-        {
-            Position(LumaCodeWhite, axis.Reference(100).FromTop * height);
-            Position(LumaCodeBlack, black);
-            Position(LumaScaleSetup, setup, black - setup < labelHeight ? -16 : 0);
-        }
-        else if (axis.ShowsSetup)
-        {
-            Position(LumaScaleSetup, setup, black - setup < labelHeight ? -10 : 0);
-        }
-    }
-
-    private void RenderScopeScaleAxis(VideoScopes? scopes)
-    {
-        PositionLumaAxis(scopes);
-        var axis = new VideoScopeAxis(scopeWaveformMode, scopeLumaScale == ScopeLumaScaleMode.Ire, scopes?.LumaScaleBits);
-        if (axis.ShowsSetup)
-        {
-            string Reference(double ire) => axis.Reference(ire).Value.ToString("0.#", settingsCulture);
-            LumaCodeWhite.Text = Reference(100);
-            LumaScaleSetup.Text = Reference(VideoScopes.SetupIre);
-            LumaCodeBlack.Text = Reference(0);
-        }
-        string Tick(int quarter) => axis.Tick(quarter).Value?.ToString("0", settingsCulture) ?? "—";
-        LumaScaleTop.Text = Tick(4);
-        LumaScaleHigh.Text = Tick(3);
-        LumaScaleMid.Text = Tick(2);
-        LumaScaleLow.Text = Tick(1);
-        LumaScaleZero.Text = Tick(0);
-    }
+    private void RenderScopeScaleAxis(VideoScopes? scopes) =>
+        LumaCard.RenderAxis(new VideoScopeAxis(scopeWaveformMode, scopeLumaScale == ScopeLumaScaleMode.Ire, scopes?.LumaScaleBits), settingsCulture);
 
     private void RenderScopeLabels(VideoScopes scopes)
     {
@@ -504,109 +375,9 @@ public sealed partial class MainWindow
             PaintSpectrum(spectrum, audio.SpectrumFloorDbfs, force: true);
     }
 
-    private void PaintSpectrumScale(double? floorDbfs)
-    {
-        SpectrumLevelAxis.Children.Clear();
-        SpectrumGridLines.Children.Clear();
-        var width = SpectrumPlot.ActualWidth - 2;
-        var height = SpectrumPlot.ActualHeight - 2;
-        if (floorDbfs is not < 0 || width <= 0 || height <= 0)
-            return;
-
-        var floor = floorDbfs.Value;
-        var step = Math.Max(1, Math.Round(-floor / 30) * 10);
-        var levels = new[] { 0, -step, -2 * step, floor };
-        var gridBrush = SpectrumGridBrush;
-        var axisBrush = SpectrumAxisBrush;
-        var labels = levels.Select(level => new TextBlock
-        {
-            Text = level.ToString("0.#", settingsCulture),
-            FontSize = 10,
-            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
-            Foreground = axisBrush,
-            TextAlignment = TextAlignment.Right
-        }).ToArray();
-        foreach (var label in labels)
-            label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-
-        var labelWidth = Math.Ceiling(labels.Max(label => label.DesiredSize.Width));
-        SpectrumLevelColumn.Width = new GridLength(Math.Max(34, labelWidth + 10));
-
-        for (var i = 0; i < levels.Length; i++)
-        {
-            var y = SpectrumLevelY(levels[i], floor, height);
-            SpectrumGridLines.Children.Add(new Microsoft.UI.Xaml.Shapes.Line
-            {
-                X1 = 1, X2 = 1 + width, Y1 = y, Y2 = y, Stroke = gridBrush, StrokeThickness = 1
-            });
-
-            var label = labels[i];
-            label.Width = SpectrumLevelColumn.Width.Value - 8;
-            Canvas.SetTop(label, Math.Max(0, y - label.DesiredSize.Height / 2));
-            SpectrumLevelAxis.Children.Add(label);
-        }
-
-        for (var q = 1; q <= 3; q++)
-        {
-            var x = 1 + width * q / 4.0;
-            SpectrumGridLines.Children.Add(new Microsoft.UI.Xaml.Shapes.Line
-            {
-                X1 = x, X2 = x, Y1 = 1, Y2 = 1 + height, Stroke = gridBrush, StrokeThickness = 1, Opacity = 0.55
-            });
-        }
-    }
-
-    private static double SpectrumLevelY(double dbfs, double floorDbfs, double height) =>
-        1 + Math.Clamp(dbfs / floorDbfs, 0, 1) * height;
-
-    private void PaintSpectrum(IReadOnlyList<float> spectrum, double floorDbfs, bool force = false)
-    {
-        var width = SpectrumPlot.ActualWidth - 2;
-        var height = SpectrumPlot.ActualHeight - 2;
-        if (width <= 0 || height <= 0 || spectrum.Count < 2)
-            return;
-        if (!force && ReferenceEquals(lastPaintedSpectrum, spectrum))
-            return;
-
-        var now = Stopwatch.GetTimestamp();
-        if (!force && lastSpectrumPaint != 0 && Stopwatch.GetElapsedTime(lastSpectrumPaint, now).TotalMilliseconds < 32)
-            return;
-
-        lastPaintedSpectrum = spectrum;
-
-        if (spectrumPeakHoldValues is null || spectrumPeakHoldValues.Length != spectrum.Count)
-        {
-            spectrumPeakHoldValues = new float[spectrum.Count];
-            Array.Fill(spectrumPeakHoldValues, (float)floorDbfs);
-        }
-
-        var peakDecay = lastSpectrumPaint == 0 ? 0 : 5.4 * Stopwatch.GetElapsedTime(lastSpectrumPaint, now).TotalSeconds;
-        lastSpectrumPaint = now;
-        var tracePoints = new PointCollection();
-        var fillPoints = new PointCollection();
-        var peakPoints = new PointCollection();
-        var bottomY = 1 + height;
-        fillPoints.Add(new Point(1, bottomY));
-
-        for (var bin = 0; bin < spectrum.Count; bin++)
-        {
-            var x = 1 + bin * width / (spectrum.Count - 1);
-            var value = spectrum[bin];
-            var y = SpectrumLevelY(value, floorDbfs, height);
-            tracePoints.Add(new Point(x, y));
-            fillPoints.Add(new Point(x, y));
-
-            var held = spectrumPeakHoldValues[bin];
-            held = value >= held ? value : (float)Math.Max(floorDbfs, held - peakDecay);
-            spectrumPeakHoldValues[bin] = held;
-            peakPoints.Add(new Point(x, SpectrumLevelY(held, floorDbfs, height)));
-        }
-
-        fillPoints.Add(new Point(1 + width, bottomY));
-        SpectrumTrace.Points = tracePoints;
-        SpectrumFill.Points = fillPoints;
-        SpectrumPeakHold.Points = peakPoints;
-    }
+    private void PaintSpectrumScale(double? floor) => SpectrumBody.PaintScale(floor, settingsCulture);
+    private void PaintSpectrum(IReadOnlyList<float> bins, double floor, bool force = false) =>
+        SpectrumBody.Paint(bins, floor, force);
 
     private static void PaintPlot(Image target, byte[] pixels, int width, int height)
     {

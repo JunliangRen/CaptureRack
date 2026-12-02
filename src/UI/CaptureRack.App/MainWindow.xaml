@@ -115,9 +115,7 @@
                             <controls:RfPeakMeter x:Name="RfMeterB" Visibility="Collapsed"/>
                         </StackPanel>
                         <!-- Video Monitor Housing -->
-                        <Border x:Name="PreviewMonitorHousing" Grid.Column="1" Grid.Row="0" CornerRadius="4"
-                                Background="{ThemeResource StudioStageCanvasBrush}"
-                                BorderBrush="{ThemeResource StudioMonitorBezelBrush}" BorderThickness="1.5"
+                        <Border x:Name="PreviewMonitorHousing" Grid.Column="1" Grid.Row="0" Style="{StaticResource StudioPreviewHousingStyle}"
                                 AllowDrop="True"
                                 DragOver="RfStage_DragOver" DragLeave="RfStage_DragLeave" Drop="RfStage_Drop"
                                 SizeChanged="PreviewMonitorHousing_SizeChanged"
@@ -139,49 +137,11 @@
                                     </Grid>
                                 </Border>
 
-                                <Border x:Name="PreviewHudPill" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                        Margin="8" Padding="8,4" CornerRadius="3" Visibility="Collapsed"
-                                        Background="{ThemeResource StudioHudBackdropBrush}"
-                                        BorderBrush="{ThemeResource StudioHudBorderBrush}" BorderThickness="1"
-                                        IsHitTestVisible="False">
-                                    <Grid ColumnSpacing="7">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Rectangle x:Name="PreviewHudDot" Width="6" Height="6" RadiusX="1" RadiusY="1"
-                                                   Fill="{ThemeResource StudioSignalLockBrush}" VerticalAlignment="Top" Margin="0,5,0,0" />
-                                        <StackPanel Grid.Column="1" Spacing="2">
-                                            <TextBlock x:Name="PreviewDetail" Style="{StaticResource StudioMonoTextStyle}"
-                                                       FontSize="11" Foreground="#F1F5F9" TextWrapping="Wrap" />
-                                            <TextBlock x:Name="PreviewAudioDetail" Style="{StaticResource StudioMonoTextStyle}"
-                                                       FontSize="11" Foreground="#F1F5F9" TextWrapping="Wrap" Visibility="Collapsed" />
-                                            <TextBlock x:Name="PreviewTapeDetail" Style="{StaticResource StudioMonoTextStyle}"
-                                                       FontSize="11" Foreground="#F1F5F9" TextWrapping="Wrap" Visibility="Collapsed" />
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
+                                <studio:StudioPreviewHud x:Name="PreviewHudPill" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                    Margin="8" IsHitTestVisible="False" Visibility="Collapsed" />
 
-                                <Border x:Name="PreviewRecTally" HorizontalAlignment="Right" VerticalAlignment="Top"
-                                        Margin="8" Padding="8,4" CornerRadius="3" Visibility="Collapsed"
-                                        Background="#E6B91C1C" BorderBrush="#88FCA5A5" BorderThickness="1"
-                                        IsHitTestVisible="False">
-                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                                        <Ellipse x:Name="PreviewRecTallyDot" Width="7" Height="7" Fill="#FFFFFF"
-                                                 VerticalAlignment="Center" />
-                                        <TextBlock Text="REC" Style="{StaticResource StudioMonoTextStyle}"
-                                                   FontSize="11" FontWeight="Bold" Foreground="#FFFFFF"
-                                                   VerticalAlignment="Center" />
-                                        <StackPanel Orientation="Horizontal" Spacing="2" Height="10" VerticalAlignment="Center">
-                                            <Border x:Name="RecBar1" Width="2" Height="10" Background="#FFFFFF"
-                                                    RenderTransformOrigin="0.5,1" />
-                                            <Border x:Name="RecBar2" Width="2" Height="10" Background="#FFFFFF"
-                                                    RenderTransformOrigin="0.5,1" />
-                                            <Border x:Name="RecBar3" Width="2" Height="10" Background="#FFFFFF"
-                                                    RenderTransformOrigin="0.5,1" />
-                                        </StackPanel>
-                                    </StackPanel>
-                                </Border>
+                                <studio:StudioRecordingTally x:Name="PreviewRecTally" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                    Margin="8" Visibility="Collapsed" />
 
                                 <Button x:Name="PreviewFullscreenButton" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                         Width="36" Height="36" Padding="0" Margin="8" Opacity="0" IsHitTestVisible="False"
@@ -246,15 +206,8 @@
                                                            FontSize="10" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
                                             </StackPanel>
                                         </StackPanel>
-                                        <ComboBox x:Name="RfScopeSource" Height="26" MinHeight="26" FontSize="12" Padding="8,0,26,0" VerticalContentAlignment="Center" CornerRadius="3" SelectedIndex="0"
-                                                  SelectionChanged="RfScope_Changed" AutomationProperties.Name="Signal">
-                                            <ComboBoxItem x:Name="RfScopeAdcItem" Content="ADC" />
-                                            <ComboBoxItem x:Name="RfScopeHeadSwitchItem" Content="Head switch" />
-                                            <ComboBoxItem Content="Y · IRE" />
-                                            <ComboBoxItem Content="U" />
-                                            <ComboBoxItem Content="V" />
-                                            <ComboBoxItem Content="RF FFT" />
-                                        </ComboBox>
+                                        <ComboBox x:Name="RfScopeSource" Style="{StaticResource StudioRfScopeSelectorStyle}"
+                                                  SelectionChanged="RfScope_Changed" AutomationProperties.Name="Signal" />
                                     </StackPanel>
                                 </Grid>
                                 <Border Grid.Row="1" Background="{ThemeResource StudioStageCanvasBrush}"
@@ -291,87 +244,7 @@
                             </Grid.ColumnDefinitions>
 
                             <!-- Luma Waveform / RGB Parade Card -->
-                            <Border x:Name="LumaCard" Grid.Column="0" Style="{StaticResource StudioInstrumentCardStyle}"
-                                    Padding="10,8">
-                                <Grid RowSpacing="6">
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="*" />
-                                    </Grid.RowDefinitions>
-                                    <Grid ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                            <TextBlock x:Name="LumaHeading" Text="Luma waveform" FontSize="13" FontWeight="SemiBold"
-                                                       Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-                                            <TextBlock x:Name="LumaScaleDescription" Text="Y′ · Waiting" FontSize="12"
-                                                       Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                            <TextBlock x:Name="ScopeStatus" FontSize="11"
-                                                       Foreground="{ThemeResource StudioTextMutedBrush}"
-                                                       VerticalAlignment="Center" />
-                                            <Border Background="{ThemeResource StudioSegmentTrackBrush}"
-                                                    BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
-                                                    CornerRadius="3" Padding="1">
-                                                <StackPanel Orientation="Horizontal" Spacing="1">
-                                                    <Button x:Name="ScopeLumaBtn" Height="22" Padding="6,0" FontSize="11"
-                                                            CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
-                                                            Tag="Luma" Click="ScopeWaveformMode_Click" Content="Y′" />
-                                                    <Button x:Name="ScopeParadeBtn" Height="22" Padding="6,0" FontSize="11"
-                                                            CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
-                                                            Tag="RgbParade" Click="ScopeWaveformMode_Click" Content="RGB" />
-                                                </StackPanel>
-                                            </Border>
-                                            <Border Background="{ThemeResource StudioSegmentTrackBrush}"
-                                                    BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
-                                                    CornerRadius="3" Padding="1">
-                                                <StackPanel Orientation="Horizontal" Spacing="1">
-                                                    <Button x:Name="ScopeScaleCodeBtn" Height="22" Padding="6,0" FontSize="11"
-                                                            CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
-                                                            Tag="Code" Click="ScopeLumaScale_Click" />
-                                                    <Button x:Name="ScopeScaleIreBtn" Height="22" Padding="6,0" FontSize="11"
-                                                            CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
-                                                            Tag="Ire" Click="ScopeLumaScale_Click" Content="IRE" />
-                                                </StackPanel>
-                                            </Border>
-                                        </StackPanel>
-                                    </Grid>
-                                    <Border Grid.Row="1" Background="{ThemeResource StudioStageCanvasBrush}"
-                                            BorderBrush="{ThemeResource StudioMonitorBezelBrush}" BorderThickness="1"
-                                            CornerRadius="2" Padding="6,5">
-                                        <Grid ColumnSpacing="6">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition x:Name="LumaAxisColumn" Width="34" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <Grid x:Name="LumaAxis" SizeChanged="LumaAxis_SizeChanged" AutomationProperties.AccessibilityView="Raw">
-                                                <TextBlock x:Name="LumaScaleTop" Text="—" Style="{StaticResource StudioMonoTextStyle}"
-                                                           FontSize="10" Height="12" Foreground="#9BA5B8" HorizontalAlignment="Right" VerticalAlignment="Top" />
-                                                <TextBlock x:Name="LumaScaleHigh" Text="—" Style="{StaticResource StudioMonoTextStyle}"
-                                                           FontSize="10" Height="12" Foreground="#9BA5B8" HorizontalAlignment="Right" VerticalAlignment="Top" />
-                                                <TextBlock x:Name="LumaScaleMid" Text="—" Style="{StaticResource StudioMonoTextStyle}"
-                                                           FontSize="10" Height="12" Foreground="#9BA5B8" HorizontalAlignment="Right" VerticalAlignment="Top" />
-                                                <TextBlock x:Name="LumaScaleLow" Text="—" Style="{StaticResource StudioMonoTextStyle}"
-                                                           FontSize="10" Height="12" Foreground="#9BA5B8" HorizontalAlignment="Right" VerticalAlignment="Top" />
-                                                <TextBlock x:Name="LumaScaleZero" Text="0" Style="{StaticResource StudioMonoTextStyle}"
-                                                           FontSize="10" Height="12" Foreground="#9BA5B8" HorizontalAlignment="Right" VerticalAlignment="Top" />
-                                                <TextBlock x:Name="LumaCodeWhite" Style="{StaticResource StudioMonoTextStyle}"
-                                                           FontSize="10" Height="12" Foreground="#E8BA67" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" />
-                                                <TextBlock x:Name="LumaCodeBlack" Style="{StaticResource StudioMonoTextStyle}"
-                                                           FontSize="10" Height="12" Foreground="#E8BA67" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" />
-                                                <TextBlock x:Name="LumaScaleSetup" Text="7.5" Style="{StaticResource StudioMonoTextStyle}"
-                                                           FontSize="10" Height="12" Foreground="#E8BA67" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" />
-                                            </Grid>
-                                            <Image x:Name="WaveformPlot" Grid.Column="1" Stretch="Fill"
-                                                   AutomationProperties.Name="Luma waveform" />
-                                        </Grid>
-                                    </Border>
-                                </Grid>
-                            </Border>
+                            <studio:StudioWaveformCard x:Name="LumaCard" Grid.Column="0" />
 
                             <!-- Secondary Instrument Host (Vectorscope / Spectrum / Events) -->
                             <Border x:Name="SecondaryInstrumentCard" Grid.Column="1"
@@ -409,142 +282,16 @@
                                                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
 
-                                        <Border x:Name="SplitRightSwitcher" Grid.Column="1"
-                                                Background="{ThemeResource StudioSegmentTrackBrush}"
-                                                BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
-                                                CornerRadius="3" Padding="2">
-                                            <StackPanel Orientation="Horizontal" Spacing="2">
-                                                <Button x:Name="SplitVectorBtn" Height="24" Padding="8,0" FontSize="12"
-                                                        CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
-                                                        Tag="Vector" Click="SplitSecondary_Click" />
-                                                <Button x:Name="SplitSpectrumBtn" Height="24" Padding="8,0" FontSize="12"
-                                                        CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
-                                                        Tag="Spectrum" Click="SplitSecondary_Click" />
-                                                <Button x:Name="SplitEventsBtn" Height="24" Padding="8,0" FontSize="12"
-                                                        CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
-                                                        Tag="Events" Click="SplitSecondary_Click" />
-                                            </StackPanel>
-                                        </Border>
+                                        <studio:StudioSplitInstrumentPicker x:Name="SplitRightSwitcher" Grid.Column="1" />
 
-                                        <StackPanel x:Name="EventsToolbar" Grid.Column="1" Orientation="Horizontal"
-                                                    Spacing="4" Visibility="Collapsed" VerticalAlignment="Center">
-                                            <Button x:Name="EventsFilterAllBtn" Height="24" Padding="7,0" FontSize="11"
-                                                    CornerRadius="3" Style="{StaticResource StudioSegmentButtonStyle}"
-                                                    Tag="All" Click="EventsFilter_Click" />
-                                            <Button x:Name="EventsFilterDropsBtn" Height="24" Padding="7,0" FontSize="11"
-                                                    CornerRadius="3" Style="{StaticResource StudioSegmentButtonStyle}"
-                                                    Tag="Drops" Click="EventsFilter_Click" />
-                                            <Button x:Name="EventsFilterSignalBtn" Height="24" Padding="7,0" FontSize="11"
-                                                    CornerRadius="3" Style="{StaticResource StudioSegmentButtonStyle}"
-                                                    Tag="Signal" Click="EventsFilter_Click" />
-                                            <Button x:Name="CopyEventsButton" Width="24" Height="24" Padding="0"
-                                                    CornerRadius="3" Style="{StaticResource SubtleButtonStyle}"
-                                                    Click="CopyEvents_Click">
-                                                <FontIcon x:Name="CopyEventsIcon" Glyph="&#xE8C8;" FontSize="11" />
-                                            </Button>
-                                        </StackPanel>
+                                        <studio:StudioEventFilters x:Name="EventsToolbar" Grid.Column="1" Visibility="Collapsed" />
                                     </Grid>
 
-                                    <Border x:Name="VectorBody" Grid.Row="1"
-                                            Background="{ThemeResource StudioStageCanvasBrush}"
-                                            BorderBrush="{ThemeResource StudioMonitorBezelBrush}" BorderThickness="1"
-                                            CornerRadius="2" Padding="6">
-                                        <Grid>
-                                            <Image x:Name="VectorPlot" Stretch="Uniform"
-                                                   AutomationProperties.Name="Chroma vectorscope plot" />
-                                            <TextBlock x:Name="VectorAxes" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                                       Margin="4,0" FontSize="10" Foreground="#7A869A"
-                                                       IsHitTestVisible="False" />
-                                        </Grid>
-                                    </Border>
+                                    <studio:StudioVectorscope x:Name="VectorBody" Grid.Row="1" />
 
-                                    <Grid x:Name="SpectrumBody" Grid.Row="1" Visibility="Collapsed" RowSpacing="4">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition x:Name="SpectrumLevelColumn" Width="36" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="*" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
-                                        <Border Grid.ColumnSpan="2" Background="{ThemeResource StudioStageCanvasBrush}"
-                                                BorderBrush="{ThemeResource StudioMonitorBezelBrush}" BorderThickness="1"
-                                                CornerRadius="2" />
-                                        <Canvas x:Name="SpectrumLevelAxis" Margin="4,8,4,8" IsHitTestVisible="False" />
-                                        <Grid x:Name="SpectrumPlot" Grid.Column="1" Margin="0,8,8,8"
-                                              SizeChanged="SpectrumPlot_SizeChanged"
-                                              AutomationProperties.Name="Stereo frequency spectrum">
-                                            <Canvas x:Name="SpectrumGridLines" IsHitTestVisible="False" />
-                                            <Polygon x:Name="SpectrumFill" Fill="{StaticResource StudioSpectrumFillBrush}"
-                                                     IsHitTestVisible="False" />
-                                            <Polyline x:Name="SpectrumPeakHold" Stroke="#66A7F3D0" StrokeThickness="1"
-                                                      StrokeLineJoin="Round" IsHitTestVisible="False" />
-                                            <Polyline x:Name="SpectrumTrace" Stroke="#34D399" StrokeThickness="1.75"
-                                                      StrokeLineJoin="Round" IsHitTestVisible="False" />
-                                        </Grid>
-                                        <TextBlock Grid.Row="1" Text="dBFS" HorizontalAlignment="Right" Margin="0,0,4,0"
-                                                   FontSize="10" Foreground="{ThemeResource StudioTextMutedBrush}" />
-                                        <Grid Grid.Row="1" Grid.Column="1" Margin="2,0,8,0">
-                                            <TextBlock x:Name="SpectrumMinFrequency" Text="0 Hz" Style="{StaticResource StudioMonoTextStyle}"
-                                                       FontSize="10" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                                            <TextBlock x:Name="SpectrumMidFrequency" Text="—" HorizontalAlignment="Center"
-                                                       Style="{StaticResource StudioMonoTextStyle}" FontSize="10"
-                                                       Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                                            <TextBlock x:Name="SpectrumMaxFrequency" Text="—" HorizontalAlignment="Right"
-                                                       Style="{StaticResource StudioMonoTextStyle}" FontSize="10"
-                                                       Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                                        </Grid>
-                                        <controls:RfSpectrumPlot x:Name="InstrumentFft" ShowFrame="True" Grid.ColumnSpan="2" Grid.RowSpan="2" Visibility="Collapsed" />
-                                    </Grid>
+                                    <studio:StudioSpectrumBody x:Name="SpectrumBody" Grid.Row="1" Visibility="Collapsed" />
 
-                                    <Grid x:Name="EventsBody" Grid.Row="1" Visibility="Collapsed">
-                                        <Border Background="{ThemeResource StudioEventsSurfaceBrush}"
-                                                BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
-                                                CornerRadius="3" Padding="6">
-                                            <Grid>
-                                                <StackPanel x:Name="EventsEmptyState" HorizontalAlignment="Center"
-                                                            VerticalAlignment="Center" Spacing="6">
-                                                    <FontIcon Glyph="&#xE930;" FontSize="18"
-                                                              Foreground="{ThemeResource StudioTextMutedBrush}" />
-                                                    <TextBlock x:Name="EventsSummary" Text="No signal or timestamp events."
-                                                               FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                                                               TextAlignment="Center" TextWrapping="Wrap" />
-                                                </StackPanel>
-                                                <ListView x:Name="EventList" SelectionMode="None" Visibility="Collapsed"
-                                                          AutomationProperties.Name="Capture event timeline">
-                                                    <ListView.ItemContainerStyle>
-                                                        <Style TargetType="ListViewItem">
-                                                            <Setter Property="MinHeight" Value="28" />
-                                                            <Setter Property="Padding" Value="6,3" />
-                                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                                        </Style>
-                                                    </ListView.ItemContainerStyle>
-                                                    <ListView.ItemTemplate>
-                                                        <DataTemplate>
-                                                            <Grid ColumnSpacing="10">
-                                                                <Grid.ColumnDefinitions>
-                                                                    <ColumnDefinition Width="Auto" />
-                                                                    <ColumnDefinition Width="Auto" />
-                                                                    <ColumnDefinition Width="*" />
-                                                                </Grid.ColumnDefinitions>
-                                                                <Rectangle Width="6" Height="6" RadiusX="1" RadiusY="1"
-                                                                           Fill="{Binding AccentBrush}" VerticalAlignment="Center" />
-                                                                <Border Grid.Column="1" Background="{ThemeResource StudioEventTimeBgBrush}"
-                                                                        CornerRadius="2" Padding="6,1" VerticalAlignment="Center">
-                                                                    <TextBlock Text="{Binding TimeLabel}"
-                                                                               FontFamily="Cascadia Mono, Consolas" FontSize="11"
-                                                                               Foreground="{ThemeResource StudioEventTimeTextBrush}" />
-                                                                </Border>
-                                                                <TextBlock Grid.Column="2" Text="{Binding Description}"
-                                                                           FontSize="12" Foreground="{ThemeResource StudioTextPrimaryBrush}"
-                                                                           TextWrapping="Wrap" VerticalAlignment="Center" />
-                                                            </Grid>
-                                                        </DataTemplate>
-                                                    </ListView.ItemTemplate>
-                                                </ListView>
-                                            </Grid>
-                                        </Border>
-                                    </Grid>
+                                    <studio:StudioEventList x:Name="EventsBody" Grid.Row="1" Visibility="Collapsed" />
                                 </Grid>
                             </Border>
                         </Grid>
@@ -621,171 +368,17 @@
                         </StackPanel>
                     </Border>
 
-                    <Border x:Name="RecordingClock" Visibility="Collapsed" CornerRadius="4" Padding="10,5"
-                            Background="{ThemeResource StudioRecSoftBrush}"
-                            BorderBrush="{ThemeResource StudioRecBorderBrush}" BorderThickness="1"
-                            VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <Ellipse x:Name="RecordingIndicator" Width="7" Height="7" VerticalAlignment="Center"
-                                     Fill="{ThemeResource StudioRecBrush}" />
-                            <Grid x:Name="RecordingReelRotor" Width="15" Height="15" VerticalAlignment="Center">
-                                <Ellipse Stroke="{ThemeResource StudioRecBrush}" StrokeThickness="1.5" />
-                                <Rectangle Width="2" Height="13" Fill="{ThemeResource StudioRecBrush}"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                <Rectangle Width="13" Height="2" Fill="{ThemeResource StudioRecBrush}"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                <Ellipse Width="5" Height="5" Fill="{ThemeResource StudioPanelBrush}"
-                                         Stroke="{ThemeResource StudioRecBrush}" StrokeThickness="1" />
-                            </Grid>
-                            <TextBlock x:Name="RecordingElapsed" Text="00:00:00"
-                                       Style="{StaticResource StudioTimecodeTextStyle}"
-                                       Foreground="{ThemeResource StudioTextPrimaryBrush}" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Border>
+                    <studio:StudioRecordingClock x:Name="RecordingClock" Visibility="Collapsed" />
                 </StackPanel>
 
                 <!-- Center Cluster: Dynamic Backend-Driven Telemetry Strip -->
                 <StackPanel x:Name="FooterTelemetry" Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <Button x:Name="RfMeasureButton" Visibility="Collapsed" Padding="8,4" CornerRadius="3"
-                            Style="{StaticResource SubtleButtonStyle}" Background="{ThemeResource StudioCardBrush}"
-                            BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock x:Name="RfMeasureLabel" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}"/>
-                            <TextBlock x:Name="RfPeakSpan" Style="{StaticResource StudioMonoTextStyle}" FontSize="12" FontWeight="SemiBold"/>
-                            <FontIcon Glyph="&#xE70E;" FontSize="9"/>
-                        </StackPanel>
-                        <Button.Flyout>
-                            <Flyout Placement="Top" x:Name="RfMeasureFlyout" Opened="RfMeasureFlyout_Opened">
-                                <StackPanel Spacing="8" Width="260">
-                                    <Grid ColumnSpacing="12" RowSpacing="4">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-                                        </Grid.RowDefinitions>
-                                        <TextBlock x:Name="RfMeasureHeading" Style="{StaticResource StudioSectionHeadingStyle}"/>
-                                        <TextBlock x:Name="RfChannelA" Grid.Column="1" HorizontalAlignment="Right"/>
-                                        <TextBlock x:Name="RfChannelB" Grid.Column="2" HorizontalAlignment="Right"/>
-                                    <TextBlock Grid.Row="1" Text="Min" Foreground="{ThemeResource StudioTextSecondaryBrush}"/>
-                                    <TextBlock x:Name="RfMinA" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
-                                    <TextBlock x:Name="RfMinB" Grid.Row="1" Grid.Column="2" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
-                                    <TextBlock Grid.Row="2" Text="Max" Foreground="{ThemeResource StudioTextSecondaryBrush}"/>
-                                    <TextBlock x:Name="RfMaxA" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
-                                    <TextBlock x:Name="RfMaxB" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
-                                    <TextBlock Grid.Row="3" Text="P-P" Foreground="{ThemeResource StudioTextSecondaryBrush}"/>
-                                    <TextBlock x:Name="RfPpA" Grid.Row="3" Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
-                                    <TextBlock x:Name="RfPpB" Grid.Row="3" Grid.Column="2" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
-                                    <TextBlock Grid.Row="4" Text="RMS" Foreground="{ThemeResource StudioTextSecondaryBrush}"/>
-                                    <TextBlock x:Name="RfRmsA" Grid.Row="4" Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
-                                    <TextBlock x:Name="RfRmsB" Grid.Row="4" Grid.Column="2" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
-                                    <TextBlock Grid.Row="5" Text="CLIP" Foreground="{ThemeResource StudioTextSecondaryBrush}"/>
-                                    <TextBlock x:Name="RfClipsA" Grid.Row="5" Grid.Column="1" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
-                                    <TextBlock x:Name="RfClipsB" Grid.Row="5" Grid.Column="2" HorizontalAlignment="Right" Style="{StaticResource StudioMonoTextStyle}"/>
-                                    </Grid>
-                                    <Border Height="1" Background="{ThemeResource StudioHairlineBrush}"/>
-                                    <TextBlock x:Name="RfReading" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="RfFile" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource StudioTextSecondaryBrush}"/>
-                                </StackPanel>
-                            </Flyout>
-                        </Button.Flyout>
-                    </Button>
-                    <ItemsControl x:Name="TelemetryStrip" VerticalAlignment="Center">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel Orientation="Horizontal" Spacing="6" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Background="{Binding ChipBackground}" BorderBrush="{Binding ChipBorder}"
-                                        BorderThickness="1" CornerRadius="3" Padding="8,4"
-                                        ToolTipService.ToolTip="{Binding Tooltip}">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <TextBlock Text="{Binding Label}" FontSize="12"
-                                                   Foreground="{ThemeResource StudioTextSecondaryBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding Value}" Style="{StaticResource StudioMonoTextStyle}"
-                                                   FontSize="12" FontWeight="SemiBold"
-                                                   Foreground="{Binding ValueForeground}" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    <studio:StudioRfMeasurements x:Name="RfMeasureButton" Visibility="Collapsed" />
+                    <studio:StudioTelemetryStrip x:Name="TelemetryStrip" />
                 </StackPanel>
 
                 <!-- Right Cluster: Storage + Live QC Activity/Result + Status Flyout -->
-                <StackPanel x:Name="FooterRightCluster" Grid.Column="2" Orientation="Horizontal" Spacing="6"
-                            HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button x:Name="FooterStorageButton" Style="{StaticResource SubtleButtonStyle}"
-                            Height="30" Padding="8,0" CornerRadius="3"
-                            Background="{ThemeResource StudioCardBrush}"
-                            BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
-                            Click="OpenInspectorFromFooter_Click">
-                        <StackPanel Orientation="Horizontal" Spacing="7">
-                            <FontIcon Glyph="&#xEDA2;" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                            <TextBlock x:Name="StorageStatus" FontSize="12" MaxWidth="175"
-                                       Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                            <ProgressBar x:Name="FooterStorageBar" Width="32" Height="4" Minimum="0" Maximum="100" Value="0"
-                                         CornerRadius="1" Visibility="Collapsed" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-
-                    <Border x:Name="FooterQcActivePill" Visibility="Collapsed" CornerRadius="3" Padding="8,0" Height="30"
-                            Background="{ThemeResource StudioInfoSoftBrush}"
-                            BorderBrush="{ThemeResource StudioInfoBrush}" BorderThickness="1">
-                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <ProgressRing x:Name="FooterQcActiveSpinner" Width="13" Height="13" IsActive="False" />
-                            <Button Style="{StaticResource SubtleButtonStyle}" Padding="2,0" Height="22"
-                                    Click="QcModeButton_Click">
-                                <TextBlock x:Name="FooterQcStageText" FontSize="11" FontWeight="SemiBold"
-                                           Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-                            </Button>
-                            <Button x:Name="CancelQcButton" Style="{StaticResource SubtleButtonStyle}"
-                                    Width="22" Height="22" Padding="0" CornerRadius="2" Click="CancelQcButton_Click">
-                                <FontIcon Glyph="&#xE711;" FontSize="10" />
-                            </Button>
-                        </StackPanel>
-                    </Border>
-
-                    <Button x:Name="QcResultsButton" Visibility="Collapsed" Height="30" Padding="9,0" CornerRadius="3"
-                            Style="{StaticResource SubtleButtonStyle}"
-                            BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
-                            Click="QcResultsButton_Click">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Rectangle x:Name="QcResultsDot" Width="6" Height="6" RadiusX="1" RadiusY="1"
-                                       Fill="{ThemeResource StudioSignalLockBrush}" />
-                            <TextBlock x:Name="QcResultsLabel" FontSize="12" FontWeight="SemiBold" />
-                        </StackPanel>
-                    </Button>
-
-                    <Button x:Name="StatusDetailsButton" Height="30" Padding="9,0" CornerRadius="3"
-                            Style="{StaticResource SubtleButtonStyle}"
-                            Background="{ThemeResource StudioCardBrush}"
-                            BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Rectangle x:Name="StatusDot" Width="6" Height="6" RadiusX="1" RadiusY="1"
-                                       Fill="{ThemeResource StudioInfoBrush}" />
-                            <TextBlock x:Name="StatusTitleText" FontSize="13" MaxWidth="170"
-                                       Foreground="{ThemeResource StudioTextPrimaryBrush}"
-                                       TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
-                            <FontIcon Glyph="&#xE70E;" FontSize="9" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                        </StackPanel>
-                        <Button.Flyout>
-                            <Flyout Placement="Top">
-                                <StackPanel Spacing="8" MaxWidth="380">
-                                    <InfoBar x:Name="SignalStatus" Title="Idle" IsOpen="True" IsClosable="False"
-                                             Message="Select a video and audio source to start." />
-                                    <TextBlock x:Name="StatusFileName" Visibility="Collapsed" TextWrapping="Wrap"
-                                               Style="{StaticResource StudioMonoTextStyle}" FontSize="11"
-                                               Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                                    <TextBlock x:Name="LivePreviewStatus" Visibility="Collapsed" TextWrapping="Wrap"
-                                               FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                                </StackPanel>
-                            </Flyout>
-                        </Button.Flyout>
-                    </Button>
-                </StackPanel>
+                <studio:StudioStatusFooter x:Name="FooterRightCluster" Grid.Column="2" HorizontalAlignment="Right" />
             </studio:StudioFooterGrid>
         </studio:StudioTransportFooter>
     </studio:StudioShellView>

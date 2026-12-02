@@ -8,17 +8,11 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
                 <ResourceDictionary Source="ms-appx:///Styles/StudioTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            <Style x:Key="StudioMonoTextStyle" TargetType="TextBlock">
-                <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
-                <Setter Property="FontSize" Value="13" />
+            <Style x:Key="StudioMonoTextStyle" TargetType="TextBlock" BasedOn="{StaticResource StudioSharedMonoTextStyle}">
                 <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
             </Style>
-            <Style x:Key="StudioTimecodeTextStyle" TargetType="TextBlock">
-                <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Courier New" />
-                <Setter Property="FontSize" Value="15" />
-                <Setter Property="FontWeight" Value="SemiBold" />
+            <Style x:Key="StudioTimecodeTextStyle" TargetType="TextBlock" BasedOn="{StaticResource StudioSharedTimecodeTextStyle}">
                 <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
-                <Setter Property="CharacterSpacing" Value="20" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>

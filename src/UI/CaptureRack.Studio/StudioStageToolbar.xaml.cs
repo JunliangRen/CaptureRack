@@ -9,6 +9,8 @@ public sealed partial class StudioStageToolbar : Grid
     {
         InitializeComponent();
         SizeChanged += (_, _) => ArrangeOptions();
+        LayoutSegmentTrack.SizeChanged += (_, _) => ArrangeOptions();
+        OptionsPanel.SizeChanged += (_, _) => ArrangeOptions();
     }
 
     public UIElement Options
@@ -26,7 +28,10 @@ public sealed partial class StudioStageToolbar : Grid
 
     private void ArrangeOptions()
     {
-        bool wrap = canWrap && ActualWidth is > 0 and < 940;
+        if (LayoutScroll == null || StageOptionsScroll == null) return;
+        bool wrap = canWrap && ActualWidth > 0 &&
+            LayoutSegmentTrack.ActualWidth + ColumnSpacing + OptionsPanel.ActualWidth > ActualWidth + 1;
+        SetColumnSpan(LayoutScroll, wrap ? 2 : 1);
         SetRow(StageOptionsScroll, wrap ? 1 : 0);
         SetColumn(StageOptionsScroll, wrap ? 0 : 1);
         SetColumnSpan(StageOptionsScroll, wrap ? 2 : 1);

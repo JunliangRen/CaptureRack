@@ -1,0 +1,128 @@
+using System.Globalization;
+using CaptureRack.App;
+using CaptureRack.Core.Settings;
+using CaptureRack.DeckLink;
+using CaptureRack.Monitoring.Video;
+using CaptureRack.SignalCapture;
+using Xunit;
+
+namespace CaptureRack.Monitoring.UT;
+
+public sealed class StudioPresentationTests
+{
+    private sealed record Settings : DesktopPreferences;
+    private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
+
+    [Theory]
+    [InlineData(true, true, false, false, "RfStatusRecording")]
+    [InlineData(false, true, false, false, "RfStatusPreviewing")]
+    [InlineData(false, true, true, true, "RfStatusPlaying")]
+    [InlineData(false, false, true, true, "RfStatusPaused")]
+    [InlineData(false, false, true, false, "Idle")]
+    [InlineData(false, false, false, true, "Idle")]
+    public void ReceiverAndFileUseTheSameStageStatus(bool recording, bool running, bool file, bool loaded, string expected) =>
+        Assert.Equal(expected, RfMeterMetrics.StageBadge(recording, running, file, loaded).LabelKey);
+
+    [Theory]
+    [InlineData(null, null, null, null, "", TelemetrySeverity.Normal)]
+    [InlineData(true, true, false, null, "H ✓  V ✓  C ×", TelemetrySeverity.Normal)]
+    [InlineData(false, true, null, true, "H ×  V ✓  A ✓", TelemetrySeverity.Caution)]
+    [InlineData(null, false, null, false, "V ×  A ×", TelemetrySeverity.Caution)]
+    public void DecoderLockDisplaysOnlyReportedChannels(bool? h, bool? v, bool? c, bool? a, string value, TelemetrySeverity severity)
+    {
+        var metric = RfMeterMetrics.DecoderLock(h, v, c, a, key => key);
+        Assert.Equal(value, metric.Value);
+        Assert.Equal(severity, metric.Severity);
+        Assert.Equal("RfDecoderLockTooltip", metric.Tooltip);
+    }
+
+    [Theory]
+    [InlineData("BobWeave", "Auto", "Auto", PreviewDeinterlaceMode.BobWeave, PreviewAspectMode.Auto, PreviewColorMatrix.Auto)]
+    [InlineData("Off", "Ratio4x3", "Bt601", PreviewDeinterlaceMode.Off, PreviewAspectMode.Ratio4x3, PreviewColorMatrix.Bt601)]
+    [InlineData("bobweave2x", "Ratio16x9", "bt709", PreviewDeinterlaceMode.BobWeave2x, PreviewAspectMode.Ratio16x9, PreviewColorMatrix.Bt709)]
+    [InlineData("unknown", "Square1x1", "invalid", PreviewDeinterlaceMode.BobWeave, PreviewAspectMode.Square1x1, PreviewColorMatrix.Auto)]
+    [InlineData("999", "", "999", PreviewDeinterlaceMode.BobWeave, PreviewAspectMode.Auto, PreviewColorMatrix.Auto)]
+    public void PreviewUsesPersistedTags(string mode, string ratio, string color, PreviewDeinterlaceMode filter, PreviewAspectMode aspect, PreviewColorMatrix matrix)
+    {
+        var display = StudioPreviewDisplay.From(new Settings { PreviewDeinterlace = mode, PreviewAspectRatio = ratio, PreviewColorMatrix = color });
+        Assert.Equal(new StudioPreviewDisplay(filter, aspect, matrix), display);
+    }
+
+    [Theory]
+    [InlineData(0, 0, -1, "0", TelemetrySeverity.Normal)]
+    [InlineData(2, 1, 5, "5", TelemetrySeverity.Caution)]
+    public void CountsRetainNativeOrderAndSeverity(int absent, int missing, int skipped, string skips, TelemetrySeverity skipSeverity)
+    {
+        string Label(string key) => key == "CaptureCounts" ? "{0}/{1}/{2}/{3}/{4}" : key;
+        var metrics = VideoTelemetry.Format(1234, absent, missing, skipped, 2000, Label, Culture);
+        Assert.Equal(new[] { "valid", "noinput", "missing", "skipped" }, metrics.Select(m => m.Id));
+        Assert.Equal("1,234", metrics[0].Value);
+        Assert.Equal(absent > 0 ? TelemetrySeverity.Caution : TelemetrySeverity.Normal, metrics[1].Severity);
+        Assert.Equal(missing > 0 ? TelemetrySeverity.Danger : TelemetrySeverity.Normal, metrics[2].Severity);
+        Assert.Equal((skips, skipSeverity), (metrics[3].Value, metrics[3].Severity));
+        Assert.All(metrics, m => Assert.Equal($"1234/{absent}/2000/{missing}/{skips}", m.Tooltip));
+        Assert.All(VideoTelemetry.IdleMetrics(Label), m => Assert.Equal("—", m.Value));
+    }
+
+    [Theory]
+    [InlineData(false, false, "")]
+    [InlineData(true, false, "≥")]
+    [InlineData(false, true, "≥")]
+    public void FifoRetainsLastReadingAndCoverage(bool limited, bool disabled, string lowerBound)
+    {
+        var fifo = new FifoReading(default, 0, 0, 8, 9, 11, 0, 0, 0, 0, 32, 2, 28, 16, 3, limited);
+        var m = new RfMeasurement(10, 512, new(0, 0, 0, 0, []), null, fifo, disabled, "Locked");
+        string Label(string key) => key == "RfFifoLevels" ? "{0}/{1} peak {2} ({3}%) {4}{5}" : key;
+        var result = RfFifoPresentation.From(m, Label, Culture);
+        Assert.Equal(25d, result.Percent);
+        var lines = result.Reading.Split(Environment.NewLine);
+        Assert.Equal($"8/32 peak 16 (50%) {lowerBound}768", lines[0]);
+        Assert.Equal("RfMarkerLocked", lines[1]);
+        Assert.Equal(disabled, lines.Contains("RfFifoStopped"));
+        Assert.Null(RfFifoPresentation.From(m with { Fifo = null }, Label, Culture).Percent);
+        Assert.Null(RfFifoPresentation.From(m with { Fifo = fifo with { DepthWords = 0 } }, Label, Culture).Percent);
+    }
+
+    [Theory]
+    [InlineData(0x1d50, "Legacy")]
+    [InlineData(0x1209, "3.2.0")]
+    public void DeviceMenuListsActualReceiversWithFirmwareThenFile(int vendor, string version)
+    {
+        var usb = new RfUsbDevice("port", "Domesday Duplicator", (ushort)vendor, 0x2347, "WinUSB");
+        var rtl = new RtlSdrDevice(0, "USB receiver", null, null, null);
+        var (choices, messages) = RfDeviceCatalog.Discover(key => key,
+            () => [usb], d => new(d, RfUsbFirmware.ProtocolV1, "", "", new(0, 0, 0x81, 1024), 1, 2) { Fx3Commit = "bb2e11a" },
+            () => [rtl], _ => new(rtl, RtlSdrTuner.R828D, [], true, true));
+
+        Assert.Empty(messages);
+        Assert.Equal(["Domesday Duplicator " + version, rtl.Name, "RfPlayback"], choices.Select(d => d.Label));
+        Assert.Same(usb, choices[0].Probe!.Device);
+        Assert.True(choices[1].Vga);
+        Assert.True(choices[2].File);
+    }
+
+    [Fact]
+    public void UnavailableReceiverLibrariesKeepLocalizedPlaybackChoiceAndDiagnostics()
+    {
+        string language = "en";
+        var (choices, messages) = RfDeviceCatalog.Discover(key => language + key,
+            () => throw new IOException("USB"), _ => throw new NotSupportedException(),
+            () => throw new DllNotFoundException("RTL"), _ => throw new NotSupportedException());
+        Assert.Equal("enRfPlayback", Assert.Single(choices).Label);
+        language = "zh";
+        Assert.Equal(["zhRfNoDevice", "USB", "RTL"], messages.Select(message => message()));
+    }
+    [Theory]
+    [InlineData(null, null, false, "—", "—", TelemetrySeverity.Normal)]
+    [InlineData(1024000, 0L, false, "1.024 MSPS", "0", TelemetrySeverity.Normal)]
+    [InlineData(40000000, 1024L, true, "40 MSPS", "1,024", TelemetrySeverity.Caution)]
+    [InlineData(40000000, 1024L, false, "40 MSPS", "1,024", TelemetrySeverity.Normal)]
+    public void RfStatusRetainsUnavailableAndCumulativeCounts(int? rate, long? clips, bool recent, string rateText,
+        string clipsText, TelemetrySeverity severity)
+    {
+        var metrics = RfMeterMetrics.Format(rate, clips, recent, label => label, Culture);
+        Assert.Equal(["rf-rate", "rf-clips"], metrics.Select(m => m.Id));
+        Assert.Equal([rateText, clipsText], metrics.Select(m => m.Value));
+        Assert.Equal(severity, metrics[1].Severity);
+    }
+}

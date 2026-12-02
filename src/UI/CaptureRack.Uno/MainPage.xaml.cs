@@ -18,6 +18,7 @@ namespace CaptureRack.Uno;
 public sealed partial class MainPage : Page
 {
     private CancellationTokenSource? runningQc;
+    private readonly HashSet<Guid> pendingBackgroundQc = [];
     private readonly QcSessionHistory reports = new();
     private bool savingReport;
 
@@ -55,30 +56,49 @@ public sealed partial class MainPage : Page
             workspace.CloseInspectorButton.Click += (_, _) => ChangeInspector(InspectorAction.Close);
             workspace.InspectorScrim.Tapped += (_, _) => ChangeInspector(InspectorAction.Dismiss);
         }
+        RfContent.Footer.FooterStorageButton.Visibility = Visibility.Collapsed;
+        foreach (var footer in new[] { MonitorContent.Footer, RfContent.Footer })
+        {
+            footer.OpenInspectorFromFooterRequested += (_, _) =>
+            {
+                if (StudioShellLayout.CanDockInspector(ActualWidth)) inspectorPinned = true;
+                else inspectorOverlay = true;
+                ArrangeInspector();
+            };
+            footer.QcResultsButtonRequested += (_, _) => ShowWorkspace(false);
+            footer.QcModeButtonRequested += (_, _) => ShowWorkspace(false);
+            footer.CancelQcButtonRequested += (_, _) => runningQc?.Cancel();
+        }
         Navigation.Capture.Click += SelectWorkspace_Click;
         Navigation.QualityControl.Click += SelectWorkspace_Click;
-        SettingsPage.ShowAppearanceAndAudioOnly();
+        BindMonitorOptions(MonitorContent.Options);
+        BindMonitorOptions(RfContent.Options);
+        MonitorContent.ToggleSpeaker = RfContent.ToggleSpeaker = ToggleSpeaker;
+        SettingsPage.ConfigurePortableSettings();
+        SettingsPage.RefreshToolsRequested += (_, _) => RefreshToolchain();
+        SettingsPage.OpenSettingsFolderRequested += (_, _) => OpenPreferencesFolder();
+        SettingsPage.ShowAboutDescription(typeof(MainPage).Assembly.GetName().Version?.ToString() ?? "");
+        SettingsPage.DefaultLayoutChanged += (_, tag) => ChangeDisplay(p => p with { WorkspaceLayout = tag });
+        SettingsPage.PreviewAspectChanged += (_, tag) => ChangeDisplay(p => p with { PreviewAspectRatio = tag });
+        SettingsPage.PreviewMatrixChanged += (_, tag) => ChangeDisplay(p => p with { PreviewColorMatrix = tag });
+        SettingsPage.PreviewDeinterlaceChanged += (_, tag) => ChangeDisplay(p => p with { PreviewDeinterlace = tag });
         SettingsPage.OutputBackendDescription = OperatingSystem.IsMacOS() ? "Core Audio" :
             OperatingSystem.IsLinux() ? "PulseAudio" : null;
         SettingsPage.ThemeChanged += (_, theme) => ChangeAppearance(theme, StudioLabels.Culture.Name);
         SettingsPage.LanguageChanged += (_, language) => ChangeAppearance(MonitorContent.SpeakerPreferences.Theme, language);
-        SettingsPage.AudioOutputChanged += (_, device) => MonitorContent.SetSpeakerDevice(device);
+        SettingsPage.AudioOutputChanged += (_, device) => SelectSpeaker(device);
         SettingsPage.AudioOutputsRequested += async (_, _) => await RefreshSpeakerDevicesAsync();
         SettingsPage.BackRequested += (_, _) => CloseSettings();
         ApplyAppearance();
         ConfigureReports();
-        ShowWorkspace(false);
+        ShowWorkspace(true);
         RfContent.ClipChanged += UpdateRfClip;
         MonitorContent.RecordingStarted += ObserveNewRecording;
         MonitorContent.SourceAvailabilityChanged += UpdateSourceAvailability;
-        RfContent.SetListening = enabled =>
-        {
-            MonitorContent.SetListening(enabled);
-            MonitorContent.SaveSpeakerPreferences();
-        };
-        RfContent.SpeakerSettings = () => MonitorContent.SpeakerPreferences;
         RfContent.SourceAvailabilityChanged += UpdateSourceAvailability;
     }
+
+    private bool fullscreen;
 
     internal void AttachWindow(Window window)
     {
@@ -87,9 +107,12 @@ public sealed partial class MainPage : Page
         {
             bool full = appWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen;
             StudioHeader.Visibility = full ? Visibility.Collapsed : Visibility.Visible;
-            RfContent.SetFullscreen(full);
+            fullscreen = full;
+            RfContent.SetFullscreen(full && rfSelected);
+            MonitorContent.SetFullscreen(full && !rfSelected);
+            ArrangeInspector();
         }
-        RfContent.ToggleFullscreen = () => appWindow.SetPresenter(
+        MonitorContent.ToggleFullscreen = RfContent.ToggleFullscreen = () => appWindow.SetPresenter(
             appWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen
                 ? Microsoft.UI.Windowing.AppWindowPresenterKind.Default : Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen);
         appWindow.Changed += (_, args) => { if (args.DidPresenterChange) RefreshPresenter(); };
@@ -101,6 +124,15 @@ public sealed partial class MainPage : Page
             args.Handled = true;
         };
         KeyboardAccelerators.Add(escape);
+        var f11 = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.F11 };
+        f11.Invoked += (_, args) =>
+        {
+            if (!monitoring || SettingsPage.Visibility == Visibility.Visible) return;
+            RfContent.ToggleFullscreen();
+            args.Handled = true;
+        };
+        KeyboardAccelerators.Add(f11);
+        InstallMonitorShortcuts();
     }
 
     private bool applyingAppearance;
@@ -114,13 +146,16 @@ public sealed partial class MainPage : Page
             StudioLabels.SetLanguage(settings.LanguageOverride);
             RequestedTheme = settings.Theme switch { "Dark" => ElementTheme.Dark, "Light" => ElementTheme.Light, _ => ElementTheme.Default };
             var language = StudioLabels.Culture.Name;
-            SettingsPage.ApplyLanguage(StudioLabels.Get, settings.Theme, language, "Split", "Off", false, "Auto", "Auto");
+            SettingsPage.ApplyLanguage(StudioLabels.Get, settings.Theme, language, settings.WorkspaceLayout, settings.PreviewDeinterlace, false, settings.PreviewAspectRatio, settings.PreviewColorMatrix);
+            SyncMonitorOptions(languageChanged: true);
             SettingsPage.ShowAudioOutputs(audioOutputs, settings.DeviceId, settings.DeviceName, StudioLabels.Get);
+            RefreshToolchain();
             Navigation.SetLabels(StudioLabels.Get("CaptureModeTab"), StudioLabels.Get("QcCenterTab"));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StudioSettingsButton, StudioLabels.Get("Settings"));
             UpdateSourceHeader();
             var selected = Reports.DisplayedEntry?.Id;
             reports.TransformAll(entry => entry.Relocalize(StudioLabels.Get, StudioLabels.Culture));
+            RefreshFooterQc();
             Reports.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
             if (runningQc is null && selected is Guid id && reports.Find(id) is { } entry) Reports.RenderEntry(entry);
             Reports.RenderHistory(reports.Entries, selected);
@@ -128,6 +163,28 @@ public sealed partial class MainPage : Page
             RfContent.ApplyDecoderLanguage();
         }
         finally { applyingAppearance = false; }
+    }
+
+    private void RefreshToolchain()
+    {
+        var (ffmpeg, ffprobe) = QcReports.FindTools();
+        bool ready = ffmpeg != null && ffprobe != null;
+        SettingsPage.ShowToolchainStatus(ready, StudioLabels.Get(ready ? "ToolchainReady" : "ToolchainMissing"),
+            ready ? Path.GetDirectoryName(ffmpeg) ?? "" : StudioLabels.Get("QcToolsDetail"));
+    }
+
+    private void OpenPreferencesFolder()
+    {
+        try
+        {
+            string folder = Path.GetDirectoryName(Path.GetFullPath(MonitorWorkspace.PreferencesPath))!;
+            Directory.CreateDirectory(folder);
+            using var process = Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
+        {
+            SettingsPage.ShowNotice(StudioLabels.Get("FolderError"), ex.Message, InfoBarSeverity.Warning, true);
+        }
     }
 
     private void ChangeAppearance(string theme, string language)
@@ -175,21 +232,49 @@ public sealed partial class MainPage : Page
             {
                 var profile = MonitorContent.SpeakerPreferences;
                 audioOutputs = devices;
+                SyncMonitorOptions();
                 SettingsPage.ShowAudioOutputs(audioOutputs, profile.DeviceId, profile.DeviceName, StudioLabels.Get);
             }
             loadingDevices = false;
         }
     }
 
-    private void UpdateRfClip(RfClipEntry entry) =>
-        Reports.PublishBackground(reports, QcSessionHistoryEntry.ForRfClip(entry), runningQc != null);
+    private void UpdateRfClip(RfClipEntry entry) => PublishBackground(QcSessionHistoryEntry.ForRfClip(entry));
+
+    private void PublishBackground(QcSessionHistoryEntry entry)
+    {
+        if (entry.TitleKey is "ClipQcQueued" or "QcChecking" or "RfVerifyRamp")
+            pendingBackgroundQc.Add(entry.Id);
+        else
+            pendingBackgroundQc.Remove(entry.Id);
+        Reports.PublishBackground(reports, entry, runningQc != null);
+        RefreshFooterQc();
+    }
+
+    private void RefreshFooterQc()
+    {
+        var latest = reports.Entries.FirstOrDefault();
+        int pending = pendingBackgroundQc.Count;
+        bool checking = runningQc != null || pending > 0;
+        Navigation.ShowQualityBadge(checking, latest?.Severity);
+        foreach (var footer in new[] { MonitorContent.Footer, RfContent.Footer })
+        {
+            footer.FooterQcActivePill.Visibility = VisibleWhen(checking);
+            footer.FooterQcActiveSpinner.IsActive = checking;
+            footer.CancelQcButton.Visibility = VisibleWhen(runningQc != null);
+            footer.FooterQcStageText.Text = runningQc != null ? StudioLabels.Get("QcChecking")
+                : string.Format(StudioLabels.Culture, StudioLabels.Get("ClipQcQueueRunning"), pending);
+            footer.QcResultsButton.Visibility = VisibleWhen(latest != null && !checking);
+            if (latest != null) footer.QcResultsLabel.Text = StudioLabels.Get(latest.TitleKey);
+        }
+    }
 
     private void ObserveNewRecording(Task<TestSignalRecording> opening)
     {
         var dispatcher = DispatcherQueue;
         void Publish(QcSessionHistoryEntry row) => dispatcher.TryEnqueue(() =>
         {
-            if (!closing) Reports.PublishBackground(reports, row, runningQc != null);
+            if (!closing) PublishBackground(row);
         });
 
         // Publication and QC finish on workers, including when the window closes during a clip.
@@ -213,9 +298,8 @@ public sealed partial class MainPage : Page
                     var result = await clip.RunQcAsync(clipQcCancellation.Token);
                     dispatcher.TryEnqueue(() =>
                     {
-                        if (!closing) Reports.PublishBackground(reports,
-                            QcSessionHistoryEntry.FromResult(clip.Path, QcEntryKind.Mov, new OfflineQcResult.Media(result),
-                                clip.Capture, null, StudioLabels.Get, StudioLabels.Culture) with { Id = entry.Id }, runningQc != null);
+                        if (!closing) PublishBackground(QcSessionHistoryEntry.FromResult(clip.Path, QcEntryKind.Mov, new OfflineQcResult.Media(result),
+                                clip.Capture, null, StudioLabels.Get, StudioLabels.Culture) with { Id = entry.Id });
                     });
                 }
                 finally { clipQcSlot.Release(); }
@@ -309,7 +393,7 @@ public sealed partial class MainPage : Page
         if (dock) inspectorOverlay = false;
         foreach (var workspace in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench })
         {
-            workspace.ArrangeInspector(dock, inspectorOverlay);
+            workspace.ArrangeInspector(!fullscreen && dock, !fullscreen && inspectorOverlay);
             workspace.PinInspectorButton.Visibility = VisibleWhen(canDock);
             workspace.PinInspectorIcon.Glyph = inspectorPinned ? "\uE840" : "\uE718";
         }
@@ -411,6 +495,7 @@ public sealed partial class MainPage : Page
         var check = new OfflineFileQc(path);
         using var cancellation = new CancellationTokenSource();
         runningQc = cancellation;
+        RefreshFooterQc();
         var entryKind = check.Kind switch
         {
             OfflineFileKind.Media => QcEntryKind.Mov,
@@ -454,6 +539,7 @@ public sealed partial class MainPage : Page
         finally
         {
             runningQc = null;
+            RefreshFooterQc();
             Reports.FinishRunning();
             Reports.IsCancelVisible = false;
         }
@@ -514,6 +600,7 @@ public sealed partial class MainPage : Page
         Reports.ClearHistoryRequested += (_, _) =>
         {
             reports.Clear();
+            RefreshFooterQc();
             Reports.RenderHistory(reports.Entries, null);
             Reports.ClearDisplayedEntry();
         };
@@ -529,6 +616,7 @@ public sealed partial class MainPage : Page
     private void Display(QcSessionHistoryEntry entry)
     {
         reports.Record(entry);
+        RefreshFooterQc();
         Reports.RenderEntry(entry);
         Reports.RenderHistory(reports.Entries, entry.Id);
     }
@@ -581,6 +669,7 @@ public sealed partial class MainPage : Page
             using (var stop = new CancellationTokenSource())
             {
                 runningQc = stop;
+                RefreshFooterQc();
                 Reports.IsCancelVisible = Reports.IsCancelEnabled = true;
                 try { await Task.Run(() => CaptureRack.Recording.LiveMatroskaRecovery.RecoverAsync(source.Path, target, stop.Token)); }
                 finally { runningQc = null; }
@@ -597,6 +686,7 @@ public sealed partial class MainPage : Page
         finally
         {
             runningQc = null;
+            RefreshFooterQc();
             Reports.IsCancelVisible = false;
             Reports.CanCheckFile = true;
         }

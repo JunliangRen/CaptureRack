@@ -28,6 +28,11 @@ namespace CaptureRack.App;
 
 public sealed partial class MainWindow : Window
 {
+    private TextBlock PreviewDetail => PreviewHudPill.PreviewDetail;
+    private TextBlock PreviewAudioDetail => PreviewHudPill.PreviewAudioDetail;
+    private TextBlock PreviewTapeDetail => PreviewHudPill.PreviewTapeDetail;
+    private TextBlock RecordingElapsed => RecordingClock.RecordingElapsed;
+    private Grid RecordingReelRotor => RecordingClock.RecordingReelRotor;
     private ColumnDefinition TitleBarRightInset => TitleBarGrid.TitleBarRightInset;
     private Studio.StudioNavigation Navigation => TitleBarGrid.Navigation;
     private Button QuickSourceButton => TitleBarGrid.QuickSourceButton;
@@ -87,6 +92,22 @@ public sealed partial class MainWindow : Window
     private TextBox RecordingLabelBox => OutputStorageCard.RecordingLabelBox;
     private TextBlock RecordingFilenamePreview => OutputStorageCard.RecordingFilenamePreview;
     private ProgressBar InspectorStorageBar => OutputStorageCard.InspectorStorageBar;
+    private Button FooterStorageButton => FooterRightCluster.FooterStorageButton;
+    private TextBlock StorageStatus => FooterRightCluster.StorageStatus;
+    private ProgressBar FooterStorageBar => FooterRightCluster.FooterStorageBar;
+    private Border FooterQcActivePill => FooterRightCluster.FooterQcActivePill;
+    private ProgressRing FooterQcActiveSpinner => FooterRightCluster.FooterQcActiveSpinner;
+    private TextBlock FooterQcStageText => FooterRightCluster.FooterQcStageText;
+    private Button CancelQcButton => FooterRightCluster.CancelQcButton;
+    private Button QcResultsButton => FooterRightCluster.QcResultsButton;
+    private Microsoft.UI.Xaml.Shapes.Rectangle QcResultsDot => FooterRightCluster.QcResultsDot;
+    private TextBlock QcResultsLabel => FooterRightCluster.QcResultsLabel;
+    private Button StatusDetailsButton => FooterRightCluster.StatusDetailsButton;
+    private Microsoft.UI.Xaml.Shapes.Rectangle StatusDot => FooterRightCluster.StatusDot;
+    private TextBlock StatusTitleText => FooterRightCluster.StatusTitleText;
+    private InfoBar SignalStatus => FooterRightCluster.SignalStatus;
+    private TextBlock StatusFileName => FooterRightCluster.StatusFileName;
+    private TextBlock LivePreviewStatus => FooterRightCluster.LivePreviewStatus;
     private TextBlock InspectorStorageStatus => OutputStorageCard.InspectorStorageStatus;
     private TextBlock OutputHelpText => OutputStorageCard.OutputHelpText;
     private FontIcon PreviewPlaceholderIcon => PreviewPlaceholder.PreviewPlaceholderIcon;
@@ -204,6 +225,20 @@ public sealed partial class MainWindow : Window
         rfSeekDebounce.Tick += (_, _) => CommitDebouncedRfSeek();
 
         InitializeComponent();
+        Studio.StudioRfScopeChoices.Populate(RfScopeSource, false, L);
+        SplitRightSwitcher.Selected += instrument => ApplySecondaryInstrument(splitSecondary = instrument);
+        SpectrumBody.SpectrumPlot.SizeChanged += SpectrumPlot_SizeChanged;
+        EventsToolbar.Bind(EventsBody);
+        EventsToolbar.Copied += () => Controls.StudioFeedback.FlashCopied(EventsToolbar.CopyEventsIcon, "\uE8C8", themeRoot: RootShell);
+        RfMeasureButton.RfMeasureFlyout.Opened += RfMeasureFlyout_Opened;
+        LumaCard.ScopeLumaBtn.Click += ScopeWaveformMode_Click;
+        LumaCard.ScopeParadeBtn.Click += ScopeWaveformMode_Click;
+        LumaCard.ScopeScaleCodeBtn.Click += ScopeLumaScale_Click;
+        LumaCard.ScopeScaleIreBtn.Click += ScopeLumaScale_Click;
+        FooterRightCluster.OpenInspectorFromFooterRequested += OpenInspectorFromFooter_Click;
+        FooterRightCluster.QcModeButtonRequested += QcModeButton_Click;
+        FooterRightCluster.CancelQcButtonRequested += CancelQcButton_Click;
+        FooterRightCluster.QcResultsButtonRequested += QcResultsButton_Click;
         StartButton.Click += StartButton_Click;
         RecordButton.Click += RecordButton_Click;
         RfSeek.ValueChanged += RfSeek_Changed;
@@ -501,7 +536,7 @@ public sealed partial class MainWindow : Window
         RfMeterA.RefreshTheme();
         RfMeterB.RefreshTheme();
         ScopeFft.RefreshTheme();
-        InstrumentFft.RefreshTheme();
+        SpectrumBody.InstrumentFft.RefreshTheme();
         UpdateRfSpectrumSource();
         UpdateRecordingEncodingControls();
         monitorOptionsBar.RefreshTheme();
@@ -637,7 +672,7 @@ public sealed partial class MainWindow : Window
     {
         var presentation = ActivePresentation;
         var caps = presentation.Capabilities;
-        StageToolbar.CanWrapOptions = IsRfActive;
+        StageToolbar.CanWrapOptions = true;
         LayoutSegmentTrack.Visibility = presentation.ShowsLayoutSelector ? Visibility.Visible : Visibility.Collapsed;
         StageSignalBadge.Visibility = HasLiveCapture || IsRfActive ? Visibility.Visible : Visibility.Collapsed;
         LayoutFocusBtn.Visibility = presentation.OffersLayout(WorkspaceLayoutMode.Focus) ? Visibility.Visible : Visibility.Collapsed;
@@ -648,8 +683,8 @@ public sealed partial class MainWindow : Window
         monitorOptionsBar.ApplyCapabilities(caps, LiveMediaSource?.HasDeinterlace ?? true,
             matrix: !IsRfActive && LiveMediaSource is null, reserveRfControls: IsRfActive);
         UpdateNtsc480GuideLayout();
-        SplitSpectrumBtn.Visibility = presentation.OffersSplitSpectrum ? Visibility.Visible : Visibility.Collapsed;
-        SplitEventsBtn.Visibility = caps.SupportsEvents ? Visibility.Visible : Visibility.Collapsed;
+        SplitRightSwitcher.SplitSpectrumBtn.Visibility = presentation.OffersSplitSpectrum ? Visibility.Visible : Visibility.Collapsed;
+        SplitRightSwitcher.SplitEventsBtn.Visibility = caps.SupportsEvents ? Visibility.Visible : Visibility.Collapsed;
         ApplyWorkspaceLayout();
         RfMeasureButton.Visibility = IsRfActive ? Visibility.Visible : Visibility.Collapsed;
         UpdateResponsiveFooter(lastWindowWidth);
@@ -962,20 +997,9 @@ public sealed partial class MainWindow : Window
     private void SplitResizeHandle_PointerExited(object sender, PointerRoutedEventArgs e) =>
         SplitResizeGrip.Background = ThemeBrush("StudioHairlineBrush");
 
-    private void SplitSecondary_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string tag } && Enum.TryParse<SplitSecondaryInstrument>(tag, out var instrument))
-        {
-            splitSecondary = instrument;
-            ApplySecondaryInstrument(instrument);
-        }
-    }
-
     private void ApplySecondaryInstrument(SplitSecondaryInstrument instrument)
     {
-        ApplySegmentState(SplitVectorBtn, instrument == SplitSecondaryInstrument.Vector);
-        ApplySegmentState(SplitSpectrumBtn, instrument == SplitSecondaryInstrument.Spectrum);
-        ApplySegmentState(SplitEventsBtn, instrument == SplitSecondaryInstrument.Events);
+        SplitRightSwitcher.SetActive(instrument);
 
         VectorBody.Visibility = instrument == SplitSecondaryInstrument.Vector ? Visibility.Visible : Visibility.Collapsed;
         SpectrumBody.Visibility = instrument == SplitSecondaryInstrument.Spectrum ? Visibility.Visible : Visibility.Collapsed;
@@ -2309,7 +2333,7 @@ public sealed partial class MainWindow : Window
         var animationsEnabled = Controls.StudioFeedback.AnimationsEnabled &&
             FullscreenRenderPolicy.ShouldRunMainWindowAnimations(PauseMainWindowRendering);
 
-        foreach (var dot in new UIElement[] { RecordingIndicator, PreviewRecTallyDot })
+        foreach (var dot in new UIElement[] { RecordingClock.RecordingIndicator, PreviewRecTally.RecTallyDot })
         {
             var visual = ElementCompositionPreview.GetElementVisual(dot);
             visual.StopAnimation(nameof(Visual.Opacity));
@@ -2341,7 +2365,7 @@ public sealed partial class MainWindow : Window
             reelVisual.StartAnimation(nameof(Visual.RotationAngleInDegrees), spin);
         }
 
-        var bars = new[] { (RecBar1, 460, 0), (RecBar2, 580, 150), (RecBar3, 410, 290) };
+        var bars = new[] { (PreviewRecTally.RecBar1, 460, 0), (PreviewRecTally.RecBar2, 580, 150), (PreviewRecTally.RecBar3, 410, 290) };
         foreach (var (bar, durationMs, delayMs) in bars)
         {
             var visual = ElementCompositionPreview.GetElementVisual(bar);
@@ -2639,33 +2663,8 @@ public sealed partial class MainWindow : Window
     private string? LocalizedReason(WorkspaceCommand command) =>
         command.DisabledReasonKey is { } key ? L(key) : null;
 
-    private void UpdateQcNavBadge()
-    {
-        if (qcStop is not null || BackgroundQcPendingCount > 0)
-        {
-            Navigation.QualityBadge.Visibility = Visibility.Visible;
-            Navigation.QualityBadge.Fill = ThemeBrush("StudioInfoBrush");
-        }
-        else if (latestQcEntry is { Severity: TelemetrySeverity.Danger })
-        {
-            Navigation.QualityBadge.Visibility = Visibility.Visible;
-            Navigation.QualityBadge.Fill = ThemeBrush("StudioDangerBrush");
-        }
-        else if (latestQcEntry is { Severity: TelemetrySeverity.Caution })
-        {
-            Navigation.QualityBadge.Visibility = Visibility.Visible;
-            Navigation.QualityBadge.Fill = ThemeBrush("StudioCautionBrush");
-        }
-        else if (latestQcEntry is { Severity: TelemetrySeverity.Normal })
-        {
-            Navigation.QualityBadge.Visibility = Visibility.Visible;
-            Navigation.QualityBadge.Fill = ThemeBrush("StudioSignalLockBrush");
-        }
-        else
-        {
-            Navigation.QualityBadge.Visibility = Visibility.Collapsed;
-        }
-    }
+    private void UpdateQcNavBadge() =>
+        Navigation.ShowQualityBadge(qcStop is not null || BackgroundQcPendingCount > 0, latestQcEntry?.Severity);
 
     private void UpdateLivePreviewStatus()
     {

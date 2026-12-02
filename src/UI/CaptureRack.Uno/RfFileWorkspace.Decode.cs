@@ -52,7 +52,20 @@ public sealed partial class RfFileWorkspace
         AudioMeter.SetPreviewTrackStatus(StudioLabels.Get("RfWaitingAudio"), waiting: true);
     }
 
-    internal Func<UnoSpeakerPreferences>? SpeakerSettings { get; set; }
+    internal global::CaptureRack.App.Controls.PreviewMonitorOptionsBar Options => MonitorOptions;
+    private UnoSpeakerPreferences settings = new();
+    private StudioPreviewDisplay display = StudioPreviewDisplay.From(new UnoSpeakerPreferences());
+
+    internal void ApplyPreferences(UnoSpeakerPreferences preferences)
+    {
+        var previous = display;
+        display = StudioPreviewDisplay.From(preferences);
+        settings = preferences;
+        UpdateDecodedSpeaker();
+        if (fullscreen) UpdateFullscreenControls();
+        if (previous.Deinterlace != display.Deinterlace) RepaintHeld();
+        FitDecodedPicture();
+    }
 
     private void BindDecoders(bool selectHifiFile = false)
     {
@@ -64,7 +77,7 @@ public sealed partial class RfFileWorkspace
             var preferred = selectHifiFile && file is { IsHifiRecording: true } source
                 ? modes.FirstOrDefault(m => m.Options.AudioTrack == PreviewAudioTrack.VhsHiFi &&
                     m.Standard == (source.CenterFrequency == 1_600_000 ? "PAL" : "NTSC")) : null;
-            Select(Family, modes.Select(mode => mode.Family).Distinct().Prepend("RF only"), preferred?.Family);
+            Select(Family, modes.Select(mode => mode.Family).Distinct().Prepend(StudioLabels.Get("RfOnly")), preferred?.Family);
             var family = modes.Where(mode => mode.Family == Family.SelectedItem as string).ToArray();
             Select(Standard, new[] { "NTSC", "PAL", "SECAM", "MESECAM" }.Where(s => family.Any(mode => mode.Standard == s)), preferred?.Standard);
             var profiles = family.Where(mode => mode.Standard == Standard.SelectedItem as string).ToArray();
@@ -92,7 +105,8 @@ public sealed partial class RfFileWorkspace
             Profile.Visibility = Profile.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             bool video = selectedMode != null && selectedMode.Options.AudioTrack != PreviewAudioTrack.VhsHiFi;
             DecoderMenu.FieldViewPanelPart.Visibility = DecoderMenu.RegionPanelPart.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
-            Aspect.Visibility = Raster.Visibility = Safe.Visibility = Filter.Visibility = SignalPlane.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
+            MonitorOptions.ApplyCapabilities(WorkspaceCapabilities.Rf.WithDecodedTracks(video, selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }), video, false, true);
+            Raster.Visibility = SignalPlane.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
             bool tape = video && selectedMode!.Options.SourceFormat is not (PreviewSourceFormat.Cvbs or PreviewSourceFormat.LaserDisc);
             SwitchPlane.Visibility = tape ? Visibility.Visible : Visibility.Collapsed;
             if (!tape && SignalPlane.SelectedIndex == 3) SignalPlane.SelectedIndex = 0;
@@ -123,7 +137,7 @@ public sealed partial class RfFileWorkspace
              RfDecoderOptions.ThreadCount(Threads.Value) != Math.Min(4, Environment.ProcessorCount));
 
     private void UpdateAudioVisibility() =>
-        DecodedAudio.Visibility = (selectedLayout is WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split) && selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }
+        DecodedAudio.Visibility = !fullscreen && (selectedLayout is WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split) && selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }
             ? Visibility.Visible : Visibility.Collapsed;
 
     private void Decoder_Changed(object sender, SelectionChangedEventArgs e)
@@ -170,21 +184,13 @@ public sealed partial class RfFileWorkspace
             FieldMode = SelectedFieldMode,
             FullRaster = Raster.SelectedIndex == 1
         };
-        next.ScopeFeed.DeinterlaceMode = (PreviewDeinterlaceMode)Math.Max(0, Filter.SelectedIndex);
+        next.ScopeFeed.DeinterlaceMode = display.Deinterlace;
         Volatile.Write(ref decoder, next);
-    }
-
-    internal Action<bool>? SetListening { get; set; }
-    private void Listen_Click(object sender, RoutedEventArgs e)
-    {
-        SetListening?.Invoke(Listen.IsChecked == true);
-        UpdateDecodedSpeaker();
     }
 
     private void UpdateDecodedSpeaker()
     {
-        if (decodedSpeaker is not { } speaker || SpeakerSettings?.Invoke() is not { } settings) return;
-        Listen.IsChecked = settings.AudioMonitorEnabled;
+        if (decodedSpeaker is not { } speaker) return;
         speaker.DeviceId = settings.DeviceId;
         speaker.Volume = settings.AudioMonitorVolume;
         speaker.Enabled = settings.AudioMonitorEnabled;
@@ -249,8 +255,8 @@ public sealed partial class RfFileWorkspace
         UpdateDecodedSpeaker();
         active.FieldMode = SelectedFieldMode;
         active.FullRaster = Raster.SelectedIndex == 1;
-        active.ScopeFeed.DeinterlaceMode = (PreviewDeinterlaceMode)Math.Max(0, Filter.SelectedIndex);
-        if (selectedLayout is not (WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split)) return;
+        active.ScopeFeed.DeinterlaceMode = display.Deinterlace;
+        if (DisplayedLayout is not (WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split)) return;
         DrawDecodedFrame(active);
         if (decodedAudio is { } audio)
         {
@@ -279,20 +285,24 @@ public sealed partial class RfFileWorkspace
         string flags = active.Locks is { } locks
             ? string.Join(" · ", new[] { Flag("H", locks.HorizontalLocked), Flag("V", locks.VerticalLocked),
                 Flag("C", locks.ColorLocked) }.Where(s => s != null)) : "";
-        string status = active.Error ?? decodedFrame?.FilterError ?? $"Frame {decodedPictures}  {flags}";
+        string status = active.Error ?? decodedFrame?.FilterError ?? $"{StudioLabels.Get("RfFieldFrame")} {decodedPictures}  {flags}";
         if (DecoderStatus.Text != status) DecoderStatus.Text = status;
         static string? Flag(string label, bool? value) => value.HasValue ? $"{label} {(value.Value ? "✓" : "–")}" : null;
         if (decodedFrame is not { } frame) return;
         if (!fresh && SignalPlane.SelectedIndex == 3 && Environment.TickCount64 - lastDecodedAt > 1000)
         {
             if (DecodedTrace.Points.Count != 0) DecodedTrace.Points.Clear();
-            if (ScopeReading.Text != "No trigger") ScopeReading.Text = "No trigger";
+            string noEdge = StudioLabels.Get("RfHeadSwitchNone");
+            if (ScopeReading.Text != noEdge) ScopeReading.Text = noEdge;
         }
         if (fresh)
         {
+            PictureHud.Visibility = Visibility.Visible;
+            PictureHud.Show(frame.NoInput, frame.SignalWidth, frame.SignalHeight, frame.SignalFormat ?? "—", frame.SignalScanMode,
+                decodedPictures, StudioLabels.Get, StudioLabels.Culture, frame.FilterError);
             MonitorWorkspace.PaintPixels(DecodedPicture, frame.Pixels, frame.Width, frame.Height);
             lastDecodedAt = Environment.TickCount64;
-            displayFirstField = Filter.SelectedIndex == (int)PreviewDeinterlaceMode.BobWeave2x && !ReferenceEquals(previous, frame.SourceTag);
+            displayFirstField = display.Deinterlace == PreviewDeinterlaceMode.BobWeave2x && !ReferenceEquals(previous, frame.SourceTag);
             DrawSignalLine();
             FitDecodedPicture();
         }
@@ -300,7 +310,6 @@ public sealed partial class RfFileWorkspace
 
     private bool displayFirstField;
     private long lastDecodedAt;
-    private (int Top, int Bottom)? displayedCropLines;
 
     private void DrawSignalLine()
     {
@@ -309,7 +318,7 @@ public sealed partial class RfFileWorkspace
         void PointAt(double x, double y) => trace.Add(new Point(x, y));
         if (SignalPlane.SelectedIndex == 3)
         {
-            ScopeReading.Text = RfSignalLine.PlotSwitch(pair.SwitchTrace, PointAt) ? "Triggered" : "No trigger";
+            ScopeReading.Text = StudioLabels.Get(RfSignalLine.PlotSwitch(pair.SwitchTrace, PointAt) ? "RfHeadSwitchLocked" : "RfHeadSwitchNone");
         }
         else
         {
@@ -325,23 +334,19 @@ public sealed partial class RfFileWorkspace
     private void FitDecodedPicture()
     {
         if (decodedFrame is not { SourceTag: RfPreviewDecoder.FieldPair pair } frame) return;
-        var aspect = PreviewGeometry.DisplayAspectRatio((PreviewAspectMode)Math.Max(0, Aspect.SelectedIndex),
+        var aspect = PreviewGeometry.DisplayAspectRatio(display.Aspect,
             frame.SignalWidth, frame.SignalHeight, frame.DisplayAspectRatio);
-        var size = PreviewGeometry.FitSurface(PictureCanvas.ActualWidth, PictureCanvas.ActualHeight, aspect, 0);
+        var size = PreviewGeometry.FitSurface(PictureCanvas.ActualWidth, PictureCanvas.ActualHeight, aspect, fullscreen ? 0 : 14);
         PictureBounds.Width = size.Width;
         PictureBounds.Height = size.Height;
         var guides = PreviewGeometry.MeasureGuides(size.Width, size.Height, pair.Geometry);
-        ActiveBounds.Visibility = Safe.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        ActiveBounds.Visibility = settings.ShowSafeArea ? Visibility.Visible : Visibility.Collapsed;
         var (left, top, right, bottom) = guides.ActiveInsets;
         ActiveBounds.Margin = new(left, top, right, bottom);
         bool ntsc = selectedMode?.Options.Standard == PreviewVideoStandard.Ntsc;
-        Crop480.Visibility = ntsc && guides.CropLines.HasValue ? Visibility.Visible : Visibility.Collapsed;
-        if (ntsc && guides.CropLines is { } lines && displayedCropLines != lines)
-        {
-            displayedCropLines = lines;
-            Crop480.Content = $"NTSC 480 (top {lines.Top} / bottom {lines.Bottom})";
-        }
-        CropBands.Visibility = ntsc && Crop480.IsChecked == true && guides.CanDrawCrop ? Visibility.Visible : Visibility.Collapsed;
+        MonitorOptions.SetNtscGuideAvailable(ntsc && guides.CropLines.HasValue);
+        MonitorOptions.SetCropLines(ntsc ? guides.CropLines : null);
+        CropBands.Visibility = ntsc && settings.ShowNtsc480Guide && guides.CanDrawCrop ? Visibility.Visible : Visibility.Collapsed;
         if (CropBands.Visibility == Visibility.Visible)
         {
             CropTop.Height = guides.CropHeights.Top;

@@ -10,17 +10,20 @@ namespace CaptureRack.Uno;
 public sealed partial class MonitorWorkspace
 {
     private bool scopeControlsReady;
-    private VideoScopeWaveformMode SelectedScopeMode => WaveformMode.SelectedIndex == 1
+    private Image VectorPlot => VectorBody.VectorPlot;
+    private Image Waveform => LumaCard.WaveformPlot;
+    private VideoScopeWaveformMode SelectedScopeMode => SpeakerPreferences.ScopeWaveformMode == "RgbParade"
         ? VideoScopeWaveformMode.RgbParade : VideoScopeWaveformMode.Luma;
-    private bool IreScale => WaveformScale.SelectedIndex == 1;
+    private bool IreScale => SpeakerPreferences.ScopeLumaScale == "Ire";
 
-    private void ScopeOption_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void SelectScopeOption(object sender, RoutedEventArgs args)
     {
-        if (!scopeControlsReady) return;
-        SpeakerPreferences = SpeakerPreferences with
+        SpeakerPreferences = (((Button)sender).Tag as string) switch
         {
-            ScopeWaveformMode = SelectedScopeMode.ToString(),
-            ScopeLumaScale = IreScale ? "Ire" : "Code"
+            "Luma" => SpeakerPreferences with { ScopeWaveformMode = "Luma" },
+            "RgbParade" => SpeakerPreferences with { ScopeWaveformMode = "RgbParade" },
+            "Ire" => SpeakerPreferences with { ScopeLumaScale = "Ire" },
+            _ => SpeakerPreferences with { ScopeLumaScale = "Code" }
         };
         session?.SetScopeDisplayMode(SelectedScopeMode, IreScale);
         // The converter may still be working on the previous mode.
@@ -60,43 +63,16 @@ public sealed partial class MonitorWorkspace
 
     private void RefreshScopeAxis()
     {
-        var height = Waveform.ActualHeight;
         var axis = new VideoScopeAxis(SelectedScopeMode, IreScale, visibleScopes?.LumaScaleBits);
-        AutomationProperties.SetName(Waveform, SelectedScopeMode == VideoScopeWaveformMode.Luma ? "Luma waveform" : "RGB parade");
-        WaveAxis.Children.Clear();
-        if (height <= 0) return;
-        // Use separate columns for reference codes and quarter-range ticks on short split panels.
-        var compact = axis.ShowsCodeReferences && height < 300;
-        var closeSetup = axis.ShowsSetup && (axis.Reference(0).FromTop - axis.Reference(VideoScopes.SetupIre).FromTop) * height < 14;
-        WaveAxis.Width = compact ? (closeSetup ? 100 : 72) : closeSetup ? 66 : 40;
-        for (var quarter = 0; quarter <= 4; quarter++)
-        {
-            var (value, position) = axis.Tick(quarter);
-            AddTick(value, position, compact ? 36 : 0);
-        }
-        if (axis.ShowsCodeReferences)
-        {
-            var black = axis.Reference(0);
-            var white = axis.Reference(100);
-            AddTick(black.Value, black.FromTop, 0);
-            AddTick(white.Value, white.FromTop, 0);
-        }
-        if (axis.ShowsSetup)
-        {
-            var setup = axis.Reference(VideoScopes.SetupIre);
-            AddTick(setup.Value, setup.FromTop, closeSetup ? (compact ? 68 : 32) : 0);
-        }
-
-        void AddTick(double? value, double position, int right)
-        {
-            var tick = new TextBlock
-            {
-                Text = value?.ToString("0.#", CultureInfo.CurrentCulture) ?? "—", FontSize = 10,
-                Width = 32, TextAlignment = TextAlignment.Right
-            };
-            Canvas.SetLeft(tick, WaveAxis.Width - tick.Width - right);
-            Canvas.SetTop(tick, Math.Clamp(position * height - 7, 0, Math.Max(0, height - 14)));
-            WaveAxis.Children.Add(tick);
-        }
+        LumaCard.RenderAxis(axis, StudioLabels.Culture);
+        bool parade = SelectedScopeMode == VideoScopeWaveformMode.RgbParade;
+        LumaCard.LumaHeading.Text = StudioLabels.Get(parade ? "RgbParadeHeading" : "LumaHeading");
+        LumaCard.LumaScaleDescription.Text = visibleScopes is { } scopes
+            ? $"{scopes.InputBits}-bit" : "—";
+        AutomationProperties.SetName(Waveform, LumaCard.LumaHeading.Text);
+        CaptureRack.Studio.StudioNavigation.ApplySegmentState(this, LumaCard.ScopeLumaBtn, !parade);
+        CaptureRack.Studio.StudioNavigation.ApplySegmentState(this, LumaCard.ScopeParadeBtn, parade);
+        CaptureRack.Studio.StudioNavigation.ApplySegmentState(this, LumaCard.ScopeScaleCodeBtn, !IreScale);
+        CaptureRack.Studio.StudioNavigation.ApplySegmentState(this, LumaCard.ScopeScaleIreBtn, IreScale);
     }
 }

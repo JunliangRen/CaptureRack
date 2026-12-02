@@ -26,8 +26,6 @@ internal sealed partial class FullscreenPreviewWindow : Window
     private Border Ntsc480TopShade => PictureLayers.TopBand;
     private Border Ntsc480BottomShade => PictureLayers.BottomBand;
 
-    private static readonly SolidColorBrush WhiteSpinnerBrush = new(Colors.White);
-    private static readonly SolidColorBrush TransparentBrush = new(Colors.Transparent);
 
     private readonly DispatcherQueueTimer idleTimer;
     private readonly ScalarTransition miniBarFade = new() { Duration = TimeSpan.FromMilliseconds(60) };
@@ -43,7 +41,6 @@ internal sealed partial class FullscreenPreviewWindow : Window
     private bool closingProgrammatically;
     private bool exitQueued;
     private bool recAnimationActive;
-    private string? lastSignalDotBrushKey;
     private Point? lastPointerPosition;
 
     public Image PreviewImageControl => PreviewImage;
@@ -59,6 +56,13 @@ internal sealed partial class FullscreenPreviewWindow : Window
     public FullscreenPreviewWindow(DisplayArea targetDisplay)
     {
         InitializeComponent();
+        Commands.PlaybackButton.Click += PlaybackButton_Click;
+        Commands.StepBackButton.Click += StepBackButton_Click;
+        Commands.StepForwardButton.Click += StepForwardButton_Click;
+        Commands.AudioMuteButton.Click += AudioMuteButton_Click;
+        Commands.RecordButton.Click += RecordButton_Click;
+        Commands.SwitchDisplayButton.Click += SwitchDisplayButton_Click;
+        Commands.ExitButton.Click += ExitButton_Click;
         MiniBar.Translation = new Vector3(0f, 6f, 0f);
         TargetDisplayId = targetDisplay.DisplayId;
 
@@ -154,17 +158,13 @@ internal sealed partial class FullscreenPreviewWindow : Window
 
     internal void UpdateTransportTooltips(string? preview, string? record)
     {
-        if (!Equals(ToolTipService.GetToolTip(PlaybackButtonHost), preview))
-            ToolTipService.SetToolTip(PlaybackButtonHost, preview);
-        if (!Equals(ToolTipService.GetToolTip(RecordButtonHost), record))
-            ToolTipService.SetToolTip(RecordButtonHost, record);
+        if (!Equals(ToolTipService.GetToolTip(Commands.PlaybackButtonHost), preview))
+            ToolTipService.SetToolTip(Commands.PlaybackButtonHost, preview);
+        if (!Equals(ToolTipService.GetToolTip(Commands.RecordButtonHost), record))
+            ToolTipService.SetToolTip(Commands.RecordButtonHost, record);
     }
 
-    public void UpdateClockText(string clockText)
-    {
-        if (ClockText.Text != clockText)
-            ClockText.Text = clockText;
-    }
+    public void UpdateClockText(string clockText) => Commands.UpdateClockText(clockText);
 
     public void UpdateChrome(
         string previewAccessibleName,
@@ -195,84 +195,10 @@ internal sealed partial class FullscreenPreviewWindow : Window
         string switchDisplayTooltip = "")
     {
         AutomationProperties.SetName(PreviewImage, previewAccessibleName);
-        if (StatusText.Text != statusText)
-            StatusText.Text = statusText;
-        if (lastSignalDotBrushKey != signalDotBrushKey)
-        {
-            lastSignalDotBrushKey = signalDotBrushKey;
-            SignalDot.Fill = StudioBrushes.Resolve(RootCanvas, signalDotBrushKey);
-        }
-        UpdateClockText(clockText);
-        ClockText.Visibility = showClock ? Visibility.Visible : Visibility.Collapsed;
-
-        PlaybackButtonHost.Visibility = PlaybackButton.Visibility = showPlaybackButton ? Visibility.Visible : Visibility.Collapsed;
-        PlaybackButton.IsEnabled = playbackEnabled;
-        PlaybackIcon.Glyph = playbackPlaying ? "\uE769" : "\uE768";
-        if (PlaybackLabel.Text != playbackLabel)
-            PlaybackLabel.Text = playbackLabel;
-        AutomationProperties.SetName(PlaybackButton, playbackLabel);
-
-        StepBackButton.Visibility = StepForwardButton.Visibility = showFieldStep ? Visibility.Visible : Visibility.Collapsed;
-        StepBackButton.IsEnabled = StepForwardButton.IsEnabled = fieldStepEnabled;
-        if (showFieldStep)
-        {
-            if (!string.IsNullOrEmpty(stepBackTooltip))
-            {
-                ToolTipService.SetToolTip(StepBackButton, stepBackTooltip);
-                AutomationProperties.SetName(StepBackButton, stepBackTooltip);
-            }
-            if (!string.IsNullOrEmpty(stepForwardTooltip))
-            {
-                ToolTipService.SetToolTip(StepForwardButton, stepForwardTooltip);
-                AutomationProperties.SetName(StepForwardButton, stepForwardTooltip);
-            }
-        }
-
-        AudioMuteButton.Visibility = showAudioMute ? Visibility.Visible : Visibility.Collapsed;
-        AudioMuteIcon.Glyph = audioMonitorActive ? "\uE767" : "\uE74F";
-        AudioMuteIcon.Foreground = StudioBrushes.Resolve(RootCanvas,
-            audioMonitorActive ? "StudioAccentBrush" : "StudioTextSecondaryBrush");
-        AudioMuteButton.Background = audioMonitorActive
-            ? StudioBrushes.Resolve(RootCanvas, "StudioAccentSoftBrush")
-            : TransparentBrush;
-        if (!string.IsNullOrEmpty(audioMuteTooltip))
-        {
-            ToolTipService.SetToolTip(AudioMuteButton, audioMuteTooltip);
-            AutomationProperties.SetName(AudioMuteButton, audioMuteTooltip);
-        }
-        var hasRoute = !string.IsNullOrEmpty(audioRouteBadge);
-        AudioRouteText.Visibility = hasRoute ? Visibility.Visible : Visibility.Collapsed;
-        if (hasRoute && AudioRouteText.Text != audioRouteBadge)
-            AudioRouteText.Text = audioRouteBadge;
-
-        RecordButtonHost.Visibility = RecordButton.Visibility = showRecordButton ? Visibility.Visible : Visibility.Collapsed;
-        RecordButton.IsEnabled = recordEnabled;
-        if (!ReferenceEquals(RecordButton.Style, recordStyle))
-            RecordButton.Style = recordStyle;
-        if (RecordLabel.Text != recordLabel)
-            RecordLabel.Text = recordLabel;
-        AutomationProperties.SetName(RecordButton, recordLabel);
-        RecordIcon.Glyph = recordingActive ? "\uE71A" : "\uE7C8";
-        RecordIcon.Visibility = finalizing ? Visibility.Collapsed : Visibility.Visible;
-        RecordSpinner.Visibility = finalizing ? Visibility.Visible : Visibility.Collapsed;
-        RecordSpinner.IsActive = finalizing;
-        if (finalizing)
-        {
-            RecordSpinner.Foreground = recordingActive
-                ? WhiteSpinnerBrush
-                : StudioBrushes.Resolve(RootCanvas, "StudioRecBrush");
-        }
-
-        SwitchDisplayButton.Visibility = showSwitchDisplay ? Visibility.Visible : Visibility.Collapsed;
-        if (showSwitchDisplay && !string.IsNullOrEmpty(switchDisplayTooltip))
-        {
-            ToolTipService.SetToolTip(SwitchDisplayButton, switchDisplayTooltip);
-            AutomationProperties.SetName(SwitchDisplayButton, switchDisplayTooltip);
-        }
-
-        if (ExitLabel.Text != exitLabel)
-            ExitLabel.Text = exitLabel;
-        AutomationProperties.SetName(ExitButton, exitLabel);
+        Commands.UpdateChrome(statusText, signalDotBrushKey, recordingActive, finalizing, clockText, showClock,
+            showRecordButton, recordEnabled, recordLabel, recordStyle, exitLabel, showAudioMute, audioMonitorActive,
+            audioMuteTooltip, audioRouteBadge, showPlaybackButton, playbackPlaying, playbackEnabled, playbackLabel,
+            showFieldStep, fieldStepEnabled, stepBackTooltip, stepForwardTooltip, showSwitchDisplay, switchDisplayTooltip);
         SetRecordingTally(recordingActive);
     }
 
@@ -341,7 +267,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
         recAnimationActive = active;
 
         var animationsEnabled = StudioFeedback.AnimationsEnabled;
-        var dotVisual = ElementCompositionPreview.GetElementVisual(RecTallyDot);
+        var dotVisual = ElementCompositionPreview.GetElementVisual(RecTally.RecTallyDot);
         dotVisual.StopAnimation(nameof(Visual.Opacity));
         dotVisual.Opacity = 1f;
         if (active && animationsEnabled)
@@ -355,7 +281,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
             dotVisual.StartAnimation(nameof(Visual.Opacity), pulse);
         }
 
-        var bars = new[] { (RecBar1, 460, 0), (RecBar2, 580, 150), (RecBar3, 410, 290) };
+        var bars = new[] { (RecTally.RecBar1, 460, 0), (RecTally.RecBar2, 580, 150), (RecTally.RecBar3, 410, 290) };
         foreach (var (bar, durationMs, delayMs) in bars)
         {
             var visual = ElementCompositionPreview.GetElementVisual(bar);
@@ -510,7 +436,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
     {
         if (RootCanvas.XamlRoot is { } xamlRoot && FocusManager.GetFocusedElement(xamlRoot) is Button)
             return;
-        if (PlaybackButton.Visibility == Visibility.Visible && PlaybackButton.IsEnabled)
+        if (Commands.PlaybackButton.Visibility == Visibility.Visible && Commands.PlaybackButton.IsEnabled)
         {
             TogglePreviewRequested?.Invoke(this, EventArgs.Empty);
             args.Handled = true;
@@ -519,7 +445,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
 
     private void StepPrev_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (StepBackButton.Visibility == Visibility.Visible && StepBackButton.IsEnabled)
+        if (Commands.StepBackButton.Visibility == Visibility.Visible && Commands.StepBackButton.IsEnabled)
         {
             StepFieldRequested?.Invoke(this, false);
             args.Handled = true;
@@ -528,7 +454,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
 
     private void StepNext_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (StepForwardButton.Visibility == Visibility.Visible && StepForwardButton.IsEnabled)
+        if (Commands.StepForwardButton.Visibility == Visibility.Visible && Commands.StepForwardButton.IsEnabled)
         {
             StepFieldRequested?.Invoke(this, true);
             args.Handled = true;

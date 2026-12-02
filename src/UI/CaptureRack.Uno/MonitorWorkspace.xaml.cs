@@ -38,6 +38,9 @@ public sealed partial class MonitorWorkspace : UserControl
     private bool stopping;
     private bool closed;
 
+    private TextBlock InputState => PictureHud.PreviewTapeDetail;
+    private TextBlock FilterWarning => PictureHud.PreviewAudioDetail;
+    private long displayedPictures;
     private TextBox OutputDirectory => OutputCard.OutputPath;
     private Button ChooseDirectory => OutputCard.BrowseButton;
     private Studio.StudioOutputPicker RecordingFormat => OutputCard.RecordingOutputPicker;
@@ -46,6 +49,8 @@ public sealed partial class MonitorWorkspace : UserControl
     private TextBox VideoBitrate => OutputCard.RecordingBitrateBox;
     private TextBox VideoLevel => OutputCard.RecordingLevelBox;
     private CheckBox Deinterlace => OutputCard.RecordingDeinterlaceBox;
+    internal Studio.StudioStatusFooter Footer => StatusFooter;
+    private TextBlock ClipStatus => StatusFooter.StatusTitleText;
     private TextBlock CapacityText => OutputCard.InspectorStorageStatus;
     private ComboBox Scenario => TestInspector.Scenario;
     private Button PreviewButton => CaptureCommands.StartButtonPart;
@@ -54,11 +59,27 @@ public sealed partial class MonitorWorkspace : UserControl
     private Studio.StudioLayoutStrip LayoutStrip => Toolbar.LayoutSegmentTrack;
     internal void ApplyLayoutLanguage()
     {
+        LumaCard.ScopeScaleCodeBtn.Content = StudioLabels.Get("ScopeScaleCode");
+        AudioPanel.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
+        SplitRightSwitcher.ApplyLanguage(StudioLabels.Get);
+        VectorHeading.Text = StudioLabels.Get("VectorHeading");
+        VectorBody.VectorAxes.Text = StudioLabels.Get("VectorAxes");
+        EventFilters.ApplyLanguage(StudioLabels.Get);
+        EventHeading.Text = StudioLabels.Get("EventsTab");
+        EventRows.Show(displayedEvents?.Events, StudioLabels.Get, StudioLabels.Culture);
+        if (session is null)
+        {
+            Metrics.Show(VideoTelemetry.IdleMetrics(StudioLabels.Get));
+            Toolbar.StageSignalText.Text = InputState.Text = StudioLabels.Get("Idle");
+            if (frame == null && recording == null) ShowClipStatus(StudioLabels.Get("Idle"));
+        }
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FullScreenButton, StudioLabels.Get("PreviewFullScreen"));
         IdlePreview.PreviewPlaceholderText.Text = StudioLabels.Get("WaitingPreview");
         IdlePreview.PreviewPlaceholderHint.Text = StudioLabels.Get("PreviewBeforeRecording");
         IdlePreview.PlaceholderStartLabel.Text = StudioLabels.Get("StartPreview");
         LayoutStrip.ApplyLanguage(StudioLabels.Get);
         TestInspector.ApplyLanguage(StudioLabels.Get);
+        if (scopeControlsReady) RefreshScopeAxis();
     }
 
     internal Studio.StudioCaptureWorkbench CaptureWorkbench => Workbench;
@@ -66,11 +87,27 @@ public sealed partial class MonitorWorkspace : UserControl
     public MonitorWorkspace()
     {
         InitializeComponent();
-        FooterLayout.SizeChanged += (_, args) => FooterLayout.ArrangeTelemetry(ClipStatus,
+        PcmSpectrum.SpectrumPlot.SizeChanged += (_, _) =>
+        {
+            if (displayedSpectrum is { Spectrum: { } bins } levels)
+            {
+                PcmSpectrum.SetScale(levels.SampleRate, levels.SpectrumFloorDbfs, StudioLabels.Culture);
+                PcmSpectrum.Paint(bins, levels.SpectrumFloorDbfs, true);
+            }
+        };
+        SplitRightSwitcher.Selected += selection => { splitInstrument = selection; RefreshLayout(); };
+        EventFilters.Bind(EventRows);
+        FullCommands.AudioMuteButton.Click += (_, _) => ToggleSpeaker?.Invoke();
+        FullCommands.ExitButton.Click += (_, _) => ToggleFullscreen?.Invoke();
+        FullCommands.RecordButton.Click += Record_Click;
+        FullCommands.PlaybackButton.Click += Preview_Click;
+        FooterLayout.SizeChanged += (_, args) => FooterLayout.ArrangeTelemetry(Metrics,
             StudioShellLayout.Footer(args.NewSize.Width, false).Compact);
         AudioPanel.Loaded += (_, _) => AudioPanel.RefreshTheme();
         AudioPanel.ActualThemeChanged += (_, _) => AudioPanel.RefreshTheme();
-        Toolbar.StageSignalBadge.Visibility = Visibility.Collapsed;
+        MonitorOptions.ApplyCapabilities(WorkspaceCapabilities.TestSignal, true, true, false);
+        MonitorOptions.SetNtscGuideAvailable(true);
+        MonitorOptions.SetCropLines(PreviewRaster.Ntsc486Reference.Crop);
         OutputCard.RecordingEncodingPanel.Visibility = Visibility.Visible;
 
         ChooseDirectory.Click += ChooseDirectory_Click;
@@ -92,10 +129,13 @@ public sealed partial class MonitorWorkspace : UserControl
         RecordButton.Click += Record_Click;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Picture, "Test signal picture");
         AudioPanel.ApplyLanguage(StudioLabels.Get, System.Globalization.CultureInfo.CurrentCulture);
-        AudioPanel.MonitorRouteSelected += (_, route) => SpeakerRoute.SelectedIndex = route.PairIndex;
+        AudioPanel.MonitorRouteSelected += (_, route) => SelectRoute(route);
         LoadSpeakerPreferences();
-        WaveformMode.SelectedIndex = SpeakerPreferences.ScopeWaveformMode == "RgbParade" ? 1 : 0;
-        WaveformScale.SelectedIndex = SpeakerPreferences.ScopeLumaScale == "Ire" ? 1 : 0;
+        ApplyPreferredLayout();
+        foreach (var button in new[] { LumaCard.ScopeLumaBtn, LumaCard.ScopeParadeBtn, LumaCard.ScopeScaleIreBtn, LumaCard.ScopeScaleCodeBtn })
+            button.Click += SelectScopeOption;
+        Waveform.SizeChanged += Scope_SizeChanged;
+        VectorPlot.SizeChanged += Scope_SizeChanged;
         scopeControlsReady = true;
         RestoreEncoding();
         spaceTimer.Tick += (_, _) => RefreshCapacity(true);
@@ -140,7 +180,8 @@ public sealed partial class MonitorWorkspace : UserControl
             Enabled = SpeakerPreferences.AudioMonitorEnabled
         };
         session = TestSignalMonitorSession.Start(scenario, speaker, SpeakerPreferences.Route);
-        InputState.Text = "Starting";
+        ApplyDisplay();
+        InputState.Text = StudioLabels.Get("StartingPreview");
         RefreshLayout();
         UpdateCommands();
         UpdateClock();
@@ -149,9 +190,9 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private async Task ObserveCompletionAsync(TestSignalMonitorSession active)
     {
-        string status = "Stopped";
+        string status = StudioLabels.Get("PreviewStopped");
         try { await active.Completion; }
-        catch (Exception ex) { status = $"Preview failed: {ex.GetBaseException().Message}"; }
+        catch (Exception ex) { status = $"{StudioLabels.Get("PreviewFailed")} · {ex.GetBaseException().Message}"; }
         if (closed || !ReferenceEquals(active, session))
             return;
 
@@ -161,22 +202,29 @@ public sealed partial class MonitorWorkspace : UserControl
         UpdateClock();
         ClearPreview();
         InputState.Text = status;
+        ShowClipStatus(status);
         UpdateCommands();
     }
 
     private void ClearPreview()
     {
         frame = null;
+        displayedPictures = 0;
+        PictureHud.Visibility = PictureLayers.Crop.Visibility = Visibility.Collapsed;
         visibleScopes = null;
         Picture.Source = Waveform.Source = VectorPlot.Source = null;
         RefreshScopeAxis();
+        PictureLayers.Guides.Visibility = Visibility.Collapsed;
+        Metrics.Show(VideoTelemetry.IdleMetrics(StudioLabels.Get));
+        Toolbar.StageSignalText.Text = StudioLabels.Get("Idle");
+        Toolbar.StageSignalDot.Fill = global::CaptureRack.App.StudioBrushes.Resolve(this, "StudioTextMutedBrush");
+        Toolbar.StageSignalBadge.Background = global::CaptureRack.App.StudioBrushes.Resolve(this, "StudioNeutralPillBrush");
         FrameNumber.Text = "";
         ClearSpectrum();
         displayedEvents = null;
-        LockSummary.Text = "Stopped";
+        LockSummary.Text = StudioLabels.Get("PreviewStopped");
         FrameSummary.Text = "";
-        EventList.ItemsSource = null;
-        EmptyEvents.Visibility = Visibility.Visible;
+        EventRows.Show(null, StudioLabels.Get, StudioLabels.Culture);
         AudioPanel.Reset();
         ShowFilterError(null);
     }
@@ -200,7 +248,7 @@ public sealed partial class MonitorWorkspace : UserControl
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
             InvalidOperationException or NotSupportedException or NotImplementedException or COMException or Win32Exception)
         {
-            if (!closed) ShowClipStatus($"Could not choose folder. {ex.Message}");
+            if (!closed) ShowClipStatus($"{StudioLabels.Get("ChooseFolder")} · {ex.Message}");
         }
         finally
         {
@@ -219,7 +267,7 @@ public sealed partial class MonitorWorkspace : UserControl
         {
             if (recording is { } current)
             {
-                ShowClipStatus($"Saving {Path.GetFileName(current.Path)}");
+                ShowClipStatus($"{StudioLabels.Get("DsRecordFinalizing")} · {Path.GetFileName(current.Path)}");
                 await active.StopRecordingAsync();
             }
             else
@@ -243,13 +291,13 @@ public sealed partial class MonitorWorkspace : UserControl
                 var handle = await start;
                 if (closed) return;
                 recording = handle;
-                ShowClipStatus($"Recording {Path.GetFileName(handle.Path)}");
+                ShowClipStatus($"{StudioLabels.Get("RecordingActive")} · {Path.GetFileName(handle.Path)}");
                 _ = ObserveRecordingAsync(handle);
             }
         }
         catch (Exception ex)
         {
-            if (!closed) ShowClipStatus($"Recording failed. {ex.Message}");
+            if (!closed) ShowClipStatus($"{StudioLabels.Get("RecordingFailed")} · {ex.Message}");
         }
         finally
         {
@@ -265,10 +313,10 @@ public sealed partial class MonitorWorkspace : UserControl
         {
             var clip = await handle.Completion;
             status = clip.Capture.CaptureError is { } error
-                ? $"Recording interrupted. {error} · {clip.Path}"
-                : $"Saved {Path.GetFileName(clip.Path)}";
+                ? $"{StudioLabels.Get("RecordingFailed")} · {error} · {clip.Path}"
+                : $"{StudioLabels.Get("ClipSaved")} · {Path.GetFileName(clip.Path)}";
         }
-        catch (Exception ex) { status = $"Recording failed. {ex.Message}"; }
+        catch (Exception ex) { status = $"{StudioLabels.Get("RecordingFailed")} · {ex.Message}"; }
         if (closed || !ReferenceEquals(recording, handle)) return;
         recording = null;
         ShowClipStatus(status);
@@ -277,13 +325,17 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private void ShowClipStatus(string text)
     {
-        ClipStatus.Text = text;
+        ClipStatus.Text = StatusFooter.SignalStatus.Title = text;
+        StatusFooter.SignalStatus.Message = "";
         ToolTipService.SetToolTip(ClipStatus, text);
     }
+
+    internal Action? ToggleSpeaker { get; set; }
 
     private void UpdateCommands()
     {
         if (CaptureCommands is null || OutputDirectory is null || !encodingControlsReady) return;
+        ClipClock.Update(recording != null);
         IdlePreview.Visibility = session == null ? Visibility.Visible : Visibility.Collapsed;
         canRecord = session?.CanStartRecording == true;
         var commands = new WorkspaceCommandState
@@ -305,7 +357,7 @@ public sealed partial class MonitorWorkspace : UserControl
             PreviewStop = stopping ? PreviewStopState.Stopping : PreviewStopState.Available
         }.Evaluate();
         CaptureCommands.ShowActions(StudioLabels.Get(session == null ? "StartPreview" : "StopPreview"),
-            recording != null ? StudioLabels.Get("StopRecording") : RecordingFormat.SelectedIndex == 0 ? "Record MOV" : "Record",
+            recording != null ? StudioLabels.Get("StopRecording") : StudioLabels.Get("StartRecording"),
             session != null, recording != null, recordingTransition);
         PreviewButton.IsEnabled = commands.PreviewOrPlayback.Enabled;
         if (Scenario.IsEnabled != commands.Idle)
@@ -324,23 +376,68 @@ public sealed partial class MonitorWorkspace : UserControl
             OutputCard.BitratePreset25Btn.IsEnabled = OutputCard.BitratePreset50Btn.IsEnabled =
             OutputCard.EnableDeinterlaceQuickButton.IsEnabled = commands.CanChooseOutput;
         RecordingFormat.IsEnabled = OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
+        if (fullscreen)
+            FullCommands.UpdateChrome(InputState.Text, "StudioSignalLockBrush", recording != null, recordingTransition,
+                ClipClock.RecordingElapsed.Text, recording != null, true, RecordButton.IsEnabled, CaptureCommands.RecordActionLabelPart.Text,
+                RecordButton.Style, StudioLabels.Get("ExitPreviewFullScreen"),
+                showAudioMute: true, audioMonitorActive: SpeakerPreferences.AudioMonitorEnabled,
+                audioMuteTooltip: StudioLabels.Get(SpeakerPreferences.AudioMonitorEnabled ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"), showPlaybackButton: true,
+                playbackPlaying: session != null, playbackEnabled: PreviewButton.IsEnabled, playbackLabel: CaptureCommands.PreviewActionLabelPart.Text);
+
     }
 
     private void SelectLayout_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string tag } && Enum.TryParse<WorkspaceLayoutMode>(tag, out var mode))
-            requestedLayout = mode;
+        if (sender is Button { Tag: string tag } && Enum.TryParse<WorkspaceLayoutMode>(tag, out var mode)) SelectLayout(mode);
+    }
+
+    internal void SelectLayout(WorkspaceLayoutMode mode)
+    {
+        requestedLayout = mode;
+        RefreshLayout();
+    }
+
+    internal bool RunShortcut(Windows.System.VirtualKey key)
+    {
+        if (key == Windows.System.VirtualKey.F5 && PreviewButton.IsEnabled) Preview_Click(PreviewButton, new RoutedEventArgs());
+        else if (key == Windows.System.VirtualKey.F9 && RecordButton.IsEnabled) Record_Click(RecordButton, new RoutedEventArgs());
+        else return false;
+        return true;
+    }
+
+    internal Action? ToggleFullscreen { get; set; }
+    private bool fullscreen;
+    private void FullScreen_Click(object sender, RoutedEventArgs e) => ToggleFullscreen?.Invoke();
+    private void Picture_DoubleTapped(object sender, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs e)
+    {
+        e.Handled = true;
+        ToggleFullscreen?.Invoke();
+    }
+
+    internal void SetFullscreen(bool enabled)
+    {
+        fullscreen = enabled;
+        FullscreenBar.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCommands();
+        Toolbar.Visibility = TransportFooter.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
         RefreshLayout();
     }
 
     private void Workspace_SizeChanged(object sender, SizeChangedEventArgs e) => RefreshLayout();
 
+    private SplitSecondaryInstrument splitInstrument;
+
     private void RefreshLayout()
     {
-        var layout = Presentation.Arrange(requestedLayout, SplitSecondaryInstrument.Vector);
+        var layout = Presentation.Arrange(fullscreen ? WorkspaceLayoutMode.Focus : requestedLayout, splitInstrument);
         LayoutStrip.SetActive(layout.Mode);
-        SpectrumPanel.Visibility = layout.Mode == WorkspaceLayoutMode.Spectrum ? Visibility.Visible : Visibility.Collapsed;
-        EventsPanel.Visibility = layout.Mode == WorkspaceLayoutMode.Events ? Visibility.Visible : Visibility.Collapsed;
+        var spectrum = layout.ShowsInstruments && layout.PanelInstrument == SplitSecondaryInstrument.Spectrum;
+        var vector = layout.PanelInstrument == SplitSecondaryInstrument.Vector;
+        SplitRightSwitcher.SetActive(layout.PanelInstrument);
+        SplitRightSwitcher.Visibility = layout.ShowsInstrumentSwitcher ? Visibility.Visible : Visibility.Collapsed;
+        VectorHeading.Visibility = VectorBody.Visibility = vector ? Visibility.Visible : Visibility.Collapsed;
+        SpectrumPanel.Visibility = spectrum ? Visibility.Visible : Visibility.Collapsed;
+        EventsPanel.Visibility = layout.ShowsInstruments && layout.PanelInstrument == SplitSecondaryInstrument.Events ? Visibility.Visible : Visibility.Collapsed;
         var stacked = ActualWidth < 680;
         var split = layout.ShowsSplitDivider;
         WaveColumn.Width = new GridLength(split && !stacked ? 2 : 0, GridUnitType.Star);
@@ -349,31 +446,66 @@ public sealed partial class MonitorWorkspace : UserControl
         Grid.SetRow(WavePanel, split && stacked ? 1 : 0);
         WavePanel.Margin = !split ? default : stacked ? new Thickness(0, 8, 0, 0) : new Thickness(8, 0, 0, 0);
         PicturePanel.Visibility = layout.ShowsPreview ? Visibility.Visible : Visibility.Collapsed;
-        WavePanel.Visibility = layout.ShowsLuma ? Visibility.Visible : Visibility.Collapsed;
+        LumaCard.Visibility = layout.ShowsLuma ? Visibility.Visible : Visibility.Collapsed;
+        WavePanel.Visibility = layout.ShowsInstruments ? Visibility.Visible : Visibility.Collapsed;
         var sideBySide = layout.Mode == WorkspaceLayoutMode.Scopes && !stacked;
         VectorColumn.Width = new GridLength(sideBySide ? 1 : 0, GridUnitType.Star);
         VectorRow.Height = new GridLength(sideBySide ? 0 : 1, GridUnitType.Star);
         Grid.SetColumn(VectorPanel, sideBySide ? 1 : 0);
-        Grid.SetRow(VectorPanel, sideBySide ? 0 : 1);
-        AudioPanel.Visibility = Presentation.ShowsAudioMeter(ActualWidth, false) ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetRow(VectorPanel, sideBySide || !layout.ShowsLuma ? 0 : 1);
+        Grid.SetRowSpan(VectorPanel, layout.ShowsLuma ? 1 : 2);
+        AudioPanel.Visibility = !fullscreen && Presentation.ShowsAudioMeter(ActualWidth, false) ? Visibility.Visible : Visibility.Collapsed;
         if (session is { } active)
         {
             active.SetScopeDisplayMode(SelectedScopeMode, IreScale);
             active.RenderScopes = presented && layout.ShowsLuma;
-            active.RenderSpectrum = presented && layout.Mode == WorkspaceLayoutMode.Spectrum;
+            active.RenderSpectrum = presented && spectrum;
             if (!active.RenderSpectrum && displayedSpectrum is not null)
                 ClearSpectrum();
             UpdateWaveformSize();
         }
     }
 
-    private void PictureArea_SizeChanged(object sender, SizeChangedEventArgs e)
+    internal global::CaptureRack.App.Controls.PreviewMonitorOptionsBar Options => MonitorOptions;
+
+    internal void SetDisplayPreferences(UnoSpeakerPreferences preferences)
     {
-        var aspect = PreviewGeometry.DisplayAspectRatio(PreviewAspectMode.Auto,
+        bool layoutChanged = SpeakerPreferences.WorkspaceLayout != preferences.WorkspaceLayout;
+        SpeakerPreferences = preferences;
+        if (layoutChanged) ApplyPreferredLayout();
+        ApplyDisplay();
+        SaveSpeakerPreferences();
+    }
+
+    private void ApplyPreferredLayout()
+    {
+        if (Enum.TryParse<WorkspaceLayoutMode>(SpeakerPreferences.WorkspaceLayout, out var layout))
+            requestedLayout = layout;
+        RefreshLayout();
+    }
+
+    internal void ApplyDisplay()
+    {
+        var display = StudioPreviewDisplay.From(SpeakerPreferences);
+        session?.SetPreviewDisplay(display.Deinterlace, display.Matrix);
+        PictureLayers.Guides.Visibility = frame != null && SpeakerPreferences.ShowSafeArea ? Visibility.Visible : Visibility.Collapsed;
+        FitPicture();
+    }
+
+    private void PictureArea_SizeChanged(object sender, SizeChangedEventArgs e) => FitPicture();
+
+    private void FitPicture()
+    {
+        if (PictureLayers == null) return;
+        var aspect = PreviewGeometry.DisplayAspectRatio(StudioPreviewDisplay.From(SpeakerPreferences).Aspect,
             frame?.Width ?? 0, frame?.Height ?? 0, frame?.DisplayAspectRatio ?? 0);
-        var bounds = PreviewGeometry.FitSurface(e.NewSize.Width, e.NewSize.Height, aspect, 0);
+        var bounds = PreviewGeometry.FitSurface(PictureArea.ActualWidth, PictureArea.ActualHeight, aspect, fullscreen ? 0 : 14);
         PictureLayers.Width = bounds.Width;
         PictureLayers.Height = bounds.Height;
+        var guides = PreviewGeometry.MeasureGuides(bounds.Width, bounds.Height, PreviewRaster.Ntsc486Reference);
+        PictureLayers.TopBand.Height = guides.CanDrawCrop ? guides.CropHeights.Top : 0;
+        PictureLayers.BottomBand.Height = guides.CanDrawCrop ? guides.CropHeights.Bottom : 0;
+        PictureLayers.Crop.Visibility = frame != null && SpeakerPreferences.ShowNtsc480Guide ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateClock()
@@ -384,21 +516,47 @@ public sealed partial class MonitorWorkspace : UserControl
             clock.Stop();
     }
 
+    private long nextMetricsUpdate;
+
     private void Paint(object? sender, object e)
     {
         if (!presented || stopping || session is not { } active)
             return;
+        var now = Environment.TickCount64;
+        if (now >= nextMetricsUpdate)
+        {
+            string elapsed = ClipClock.Update(recording != null);
+            if (fullscreen && recording != null) FullCommands.UpdateClockText(elapsed);
+            Metrics.Show(active.ReadMetrics(StudioLabels.Get, StudioLabels.Culture));
+            nextMetricsUpdate = now + 250;
+        }
         UpdateSpeakerStatus();
         if (canRecord != active.CanStartRecording)
             UpdateCommands();
+        bool? previousNoInput = frame?.NoInput;
         if (active.TryTakeLatest(ref frame) && frame != null)
         {
             if (PicturePanel.Visibility == Visibility.Visible)
                 PaintPixels(Picture, frame.Pixels, frame.Width, frame.Height);
-            InputState.Text = frame.NoInput ? "No signal" : "Input present";
+            if (displayedPictures == 0) FitPicture();
+            PictureHud.Visibility = Visibility.Visible;
+            PictureHud.Show(frame.NoInput, frame.SignalWidth, frame.SignalHeight, frame.SignalFormat ?? frame.Format.ToString(),
+                frame.SignalScanMode, ++displayedPictures, StudioLabels.Get, StudioLabels.Culture, null);
+            PictureHud.PreviewTapeDetail.Visibility = Visibility.Visible;
+            PictureLayers.Guides.Visibility = !frame.NoInput && SpeakerPreferences.ShowSafeArea ? Visibility.Visible : Visibility.Collapsed;
+            InputState.Text = StudioLabels.Get(frame.NoInput ? "NoInputSignal" : "SignalPresent");
+            if (previousNoInput != frame.NoInput && recording == null && !recordingTransition)
+            {
+                ShowClipStatus(InputState.Text);
+                StatusFooter.SignalStatus.Message = StudioLabels.Get(frame.NoInput ? "TestSignalSimulatedNoInput" : "ReceivingVideo");
+            }
+            Toolbar.StageSignalText.Text = StudioLabels.Get(frame.NoInput ? "VideoUnlocked" : "VideoLocked");
+            Toolbar.StageSignalDot.Fill = global::CaptureRack.App.StudioBrushes.Resolve(this, frame.NoInput ? "StudioCautionBrush" : "StudioSignalLockBrush");
+            Toolbar.StageSignalBadge.Background = global::CaptureRack.App.StudioBrushes.Resolve(this, frame.NoInput ? "StudioCautionSoftBrush" : "StudioSignalLockSoftBrush");
             ShowFilterError(frame.FilterError);
+            string frameLabel = StudioLabels.Get("RfFieldFrame");
             FrameNumber.Text = frame.NoInput && PicturePanel.Visibility == Visibility.Collapsed && EventsPanel.Visibility == Visibility.Collapsed
-                ? $"No signal · Frame {frame.SourceTag}" : $"Frame {frame.SourceTag}";
+                ? $"{StudioLabels.Get("NoInputSignal")} · {frameLabel} {frame.SourceTag}" : $"{frameLabel} {frame.SourceTag}";
         }
         if (active.RenderScopes)
             active.VisitScopes(PaintScope);
@@ -416,8 +574,8 @@ public sealed partial class MonitorWorkspace : UserControl
     private void ClearSpectrum()
     {
         displayedSpectrum = null;
-        SpectrumPlot.Clear();
-        SpectrumHeading.Text = "PCM spectrum";
+        PcmSpectrum.Clear();
+        SpectrumHeading.Text = StudioLabels.Get("StudioPcmSpectrum");
     }
 
     private void PaintSpectrum(StereoLevels? levels)
@@ -429,23 +587,27 @@ public sealed partial class MonitorWorkspace : UserControl
             return;
         }
         if (displayedSpectrum is { } previous && previous.MonitorRoute != levels.MonitorRoute)
-            SpectrumPlot.Clear();
-        if (displayedSpectrum?.SampleRate != levels.SampleRate)
-            SpectrumHeading.Text = $"PCM spectrum · {levels.SampleRate / 1000d:G} kHz · 0–{levels.SampleRate / 2000d:G} kHz";
-        SpectrumPlot.Show(bins as float[] ?? [.. bins], 0, levels.SampleRate / 2d, levels.SpectrumFloorDbfs);
+            PcmSpectrum.Clear();
+        if (displayedSpectrum?.SampleRate != levels.SampleRate || displayedSpectrum.SpectrumFloorDbfs != levels.SpectrumFloorDbfs || displayedSpectrum.MonitorRoute != levels.MonitorRoute)
+        {
+            PcmSpectrum.SetScale(levels.SampleRate, levels.SpectrumFloorDbfs, StudioLabels.Culture);
+            SpectrumHeading.Text = $"{StudioLabels.Get("StudioPcmSpectrum")} · {levels.SampleRate / 1000d:G} kHz · 0–{levels.SampleRate / 2000d:G} kHz";
+        }
+        PcmSpectrum.Paint(bins, levels.SpectrumFloorDbfs);
         displayedSpectrum = levels;
     }
 
     private void PaintEvents(TestSignalEvents status)
     {
         if (displayedEvents == status) return;
-        var signal = status.NoInput switch { true => "No signal", false => "Input present", _ => "Waiting for input" };
-        LockSummary.Text = $"{signal} · Lock losses {status.SignalLossCount:N0} · Time unlocked {status.SignalLossDuration.TotalSeconds:F3} s";
-        FrameSummary.Text = $"No-input frames {status.NoInputFrames:N0} · Suspected input drops {status.MissingFrames:N0} · Preview skips {status.PreviewSkippedFrames:N0}";
+        var signal = StudioLabels.Get(status.NoInput switch { true => "NoInputSignal", false => "SignalPresent", _ => "WaitingFrames" });
+        LockSummary.Text = string.Format(StudioLabels.Culture, StudioLabels.Get("StudioLockSummary"), signal, status.SignalLossCount,
+            status.SignalLossDuration.TotalSeconds);
+        FrameSummary.Text = string.Format(StudioLabels.Culture, StudioLabels.Get("StudioFrameSummary"), status.NoInputFrames,
+            status.MissingFrames, status.PreviewSkippedFrames);
         if (!ReferenceEquals(displayedEvents?.Events, status.Events))
         {
-            EmptyEvents.Visibility = status.Events.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            EventList.ItemsSource = status.Events.Select(item => $"{item.TimeLabel}   {item.Description}").ToArray();
+            EventRows.Show(status.Events, StudioLabels.Get, StudioLabels.Culture);
         }
         displayedEvents = status;
     }
@@ -455,7 +617,7 @@ public sealed partial class MonitorWorkspace : UserControl
         if (filterError == error)
             return;
         filterError = error;
-        FilterWarning.Text = error is null ? "" : $"BWDIF unavailable. Showing interlaced video. {error}";
+        FilterWarning.Text = error is null ? "" : string.Format(StudioLabels.Culture, StudioLabels.Get("StudioFilterError"), error);
         FilterWarning.Visibility = error is null ? Visibility.Collapsed : Visibility.Visible;
     }
 

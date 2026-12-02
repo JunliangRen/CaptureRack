@@ -26,7 +26,8 @@ from gi.repository import Atspi, GLib
 
 
 def command(*args):
-    return subprocess.check_output(list(map(str, args)), text=True, timeout=10).strip()
+    env = dict(os.environ, OMP_THREAD_LIMIT="1") if args[0] == "tesseract" else None
+    return subprocess.check_output(list(map(str, args)), text=True, env=env, timeout=10).strip()
 
 
 def mouse(*args):
@@ -252,7 +253,7 @@ def verify_rf_file(ui):
     mouse("key", "End")
     ui.click_word("rf-end", "Replay")
     replay = carrier("rf-replayed", .25)
-    ui.click_word("rf-stop", "Pause")
+    ui.click_control("PlayButton")
     ui.word("rf-return-paused", "Paused")
     ui.click_control("RfOpenFile")
     ui.submit_path(create_iq_steps(ui.evidence))
@@ -277,7 +278,7 @@ def verify_rf_file(ui):
 
     def check_editor(expected):
         def matches():
-            ui.click_control("SampleRate", y_fraction=.78)
+            ui.click_control("FileRate", y_fraction=.78)
             mouse("key", "ctrl+a", "ctrl+c")
             return clipboard.wait_for_text() == expected
         try:
@@ -342,7 +343,7 @@ def verify_monitor(ui, app, endpoint):
             assert not Path("/proc", pid).exists(), f"FFmpeg worker {pid} survived"
 
     ui.click_control("CaptureModeButton")
-    ui.word("monitor-idle", "Stopped")
+    ui.word("monitor-idle", "Idle")
     verify_rf_file(ui)
     mouse("windowsize", "--sync", ui.app, 450, 965)
     wait("narrow studio toolbar", lambda: ui.bounds("LayoutFocusBtn")[1] == ui.bounds("LayoutScopesBtn")[1])
@@ -369,8 +370,7 @@ def verify_monitor(ui, app, endpoint):
     ui.click_control("CloseInspectorButton")
     preview()
     _, frame1 = shot("monitor-focus", bars, lambda n: n >= 0)
-    ui.click_control("SpeakerButton")
-    mute_button = ui.click_word("speaker-unmute", "Mute")
+    ui.click_control("AudioMonitorMuteButton")
     playing = check_output(endpoint, (440, 660), (3277, 2333))
     app_image(ui).save(ui.evidence / "speaker-playing.png")
     mouse("key", "Escape")
@@ -379,7 +379,7 @@ def verify_monitor(ui, app, endpoint):
     pcm_live, _ = shot("pcm-spectrum-playing", lambda im: pcm_tone_peaks(im, pcm_area))
     ui.click_control("LayoutSplitBtn")
     ui.word("monitor-split-label", "Vectorscope")
-    trace_area = tuple(ui.bounds("Waveform"))
+    trace_area = tuple(ui.bounds("WaveformPlot"))
     meter_bounds = ui.bounds("MeterRailsHost")
     split, frame2 = shot("monitor-split", lambda im: bars(im) and len(meters(im)) == 2 and
                          trace_pixels(im, trace_area) > 25, lambda n: n > frame1)
@@ -399,15 +399,14 @@ def verify_monitor(ui, app, endpoint):
     # In the scopes layout the two plots occupy separate columns and no decoded picture is visible.
     ui.click_control("LayoutScopesBtn")
     # Wait for the new arrangement before clicking: split puts these selectors in the right column.
-    wait("side-by-side scope plots", lambda: ui.bounds("Waveform")[2] <= ui.bounds("VectorPlot")[0])
+    wait("side-by-side scope plots", lambda: ui.bounds("WaveformPlot")[2] <= ui.bounds("VectorPlot")[0])
     def select_scopes(key):
-        for name in ("WaveformMode", "WaveformScale"):
+        for name in (("ScopeParadeBtn", "ScopeScaleIreBtn") if key == "End" else ("ScopeLumaBtn", "ScopeScaleCodeBtn")):
             ui.click_control(name)
-            mouse("key", key, "Return")
 
     select_scopes("End")
     wait("window selected RGB parade and IRE", lambda: preferences_match(ScopeWaveformMode="RgbParade", ScopeLumaScale="Ire"))
-    rgb_area = tuple(ui.bounds("Waveform"))
+    rgb_area = tuple(ui.bounds("WaveformPlot"))
     vector_area = tuple(ui.bounds("VectorPlot"))
     shot("rgb-and-chroma", lambda im: not bars(im) and min(parade_traces(im, rgb_area)) > 10
          and chroma_points(im, vector_area) >= 2, lambda n: n > newer)
@@ -444,8 +443,7 @@ def verify_monitor(ui, app, endpoint):
         ui.click_control("LayoutSplitBtn")
         _, during = shot("record-second", bars, lambda n: n > returned)
         # Use the two previously observed controls. OCR over the moving chart can take many seconds.
-        ui.click_control("SpeakerButton")
-        mouse("sleep", ".3", "mousemove", *mute_button, "click", 1)
+        ui.click_control("AudioMonitorMuteButton")
         app_image(ui).save(ui.evidence / "speaker-muted.png")
         mouse("key", "Escape")
         ui.click_control("LayoutSpectrumBtn")
@@ -476,7 +474,7 @@ def verify_monitor(ui, app, endpoint):
              pcm_spectrum=[pcm_tone_peaks(im, pcm_area) for im in (pcm_live, pcm_muted)]), indent=2))
     ui.click_control("CaptureModeButton")
     preview()
-    ui.word("monitor-stopped-state", "Stopped")
+    ui.word("monitor-stopped-state", "Idle")
     shot("monitor-stopped", lambda im: not bars(im) and not meters(im))
     release(first_workers)
 
@@ -571,6 +569,7 @@ def verify(executable, fixtures, evidence):
         env["PULSE_SERVER"] = os.environ["PULSE_SERVER"]
         application = stack.enter_context(process([str(executable)], env=env))
         ui = Desktop(evidence)
+        ui.click_control("QcModeButton")
         ui.bounds("CheckFileButton")
         ui.open(clean, browse=True)
         ui.click_control("QcToggleInlineLogButton")
@@ -603,12 +602,11 @@ def verify(executable, fixtures, evidence):
         reopened = stack.enter_context(process([str(executable)], env=env))
         restored = Desktop(evidence)
         restored.click_control("CaptureModeButton")
-        restored.word("speaker-restart-tab", "Stopped")
+        restored.word("speaker-restart-tab", "Idle")
         restored.click_control("StartButton")
         wait("first frame after relaunch", lambda: frame_number(app_image(restored), restored.bounds("FrameNumber")) is not None)
         muted = check_output(endpoint, (0, 0), (0, 0))
-        restored.click_control("SpeakerButton")
-        restored.click_word("speaker-restart-unmute", "Mute")
+        restored.click_control("AudioMonitorMuteButton")
         playing = check_output(endpoint, (440, 660), (3277, 2333))
         (evidence / "speaker-restored.json").write_text(json.dumps(
             dict(device=endpoint, muted=muted, unmuted=playing), indent=2))

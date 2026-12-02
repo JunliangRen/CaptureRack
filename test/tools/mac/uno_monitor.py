@@ -62,7 +62,7 @@ class Desktop:
         if exact:
             return None
         # Vision sometimes merges the initial I of the input badge with its status dot.
-        pattern = {"input present": r"\b(?:i?n)?put present\b", "open rf file": r"\bopen rf? file\b"}.get(
+        pattern = {"p-p": r"\bp[.· -]+p\b", "input present": r"\b(?:i?n)?put present\b", "open rf file": r"\bopen rf? file\b"}.get(
             label, r"\b" + re.escape(label) + r"\b")
         for item in self.words:
             text = item["text"].strip().casefold()
@@ -72,14 +72,14 @@ class Desktop:
                 return round(item["left"] + item["width"] * offset), round(item["y"])
         return None
 
-    def wait(self, name, label, seconds=30, *, row=None, exact=False):
+    def wait(self, name, label, seconds=30, *, exact=False, ready=None):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             shot = self.shot(name)
             self.words = json.loads(command(self.helper, "ocr", self.folder / f"{name}.png"))
             (self.folder / f"{name}.json").write_text(json.dumps(self.words))
             location = self.locate(label, exact=exact)
-            if location and (row is None or abs(location[1] - row) < 8):
+            if location and (ready is None or ready()):
                 return shot
             if any("network" in item["text"].lower() for item in self.words):
                 deny = self.locate("Don’t Allow") or self.locate("Don't Allow")
@@ -128,9 +128,46 @@ class Desktop:
                 return point
         raise AssertionError(f"{label} absent in the capture drawer")
 
+    def audio_button(self, name, menu=False):
+        # Locate the shared Preview label on the toolbar, then its adjacent split button.
+        # Ignore footer commands and allow the override dot and chevron that
+        # Vision sometimes includes on either side of the toolbar caption.
+        def toolbar_label():
+            return next(((word, match.end()) for word in sorted(self.words, key=lambda w: w["y"])
+                         if (match := re.match(r"^[^\w]*preview\b", word["text"], re.I))), None)
+
+        self.wait(name, "Preview", ready=toolbar_label)
+        label, end = toolbar_label()
+        x = label["left"] + label["width"] * end / len(label["text"]) + 53
+        if menu:
+            # The channel badge is visible for multichannel sources.
+            x += 25 + (30 if self.locate("7-8") or self.locate("1-2") else 0)
+        command(self.helper, "click", round(x), round(label["y"]))
+
+    def listening(self, enabled, name):
+        settings = self.folder / "home/preferences.json"
+        def selected():
+            return json.loads(settings.read_text(encoding="utf-8-sig")).get("AudioMonitorEnabled", False)
+        if selected() != enabled:
+            self.audio_button(name)
+        deadline = time.monotonic() + 5
+        while selected() != enabled:
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"Speaker toggle did not select {enabled}")
+            time.sleep(.1)
+
     def open_rf(self):
-        self.inspector(True)
-        self.click("rf-open", "Open RF file")
+        self.inspector_field("Device", "rf-device", room=110)
+        win = json.loads(command(self.helper, "window", self.process.pid))
+        self.wait("rf-open", "Open RF file")
+        # The empty picture also displays the filename prompt. Click the
+        # inspector button, whose label is below the device selector.
+        choices = [word for word in self.words if re.search(r"open rf? file", word["text"], re.I) and
+                   word["left"] > win["X"] + win["Width"] * .65]
+        if not choices:
+            raise AssertionError(f"Missing RF file picker in the inspector: {self.words}")
+        button = choices[0]
+        command(self.helper, "click", round(button["left"] + button["width"] / 2), round(button["y"]))
 
     def dismiss_flyout(self, name, marker):
         # Use the empty part of the studio header outside its action controls.
@@ -173,8 +210,9 @@ class Desktop:
 
     def frame_number(self):
         for item in self.words:
-            if match := re.search(r"\bframe\s*([\d,]+)", item["text"], re.I):
-                return int(match[1].replace(",", ""))
+            if match := re.search(r"\bframe\s+([\d,]+|O)\b", item["text"], re.I):
+                # Vision reads the zero in the first RF decoder update as a capital O.
+                return 0 if match[1].upper() == "O" else int(match[1].replace(",", ""))
         raise AssertionError(f"Cannot read the frame number: {self.words}")
 
 
@@ -204,7 +242,6 @@ def verify_rf_file(ui, out, profile, files, endpoint):
                  key=lambda word: word["y"])
     command(ui.helper, "click", round(source["left"] + source["width"] / 2), round(source["y"]))
     ui.click("rf-source-list", "Baseband")
-    ui.click("rf-spectrum", "Spectrum")
     samples = out / "Signals"
     samples.mkdir()
     # The native open panel can resolve Documents through the app's isolated
@@ -224,7 +261,10 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.click("confirm-rf-file-row", "Open", exact=True)
     ui.inspector(False)
     ui.wait("rf-opened", "Paused")
-    ui.wait("rf-reading", "min")
+    # The source flyout and the previous workspace also contain a Spectrum
+    # caption. Select the layout on the loaded RF workspace after the picker.
+    ui.click("rf-spectrum", "Spectrum")
+    ui.wait("rf-reading", "P-P")
     top = ui.locate("Spectrum")[1] + 22
     bottom = ui.locate("Play")[1] - 42
     bounds = json.loads(command(ui.helper, "window", ui.process.pid))
@@ -254,9 +294,12 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.inspector(False)
     ui.wait("rf-iq-ready", "Paused")
     ui.click("rf-select-oscilloscope", "Scopes")
-    ui.wait("rf-iq-reading", "min")
-    scope_bounds = (round(left + width * .23), top + 12,
-                    round(left + width) - 24, bottom - 12)
+    ui.wait("rf-iq-reading", "P-P")
+    ui.wait("iq-scope-axes", "FS")
+    ticks = sorted(word["y"] for word in ui.words if "FS" in word["text"].upper())
+    assert len(ticks) >= 2 and ticks[-1] - ticks[0] > 80, ui.words
+    scope_bounds = (round(left + width * .23), round(ticks[0]) - 5,
+                    round(left + width) - 24, round(ticks[-1]) + 6)
     iq_initial = require_iq_window(lambda: ui.shot("rf-iq-first"), scope_bounds, stepped=True)
     ui.click_seek(.68)
     iq_seek = require_iq_window(lambda: ui.shot("rf-iq-seek"), scope_bounds, stepped=False)
@@ -331,11 +374,12 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     assert ui.locate("NTSC 480") is None, "NTSC crop option visible on PAL"
     ui.dismiss_flyout("rf-close-raster", "Decoder threads")
     assert field_sample("rf-held-sample", "(?:Top|Bottom) field") == following
-    ui.click("rf-open-aspect", "Decoder")
+    ui.click("rf-open-aspect", "Preview", exact=True)
+    assert ui.locate("NTSC 480") is None
     ui.click("rf-aspect", "Auto")
     ui.click("rf-square", "Square pixels")
     ui.wait("rf-square-held", "Square pixels")
-    ui.dismiss_flyout("rf-close-options", "Decoder threads")
+    ui.dismiss_flyout("rf-close-options", "Display aspect")
     assert field_sample("rf-aspect-sample", "(?:Top|Bottom) field") == following
     ui.click("rf-step-prev", "Previous")
     deadline = time.monotonic() + 12
@@ -379,9 +423,9 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.click("hifi-confirm", "Open", exact=True)
     ui.inspector(False)
     ui.wait("hifi-loaded", "Waiting")
-    assert ui.locate("NTSC") and ui.locate("Listen"), "Hi-Fi playback controls absent"
+    assert ui.locate("NTSC"), "Hi-Fi playback standard absent"
     ui.click("hifi-play", "Play")
-    ui.click("hifi-listen", "Listen")
+    ui.listening(True, "hifi-listen")
     def stereo_output(stage, seconds=10):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
@@ -411,7 +455,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.click("hifi-pause", "Pause")
     ui.wait("hifi-paused", "Waiting")
     # Restore this profile's default listening preference for subsequent checks.
-    ui.click("hifi-listen-off", "Listen")
+    ui.listening(False, "hifi-listen-off")
     (out / "rf-hifi-loopback.json").write_text(json.dumps(dict(before=before, gap=True, gapSeconds=float(playhead[1]), quiet=quiet, after=after), indent=2))
     ui.click("rf-return", "Baseband")
     ui.click("rf-return-test", "Test signal")
@@ -423,6 +467,7 @@ def set_output_folder(ui, clips, *, keep_open=False):
     # Finder opens the isolated home. Keep the destination here so the row
     # stays visible even when the evidence directory contains many screenshots.
     ui.inspector(True)
+    ui.inspector_field("Output", "output-card")
     ui.click("browse-output", "Browse")
     ui.click("output-directory-row", clips.name, exact=True)
     ui.click("confirm-output-directory", "Open", exact=True)
@@ -431,7 +476,7 @@ def set_output_folder(ui, clips, *, keep_open=False):
         ui.inspector(False)
 
 
-def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
+def record_two_clips(ui, out, overrides, receiver_pid, endpoint):
     clips = out / "home" / "clips"
     clips.mkdir()
     gate, entered = out / "pause-qc", out / "qc-entered"
@@ -446,14 +491,9 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
                      f"while test -e {shlex.quote(str(gate))}; do sleep .1; done\nfi\n"
                      f'exec {shlex.quote(real_probe)} "$@"\n')
     probe.chmod(0o755)
-    ui.click("default-speakers", "Speakers")
-    ui.wait("default-speaker-state", "Mute")
-    if ui.locate("Muted", exact=True):
-        ui.click("enable-default-speakers", "Mute")
-    ui.wait("default-playing", "Playing")
+    ui.listening(True, "default-speakers")
     initial = check_output(endpoint, (440, 660), (3277, 2333))
     (out / "default-output.json").write_text(json.dumps(initial))
-    ui.dismiss_flyout("default-speakers", "Mute")
     ui.header_icon("speaker-settings", 24)
     ui.click("speaker-devices", "System default")
     ui.click("speaker-pin-device", endpoint)
@@ -474,17 +514,12 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
         if time.monotonic() >= deadline:
             raise AssertionError("The output picker retained its popup after selection")
     command(ui.helper, "settings-back")
-    ui.click("open-pinned-speakers", "Speakers")
-    ui.wait("speaker-mute-state", "Mute")
-    if ui.locate("Muted", exact=True):
-        ui.click("speaker-unmute", "Mute")
-    ui.wait("speaker-playing-state", "Playing")
+    ui.listening(True, "open-pinned-speakers")
     saved_output = json.loads(selection.read_text())
     if saved_output["DeviceName"] != endpoint:
         raise AssertionError(("Navigating back changed the selected output", saved_output["DeviceName"]))
     playing = check_output(endpoint, (440, 660), (3277, 2333))
     ui.shot("speaker-playing")
-    ui.dismiss_flyout("playing-speakers", "Mute")
     ui.click("pcm-spectrum-view", "Spectrum")
     ui.wait("pcm-spectrum-heading", "PCM spectrum")
     window = json.loads(command(ui.helper, "window", ui.process.pid))
@@ -501,12 +536,13 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
     pcm_playing = spectrum("pcm-spectrum-playing")
     ui.click("pcm-to-split", "Studio split")
     set_output_folder(ui, clips)
-    ui.click("start-first", "Record MOV")
+    ui.click("start-first", "Start recording")
     ui.wait("first-active", "Stop recording")
     ui.click("first-to-scopes", "Scopes")
     # Split also has a vectorscope, below its waveform. In Scopes it sits
     # beside the waveform on the same row as the two selectors.
-    ui.wait("first-vectorscope", "Vectorscope", row=scopes_row)
+    ui.wait("first-vectorscope", "Vectorscope", ready=lambda: (
+        (code := ui.locate("Code")) and abs(code[1] - ui.locate("Vectorscope")[1]) < 28))
     assert ui.locate("Stop recording"), "Recording stopped during the layout switch"
     ui.click("stop-first", "Stop recording")
     deadline = time.monotonic() + 20
@@ -515,23 +551,21 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
             raise AssertionError("The first clip never reached background QC")
         time.sleep(.1)
     first = next(clips.glob("*.mov"))
-    ui.click("start-second", "Record MOV")
+    ui.click("start-second", "Start recording")
     ui.wait("second-during-qc", "Stop recording")
     assert gate.exists() and not first.with_suffix(".capture.json").exists()
     assert receiver_pid in ffmpeg_children(ui.process)
     ui.click("second-to-split", "Studio split")
-    ui.wait("second-preview", "Input present")
-    ui.click("speaker-during-record", "Speakers")
-    ui.click("speaker-mute", "Mute")
+    ui.wait("second-preview", "Signal present")
+    ui.listening(False, "speaker-during-record")
     muted = check_output(endpoint, (0, 0), (0, 0))
     ui.shot("speaker-muted")
-    ui.dismiss_flyout("muted-speakers", "Mute")
     ui.click("second-to-spectrum", "Spectrum")
     pcm_muted = spectrum("record-muted-spectrum")
     gate.unlink()
     ui.click("stop-second", "Stop recording")
     ui.click("second-from-spectrum", "Studio split")
-    ui.wait("preview-after-recording", "Input present")
+    ui.wait("preview-after-recording", "Signal present")
     assert receiver_pid in ffmpeg_children(ui.process)
     ui.click("show-qc", "QC Center")
     ui.wait("recorded-history", "Session QC history")
@@ -565,7 +599,7 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
     ui.wait("opened-recorded-report", "File QC passed")
     probe.unlink()
     ui.click("return-recorded", "Capture")
-    ui.wait("returned-recorded", "Input present")
+    ui.wait("returned-recorded", "Signal present")
     assert receiver_pid in ffmpeg_children(ui.process)
     return checks, dict(device=endpoint, playing=playing, muted=muted, pcm_spectrum=[pcm_playing, pcm_muted])
 
@@ -594,7 +628,7 @@ def record_encoded(ui, out, overrides, endpoint):
                 raise AssertionError(description)
             time.sleep(.1)
 
-    ui.wait("initial-format", "Record MOV")
+    ui.wait("initial-format", "Start recording")
     ui.click("scenario", "Normal")
     ui.click("multichannel", "8-ch")
     ui.click("raw-format", "Device original")
@@ -603,16 +637,11 @@ def record_encoded(ui, out, overrides, endpoint):
     set_output_folder(ui, clips)
     ui.click("start-preview", "Start preview")
     ui.click("split", "Studio split")
-    ui.wait("signal", "Input present")
+    ui.wait("signal", "Signal present")
     receiver = ffmpeg_children(ui.process)
     assert len(receiver) == 1, receiver
-    ui.click("speaker", "Speakers")
-    ui.wait("speaker-initial", "Mute")
-    if ui.locate("Muted"):
-        command(ui.helper, "click", *ui.locate("Mute"))
-    ui.wait("playing", "Playing")
+    ui.listening(True, "encoded-speakers")
     playing = check_output(endpoint, (440, 660), (3277, 2333))
-    ui.dismiss_flyout("encoded-speakers", "Mute")
     clips_seen, after_stop = [], []
     gate.touch()
     try:
@@ -628,7 +657,7 @@ def record_encoded(ui, out, overrides, endpoint):
                 command(ui.helper, "click", x, y + 32)
                 ui.click("aac-profile", "AAC-LC")
                 ui.inspector(False)
-            ui.click(f"start-clip-{index}", "Record", exact=True)
+            ui.click(f"start-clip-{index}", "Start recording", exact=True)
             ui.wait(f"active-{index}", "Stop recording")
             first_frame = ui.frame_number()
             if index == 2:
@@ -639,14 +668,13 @@ def record_encoded(ui, out, overrides, endpoint):
             if index == 1:
                 ui.click("switch-scopes", "Scopes")
                 ui.wait("recording-scopes", "Vectorscope")
-                ui.click("change-monitor", "Speakers")
-                ui.click("mute-during-recording", "Mute")
-                ui.wait("muted", "Muted")
+                ui.listening(False, "mute-during-recording")
+                ui.audio_button("change-monitor", menu=True)
                 muted = check_output(endpoint, (0, 0), (0, 0))
                 ui.click("monitor-pairs", "1-2")
                 ui.click("choose-silent-pair", "7-8")
                 ui.wait("selected-silent-pair", "7-8")
-                ui.dismiss_flyout("silent-pair", "Mute")
+                ui.dismiss_flyout("silent-pair", "Local audio monitor")
             else:
                 ui.click("switch-spectrum", "Spectrum")
                 ui.wait("recording-spectrum", "PCM spectrum")
@@ -667,15 +695,15 @@ def record_encoded(ui, out, overrides, endpoint):
             clips_seen.append(media)
             if index == 1:
                 wait_for("first recording did not enter QC", entered.exists)
-                ui.click("restore-monitor", "Speakers")
+                ui.audio_button("restore-monitor", menu=True)
                 ui.click("restore-pairs", "7-8")
                 ui.click("choose-live-pair", "1-2")
                 ui.wait("selected-live-pair", "1-2")
-                ui.dismiss_flyout("live-pair", "Mute")
+                ui.dismiss_flyout("live-pair", "Local audio monitor")
             ui.click(f"return-split-{index}", "Studio split")
-            image = ui.wait(f"published-{index}", "Input present")
+            image = ui.wait(f"published-{index}", "Signal present")
             before = ui.frame_number()
-            ui.wait(f"live-{index}", "Input present")
+            ui.wait(f"live-{index}", "Signal present")
             after = ui.frame_number()
             assert after > before and receiver[0] in ffmpeg_children(ui.process), (before, after, receiver)
             rails = audio_rails(ui)
@@ -691,7 +719,7 @@ def record_encoded(ui, out, overrides, endpoint):
     finally:
         gate.unlink(missing_ok=True)
     ui.click("stop-preview", "Stop preview")
-    ui.wait("stopped", "Stopped")
+    ui.wait("stopped", "Idle")
 
 
 def choose_receiver(ui, option):
@@ -702,7 +730,7 @@ def choose_receiver(ui, option):
     ui.click("receiver-module", "Baseband")
     ui.inspector(True)
     ui.click("receiver-source-kind", "File playback")
-    ui.click("receiver-list", option, exact=True)
+    ui.click("receiver-list", option)
 
 
 def next_saved_report(folder, pattern, previous):
@@ -724,12 +752,11 @@ def next_saved_report(folder, pattern, previous):
 
 
 def verify_rtl_receiver(ui, out):
-    choose_receiver(ui, "RTL-SDR")
+    choose_receiver(ui, "RTL fixture")
     ui.wait("receiver-ready", "R828D")
-    x, y = ui.inspector_field("Output", "receiver-folder")
-    command(ui.helper, "click", x, y + 24)
-    command(ui.helper, "paste-path", out)
-    ui.inspector(False)
+    clips = out / "home" / "clips"
+    clips.mkdir()
+    set_output_folder(ui, clips)
     ui.click("receiver-start", "Start preview")
     ui.wait("receiver-live", "Receiving")
 
@@ -750,7 +777,7 @@ def verify_rtl_receiver(ui, out):
         ui.click(f"instrument-list-{i}", label)
         ui.wait(f"display-{i}", label)
         ui.click(f"stop-{i}", "Stop recording")
-        report_path, report = next_saved_report(out, "*.cu8.json", files)
+        report_path, report = next_saved_report(clips, "*.cu8.json", files)
         stopped = received(f"still-live-{i}")
         after = stopped
         for attempt in range(8):
@@ -775,12 +802,12 @@ def verify_rtl_receiver(ui, out):
     ui.wait("receiver-reopened", "Receiving")
     ui.click("receiver-close", "Stop preview")
     ui.wait("receiver-closed", "Stopped")
-    x, y = ui.inspector_field("Recording", "rtl-recording-mode")
+    x, y = ui.inspector_field("Capture mode", "rtl-recording-mode")
     command(ui.helper, "click", x, y + 24)
     ui.click("rtl-hifi-mode", "Hi-Fi RF")
     for name, extension in (("FLAC", ".flac"), ("RAW", ".s16")):
         if name == "RAW":
-            x, y = ui.inspector_field("Format", "rtl-format")
+            x, y = ui.inspector_field("Recording format", "rtl-format")
             command(ui.helper, "click", x, y + 24)
             ui.click("rtl-raw", "RAW")
         ui.inspector(False)
@@ -789,7 +816,7 @@ def verify_rtl_receiver(ui, out):
         ui.click("rtl-hifi-record-" + name, "Record RF")
         ui.wait("rtl-hifi-active-" + name, "Stop recording")
         ui.click("rtl-hifi-stop-" + name, "Stop recording")
-        report_path, report = next_saved_report(out, "*" + extension + ".json", set())
+        report_path, report = next_saved_report(clips, "*" + extension + ".json", set())
         media = report_path.with_suffix("")
         pairs = report["ReceivedIqPairs"]
         count = (pairs * 8000000 + 1023999) // 1024000
@@ -813,7 +840,7 @@ def verify_domesday(ui, out):
     from domesday.window import check_files
     choose_receiver(ui, "Domesday Duplicator")
     ui.wait("ddd-ready", "3.2.0")
-    ui.click("ddd-test", "FPGA test ramp")
+    ui.click("ddd-test", "FPGA test")
     clips = out / "home" / "clips"
     clips.mkdir()
     ui.inspector_field("Output", "ddd-folder")
@@ -833,7 +860,7 @@ def verify_domesday(ui, out):
         ui.wait(f"ddd-live-{index}", "Receiving")
         def samples():
             line = " ".join(w["text"] for w in ui.words)
-            match = re.search(r"Receiving\W+([\d, .]+?)\s+samples", line, re.I)
+            match = re.search(r"Receiving\W+([0-9]+(?:[, .][0-9]{3})*)", line, re.I)
             assert match, line
             return int(re.sub(r"\D", "", match[1]))
         before = samples()
@@ -847,7 +874,7 @@ def verify_domesday(ui, out):
     assert min(after) > 0
     ui.click("ddd-release", "Stop preview")
     ui.wait("ddd-stopped", "Stopped")
-    ui.click("ddd-qc", "QC Center", exact=True)
+    ui.click("ddd-qc", "QC Center")
     ui.wait("ddd-history-report", "Session QC history")
     header = ui.locate("Session QC history")
     # Select the newest saved FLAC row in history, beside the detail pane.
@@ -956,8 +983,7 @@ def main(endpoint):
         ui.wait("startup", "Capture")
         command(ui.helper, "fit-window", process.pid)
         print("Acceptance window bounds:", command(ui.helper, "window", process.pid), flush=True)
-        ui.wait("startup-qc", "Check MOV")
-        ui.click("qc-home", "Capture")
+        ui.wait("startup-capture", "Start preview")
         ui.wait("source-ready", "Test signal")
         mode = sys.argv[3:4]
         if mode in (["--configuration"], ["--rf"], ["--encoded"], ["--rtl"], ["--ddd"]):
@@ -980,7 +1006,7 @@ def main(endpoint):
             with ExitStack() as rf_files:
                 verify_rf_file(ui, out, profile, rf_files, endpoint)
         ui.click("stopped", "Start preview")
-        focus = ui.wait("focus", "Input present", 45)
+        focus = ui.wait("focus", "Signal present", 45)
         frame1 = ui.frame_number()
         bounds = json.loads(command(ui.helper, "window", process.pid))
         left = max(0, int(bounds["X"]))
@@ -1015,16 +1041,25 @@ def main(endpoint):
         ui.click("standalone-scopes", "Scopes")
         # Split also contains these controls. Its vectorscope sits below the
         # selectors until the Scopes layout has actually been arranged.
-        ui.wait("scope-controls", "Vectorscope", row=wave_y)
+        deadline = time.monotonic() + 10
+        while True:
+            ui.wait("scope-controls", "Vectorscope")
+            wave = ui.locate("Code")
+            if wave and abs(ui.locate("Vectorscope")[1] - wave[1]) < 28:
+                break
+            if time.monotonic() >= deadline:
+                raise AssertionError("Standalone waveform and vectorscope headers did not become adjacent")
         _, scale_y = ui.locate("Code")
-        ui.click("choose-waveform", "Y waveform")
-        ui.click("select-parade", "RGB parade")
-        ui.click("choose-scale", "Code", exact=True)
+        ui.click("select-parade", "RGB", exact=True)
         ui.click("select-ire", "IRE", exact=True)
         # Read the scale on the actual instrument. macOS may store app
         # preferences outside the temporary HOME used by the test process.
-        current = ui.wait("parade-ire", "100")
-        assert ui.locate("RGB parade") and ui.locate("75") and ui.locate("25"), ui.words
+        # The 100 IRE tick touches the plot border and Vision can omit it.
+        # The 25 and 50 IRE ticks must share the waveform axis in ascending order.
+        current = ui.wait("parade-ire", "25", exact=True)
+        low, middle_tick = ui.locate("25", exact=True), ui.locate("50", exact=True)
+        assert ui.locate("RGB parade") and middle_tick and abs(low[0] - middle_tick[0]) < 12 and (
+            low[1] > middle_tick[1] > scale_y and low[0] < (left + right) // 2), ui.words
         plot_top = max(ui.locate("Vectorscope")[1], scale_y) + 25
         middle = (left + right) // 2
         wave_bounds = (left+20, plot_top, middle-8, plot_bottom-24)
@@ -1036,21 +1071,22 @@ def main(endpoint):
             current = ui.shot("rgb-and-chroma")
         assert not chart_span(current, y, left, right)
         assert ffmpeg_children(process) == original_workers
-        ui.click("restore-waveform", "RGB parade")
-        ui.click("select-luma", "Y waveform")
-        ui.click("restore-scale", "IRE", exact=True)
+        # Vision can omit the prime on the narrow Y selector. It is the
+        # segment immediately before RGB in the shared two-button group.
+        rgb_x, rgb_y = ui.locate("RGB", exact=True)
+        command(ui.helper, "click", rgb_x - 31, rgb_y)
         ui.click("select-code", "Code", exact=True)
         ui.click("restore-split", "Studio split")
-        recordings, speakers = record_two_clips(ui, out, overrides, original_workers[0], endpoint, scale_y)
+        recordings, speakers = record_two_clips(ui, out, overrides, original_workers[0], endpoint)
         ui.click("to-qc", "QC Center")
         ui.wait("qc-active", "Check MOV")
         ui.click("return", "Capture")
-        resumed = ui.wait("resumed", "Input present")
+        resumed = ui.wait("resumed", "Signal present")
         frame3 = ui.frame_number()
         assert frame3 > frame2 and ui.locate("Vectorscope"), (frame2, frame3, ui.words)
         assert ffmpeg_children(process) == original_workers, "Navigation reopened the preview worker"
         ui.click("stop", "Stop preview")
-        blank = ui.wait("idle", "Stopped")
+        blank = ui.wait("idle", "Idle")
         assert not chart_span(blank, y, left, right) and not rail_lengths(blank, rails)
         assert not ffmpeg_children(process), "Stopped preview retained its FFmpeg worker"
         # This run starts a filter that exits immediately. The picture and its input state
@@ -1060,9 +1096,9 @@ def main(endpoint):
         ui.click("start-fallback", "Start preview")
         fallback = ui.wait("filter-error", "Showing interlaced video")
         assert chart_span(fallback, y, left, right), "Interlaced fallback lost the colour bars"
-        ui.wait("filter-fallback-input", "Input present")
+        ui.wait("filter-fallback-input", "Signal present")
         ui.click("stop-fallback", "Stop preview")
-        ui.wait("fallback-stopped", "Stopped")
+        ui.wait("fallback-stopped", "Idle")
         assert not ui.locate("Showing interlaced video")
         failed_filter.unlink()
         ui.inspector(True)
@@ -1070,7 +1106,7 @@ def main(endpoint):
         ui.click("fault-menu", "Timing faults")
         ui.inspector(False)
         ui.click("restart", "Start preview")
-        ui.wait("fault-active", "Input present")
+        ui.wait("fault-active", "Signal present")
         assert not ui.locate("Showing interlaced video")
         # Capture the brief programmed loss without waiting for OCR between screen captures.
         states = []
@@ -1080,7 +1116,7 @@ def main(endpoint):
                 sample = ui.shot(name)
                 if bool(chart_span(sample, y, left, right)) == target:
                     ui.words = json.loads(command(ui.helper, "ocr", out / f"{name}.png"))
-                    if ui.locate("Input present" if target else "No signal"):
+                    if ui.locate("Signal present" if target else "No input signal"):
                         states.append(ui.frame_number())
                         break
             else:
@@ -1097,7 +1133,7 @@ def main(endpoint):
                 raise AssertionError("No deinterlacing worker returned after signal recovery")
             time.sleep(.1)
         assert set(original_workers).isdisjoint(child_pids), "Restart reused a previous FFmpeg process"
-        ui.click("record-before-close", "Record MOV")
+        ui.click("record-before-close", "Start recording")
         ui.wait("active-close", "Stop recording")
         command(ui.helper, "click", left + 14, round(bounds["Y"]) + 14)  # Native close button.
         process.wait(timeout=15)

@@ -10,12 +10,12 @@ namespace CaptureRack.Uno;
 
 public sealed partial class MonitorWorkspace
 {
-    private readonly SettingsFile<UnoSpeakerPreferences> preferenceStore = UnoSpeakerPreferences.Store(
-        Environment.GetEnvironmentVariable("CAPTURERACK_UNO_PREFERENCES") ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CaptureRack", "Uno", "preferences.json"));
+    internal static string PreferencesPath => Environment.GetEnvironmentVariable("CAPTURERACK_UNO_PREFERENCES") ?? Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CaptureRack", "Uno", "preferences.json");
+    private readonly SettingsFile<UnoSpeakerPreferences> preferenceStore = UnoSpeakerPreferences.Store(PreferencesPath);
     private Task preferenceWrite = Task.CompletedTask;
     private UnoSpeakerPreferences? savedPreferences;
-    private bool updatingSpeakerControls = true;
+    private bool speakerReady;
     private SpeakerMonitor? speaker;
     private SpeakerPlaybackState? displayedSpeakerState;
 
@@ -30,9 +30,7 @@ public sealed partial class MonitorWorkspace
             Debug.WriteLine(ex);
         }
         savedPreferences = SpeakerPreferences;
-        SpeakerMute.IsChecked = !SpeakerPreferences.AudioMonitorEnabled;
-        SpeakerVolume.Value = SpeakerPreferences.AudioMonitorVolume * 100;
-        updatingSpeakerControls = false;
+        speakerReady = true;
         UpdateSpeakerRoutes();
         UpdateSpeakerStatus();
     }
@@ -66,30 +64,26 @@ public sealed partial class MonitorWorkspace
         }, TaskScheduler.Default);
     }
 
-    private void SpeakerFlyout_Closed(object sender, object e) => SaveSpeakerPreferences();
-
-    private void SpeakerMute_Click(object sender, RoutedEventArgs e) => SetListening(SpeakerMute.IsChecked != true);
-
     internal void SetListening(bool enabled)
     {
-        SpeakerMute.IsChecked = !enabled;
         SpeakerPreferences = SpeakerPreferences with { AudioMonitorEnabled = enabled };
         speaker?.Enabled = enabled;
+        if (fullscreen) UpdateCommands();
         displayedSpeakerState = null;
         UpdateSpeakerStatus();
+        SaveSpeakerPreferences();
     }
 
-    private void SpeakerVolume_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+    internal void SetVolume(double gain)
     {
-        if (updatingSpeakerControls) return;
-        var gain = e.NewValue / 100;
         SpeakerPreferences = SpeakerPreferences with { AudioMonitorVolume = gain };
         speaker?.Volume = gain;
+        SaveSpeakerPreferences();
     }
 
     private void ScenarioChanged()
     {
-        if (!updatingSpeakerControls) UpdateSpeakerRoutes();
+        if (speakerReady) UpdateSpeakerRoutes();
         UpdateCommands();
     }
 
@@ -97,23 +91,15 @@ public sealed partial class MonitorWorkspace
     {
         var channels = Scenario.SelectedIndex == 2 ? 8 : 2;
         var route = SpeakerPreferences.Route.ClampForChannels(channels);
-        var routes = Enumerable.Range(0, channels / 2)
-            .Select(pair => AudioChannelLayoutHelper.PairCompactLabel(pair, channels)).ToList();
-        if (channels > 2) routes.Add("Stereo downmix");
-        updatingSpeakerControls = true;
-        SpeakerRoute.ItemsSource = routes;
-        SpeakerRoute.SelectedIndex = route.Mode == AudioMonitorMode.Downmix ? routes.Count - 1 : route.PairIndex;
-        SpeakerRoute.IsEnabled = channels > 2;
-        updatingSpeakerControls = false;
+        MonitorOptions.UpdateAudioMonitorRoute(channels, AudioChannelLayoutHelper.Detect(null, channels), route, (1 << (channels / 2)) - 1);
     }
 
-    private void SpeakerRoute_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    internal void SelectRoute(AudioMonitorRoute route)
     {
-        if (updatingSpeakerControls || Scenario.SelectedIndex != 2 || SpeakerRoute.SelectedIndex < 0) return;
-        var route = SpeakerRoute.SelectedIndex == SpeakerRoute.Items.Count - 1
-            ? AudioMonitorRoute.Downmix : AudioMonitorRoute.Pair(SpeakerRoute.SelectedIndex);
         SpeakerPreferences = SpeakerPreferences with { Route = route };
-        session?.MonitorRoute = route;
+        if (session != null) session.MonitorRoute = route;
+        UpdateSpeakerRoutes();
+        SaveSpeakerPreferences();
     }
 
     private void UpdateSpeakerStatus()
@@ -121,13 +107,14 @@ public sealed partial class MonitorWorkspace
         var state = speaker?.State ?? SpeakerPlaybackState.Off;
         if (state == displayedSpeakerState) return;
         displayedSpeakerState = state;
-        SpeakerStatus.Text = state switch
+        var text = state switch
         {
             SpeakerPlaybackState.Playing => "Playing",
             SpeakerPlaybackState.Connecting => "Connecting to audio output…",
             SpeakerPlaybackState.Unavailable => "Audio output unavailable. Reconnecting…",
             _ => SpeakerPreferences.AudioMonitorEnabled ? "Waiting for preview" : "Muted"
         };
+        ToolTipService.SetToolTip(AudioPanel, text);
     }
 
     private void CloseSpeaker()

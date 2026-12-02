@@ -1,0 +1,75 @@
+<UserControl x:Class="CaptureRack.Studio.StudioRfTuning"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:studio="using:CaptureRack.Studio">
+    <Border Style="{StaticResource StudioInspectorCardStyle}">
+        <StackPanel Spacing="9">
+            <TextBlock x:FieldModifier="internal" x:Name="CaptureSectionHeading" Text="CAPTURE &amp; TUNING"
+                       Style="{StaticResource StudioSectionHeadingStyle}" />
+
+            <StackPanel x:FieldModifier="internal" x:Name="FormatPanel">
+                <TextBlock x:FieldModifier="internal" x:Name="FormatLabel" Style="{StaticResource StudioFieldLabelStyle}" />
+                <ComboBox x:FieldModifier="internal" x:Name="Format" SelectedIndex="0" CornerRadius="3" HorizontalAlignment="Stretch">
+                    <ComboBoxItem Content="FLAC" />
+                    <ComboBoxItem Content="RAW" />
+                    <ComboBoxItem x:FieldModifier="internal" x:Name="LdfFormat" Visibility="Collapsed" />
+                </ComboBox>
+            </StackPanel>
+
+            <StackPanel x:FieldModifier="internal" x:Name="DddOptions" Spacing="9">
+                <StackPanel>
+                    <TextBlock x:FieldModifier="internal" x:Name="DddRateLabel" Style="{StaticResource StudioFieldLabelStyle}" />
+                    <ComboBox x:FieldModifier="internal" x:Name="DddRate" DisplayMemberPath="Label" CornerRadius="3" HorizontalAlignment="Stretch" />
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock x:FieldModifier="internal" x:Name="Sw401Label" Style="{StaticResource StudioFieldLabelStyle}" />
+                    <ComboBox x:FieldModifier="internal" x:Name="Sw401" DisplayMemberPath="Label" CornerRadius="3" HorizontalAlignment="Stretch" />
+                </StackPanel>
+                <CheckBox x:FieldModifier="internal" x:Name="TestRamp" MinWidth="0" />
+            </StackPanel>
+
+            <StackPanel x:FieldModifier="internal" x:Name="RtlOptions" Spacing="9" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock x:FieldModifier="internal" x:Name="RtlModeLabel" Style="{StaticResource StudioFieldLabelStyle}" />
+                    <ComboBox x:FieldModifier="internal" x:Name="RtlMode" SelectedIndex="0" CornerRadius="3" HorizontalAlignment="Stretch">
+                        <x:String>Hi-Fi RF · 8 MSPS</x:String>
+                        <x:String>I/Q</x:String>
+                    </ComboBox>
+                </StackPanel>
+
+                <StackPanel Spacing="6">
+                    <TextBlock x:FieldModifier="internal" x:Name="FrequencyLabel" Style="{StaticResource StudioFieldLabelStyle}" Margin="0" />
+                    <ComboBox x:FieldModifier="internal" x:Name="FrequencyPreset" DisplayMemberPath="Label" CornerRadius="3" HorizontalAlignment="Stretch" />
+                    <NumberBox x:FieldModifier="internal" x:Name="Frequency" Visibility="Collapsed" Value="1500000" Minimum="1" Maximum="4294967295"
+                               CornerRadius="3" SpinButtonPlacementMode="Compact" />
+                </StackPanel>
+
+                <StackPanel Spacing="6">
+                    <TextBlock x:FieldModifier="internal" x:Name="RateLabel" Style="{StaticResource StudioFieldLabelStyle}" Margin="0" />
+                    <ComboBox x:FieldModifier="internal" x:Name="RatePreset" DisplayMemberPath="Label" CornerRadius="3" HorizontalAlignment="Stretch" />
+                    <NumberBox x:FieldModifier="internal" x:Name="CustomRate" Visibility="Collapsed" Value="1024000" Minimum="1" Maximum="3200000"
+                               CornerRadius="3" SpinButtonPlacementMode="Compact" />
+                </StackPanel>
+
+                <Border x:FieldModifier="internal" x:Name="RtlErrorBanner" Visibility="Collapsed" CornerRadius="3" Padding="9,7"
+                        BorderThickness="1"
+                        Background="{ThemeResource StudioDangerSoftBrush}"
+                        BorderBrush="{ThemeResource StudioDangerBrush}">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE783;" FontSize="12" VerticalAlignment="Top" Margin="0,2,0,0"
+                                  Foreground="{ThemeResource StudioDangerBrush}" />
+                        <TextBlock x:FieldModifier="internal" x:Name="RtlSettingHint" Grid.Column="1" FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource StudioTextPrimaryBrush}" />
+                    </Grid>
+                </Border>
+
+                <TextBlock x:FieldModifier="internal" x:Name="GainText" FontSize="12" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
+
+                <studio:StudioVgaControl x:FieldModifier="internal" x:Name="VgaControl" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

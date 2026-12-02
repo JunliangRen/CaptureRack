@@ -12,10 +12,10 @@ public static partial class StartupHook
         var page = window.Content as FrameworkElement ?? throw new InvalidOperationException("Missing window content");
         var watch = new HashSet<string>
         {
-            "CaptureModeButton", "QcModeButton", "QcHistoryList", "QuickSourceButton", "SourceKind", "ToggleInspectorButton", "CloseInspectorButton", "InspectorPanel", "DecodedPanel", "RfSpectrumPlot", "QcCancelButton", "CheckFileButton", "QcToggleInlineLogButton", "QcInlineLogText", "SaveTsJsonButton",
-            "ScenarioPicker", "SampleRate", "RfOpenFile", "RfSeek", "BrowseButton", "BackButton", "AudioOutputPicker", "StartButton", "RecordButton", "FrameNumber",
+            "CaptureModeButton", "QcModeButton", "QcHistoryList", "QuickSourceButton", "DeviceBox", "ToggleInspectorButton", "CloseInspectorButton", "InspectorPanel", "DecodedPanel", "RfSpectrumPlot", "QcCancelButton", "CheckFileButton", "QcToggleInlineLogButton", "QcInlineLogText", "SaveTsJsonButton",
+            "ScenarioPicker", "FileRate", "RfOpenFile", "PlayButton", "RfSeek", "BrowseButton", "BackButton", "AudioOutputPicker", "StartButton", "RecordButton", "FrameNumber",
             "OpenSettingsButton", "LayoutEventsBtn", "LayoutFocusBtn", "LayoutSplitBtn", "LayoutScopesBtn",
-            "SpeakerButton", "LayoutSpectrumBtn", "PictureLayers", "WaveformMode", "WaveformScale", "Waveform", "VectorPlot", "SpectrumPlot", "MeterRailsHost"
+            "AudioMonitorMuteButton", "AudioMonitorVolumeButton", "MonitorOptionsButton", "LayoutSpectrumBtn", "PictureLayers", "ScopeLumaBtn", "ScopeParadeBtn", "ScopeScaleIreBtn", "ScopeScaleCodeBtn", "Waveform", "WaveformPlot", "VectorPlot", "SpectrumPlot", "MeterRailsHost"
         };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         string? previous = null;

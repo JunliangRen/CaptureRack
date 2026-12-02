@@ -1947,4 +1947,24 @@
   <data name="StudioCodecOptions" xml:space="preserve"><value>編碼選項…</value></data>
   <data name="ClipSaved" xml:space="preserve"><value>錄製已儲存</value></data>
   <data name="ClipQcQueued" xml:space="preserve"><value>等待品管</value></data>
+  <data name="StudioRfReceiving" xml:space="preserve"><value>正在接收 · {0:N0} 個樣本</value></data>
+  <data name="StudioRfReceivingIq" xml:space="preserve"><value>正在接收 · {0:N0} 對 I/Q 樣本 · 裝置未回報遺失量</value></data>
+  <data name="StudioRfOpening" xml:space="preserve"><value>正在開啟接收器…</value></data>
+  <data name="StudioRfRecordedSamples" xml:space="preserve"><value>{0} · 錄製中 · {1:N0} 個樣本</value></data>
+  <data name="StudioRfRecordedIq" xml:space="preserve"><value>{0} · 錄製中 · {1:N0} 對 I/Q 樣本</value></data>
+  <data name="StudioNoRfFile" xml:space="preserve"><value>尚未選擇 RF 檔案</value></data>
+  <data name="StudioMonitorStopped" xml:space="preserve"><value>已停止</value></data>
+  <data name="StudioRfOpeningFile" xml:space="preserve"><value>正在開啟 RF 檔案…</value></data>
+  <data name="StudioRfPlaying" xml:space="preserve"><value>播放中</value></data>
+  <data name="StudioRfPaused" xml:space="preserve"><value>已暫停</value></data>
+  <data name="StudioRfFileEnd" xml:space="preserve"><value>已到達檔案結尾</value></data>
+  <data name="StudioRfRecord" xml:space="preserve"><value>錄製 RF</value></data>
+  <data name="StudioIqRecord" xml:space="preserve"><value>錄製 I/Q</value></data>
+  <data name="StudioRtlManualGain" xml:space="preserve"><value>{0} · 手動增益 0 dB</value></data>
+  <data name="StudioLockSummary" xml:space="preserve"><value>{0} · 失鎖 {1:N0} 次 · 累計失鎖 {2:F3} 秒</value></data>
+  <data name="StudioFrameSummary" xml:space="preserve"><value>無輸入影格 {0:N0} · 疑似輸入掉格 {1:N0} · 預覽跳格 {2:N0}</value></data>
+  <data name="StudioPcmSpectrum" xml:space="preserve"><value>PCM 頻譜</value></data>
+  <data name="StudioFilterError" xml:space="preserve"><value>BWDIF 無法使用，正在顯示交錯畫面。{0}</value></data>
+  <data name="StudioRfOutputFolder" xml:space="preserve"><value>RF 錄製目錄</value></data>
+  <data name="StudioIqOutputFolder" xml:space="preserve"><value>I/Q 錄製目錄</value></data>
 </root>

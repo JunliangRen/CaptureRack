@@ -1,0 +1,20 @@
+<UserControl x:Class="CaptureRack.Studio.StudioRfTelemetry"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border x:Name="TelemetryCard" Style="{StaticResource StudioInspectorCardStyle}" Visibility="Collapsed">
+        <StackPanel Spacing="8">
+            <Grid>
+                <TextBlock x:Name="TelemetrySectionHeading" Text="TRANSPORT TELEMETRY"
+                           Style="{StaticResource StudioSectionHeadingStyle}" VerticalAlignment="Center" />
+                <TextBlock x:Name="FifoPercentText" HorizontalAlignment="Right"
+                           Style="{StaticResource StudioMonoTextStyle}" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{ThemeResource StudioTextSecondaryBrush}" Visibility="Collapsed" />
+            </Grid>
+            <ProgressBar x:Name="FifoProgressBar" Minimum="0" Maximum="100" Value="0"
+                         Height="5" CornerRadius="2" Visibility="Collapsed" />
+            <TextBlock x:Name="TransportReading" Style="{StaticResource StudioMonoTextStyle}"
+                       FontSize="11" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                       Foreground="{ThemeResource StudioTextSecondaryBrush}" />
+        </StackPanel>
+    </Border>
+</UserControl>

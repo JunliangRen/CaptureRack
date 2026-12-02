@@ -28,8 +28,9 @@ public static partial class StartupHook
             Control<ComboBox>("Standard").SelectedItem = standard;
             if (real != null) Control<ComboBox>("Profile").SelectedItem = "S-VHS";
             ChooseLayout(workspace, "Focus");
-            Control<CheckBox>("Safe").IsChecked = true;
-            Control<ComboBox>("Filter").SelectedIndex = 1;
+            var safe = Control<CheckBox>("Safe");
+            if (safe.IsChecked != true) Press(safe);
+            Control<ComboBox>("Filter").SelectedIndex = 0;
             Control<ComboBox>("Raster").SelectedIndex = 0;
             Press(Control<Button>("PlayButton"));
             long Frames() => (long)workspace.GetType().GetField("decodedPictures", Members)!.GetValue(workspace)!;
@@ -44,7 +45,7 @@ public static partial class StartupHook
             await Until(() => Frames() > first && picture.Source is WriteableBitmap full &&
                 full.PixelHeight > active.PixelHeight && trace.Points.Count > 100, standard + " full raster and U");
             Control<ComboBox>("SignalPlane").SelectedIndex = 2;
-            Control<ComboBox>("Filter").SelectedIndex = 2;
+            Control<ComboBox>("Filter").SelectedIndex = 1;
             first = Frames();
             await Until(() => Frames() > first + 2 && trace.Points.Count > 100, standard + " advancing V and BWDIF");
             if (Control<Grid>("ActiveBounds").Visibility != Visibility.Visible ||
@@ -85,7 +86,7 @@ public static partial class StartupHook
             if ((crop.Visibility == Visibility.Visible) == pal ||
                 (Control<CheckBox>("RestoreCvbs").Visibility == Visibility.Visible) != (real == null))
                 throw new InvalidOperationException("Preview controls do not match the selected source and raster.");
-            crop.IsChecked = true;
+            if (!pal && crop.IsChecked != true) Press(crop);
             var decoderMode = workspace.GetType().GetField("selectedMode", Members)!;
             RealtimePreviewOptions Settings()
             {

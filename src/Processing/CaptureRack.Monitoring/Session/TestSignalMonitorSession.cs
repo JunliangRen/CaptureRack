@@ -26,6 +26,8 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
     private bool readableFrame;
     private bool noInput;
     private long noInputFrames;
+    private long deliveredFrames;
+    private long audioPackets;
     private TimeSpan lastElapsed;
     private volatile bool stopped;
 
@@ -50,6 +52,12 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
     {
         get => AudioMonitorRoute.Unpack(Volatile.Read(ref monitorRoute));
         set => Volatile.Write(ref monitorRoute, value.Pack());
+    }
+
+    public void SetPreviewDisplay(PreviewDeinterlaceMode deinterlace, PreviewColorMatrix matrix)
+    {
+        feed.DeinterlaceMode = deinterlace;
+        feed.ColorMatrix = matrix;
     }
 
     public Task Completion { get; }
@@ -176,6 +184,14 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
     public StereoLevels? AudioSpectrum => !stopped && spectrumDisplay?.Latest is { } levels &&
         levels.MonitorRoute == MonitorRoute.ClampForChannels(levels.ChannelCount) ? levels : null;
 
+    public IReadOnlyList<CaptureRack.App.TelemetryMetric> ReadMetrics(Func<string, string> localize, IFormatProvider culture)
+    {
+        long delivered, absent, missing, skipped, audio;
+        lock (gate)
+            (delivered, absent, missing, skipped, audio) = (deliveredFrames, noInputFrames, timeline.MissingFrames, feed.SkippedFrames, audioPackets);
+        return CaptureRack.App.VideoTelemetry.Format(delivered - absent, absent, missing, skipped, audio, localize, culture);
+    }
+
     public TestSignalEvents ReadEvents()
     {
         lock (gate)
@@ -227,9 +243,11 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
                 lock (gate)
                 {
                     lastElapsed = signal.Elapsed;
+                    audioPackets++;
                     if (signal.HasVideo)
                     {
                         readableFrame = true;
+                        deliveredFrames++;
                         noInput = signal.NoInput;
                         if (noInput) noInputFrames++;
                         timeline.Observe(signal.FrameIndex * TestSignalGenerator.FrameDuration, noInput, lastElapsed);

@@ -50,7 +50,7 @@ public sealed partial class RfFileWorkspace
         long target = active.Snapshot.Position;
         int view = fieldMode ?? SelectedFieldMode;
         bool full = Raster.SelectedIndex == 1;
-        var filter = (PreviewDeinterlaceMode)Math.Max(0, Filter.SelectedIndex);
+        var filter = display.Deinterlace;
         try
         {
             var result = await Task.Run(() =>
@@ -82,7 +82,7 @@ public sealed partial class RfFileWorkspace
             held = next;
             if (forward.HasValue) await active.SeekAsync(next.Position(active.File));
             if (token.IsCancellationRequested || active != session || !CanInspect) return;
-            if (full != (Raster.SelectedIndex == 1) || filter != (PreviewDeinterlaceMode)Math.Max(0, Filter.SelectedIndex))
+            if (full != (Raster.SelectedIndex == 1) || filter != display.Deinterlace)
             {
                 await InspectAsync(next);
                 return;
@@ -116,7 +116,8 @@ public sealed partial class RfFileWorkspace
         DecodedPicture.Source = null;
         DecodedTrace.Points.Clear();
         ScopeReading.Text = "";
-        Crop480.Visibility = CropBands.Visibility = ActiveBounds.Visibility = Visibility.Collapsed;
+        MonitorOptions.SetNtscGuideAvailable(false);
+        CropBands.Visibility = ActiveBounds.Visibility = Visibility.Collapsed;
         DecoderStatus.Text = message;
     }
 
@@ -148,6 +149,15 @@ public sealed partial class RfFileWorkspace
         e.Handled = true;
         ToggleFullscreen?.Invoke();
     }
-    internal void SetFullscreen(bool enabled) =>
+    private bool fullscreen;
+    internal void SetFullscreen(bool enabled)
+    {
+        fullscreen = enabled;
+        FullscreenBar.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        if (receiverMode) UpdateReceiverCommands(); else UpdateCommands();
+        Toolbar.Visibility = TransportFooter.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+        FileTransport.Visibility = receiverMode || enabled ? Visibility.Collapsed : Visibility.Visible;
+        UpdateInstrument();
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FullScreenButton, enabled ? "Exit full screen" : "Full screen");
+    }
 }

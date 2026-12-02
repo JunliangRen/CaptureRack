@@ -9,7 +9,18 @@ public sealed partial class StudioNavigation : UserControl
 
     internal Button Capture => CaptureModeButton;
     internal Button QualityControl => QcModeButton;
-    internal Microsoft.UI.Xaml.Shapes.Rectangle QualityBadge => QcNavBadgeDot;
+    internal void ShowQualityBadge(bool running, TelemetrySeverity? severity)
+    {
+        string? brush = running ? "StudioInfoBrush" : severity switch
+        {
+            TelemetrySeverity.Danger => "StudioDangerBrush",
+            TelemetrySeverity.Caution => "StudioCautionBrush",
+            TelemetrySeverity.Normal => "StudioSignalLockBrush",
+            _ => null
+        };
+        QcNavBadgeDot.Visibility = brush == null ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+        if (brush != null) QcNavBadgeDot.Fill = StudioBrushes.Resolve(this, brush);
+    }
 
     internal void SetLabels(string capture, string qualityControl)
     {

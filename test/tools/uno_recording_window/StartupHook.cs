@@ -51,7 +51,11 @@ public static partial class StartupHook
             "RestoreCvbs" => Decoder().FindName("CvbsRestore"),
             "BetaAudio" => Decoder().FindName("BetaMonitorAudio"),
             "Ac3Delay" => Decoder().FindName(name),
-            "Safe" or "Filter" or "Aspect" or "Crop480" => Options().FindName(name),
+            "Safe" => Part(Scope("MonitorOptions"), "SafeAreaCheckBox"),
+            "Filter" => Part(Scope("MonitorOptions"), "PreviewDeinterlacePicker"),
+            "Aspect" => Part(Scope("MonitorOptions"), "PreviewAspectPicker"),
+            "Crop480" => Part(Scope("MonitorOptions"), "Ntsc480GuideCheckBox"),
+            "Listen" => Part(Scope("MonitorOptions"), "AudioMonitorMuteButton"),
             _ => Part(workspace, name)
         };
         return element as T ?? throw new InvalidOperationException($"Missing {typeof(T).Name} '{name}'");
@@ -128,7 +132,16 @@ public static partial class StartupHook
         {
             var rf = (FrameworkElement)page.FindName("RfContent");
             var selector = (ComboBox)Part(rf, "SourceKind");
-            selector.SelectedIndex = id switch { "RfFile" => 0, "RtlSdr" => 1, "Domesday" => 2, _ => throw new ArgumentOutOfRangeException(nameof(id)) };
+            CaptureRack.SignalCapture.RfDeviceChoice? ChoiceForSource() =>
+                selector.Items.OfType<CaptureRack.SignalCapture.RfDeviceChoice>().FirstOrDefault(choice => id switch
+                {
+                    "RfFile" => choice.File,
+                    "Domesday" => choice.Ddd != null,
+                    "RtlSdr" => choice.Rtl is { Manufacturer: "RTLSDRBlog", Product: "Blog V4" },
+                    _ => throw new ArgumentOutOfRangeException(nameof(id))
+                });
+            await Until(() => selector.IsEnabled && ChoiceForSource() != null, $"RF device selector: {id}");
+            selector.SelectedItem = ChoiceForSource();
         }
         return trigger;
     }
@@ -166,14 +179,9 @@ public static partial class StartupHook
             workspace.GetType().GetField("receiver", Members)!.GetValue(workspace) as CaptureRack.SignalCapture.RtlIqMonitor;
         CaptureRack.SignalCapture.RtlIqClip? Clip() =>
             workspace.GetType().GetField("recording", Members)!.GetValue(workspace) as CaptureRack.SignalCapture.RtlIqClip;
-        await Until(() => preview.IsEnabled && Control<ComboBox>("Receivers").SelectedItem != null, "RTL-SDR discovery");
-        var choices = Control<ComboBox>("Receivers");
-        var target = choices.Items.OfType<CaptureRack.SignalCapture.RtlSdrDevice>()
-            .First(d => d.Manufacturer == "RTLSDRBlog" && d.Product == "Blog V4");
-        choices.SelectedItem = target;
-        await Until(() => preview.IsEnabled && Control<NumberBox>("Vga").IsEnabled, "Blog V4 capabilities");
+        await Until(() => preview.IsEnabled && Control<Slider>("Vga").IsEnabled, "Blog V4 capabilities");
         Control<TextBox>("IqFolder").Text = Evidence;
-        var vga = Control<NumberBox>("Vga");
+        var vga = Control<Slider>("Vga");
         if (!vga.IsEnabled || vga.Value != 8) throw new InvalidOperationException("Blog V4 VGA default unavailable.");
         var paths = new List<string>();
         var afterStop = new List<long>();
@@ -258,9 +266,10 @@ public static partial class StartupHook
             Control<ComboBox>("Aspect").SelectedIndex = index + 1;
             long start = receiver.Latest!.Frames;
             await Until(() => receiver.Latest.Frames > start + 40_000_000 && receiver.Latest.Fifo != null, "ADC and FIFO");
-            if (Field<CaptureRack.SignalCapture.RfReceiverMonitor>("receiver") != receiver ||
-                (index == 0 ? Control<Microsoft.UI.Xaml.Shapes.Polyline>("TraceA").Points.Count == 0 : receiver.ReadSpectrum(null) == null))
-                throw new InvalidOperationException("Lost receiver or RF instrument during recording.");
+            await Until(() => index == 0 ? Control<Microsoft.UI.Xaml.Shapes.Polyline>("TraceA").Points.Count > 0 :
+                receiver.ReadSpectrum(null) != null, index == 0 ? "live ADC waveform" : "live ADC spectrum");
+            if (Field<CaptureRack.SignalCapture.RfReceiverMonitor>("receiver") != receiver)
+                throw new InvalidOperationException("Layout change reopened the receiver during recording.");
             string status = Control<TextBlock>("ClipStatus").Text;
             if (!status.Contains(Path.GetFileName(clip.Path)) || !status.Contains("Recording") || clip.InputSamples <= 0)
                 throw new InvalidOperationException($"Current clip status: {status}");
@@ -349,9 +358,11 @@ public static partial class StartupHook
             await Until(() => record.IsEnabled && Frame() >= 0, "first multi-channel picture");
             var receiver = Field<TestSignalMonitorSession>("session")!;
             var slot = (SemaphoreSlim)page.GetType().GetField("clipQcSlot", Members)!.GetValue(page)!;
-            var mute = FlyoutControl<CheckBox>("SpeakerMute");
-            var route = FlyoutControl<ComboBox>("SpeakerRoute");
-            var originalMute = mute.IsChecked;
+            var options = Part(workspace, "MonitorOptions");
+            var mute = (Button)Part(options, "AudioMonitorMuteButton");
+            var route = (ComboBox)Part(options, "AudioMonitorRoutePicker");
+            bool Muted() => Field<CaptureRack.Audio.SpeakerMonitor>("speaker")?.Enabled != true;
+            var originalMute = Muted();
             var originalRoute = route.SelectedIndex;
             var files = new List<string>();
             string priorMovie = "";
@@ -378,7 +389,7 @@ public static partial class StartupHook
                         audioCodec.SelectedIndex = 2; // AAC-LC 320 kb/s
                     }
                     route.SelectedIndex = 0;
-                    if (mute.IsChecked == true) Press(mute);
+                    if (Muted()) Press(mute);
                     // The generated signal carries six distinct tones together in these intervals.
                     await Until(() => Frame() is var frame && frame >= 0 && (frame / 150) % 2 == 1 &&
                         frame % 150 < 100 && frame % 270 is >= 90 and < 230, "multi-tone signal");
@@ -406,7 +417,7 @@ public static partial class StartupHook
                     ChooseLayout(workspace, index == 0 ? "Scopes" : "Spectrum");
                     route.SelectedIndex = 3;
                     Press(mute);
-                    if (route.SelectedIndex != 3 || mute.IsChecked != true)
+                    if (route.SelectedIndex != 3 || !Muted())
                         throw new InvalidOperationException("The speaker controls did not apply the selected route and mute.");
                     await Until(() => clip.Completion.IsCompleted || clip.VideoFrames >= 190, "recording on muted 7/8 monitor route");
                     if (clip.Completion.IsCompleted)
@@ -487,7 +498,7 @@ public static partial class StartupHook
             {
                 if (slotHeld) slot.Release();
                 route.SelectedIndex = originalRoute;
-                if (mute.IsChecked != originalMute) Press(mute);
+                if (Muted() != originalMute) Press(mute);
             }
         }
         catch (Exception ex) { SaveError(ex); }

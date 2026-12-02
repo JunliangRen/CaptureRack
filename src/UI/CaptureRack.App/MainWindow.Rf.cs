@@ -120,8 +120,7 @@ public sealed partial class MainWindow
     {
         rfInspector.Bind(L);
         RfHeading.Text = L("RfWaveform");
-        RfScopeAdcItem.Content = L("RfScopeAdc");
-        RfScopeHeadSwitchItem.Content = L("RfScopeHeadSwitch");
+        Studio.StudioRfScopeChoices.ApplyLanguage(RfScopeSource, L);
         var scopeIdx = RfScopeSource.SelectedIndex;
         if (scopeIdx >= 0)
         {
@@ -131,7 +130,7 @@ public sealed partial class MainWindow
         RfMeterA.ApplyLanguage(L, settingsCulture);
         RfMeterB.ApplyLanguage(L, settingsCulture);
         ScopeFft.IdleText = L("ScopeWaiting");
-        InstrumentFft.IdleText = L("ScopeWaiting");
+        SpectrumBody.InstrumentFft.IdleText = L("ScopeWaiting");
         ToolTipService.SetToolTip(RfStepBack, L("RfStepPrevTooltip"));
         ToolTipService.SetToolTip(RfStepForward, L("RfStepNextTooltip"));
         ToolTipService.SetToolTip(RfFieldBusyRing, L("RfSearchingField"));
@@ -154,19 +153,8 @@ public sealed partial class MainWindow
         return rfInspector.Ready ? "StudioInfoBrush" : "StudioTextMutedBrush";
     }
 
-    private (string DotKey, string LabelKey, string SoftKey) ResolveRfStageBadge()
-    {
-        if (rfSession.RecordingActive)
-            return ("StudioRecBrush", "RfStatusRecording", "StudioRecSoftBrush");
-        if (rfSession.PreviewActive)
-        {
-            var label = rfInspector.IsPlayback ? "RfStatusPlaying" : "RfStatusPreviewing";
-            return ("StudioSignalLockBrush", label, "StudioSignalLockSoftBrush");
-        }
-        if (rfInspector.IsPlayback && rfInspector.PlaybackFile is not null)
-            return ("StudioInfoBrush", "RfStatusPaused", "StudioInfoSoftBrush");
-        return ("StudioTextMutedBrush", "Idle", "StudioNeutralPillBrush");
-    }
+    private (string DotKey, string LabelKey, string SoftKey) ResolveRfStageBadge() =>
+        RfMeterMetrics.StageBadge(rfSession.RecordingActive, rfSession.PreviewActive, rfInspector.IsPlayback, rfInspector.PlaybackFile != null);
 
     private void UpdateRfFrameClock()
     {
@@ -237,7 +225,7 @@ public sealed partial class MainWindow
         if (audio.Locked && audio.Levels is { } levels) StereoMeter.UpdateLevels(levels, settingsCulture);
         if (spectrum && audio.Levels is { Spectrum: { } bins } pcm)
         {
-            if (SpectrumLevelAxis.Children.Count == 0) RenderSpectrumLabels(pcm);
+            if (SpectrumBody.SpectrumLevelAxis.Children.Count == 0) RenderSpectrumLabels(pcm);
             var subtitle = audio.Track ?? "PCM";
             if (SecondaryInstrumentSubtitle.Text != subtitle) SecondaryInstrumentSubtitle.Text = subtitle;
             PaintSpectrum(bins, pcm.SpectrumFloorDbfs);
@@ -1231,30 +1219,14 @@ public sealed partial class MainWindow
         RfPeakSpan.Text = m is null ? "—" : m.B is null ? $"{m.A.Max - m.A.Min}" : $"{m.A.Max - m.A.Min} / {m.B.Max - m.B.Min}";
         if (RfMeasureFlyout.IsOpen) RenderRfDetails();
         long clips = (m?.A.Clips ?? 0) + (m?.B?.Clips ?? 0);
-        List<TelemetryMetric> metrics = [
-            new("rf-rate", L("RfMetricSampleRate"), (rfInspector.IsPlayback ? rfInspector.PlaybackFile?.Rate : selection?.Rate) is int rate ? $"{rate / 1e6:G} MSPS" : "—"),
-            new("rf-clips", L("RfMetricAdcClips"), m is null ? "—" : clips.ToString("N0"),
-                recentRfClip ? TelemetrySeverity.Caution : TelemetrySeverity.Normal)
-        ];
+        var metrics = RfMeterMetrics.Format(rfInspector.IsPlayback ? rfInspector.PlaybackFile?.Rate : selection?.Rate,
+            m == null ? null : clips, recentRfClip, L, settingsCulture);
         if (selection?.Ddd is { VendorId: 0x1209, ProductId: 0x2347 } && !rfInspector.IsPlayback)
             metrics.Add(RfFifoMetrics.DroppedSamples(m?.Fifo?.ObservedDroppedSamples,
                 m?.FifoDisabled == true || m?.Fifo?.CoverageLimited == true, L("RfFifoLost"), settingsCulture));
 #if REALTIME_RF
         if (rfLocks is { } locks)
-        {
-            var values = new List<string>(4);
-            void Add(string channel, bool? locked)
-            {
-                if (locked.HasValue) values.Add(channel + (locked.Value ? " ✓" : " ×"));
-            }
-            Add("H", locks.HorizontalLocked);
-            Add("V", locks.VerticalLocked);
-            Add("C", locks.ColorLocked);
-            Add("A", locks.AudioLocked);
-            var unlockedSync = locks.HorizontalLocked == false || locks.VerticalLocked == false;
-            metrics.Add(new("rf-locks", L("RfDecoderLock"), string.Join("  ", values),
-                unlockedSync ? TelemetrySeverity.Caution : TelemetrySeverity.Normal, L("RfDecoderLockTooltip")));
-        }
+            metrics.Add(RfMeterMetrics.DecoderLock(locks.HorizontalLocked, locks.VerticalLocked, locks.ColorLocked, locks.AudioLocked, L));
 #endif
         return metrics.ToArray();
     }
@@ -1358,28 +1330,19 @@ public sealed partial class MainWindow
         }
     }
 
-    private void RfMeasureFlyout_Opened(object sender, object args) => RenderRfDetails();
+    private void RfMeasureFlyout_Opened(object? sender, object args) => RenderRfDetails();
+
+    private TextBlock RfMeasureLabel => RfMeasureButton.RfMeasureLabel;
+    private TextBlock RfPeakSpan => RfMeasureButton.RfPeakSpan;
+    private Flyout RfMeasureFlyout => RfMeasureButton.RfMeasureFlyout;
+    private TextBlock RfReading => RfMeasureButton.RfReading;
+    private TextBlock RfFile => RfMeasureButton.RfFile;
 
     private void RenderRfDetails()
     {
         var m = displayedRfMeasurement;
-        bool iq = m is null ? (rfInspector.IsPlayback ? rfInspector.PlaybackFile?.IsIq == true : rfInspector.Selection?.Rtl is not null) : m.B is not null;
-        RfMeasureHeading.Text = L("RfMeasureHeading");
-        RfChannelA.Text = iq ? "I" : "ADC";
-        RfChannelB.Text = iq ? "Q" : "";
-        void Column(RfLevels? ch, TextBlock min, TextBlock max, TextBlock pp, TextBlock rms, TextBlock clips, string empty)
-        {
-            min.Text = ch?.Min.ToString(settingsCulture) ?? empty;
-            max.Text = ch?.Max.ToString(settingsCulture) ?? empty;
-            pp.Text = ch is null ? empty : (ch.Max - ch.Min).ToString(settingsCulture);
-            rms.Text = ch?.Rms.ToString("F1", settingsCulture) ?? empty;
-            clips.Text = ch?.Clips.ToString("N0", settingsCulture) ?? empty;
-        }
-        Column(m?.A, RfMinA, RfMaxA, RfPpA, RfRmsA, RfClipsA, "—");
-        Column(m?.B, RfMinB, RfMaxB, RfPpB, RfRmsB, RfClipsB, iq ? "—" : "");
-        RfReading.Text = LocalFormat("RfInputSamples", m?.Frames.ToString("N0", settingsCulture) ?? "—",
-            ((rfInspector.IsPlayback ? rfInspector.PlaybackFile?.Rate : rfInspector.Selection?.HardwareRate) / 1e6)?.ToString("G", settingsCulture) ?? "—");
-        RfFile.Visibility = string.IsNullOrEmpty(RfFile.Text) ? Visibility.Collapsed : Visibility.Visible;
+        bool iq = m == null ? (rfInspector.IsPlayback ? rfInspector.PlaybackFile?.IsIq == true : rfInspector.Selection?.Rtl != null) : m.B != null;
+        RfMeasureButton.SetDetails(m, iq, rfInspector.IsPlayback ? rfInspector.PlaybackFile?.Rate : rfInspector.Selection?.HardwareRate, L, settingsCulture);
     }
 
     private bool ShowRfPcmSpectrum => rfAudio is not null && rfSpectrumPcm;
@@ -1391,7 +1354,7 @@ public sealed partial class MainWindow
             ? Visibility.Visible : Visibility.Collapsed;
         ApplySegmentState(RfSpectrumRfBtn, !ShowRfPcmSpectrum);
         ApplySegmentState(RfSpectrumPcmBtn, ShowRfPcmSpectrum);
-        InstrumentFft.Visibility = IsRfActive && !ShowRfPcmSpectrum ? Visibility.Visible : Visibility.Collapsed;
+        SpectrumBody.InstrumentFft.Visibility = IsRfActive && !ShowRfPcmSpectrum ? Visibility.Visible : Visibility.Collapsed;
         UpdateRfFileSpectrum();
     }
 
@@ -1409,7 +1372,7 @@ public sealed partial class MainWindow
     private void ResetRfSpectrum(bool clearScope = false)
     {
         lastInstrumentFftSequence = -1;
-        InstrumentFft.Clear();
+        SpectrumBody.InstrumentFft.Clear();
         if (clearScope)
         {
             rfFftAnalyzer.Reset();
@@ -1417,14 +1380,7 @@ public sealed partial class MainWindow
             lastScopeFftSequence = -1;
             ScopeFft.Clear();
         }
-        spectrumPeakHoldValues = null;
-        lastPaintedSpectrum = null;
-        SpectrumTrace.Points.Clear();
-        SpectrumPeakHold.Points.Clear();
-        SpectrumFill.Points.Clear();
-        PaintSpectrumScale(null);
-        SpectrumMinFrequency.Text = "0 Hz";
-        SpectrumMidFrequency.Text = SpectrumMaxFrequency.Text = "—";
+        SpectrumBody.Clear();
     }
 
     private void PaintRfSpectrum(RfMeasurement measurement, bool force = false)
@@ -1502,7 +1458,7 @@ public sealed partial class MainWindow
         var subtitle = frame.IsIq ? "RF · I/Q" : "RF · ADC";
         if (SecondaryInstrumentSubtitle.Text != subtitle)
             SecondaryInstrumentSubtitle.Text = subtitle;
-        InstrumentFft.Show(frame.Levels, frame.StartHz, frame.EndHz);
+        SpectrumBody.InstrumentFft.Show(frame.Levels, frame.StartHz, frame.EndHz);
     }
 
     private long lastRfStatusPaint;
@@ -1530,18 +1486,8 @@ public sealed partial class MainWindow
         lastRfStatusClips = clips;
         measuredSource = rfInspector.Selection;
         RenderCounts(null);
-        var telemetry = new List<string>();
-        double? fifoUsedPct = null;
-        if (m.Fifo is { } f)
-        {
-            fifoUsedPct = f.DepthWords > 0 ? 100d * f.UsedWords / f.DepthWords : null;
-            string limit = f.CoverageLimited || m.FifoDisabled ? "≥" : "";
-            telemetry.Add(LocalFormat("RfFifoLevels", f.UsedWords, f.DepthWords, f.RunPeakWords,
-                100d * f.RunPeakWords / f.DepthWords, limit, f.NearFullSamples));
-        }
-        if (m.LegacyMarkerState is { } state) telemetry.Add(L("RfMarker" + state));
-        if (m.FifoDisabled) telemetry.Add(L("RfFifoStopped"));
-        rfInspector.SetTelemetry(string.Join(Environment.NewLine, telemetry), fifoUsedPct);
+        var telemetry = RfFifoPresentation.From(m, L, settingsCulture);
+        rfInspector.SetTelemetry(telemetry.Reading, telemetry.Percent);
     }
 
     private void PaintRfInstruments(RfMeasurement m, bool deferMeterPaint = false)

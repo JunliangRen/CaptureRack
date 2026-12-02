@@ -23,6 +23,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <FontIcon Glyph="&#xE9E9;" FontSize="13" Foreground="{ThemeResource StudioAccentBrush}" />
                         <TextBlock x:Name="InputHeading" x:FieldModifier="internal" Text="Capture" FontSize="14" FontWeight="SemiBold"
+                            LineHeight="20" LineStackingStrategy="BlockLineHeight"
                             Foreground="{ThemeResource StudioTextPrimaryBrush}" VerticalAlignment="Center" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">

@@ -1,0 +1,70 @@
+<UserControl
+    x:Class="CaptureRack.Studio.StudioRfSourceCard"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:studio="using:CaptureRack.Studio"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Style="{StaticResource StudioInspectorCardStyle}">
+            <StackPanel Spacing="9">
+                <Grid ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:FieldModifier="internal" x:Name="SourceSectionHeading" Text="RF SOURCE"
+                               Style="{StaticResource StudioSectionHeadingStyle}" VerticalAlignment="Center" />
+                    <Button x:FieldModifier="internal" x:Name="CopyDiagnosticsButton" Grid.Column="1" Visibility="Collapsed"
+                            Style="{StaticResource SubtleButtonStyle}" Height="24" Padding="6,0"
+                            CornerRadius="3">
+                        <FontIcon x:FieldModifier="internal" x:Name="CopyDiagnosticsIcon" Glyph="&#xE8C8;" FontSize="11" />
+                    </Button>
+                    <Button x:FieldModifier="internal" x:Name="RefreshButton" Grid.Column="2"
+                            Style="{StaticResource SubtleButtonStyle}" Height="24" Padding="7,0"
+                            CornerRadius="3">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <FontIcon x:FieldModifier="internal" x:Name="RefreshIcon" Glyph="&#xE72C;" FontSize="11" />
+                            <ProgressRing x:FieldModifier="internal" x:Name="RefreshRing" Width="11" Height="11" IsActive="False" Visibility="Collapsed" />
+                            <TextBlock x:FieldModifier="internal" x:Name="RefreshLabel" FontSize="11" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+
+                <StackPanel>
+                    <TextBlock x:FieldModifier="internal" x:Name="DeviceLabelText" Text="Device" Style="{StaticResource StudioFieldLabelStyle}" />
+                    <ComboBox x:FieldModifier="internal" x:Name="DeviceBox" DisplayMemberPath="Label" CornerRadius="3" HorizontalAlignment="Stretch" />
+                </StackPanel>
+
+                <Border x:FieldModifier="internal" x:Name="PlaybackFilePanel" Visibility="Collapsed" CornerRadius="3" Padding="8"
+                        Background="{ThemeResource StudioPanelSecondaryBrush}"
+                        BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
+                        AllowDrop="True"
+                       >
+                    <studio:StudioRfFilePicker x:FieldModifier="internal" x:Name="FilePicker" />
+                </Border>
+
+                <StackPanel x:FieldModifier="internal" x:Name="FileRatePanel" Visibility="Collapsed">
+                    <TextBlock x:FieldModifier="internal" x:Name="FileRateLabel" Style="{StaticResource StudioFieldLabelStyle}" />
+                    <NumberBox x:FieldModifier="internal" x:Name="FileRate" SmallChange="1"
+                               CornerRadius="3" SpinButtonPlacementMode="Compact" />
+                </StackPanel>
+
+                <Border x:FieldModifier="internal" x:Name="DiagnosticsBanner" Visibility="Collapsed" CornerRadius="3" Padding="9,7"
+                        BorderThickness="1"
+                        Background="{ThemeResource StudioCautionSoftBrush}"
+                        BorderBrush="{ThemeResource StudioCautionBrush}">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon x:FieldModifier="internal" x:Name="DiagnosticsIcon" Glyph="&#xE7BA;" FontSize="12"
+                                  VerticalAlignment="Top" Margin="0,2,0,0"
+                                  Foreground="{ThemeResource StudioCautionBrush}" />
+                        <TextBlock x:FieldModifier="internal" x:Name="Diagnostics" Grid.Column="1" FontSize="11" TextWrapping="Wrap"
+                                   IsTextSelectionEnabled="True"
+                                   Foreground="{ThemeResource StudioTextPrimaryBrush}" />
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </Border>
+</UserControl>

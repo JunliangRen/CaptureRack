@@ -132,7 +132,8 @@ jobs:
         run: |
           app="$ARCHIVED_APP"
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
-          CAPTURERACK_CAPTURE_WIDTH=1024 CAPTURERACK_CAPTURE_HEIGHT=640 CAPTURERACK_CAPTURE_LAYOUT=1 "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/uno_recording_window/verify.py "$app/Contents/MacOS/$exe" bin/uno-macos/monitor/layout
+          cc -dynamiclib -O2 -fPIC $(pkg-config --cflags libusb-1.0) test/tools/domesday/fixture.c -o "$RUNNER_TEMP/layout-ddd.dylib"
+          CAPTURERACK_DOMESDAY_LIBUSB="$RUNNER_TEMP/layout-ddd.dylib" CAPTURERACK_CAPTURE_LANGUAGE=zh-Hans CAPTURERACK_CAPTURE_WIDTH=1024 CAPTURERACK_CAPTURE_HEIGHT=640 CAPTURERACK_CAPTURE_LAYOUT=1 "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/uno_recording_window/verify.py "$app/Contents/MacOS/$exe" bin/uno-macos/monitor/layout
       - uses: actions/upload-artifact@v6
         if: always()
         with:

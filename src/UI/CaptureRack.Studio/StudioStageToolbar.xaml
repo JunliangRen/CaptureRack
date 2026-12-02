@@ -7,13 +7,13 @@
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" />
     </Grid.ColumnDefinitions>
-    <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden"
+    <ScrollViewer x:Name="LayoutScroll" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden"
         VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
-        <studio:StudioLayoutStrip x:Name="LayoutSegmentTrack" x:FieldModifier="internal" />
+        <studio:StudioLayoutStrip x:Name="LayoutSegmentTrack" x:FieldModifier="internal" HorizontalAlignment="Left" />
     </ScrollViewer>
     <ScrollViewer x:Name="StageOptionsScroll" x:FieldModifier="internal" Grid.Column="1" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden"
         VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
-        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <StackPanel x:Name="OptionsPanel" HorizontalAlignment="Left" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <!-- Pluggable Slot: Monitor Bar Options (Video Preview / Audio Monitor / Future RF FFT) -->
             <ContentPresenter x:Name="RfOptionsSlot" x:FieldModifier="internal" VerticalAlignment="Center"/>
             <ContentPresenter x:Name="MonitorBarSlot" x:FieldModifier="internal" VerticalAlignment="Center" />
