@@ -1,0 +1,129 @@
+using System.Diagnostics;
+using System.IO;
+using CaptureRack.Monitoring.Session;
+using System.Text.Json;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
+
+namespace CaptureRack.App;
+
+public sealed partial class MainWindow
+{
+    internal async void CheckStudioWindow(string evidence)
+    {
+        async Task Until(Func<bool> condition, string stage)
+        {
+            File.AppendAllText(Path.Combine(evidence, "steps.log"), stage + Environment.NewLine);
+            var time = Stopwatch.StartNew();
+            while (!condition())
+            {
+                if (time.Elapsed > TimeSpan.FromSeconds(70)) throw new TimeoutException(stage);
+                await Task.Delay(25);
+            }
+        }
+        static FrameworkElement? Find(DependencyObject node, string name)
+        {
+            if (node is FrameworkElement element && element.Name == name) return element;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                if (Find(VisualTreeHelper.GetChild(node, i), name) is { } found) return found;
+            return null;
+        }
+        Button Button(string name) => (Button)(Find(RootShell, name) ?? throw new InvalidOperationException(name));
+        void Press(string name)
+        {
+            var button = Button(name);
+            if (!button.IsEnabled) throw new InvalidOperationException("Disabled: " + name);
+            var peer = FrameworkElementAutomationPeer.CreatePeerForElement(button) ?? new ButtonAutomationPeer(button);
+            ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
+        }
+        var geometry = new Dictionary<string, double[]>();
+        var responsive = new Dictionary<string, double[]>();
+        var clips = new List<string>();
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            await Until(() => settingsReady && IsTestSignalActive && RootShell.ActualWidth > 0, "configured test source");
+            await Task.Delay(300);
+            foreach (var name in new[] { "TitleBarGrid", "CaptureModeButton", "QcModeButton", "StageGrid", "InspectorPanel", "CaptureFooter", "StartButton", "RecordButton" })
+            {
+                var element = Find(RootShell, name)!;
+                var xy = element.TransformToVisual(RootShell).TransformPoint(new Point());
+                geometry[name] = [xy.X, xy.Y, element.ActualWidth, element.ActualHeight];
+            }
+            // Physical client bounds can differ with display scale. Resize the same window,
+            // wait for its effective width to settle and compare the resulting UI with baseline.
+            var original = AppWindow.Size;
+            var originalWidth = RootShell.ActualWidth;
+            foreach (var width in new[] { 1110, 830, 740, 650 })
+            {
+                var pixels = (int)Math.Round((width - originalWidth) * RootShell.XamlRoot.RasterizationScale);
+                AppWindow.Resize(new Windows.Graphics.SizeInt32(original.Width + pixels, original.Height));
+                await Until(() => Math.Abs(RootShell.ActualWidth - width) <= 2, "resize " + width);
+                RootShell.UpdateLayout();
+                responsive[width.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
+                    [RootShell.ActualWidth, StageGrid.ActualWidth, (double)InspectorPanel.Visibility,
+                     CaptureFooter.ActualHeight, StartButton.ActualWidth, RecordButton.ActualWidth];
+            }
+            AppWindow.Resize(original);
+            await Until(() => Math.Abs(RootShell.ActualWidth - originalWidth) <= 1, "restore width");
+            Press("QcModeButton");
+            await Until(() => QcCenterPage.Visibility == Visibility.Visible, "QC navigation");
+            Press("CaptureModeButton");
+            await Until(() => WorkspacePage.Visibility == Visibility.Visible, "capture navigation");
+            Press("StartButton");
+            await Until(() => previewFrame != null && RecordButton.IsEnabled, "live picture");
+            var receiver = captureTask;
+            Press("LayoutSplitBtn");
+            await Until(() => workspaceLayout == WorkspaceLayoutMode.Split, "split layout");
+            Press("LayoutFocusBtn");
+            await Until(() => workspaceLayout == WorkspaceLayoutMode.Focus, "focus layout");
+
+            // Hold the candidate's QC worker until recording two is receiving samples.
+            // The baseline has synchronous post-recording QC and runs the same controls without the hold.
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_EXPECT_BACKGROUND") == "1")
+            {
+                var queue = GetType().GetField("clipChecks", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(this)!;
+                queue.GetType().GetMethod("Enqueue")!.Invoke(queue, [Path.Combine(evidence, "gate.mov"), (Func<Task>)(() => hold.Task)]);
+            }
+            for (int i = 0; i < 2; i++)
+            {
+                Press("RecordButton");
+                await Until(() => recordingSession && !recordingTransition, "start segment " + i);
+                if (i == 1 && Environment.GetEnvironmentVariable("CAPTURERACK_EXPECT_BACKGROUND") == "1" &&
+                    File.Exists(Path.ChangeExtension(clips[0], ".capture.json")))
+                    throw new InvalidOperationException("Second recording failed to overlap first QC.");
+                if (i == 1) hold.TrySetResult();
+                if (Button("QcModeButton").IsEnabled) throw new InvalidOperationException("QC navigation unlocked during recording.");
+                await Task.Delay(i == 0 ? 1700 : 600);
+                clips.Add(statusFilePath!);
+                Press("RecordButton");
+                await Until(() => !recordingSession && !recordingTransition && RecordButton.IsEnabled, "finish segment " + i);
+                if (Environment.GetEnvironmentVariable("CAPTURERACK_EXPECT_BACKGROUND") == "1" &&
+                    (statusTitle != "RecordingSaved" || statusMessage?.Invoke() != statusFilePath))
+                    throw new InvalidOperationException("The stopped clip did not display its published media path.");
+                var prior = previewFrame;
+                await Until(() => previewFrame != null && !ReferenceEquals(previewFrame, prior), "picture advances after stop");
+                if (!ReferenceEquals(receiver, captureTask)) throw new InvalidOperationException("Preview session reopened.");
+            }
+            await Until(() => qcHistory.Entries.Count(e => e.MovResult != null) >= 2, "both reports");
+            foreach (var path in clips)
+            {
+                var entry = qcHistory.Entries.Single(e => Path.GetFullPath(e.FilePath) == Path.GetFullPath(path));
+                if (entry.MovResult?.Status != CaptureRack.QualityControl.QcStatus.Passed ||
+                    entry.CaptureLog!.Expected.VideoFrames != entry.MovResult.DecodedVideoFrames ||
+                    entry.CaptureLog.Expected.AudioSampleFrames != entry.MovResult.DecodedAudioSampleFrames ||
+                    entry.CaptureLog.MissingVideoFrames != 0)
+                    throw new InvalidOperationException("Invalid segment report: " + path);
+            }
+            Press("StartButton");
+            await Until(() => captureTask == null, "preview stopped");
+            File.WriteAllText(Path.Combine(evidence, "window.json"), JsonSerializer.Serialize(new { geometry, responsive, clips }));
+        }
+        catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }
+        finally { hold.TrySetResult(); Close(); }
+    }
+}

@@ -94,7 +94,7 @@ public sealed partial class MainWindow : Window
     private SplitSecondaryInstrument splitSecondary = SplitSecondaryInstrument.Vector;
     private bool inspectorPinned = true;
     private bool inspectorOverlayOpen;
-    private bool IsInspectorOpen => (lastWindowWidth >= 1180 && inspectorPinned) || inspectorOverlayOpen;
+    private bool IsInspectorOpen => (StudioShellLayout.CanDockInspector(lastWindowWidth) && inspectorPinned) || inspectorOverlayOpen;
     private bool showSafeArea;
     private double lastWindowWidth = 1320;
     private double lastSweepTrackWidth;
@@ -117,6 +117,8 @@ public sealed partial class MainWindow : Window
         rfSeekDebounce.Tick += (_, _) => CommitDebouncedRfSeek();
 
         InitializeComponent();
+        Navigation.Capture.Click += CaptureModeButton_Click;
+        Navigation.QualityControl.Click += QcModeButton_Click;
         InitializeRfSeekInput();
         Activated += MainWindow_Activated;
         Closed += OnWindowClosed;
@@ -321,8 +323,7 @@ public sealed partial class MainWindow : Window
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBarDragRegion);
-        TitleBarBrand.SizeChanged += (_, _) => UpdateSourceSummaryWidth();
-        TitleBarModeSwitcher.SizeChanged += (_, _) => UpdateSourceSummaryWidth();
+        Navigation.SizeChanged += (_, _) => UpdateSourceSummaryWidth();
         TitleBarActions.SizeChanged += (_, _) => UpdateSourceSummaryWidth();
         if (AppWindowTitleBar.IsCustomizationSupported())
         {
@@ -347,9 +348,8 @@ public sealed partial class MainWindow : Window
 
     private void UpdateSourceSummaryWidth()
     {
-        const double buttonChrome = 74, draggableSpace = 48, leftSpacing = 20;
-        var reserved = TitleBarGrid.Padding.Left + TitleBarBrand.ActualWidth + TitleBarBrand.Margin.Right +
-            TitleBarModeSwitcher.ActualWidth + leftSpacing + TitleBarActions.ActualWidth +
+        const double buttonChrome = 74, draggableSpace = 48, leftSpacing = 10;
+        var reserved = TitleBarGrid.Padding.Left + Navigation.ActualWidth + leftSpacing + TitleBarActions.ActualWidth +
             TitleBarActions.Margin.Right + TitleBarRightInset.Width.Value + buttonChrome + draggableSpace;
         ConfigurationSummary.MaxWidth = Math.Clamp(lastWindowWidth - reserved, 0, 520);
     }
@@ -595,14 +595,14 @@ public sealed partial class MainWindow : Window
         if (previous == width) return;
 
         UpdateTitleBarInsets();
-        if (previous == 0 || (previous >= 1180) != (width >= 1180))
+        if (previous == 0 || StudioShellLayout.CanDockInspector(previous) != StudioShellLayout.CanDockInspector(width))
             UpdateInspectorLayout();
         if (previous == 0 || FooterLayoutFor(previous) != FooterLayoutFor(width))
             UpdateResponsiveFooter(width);
     }
 
     private (bool Compact, bool Narrow, bool Summary, bool AudioMeter) FooterLayoutFor(double width) =>
-        (width < (IsRfActive ? 1280 : 1040), width < 760, width >= 820, width >= 680);
+        StudioShellLayout.Footer(width, IsRfActive);
 
     private void UpdateResponsiveFooter(double width)
     {
@@ -620,10 +620,10 @@ public sealed partial class MainWindow : Window
 
     private void UpdateInspectorLayout()
     {
-        var canDock = lastWindowWidth >= 1180;
+        var canDock = StudioShellLayout.CanDockInspector(lastWindowWidth);
         if (canDock && inspectorPinned)
         {
-            InspectorDockColumn.Width = GridLength.Auto;
+            WorkspacePage.InspectorColumn.Width = GridLength.Auto;
             Grid.SetColumn(InspectorPanel, 1);
             Grid.SetColumnSpan(InspectorPanel, 1);
             InspectorPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -634,7 +634,7 @@ public sealed partial class MainWindow : Window
         }
         else if (inspectorOverlayOpen)
         {
-            InspectorDockColumn.Width = new GridLength(0);
+            WorkspacePage.InspectorColumn.Width = new GridLength(0);
             Grid.SetColumn(InspectorPanel, 0);
             Grid.SetColumnSpan(InspectorPanel, 2);
             InspectorPanel.HorizontalAlignment = HorizontalAlignment.Right;
@@ -644,7 +644,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            InspectorDockColumn.Width = new GridLength(0);
+            WorkspacePage.InspectorColumn.Width = new GridLength(0);
             InspectorPanel.Visibility = Visibility.Collapsed;
             InspectorScrim.Visibility = Visibility.Collapsed;
         }
@@ -668,7 +668,7 @@ public sealed partial class MainWindow : Window
         if (activePage != ActiveAppPage.Capture)
             NavigateToPage(ActiveAppPage.Capture);
 
-        var canDock = lastWindowWidth >= 1180;
+        var canDock = StudioShellLayout.CanDockInspector(lastWindowWidth);
         if (canDock)
         {
             inspectorPinned = !inspectorPinned;
@@ -760,11 +760,10 @@ public sealed partial class MainWindow : Window
     private void UpdateNavigationStyles()
     {
         var locked = IsCaptureRecording;
-        QcModeButton.IsEnabled = OpenSettingsButton.IsEnabled = !locked;
-        ToolTipService.SetToolTip(QcModeButton, locked ? L("NavigationLockedRecording") : null);
+        Navigation.QualityControl.IsEnabled = OpenSettingsButton.IsEnabled = !locked;
+        ToolTipService.SetToolTip(Navigation.QualityControl, locked ? L("NavigationLockedRecording") : null);
         ToolTipService.SetToolTip(OpenSettingsButton, locked ? L("NavigationLockedRecording") : L("Settings"));
-        ApplySegmentState(CaptureModeButton, activePage == ActiveAppPage.Capture);
-        ApplySegmentState(QcModeButton, activePage == ActiveAppPage.QcCenter);
+        Navigation.SetActive(activePage == ActiveAppPage.Capture, activePage == ActiveAppPage.QcCenter);
         var settingsBg = activePage == ActiveAppPage.Settings
             ? ThemeBrush("StudioSegmentActiveBrush")
             : StudioBrushes.Transparent;
@@ -772,17 +771,8 @@ public sealed partial class MainWindow : Window
             OpenSettingsButton.Background = settingsBg;
     }
 
-    private void ApplySegmentState(Button button, bool active)
-    {
-        var bg = ThemeBrush(active ? "StudioSegmentActiveBrush" : "StudioSegmentInactiveBrush");
-        var border = active ? ThemeBrush("StudioHairlineBrush") : StudioBrushes.Transparent;
-        var fg = active ? ThemeBrush("StudioTextPrimaryBrush") : ThemeBrush("StudioTextSecondaryBrush");
-        var weight = active ? FontWeights.SemiBold : FontWeights.Normal;
-        if (!ReferenceEquals(button.Background, bg)) button.Background = bg;
-        if (!ReferenceEquals(button.BorderBrush, border)) button.BorderBrush = border;
-        if (!ReferenceEquals(button.Foreground, fg)) button.Foreground = fg;
-        if (button.FontWeight.Weight != weight.Weight) button.FontWeight = weight;
-    }
+    private void ApplySegmentState(Button button, bool active) =>
+        Studio.StudioNavigation.ApplySegmentState(RootShell, button, active);
 
     private void LayoutModeButton_Click(object sender, RoutedEventArgs e)
     {
@@ -1550,7 +1540,14 @@ public sealed partial class MainWindow : Window
             var stats = await Task.Run(() => recorder.Finish(captureError));
             var log = CaptureQcLog.Create(stats, recordingStarted, stopped, recordingInput.Device,
                 recordingInput.Driver, recordingInput.Video, recordingInput.Audio, captureError);
-            if (!await RunMediaQcFileAsync(stats.Recording!.Path, log))
+            if (IsTestSignalActive)
+            {
+                var published = stats.Recording!.Path;
+                statusFilePath = published;
+                SetStatus("RecordingSaved", () => published);
+                _ = QueueTestSignalQcAsync(published, log);
+            }
+            else if (!await RunMediaQcFileAsync(stats.Recording!.Path, log))
                 closeAfterQc = false;
         }
         catch (Exception ex) when (IsSessionError(ex))
@@ -1750,7 +1747,7 @@ public sealed partial class MainWindow : Window
 
         if (closing)
         {
-            e.Cancel = !rfQcTail.IsCompleted || !probingRfFile.IsCompleted || !retiringRfReader.IsCompleted ||
+            e.Cancel = !clipChecks.Completion.IsCompleted || !rfQcTail.IsCompleted || !probingRfFile.IsCompleted || !retiringRfReader.IsCompleted ||
                 captureTask is { IsCompleted: false } || vancScanTask is { IsCompleted: false };
             return;
         }
@@ -1764,6 +1761,7 @@ public sealed partial class MainWindow : Window
         RetireRfFileMonitor();
         StopPreviewClock();
         var task = (Task?)captureTask ?? vancScanTask;
+        if (!clipChecks.Completion.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, clipChecks.Completion);
         if (!rfQcTail.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, rfQcTail);
         if (!retiringRfReader.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, retiringRfReader);
         if (!probingRfFile.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, probingRfFile);
@@ -1906,8 +1904,69 @@ public sealed partial class MainWindow : Window
         CloseAfterRecordingIfRequested();
     }
 
+    private readonly RecordedClipQcQueue clipChecks = new();
+    private int BackgroundQcPendingCount => rfQcPendingCount + clipChecks.Count;
+    private string BackgroundQcLabel => LocalFormat(clipChecks.Count == 0 ? "RfQcQueueRunning" : "ClipQcQueueRunning", BackgroundQcPendingCount);
+
+    private async Task QueueTestSignalQcAsync(string path, QcCaptureLog log)
+    {
+        var entry = new QcSessionHistoryEntry(Guid.NewGuid(), path, Path.GetFileName(path),
+            QcEntryKind.Mov, DateTimeOffset.Now, "QcChecking", "", TelemetrySeverity.Info, [], CaptureLog: log);
+        var completed = clipChecks.Enqueue(path, CheckAsync);
+        PublishBackgroundQcEntry(entry);
+        await completed;
+        if (!closing)
+            UpdateControls();
+
+        async Task CheckAsync()
+        {
+            try
+            {
+                var check = new OfflineFileQc(path);
+                var result = (OfflineQcResult.Media)await check.RunAsync(log);
+                var outcome = QcOutcome.From(result, log);
+                entry = entry with
+                {
+                    TitleKey = outcome.TitleKey,
+                    Summary = outcome.Detail.Format(L, settingsCulture),
+                    Severity = outcome.Severity switch
+                    {
+                        QcSeverity.Success => TelemetrySeverity.Normal,
+                        QcSeverity.Warning => TelemetrySeverity.Caution,
+                        _ => TelemetrySeverity.Danger
+                    },
+                    Warnings = (string[])[.. outcome.Warnings.Select(w => w.Format(L, settingsCulture))],
+                    MovResult = result.Report
+                };
+            }
+            catch (Exception ex)
+            {
+                entry = entry with { TitleKey = "QcFailed", Summary = ex.Message, Severity = TelemetrySeverity.Danger };
+            }
+            PublishBackgroundQcEntry(entry);
+        }
+    }
+
+    private void PublishBackgroundQcEntry(QcSessionHistoryEntry entry)
+    {
+        var selected = QcCenterPage.DisplayedEntry;
+        qcHistory.Record(entry);
+        latestQcEntry = entry;
+        if (qcStop is null && (selected is null || selected.Id == entry.Id))
+            QcCenterPage.RenderEntry(entry);
+        QcCenterPage.RenderHistory(qcHistory.Entries, QcCenterPage.DisplayedEntry?.Id);
+        RenderQcSummaryBadge();
+        UpdateQcNavBadge();
+    }
+
     private async Task<bool> RunMediaQcFileAsync(string path, QcCaptureLog? log = null)
     {
+        if (log is null && clipChecks.Count > 0 && await clipChecks.UsesReportPathsAsync(path))
+        {
+            return false;
+        }
+        if (closing || qcStop is not null)
+            return false;
         OfflineFileQc check;
         try { check = new(path); }
         catch (ArgumentException ex)
@@ -2448,7 +2507,7 @@ public sealed partial class MainWindow : Window
                 { IsCancellationRequested: true } => WorkspaceQcState.Cancelling,
                 _ => WorkspaceQcState.Running
             },
-            BackgroundQcPending = rfQcPendingCount > 0,
+            BackgroundQcPending = BackgroundQcPendingCount > 0,
             PreviewActive = IsCaptureInputActive,
             RecordingActive = IsCaptureRecording,
             FinalizingRecording = rfSession.RecordingStopping || media?.IsFinalizing == true,
@@ -2533,8 +2592,8 @@ public sealed partial class MainWindow : Window
         var anyQcActive = workspaceCommands.ShowQcActivity;
         FooterQcActiveSpinner.IsActive = anyQcActive;
         FooterQcActivePill.Visibility = anyQcActive ? Visibility.Visible : Visibility.Collapsed;
-        if (qcStop is null && rfQcPendingCount > 0)
-            FooterQcStageText.Text = LocalFormat("RfQcQueueRunning", rfQcPendingCount);
+        if (qcStop is null && BackgroundQcPendingCount > 0)
+            FooterQcStageText.Text = BackgroundQcLabel;
         QcCenterPage.IsCancelVisible = workspaceCommands.ShowCancelQc;
         RecordingClock.Visibility = recordingClock.IsRunning ? Visibility.Visible : Visibility.Collapsed;
         QcResultsButton.Visibility = !changingRecording && !anyQcActive && latestQcEntry is not null
@@ -2553,29 +2612,29 @@ public sealed partial class MainWindow : Window
 
     private void UpdateQcNavBadge()
     {
-        if (qcStop is not null || rfQcPendingCount > 0)
+        if (qcStop is not null || BackgroundQcPendingCount > 0)
         {
-            QcNavBadgeDot.Visibility = Visibility.Visible;
-            QcNavBadgeDot.Fill = ThemeBrush("StudioInfoBrush");
+            Navigation.QualityBadge.Visibility = Visibility.Visible;
+            Navigation.QualityBadge.Fill = ThemeBrush("StudioInfoBrush");
         }
         else if (latestQcEntry is { Severity: TelemetrySeverity.Danger })
         {
-            QcNavBadgeDot.Visibility = Visibility.Visible;
-            QcNavBadgeDot.Fill = ThemeBrush("StudioDangerBrush");
+            Navigation.QualityBadge.Visibility = Visibility.Visible;
+            Navigation.QualityBadge.Fill = ThemeBrush("StudioDangerBrush");
         }
         else if (latestQcEntry is { Severity: TelemetrySeverity.Caution })
         {
-            QcNavBadgeDot.Visibility = Visibility.Visible;
-            QcNavBadgeDot.Fill = ThemeBrush("StudioCautionBrush");
+            Navigation.QualityBadge.Visibility = Visibility.Visible;
+            Navigation.QualityBadge.Fill = ThemeBrush("StudioCautionBrush");
         }
         else if (latestQcEntry is { Severity: TelemetrySeverity.Normal })
         {
-            QcNavBadgeDot.Visibility = Visibility.Visible;
-            QcNavBadgeDot.Fill = ThemeBrush("StudioSignalLockBrush");
+            Navigation.QualityBadge.Visibility = Visibility.Visible;
+            Navigation.QualityBadge.Fill = ThemeBrush("StudioSignalLockBrush");
         }
         else
         {
-            QcNavBadgeDot.Visibility = Visibility.Collapsed;
+            Navigation.QualityBadge.Visibility = Visibility.Collapsed;
         }
     }
 

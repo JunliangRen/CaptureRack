@@ -1,0 +1,6 @@
+<Project>
+  <ItemGroup>
+    <Page Include="$(MSBuildThisFileDirectory)*.xaml" Link="Studio/%(Filename)%(Extension)" />
+    <Compile Include="$(MSBuildThisFileDirectory)*.xaml.cs" Link="Studio/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

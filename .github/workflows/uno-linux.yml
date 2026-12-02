@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths: &desktop-paths
       - 'src/UI/CaptureRack.Uno/**'
+      - 'src/UI/CaptureRack.Studio/**'
       - 'src/Capture/CaptureRack.Audio/**'
       - 'test/tools/speaker/**'
       - 'src/Processing/CaptureRack.QualityControl/**'
@@ -79,6 +80,8 @@ jobs:
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
+            python3 -B test/tools/uno_recording_window/verify.py bin/uno-linux-app/CaptureRack.Uno bin/uno-linux-encoded
+          xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
             python3 -B test/tools/rtl-sdr/window.py bin/uno-linux-app/CaptureRack.Uno bin/uno-linux-rtl --fixture
           xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
             python3 -B test/tools/domesday/window.py bin/uno-linux-app/CaptureRack.Uno bin/uno-linux-ddd --fixture
@@ -89,8 +92,6 @@ jobs:
           python3 test/tools/create_uno_qc_fixtures.py bin/uno-fixtures
           xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
             /usr/bin/python3 -B test/tools/uno_linux_desktop.py --app bin/uno-linux-app/CaptureRack.Uno --fixtures bin/uno-fixtures --evidence bin/uno-linux-qc
-          xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
-            python3 -B test/tools/uno_recording_window/verify.py bin/uno-linux-app/CaptureRack.Uno bin/uno-linux-qc/encoded
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -102,9 +103,9 @@ jobs:
             bin/uno-linux-qc/*.json
             bin/uno-linux-qc/fixtures/*.capture.json
             bin/uno-linux-qc/clips/*.capture.json
-            bin/uno-linux-qc/encoded/*.json
-            bin/uno-linux-qc/encoded/*.txt
-            bin/uno-linux-qc/encoded/window.log
+            bin/uno-linux-encoded/*.json
+            bin/uno-linux-encoded/*.txt
+            bin/uno-linux-encoded/window.log
             bin/uno-linux-ddd/*.json
             bin/uno-linux-ddd/*.txt
             bin/uno-linux-ddd/window.log

@@ -55,14 +55,16 @@ class Desktop:
     def locate(self, label, *, exact=False):
         label = label.casefold()
         for item in self.words:
-            text = item["text"].strip(" |").casefold()
+            text = re.sub(r"^[^\w]+|\s+[v∨⌄]$|[\s|∨⌄]+$", "", item["text"].strip(), flags=re.I).casefold()
             if text == label:
                 return round(item["left"] + item["width"] / 2), round(item["y"])
         if exact:
             return None
+        # Vision sometimes merges the initial I of the input badge with its status dot.
+        pattern = r"\bi?nput present\b" if label == "input present" else r"\b" + re.escape(label) + r"\b"
         for item in self.words:
             text = item["text"].strip().casefold()
-            match = re.search(r"\b" + re.escape(label) + r"\b", text)
+            match = re.search(pattern, text)
             if match:
                 offset = (match.start() + len(label) / 2) / len(text)
                 return round(item["left"] + item["width"] * offset), round(item["y"])
@@ -89,17 +91,20 @@ class Desktop:
         command(self.helper, "click", *self.locate(label, exact=exact))
 
     def dismiss_flyout(self, name, marker):
-        # The app subtitle is outside the settings, speaker and codec popups and has no action.
+        # Use the empty part of the studio header outside its action controls.
         # A keyboard Escape can leave the flyout open or consume the next toolbar click on macOS.
-        self.click(name + "-outside", "Signal monitoring")
+        self.wait(name + "-outside", "QC Center")
+        win = json.loads(command(self.helper, "window", self.process.pid))
+        point = (round(win["X"] + win["Width"] * .78), self.locate("QC Center")[1])
+        command(self.helper, "click", *point)
         deadline = time.monotonic() + 8
         while True:
-            self.wait(name + "-closed", "Signal monitoring")
+            self.wait(name + "-closed", "QC Center")
             if not self.locate(marker, exact=True):
                 return
             if time.monotonic() >= deadline:
                 raise AssertionError(f"{marker} remained visible after dismissing {name}")
-            command(self.helper, "click", *self.locate("Signal monitoring"))
+            command(self.helper, "click", *point)
 
     def frame_number(self):
         for item in self.words:
@@ -400,7 +405,7 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row, pcm
     ui.click("second-from-spectrum", "Studio split")
     ui.wait("preview-after-recording", "Input present")
     assert receiver_pid in ffmpeg_children(ui.process)
-    ui.click("show-qc", "Quality control")
+    ui.click("show-qc", "QC Center")
     ui.wait("recorded-history", "Recorded clips")
     deadline = time.monotonic() + 150
     while True:
@@ -426,7 +431,7 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row, pcm
     ui.click("select-recorded-report", "View report")
     ui.wait("opened-recorded-report", "View QC log")
     probe.unlink()
-    ui.click("return-recorded", "Monitor")
+    ui.click("return-recorded", "Capture")
     ui.wait("returned-recorded", "Input present")
     assert receiver_pid in ffmpeg_children(ui.process)
     return checks, dict(device=endpoint, playing=playing, muted=muted, pcm_spectrum=[pcm_playing, pcm_muted])
@@ -624,8 +629,8 @@ def verify_rtl_receiver(ui, out):
     ui.click("rtl-hifi-mode", "Hi-Fi RF")
     for name, extension in (("FLAC", ".flac"), ("RAW", ".s16")):
         if name == "RAW":
-            ui.click("rtl-format", "FLAC", exact=True)
-            ui.click("rtl-raw", "RAW", exact=True)
+            ui.click("rtl-format", "FLAC")
+            ui.click("rtl-raw", "RAW")
         ui.click("rtl-hifi-preview-" + name, "Start preview")
         ui.wait("rtl-hifi-input-" + name, "Receiving")
         ui.click("rtl-hifi-record-" + name, "Record RF")
@@ -694,7 +699,7 @@ def verify_domesday(ui, out):
     assert min(after) > 0
     ui.click("ddd-release", "Stop preview")
     ui.wait("ddd-stopped", "Stopped")
-    ui.click("ddd-qc", "Quality control", exact=True)
+    ui.click("ddd-qc", "QC Center", exact=True)
     ui.click("ddd-history-report", "View report", exact=True)
     ui.wait("ddd-file-check", "ramp verified")
     ui.click("ddd-report-close", "Close", exact=True)
@@ -722,12 +727,12 @@ def main(endpoint):
     try:
         time.sleep(1)
         command(ui.helper, "front", process.pid)
-        ui.wait("startup", "Monitor")
+        ui.wait("startup", "Capture")
         initial = json.loads(command(ui.helper, "window", process.pid))
         if initial["Y"] > 32:
             # macOS can cascade the initial window partly below the hosted display.
             command(ui.helper, "drag-up", initial["X"] + initial["Width"] / 2, initial["Y"] + 14, 42)
-        ui.click("qc-home", "Monitor")
+        ui.click("qc-home", "Capture")
         mode = sys.argv[3:4]
         if mode in (["--rf"], ["--encoded"]):
             if mode == ["--rf"]:
@@ -808,9 +813,9 @@ def main(endpoint):
         ui.click("select-code", "Code", exact=True)
         ui.click("restore-split", "Studio split")
         recordings, speakers = record_two_clips(ui, out, overrides, original_workers[0], endpoint, scale_y, pcm[1])
-        ui.click("to-qc", "Quality control")
+        ui.click("to-qc", "QC Center")
         ui.wait("qc-active", "Open file")
-        ui.click("return", "Monitor")
+        ui.click("return", "Capture")
         resumed = ui.wait("resumed", "Input present")
         frame3 = ui.frame_number()
         assert frame3 > frame2 and ui.locate("Vectorscope"), (frame2, frame3, ui.words)

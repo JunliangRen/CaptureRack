@@ -1,0 +1,6 @@
+<Project>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'CaptureRack.App'">
+    <Compile Remove="App.xaml.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)App.cs;$(MSBuildThisFileDirectory)WindowCheck.cs" />
+  </ItemGroup>
+</Project>

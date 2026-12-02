@@ -26,7 +26,13 @@ public static partial class StartupHook
                 window = app?.GetType().GetField("window", Members)?.GetValue(app) as Window;
                 return window?.Content is FrameworkElement;
             }, "window creation");
-            if (!window!.DispatcherQueue.TryEnqueue(async () => await ExerciseAsync(window)))
+            if (!window!.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_BOUNDS") is { } file)
+                    ObserveStudioBounds(window, file);
+                else
+                    _ = ExerciseAsync(window);
+            }))
                 throw new InvalidOperationException("The window dispatcher rejected the recording test.");
         }
         catch (Exception ex) { SaveError(ex); }
@@ -44,6 +50,9 @@ public static partial class StartupHook
             await Task.Delay(30);
         }
     }
+
+    private static void Navigate(FrameworkElement page, string command) =>
+        Press((Button)((UserControl)page.FindName("Navigation")).FindName(command));
 
     private static void Press(ButtonBase button)
     {
@@ -193,7 +202,7 @@ public static partial class StartupHook
         {
             var page = (FrameworkElement)window.Content!;
             await Until(() => page.ActualHeight > 0, "initial layout");
-            Press((ToggleButton)page.FindName("MonitorTab"));
+            Navigate(page, "CaptureModeButton");
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RF_DECODE") == "1")
             {
                 await ExerciseDecodedFileAsync(page);
@@ -297,7 +306,7 @@ public static partial class StartupHook
                     files.Add((await clip.Completion).Path);
                     if (index == 0)
                     {
-                        Press((ToggleButton)page.FindName("QcTab"));
+                        Navigate(page, "QcModeButton");
                         await OpenQcFile(files[0]);
                         if (status.Title != "Recorded clip" ||
                             File.Exists(Path.ChangeExtension(files[0], ".capture.json")))
@@ -318,7 +327,7 @@ public static partial class StartupHook
                         await OpenQcFile(alternate);
                         if (caseSensitive ? !File.Exists(Path.ChangeExtension(alternate, ".capture.json")) : status.Title != "Recorded clip")
                             throw new InvalidOperationException("The QC check did not respect the volume's filename casing.");
-                        Press((ToggleButton)page.FindName("MonitorTab"));
+                        Navigate(page, "CaptureModeButton");
                     }
                     if (Field<TestSignalMonitorSession>("session") != receiver)
                         throw new InvalidOperationException("The recording or layout transition reopened the receiver.");
@@ -330,14 +339,14 @@ public static partial class StartupHook
                     await Until(() => meter.Value > 0.3, "PCM level returning on 1/2 after stop");
                 }
                 await Until(() => files.All(path => File.Exists(Path.ChangeExtension(path, ".capture.json"))), "both QC reports");
-                Press((ToggleButton)page.FindName("QcTab"));
+                Navigate(page, "QcModeButton");
                 await OpenQcFile(priorMovie);
                 var priorReport = Path.ChangeExtension(priorMovie, null) + "-qc2.capture.json";
                 using (var priorQc = JsonDocument.Parse(File.ReadAllText(priorReport)))
                     if (priorQc.RootElement.GetProperty("file").GetString() != priorMovie ||
                         priorQc.RootElement.GetProperty("qc").GetProperty("decoded").GetProperty("videoFrames").GetInt32() != 5)
                         throw new InvalidOperationException("Retrying the older MOV did not check its own five frames.");
-                Press((ToggleButton)page.FindName("MonitorTab"));
+                Navigate(page, "CaptureModeButton");
                 Control<TextBox>("OutputDirectory").Text = Directory.CreateDirectory(Path.Combine(Evidence, "report-conflict")).FullName;
                 Button("RecordButton");
                 await Until(() => Field<TestSignalRecording>("recording")?.VideoFrames >= 3, "report conflict clip");
@@ -351,7 +360,7 @@ public static partial class StartupHook
                 Button("RecordButton");
                 await Until(() => conflicting.Completion.IsFaulted && record.IsEnabled, "late report conflict");
                 var savedWithReportError = conflicting.PublishedPath ?? throw new InvalidOperationException("Lost published clip path.");
-                Press((ToggleButton)page.FindName("QcTab"));
+                Navigate(page, "QcModeButton");
                 var history = (ItemsControl)page.FindName("ClipHistoryItems");
                 await Until(() => history.ItemsSource is System.Collections.IEnumerable rows && rows.Cast<object>().Any(row =>
                     Equals(row.GetType().GetProperty("Path")!.GetValue(row), savedWithReportError) &&

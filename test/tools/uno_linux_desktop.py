@@ -109,6 +109,15 @@ class Desktop:
         mouse("mousemove", *point, "click", 1)
         return point
 
+    def bounds(self, name):
+        path = self.evidence / "studio-bounds.json"
+        return wait("arranged " + name, lambda: json.loads(path.read_text()).get(name) if path.exists() else None)
+
+    def click_control(self, name, *, y_fraction=.5):
+        left, top, right, bottom = self.bounds(name)
+        mouse("mousemove", "--window", self.app, (left + right) // 2,
+              round(top + (bottom - top) * y_fraction), "click", 1)
+
     def submit_path(self, path, *, save=False):
         wait("GTK file chooser", lambda: (active := active_window()) and active != self.app)
         mouse("key", "ctrl+a" if save else "ctrl+l")
@@ -123,7 +132,7 @@ class Desktop:
         wait("return from GTK file chooser", lambda: active_window() == self.app)
 
     def open(self, path, *, browse=False):
-        mouse("mousemove", "--window", self.app, 909, 31, "click", 1)
+        self.click_control("OpenFileButton")
         if not browse:
             self.submit_path(path)
             return
@@ -194,12 +203,11 @@ def app_image(ui):
         return image.convert("RGB")
 
 
-def frame_number(image, *, wrapped=False):
-    top, bottom = (160, 300) if wrapped else (138, 183)
-    header = image.crop((image.width - 170, top, image.width - 12, bottom)).convert("L")
+def frame_number(image, bounds):
+    header = image.crop(bounds).convert("L")
     text = io.BytesIO()
     ImageOps.invert(header).resize((header.width * 3, header.height * 3)).save(text, format="PNG")
-    result = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "11" if wrapped else "7"], input=text.getvalue(),
+    result = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "7"], input=text.getvalue(),
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8, check=True)
     # The status immediately to the left may itself end in "input frame 9...".
     # The live counter occupies the rightmost end of its rendered line.
@@ -208,10 +216,10 @@ def frame_number(image, *, wrapped=False):
 
 
 def verify_rf_file(ui):
-    # The source selector is on the right of the monitor header (the test
-    # scenario below it also has a "Test signal" label).
-    mouse("mousemove", "--window", ui.app, 905, 30, "click", 1, "key", "Home", "Down", "Return")
-    ui.click_word("rf-open", "Open")
+    # The first match is the source selector in the studio header.
+    ui.click_control("MonitorSource")
+    mouse("key", "Home", "Down", "Return")
+    ui.click_control("OpenButton")
     ui.submit_path(create_carriers(ui.evidence))
     ui.word("rf-opened", "Paused")
     heading = ui.word("rf-plot", "spectrum")
@@ -242,7 +250,7 @@ def verify_rf_file(ui):
     replay = carrier("rf-replayed", .25)
     ui.click_word("rf-stop", "Pause")
     ui.word("rf-return-paused", "Paused")
-    ui.click_word("rf-open-iq", "Open")
+    ui.click_control("OpenButton")
     ui.submit_path(create_iq_steps(ui.evidence))
     ui.word("rf-iq-ready", "Paused")
     _, selector_y = ui.click_word("rf-instrument", "spectrum")
@@ -257,7 +265,7 @@ def verify_rf_file(ui):
     # a clamped editor or a decimal formatter displaying a 1 Hz rate as zero.
     high_rate = ui.evidence / "rate_125.123456msps.s16"
     high_rate.write_bytes(bytes(8192))
-    ui.click_word("rf-open-rate", "Open")
+    ui.click_control("OpenButton")
     ui.submit_path(high_rate)
     ui.word("rf-rate-loaded", "Paused")
     gi.require_version("Gtk", "3.0")
@@ -267,7 +275,8 @@ def verify_rf_file(ui):
 
     def check_editor(expected):
         def matches():
-            mouse("mousemove", "--window", ui.app, 72, 154, "click", 1, "key", "ctrl+a", "ctrl+c")
+            ui.click_control("SampleRate", y_fraction=.78)
+            mouse("key", "ctrl+a", "ctrl+c")
             return clipboard.wait_for_text() == expected
         try:
             wait("visible RF rate " + expected, matches)
@@ -280,7 +289,8 @@ def verify_rf_file(ui):
     mouse("key", "Return", "Tab")
     check_editor("0.000001")
     app_image(ui).save(ui.evidence / "rf-rate-edited.png")
-    mouse("mousemove", "--window", ui.app, 905, 30, "click", 1, "key", "Home", "Return")
+    ui.click_control("MonitorSource")
+    mouse("key", "Home", "Return")
     ui.word("rf-return-test", "Normal")
     (ui.evidence / "rf-playback.json").write_text(json.dumps(
         dict(opened=initial, seek=moved, replay=replay, iq_initial=iq_initial, iq_seek=iq_seek), indent=2))
@@ -301,7 +311,7 @@ def verify_monitor(ui, app, endpoint):
             image = app_image(ui)
             if not condition(image):
                 return None
-            number = frame_number(image) if frame_matches else None
+            number = frame_number(image, ui.bounds("FrameNumber")) if frame_matches else None
             if frame_matches and (number is None or not frame_matches(number)):
                 return None
             image.save(ui.evidence / (name + ".png"))
@@ -313,14 +323,17 @@ def verify_monitor(ui, app, endpoint):
             raise
 
     def preview():
-        # The accent button is hard for OCR to recognize. Its right edge tracks the fixed client size.
-        mouse("mousemove", "--window", ui.app, 948, 116, "click", 1)
+        ui.click_control("PreviewButton")
 
     def bars(image):
         return chart_span(image, image.height // 2, 16, image.width - 16)
 
     def meters(image):
-        return meter_lengths(image, 50, image.width - 16, image.height - 65)
+        lengths = []
+        for rect in meter_bounds:
+            bar = image.crop(rect)
+            lengths.extend(meter_lengths(bar, 0, bar.width, 0))
+        return lengths
 
     def children():
         result = subprocess.run(["pgrep", "-P", str(app.pid), "-x", "ffmpeg"], text=True, capture_output=True, check=False)
@@ -330,20 +343,19 @@ def verify_monitor(ui, app, endpoint):
         for pid in pids:
             assert not Path("/proc", pid).exists(), f"FFmpeg worker {pid} survived"
 
-    ui.click_word("monitor-tab", "Monitor")
+    ui.click_control("CaptureModeButton")
     ui.word("monitor-idle", "Stopped")
     verify_rf_file(ui)
     mouse("windowsize", "--sync", ui.app, 450, 965)
-    events = ui.word("narrow-events-button", "Events")
-    focus = ui.word("narrow-focus-button", "Focus")
-    assert int(events["top"]) > int(focus["top"]) + int(focus["height"]), (focus, events)
-    ui.click_word("narrow-select-events", "Events")
+    wait("narrow layout puts Events below Focus", lambda: ui.bounds("EventsButton")[1] > ui.bounds("FocusButton")[3])
+    ui.click_control("EventsButton")
     wait("narrow signal events panel", lambda: any(
-        word["text"].casefold() == "events" and int(word["top"]) > int(events["top"]) + 30
+        word["text"].casefold() == "events" and int(word["top"]) > ui.bounds("EventsButton")[3] + 30
         for word in ui.screen("narrow-signal-events")))
-    ui.click_word("narrow-restore-focus", "Focus")
+    ui.click_control("FocusButton")
     mouse("windowsize", "--sync", ui.app, 1024, 965)
-    ui.click_word("speaker-settings", "Settings")
+    wait("wide studio header after resize", lambda: ui.bounds("StudioSettingsButton")[0] > 900)
+    ui.click_control("StudioSettingsButton")
     ui.click_word("speaker-devices", "default")
     # The private server has A then B. Keyboard selection also works when OCR splits the sink name.
     mouse("key", "End", "Return")
@@ -351,28 +363,31 @@ def verify_monitor(ui, app, endpoint):
     mouse("key", "Escape")
     wait("pinned speaker device " + endpoint, lambda: preferences_match(DeviceId=endpoint))
     clips = ui.evidence / "clips"
-    mouse("mousemove", "--window", ui.app, 694, 116, "click", 1)
+    ui.click_control("ChooseDirectory")
     ui.choose_output_folder()
     preview()
     _, frame1 = shot("monitor-focus", bars, lambda n: n >= 0)
-    speaker_button = ui.click_word("speaker-controls", "Speakers")
+    ui.click_control("SpeakerButton")
     mute_button = ui.click_word("speaker-unmute", "Mute")
     playing = check_output(endpoint, (440, 660), (3277, 2333))
     app_image(ui).save(ui.evidence / "speaker-playing.png")
     mouse("key", "Escape")
-    pcm_button = ui.click_word("pcm-spectrum-view", "Spectrum")
-    pcm_area = (16, 237, 1008, 858)
+    ui.click_control("SpectrumButton")
+    pcm_area = tuple(ui.bounds("SpectrumPlot"))
     pcm_live, _ = shot("pcm-spectrum-playing", lambda im: pcm_tone_peaks(im, pcm_area))
-    split_button = ui.click_word("monitor-to-split", "split")
+    ui.click_control("SplitButton")
     ui.word("monitor-split-label", "Vectorscope")
-    trace_area = (693, 245, 994, 474)  # Top of the Y plot. Exclude legal black and the separate vector plot.
+    trace_area = tuple(ui.bounds("Waveform"))
+    meter_bounds = [ui.bounds(name) for name in ("LeftMeter", "RightMeter")]
     split, frame2 = shot("monitor-split", lambda im: bars(im) and len(meters(im)) == 2 and
                          trace_pixels(im, trace_area) > 25, lambda n: n > frame1)
     levels = meters(split)
     assert levels[0] > levels[1] > split.width / 4, levels
     left, right = bars(split)
     # Restrict the difference to the chart's six embedded digits, independent of the UI frame counter.
-    digits = (round(left + .30 * (right-left)), 614, round(left + .74 * (right-left)), 709)
+    _, picture_top, _, picture_bottom = ui.bounds("Picture")
+    digits = (round(left + .30 * (right-left)), (picture_top + picture_bottom) // 2,
+              round(left + .74 * (right-left)), picture_bottom)
     _, newer = shot("monitor-new-picture",
                     lambda im: bars(im) and ImageChops.difference(im.crop(digits), split.crop(digits)).getbbox(),
                     lambda n: n > frame2)
@@ -380,41 +395,42 @@ def verify_monitor(ui, app, endpoint):
     assert first_workers, "Missing FFmpeg preview worker"
 
     # In the scopes layout the two plots occupy separate columns and no decoded picture is visible.
-    scopes_button = ui.click_word("standalone-scopes", "Scopes")
-    # The fixed-size client positions both selectors above the charts. The
-    # graph lines otherwise affect full-screen OCR of the selected labels.
+    ui.click_control("ScopesButton")
+    # Wait for the new arrangement before clicking: split puts these selectors in the right column.
+    wait("side-by-side scope plots", lambda: ui.bounds("Waveform")[2] <= ui.bounds("VectorPlot")[0])
     def select_scopes(key):
-        for x in (92, 219):
-            mouse("mousemove", "--window", ui.app, x, 211, "click", 1, "key", key, "Return")
+        for name in ("WaveformMode", "WaveformScale"):
+            ui.click_control(name)
+            mouse("key", key, "Return")
 
     select_scopes("End")
     wait("window selected RGB parade and IRE", lambda: preferences_match(ScopeWaveformMode="RgbParade", ScopeLumaScale="Ire"))
-    rgb_area = (20, 247, 505, 850)
-    vector_area = (524, 247, 997, 850)
+    rgb_area = tuple(ui.bounds("Waveform"))
+    vector_area = tuple(ui.bounds("VectorPlot"))
     shot("rgb-and-chroma", lambda im: not bars(im) and min(parade_traces(im, rgb_area)) > 10
          and chroma_points(im, vector_area) >= 2, lambda n: n > newer)
     assert children() == first_workers, "Changing instruments reopened the receiver"
     select_scopes("Home")
-    mouse("mousemove", *split_button, "click", 1)
+    ui.click_control("SplitButton")
 
     # Advance via the actual navigation buttons; the moving chart can confuse full-screen OCR.
-    mouse("mousemove", "--window", ui.app, 352, 30, "click", 1)
+    ui.click_control("QcModeButton")
     ui.word("monitor-qc-last-dv-report", "79")
     during_qc = check_output(endpoint, (440, 660), (3277, 2333))
-    mouse("mousemove", "--window", ui.app, 301, 30, "click", 1)
+    ui.click_control("CaptureModeButton")
     ui.word("monitor-return-layout", "Vectorscope")
     _, returned = shot("monitor-resumed", bars, lambda n: n > newer)
     assert children() == first_workers, "Navigating to QC reopened the receiver"
 
     def record():
-        mouse("mousemove", "--window", ui.app, 809, 116, "click", 1)
+        ui.click_control("RecordButton")
 
     def writing():
         return any(path.stat().st_size > 4 * 1024 * 1024 for path in clips.glob("*.partial"))
 
     record()
     wait("first MOV receiving samples", writing)
-    mouse("mousemove", *scopes_button, "click", 1)
+    ui.click_control("ScopesButton")
     shot("record-first-scopes", lambda im: not bars(im) and chroma_points(im, vector_area) >= 2)
     record()
     wait("first clip in QC", (ui.evidence / "record-qc-started").is_file)
@@ -423,23 +439,24 @@ def verify_monitor(ui, app, endpoint):
     try:
         record()
         wait("second MOV receiving samples while first QC is held", writing)
-        mouse("mousemove", *split_button, "click", 1)
+        ui.click_control("SplitButton")
         _, during = shot("record-second", bars, lambda n: n > returned)
         # Use the two previously observed controls. OCR over the moving chart can take many seconds.
-        mouse("mousemove", *speaker_button, "click", 1, "sleep", ".3", "mousemove", *mute_button, "click", 1)
+        ui.click_control("SpeakerButton")
+        mouse("sleep", ".3", "mousemove", *mute_button, "click", 1)
         app_image(ui).save(ui.evidence / "speaker-muted.png")
         mouse("key", "Escape")
-        mouse("mousemove", *pcm_button, "click", 1)
+        ui.click_control("SpectrumButton")
         pcm_muted, _ = shot("record-muted-spectrum", lambda im: pcm_tone_peaks(im, pcm_area))
         record()
         wait("both MOVs finalized", lambda: len(list(clips.glob("*.mov"))) == 2)
         muted = check_output(endpoint, (0, 0), (0, 0))
-        mouse("mousemove", *split_button, "click", 1)
+        ui.click_control("SplitButton")
     finally:
         (ui.evidence / "release-record-qc").touch()
     _, after = shot("record-preview-continues", lambda im: bars(im) and meters(im) == levels and
                     trace_pixels(im, trace_area) > 25, lambda n: n > during)
-    mouse("mousemove", "--window", ui.app, 352, 30, "click", 1)
+    ui.click_control("QcModeButton")
     ui.word("record-history", "clips")
     wait("both capture reports", lambda: len(list(clips.glob("*.capture.json"))) == 2, seconds=60)
     ui.click_word("record-reports", "View")
@@ -455,7 +472,7 @@ def verify_monitor(ui, app, endpoint):
         dict(clips=checks, frame_during_second=during, frame_after_stop=after, first_qc_held=True,
              speaker=dict(device=endpoint, playing=playing, while_viewing_qc=during_qc, muted=muted),
              pcm_spectrum=[pcm_tone_peaks(im, pcm_area) for im in (pcm_live, pcm_muted)]), indent=2))
-    mouse("mousemove", "--window", ui.app, 301, 30, "click", 1)
+    ui.click_control("CaptureModeButton")
     preview()
     ui.word("monitor-stopped-state", "Stopped")
     shot("monitor-stopped", lambda im: not bars(im) and not meters(im))
@@ -475,13 +492,13 @@ def verify_monitor(ui, app, endpoint):
     loss, lost_index = shot("monitor-loss", lost_signal, lambda n: 45 <= n % 120 <= 56)
     relock, restored = shot("monitor-restored", lambda im: bars(im) and meters(im) == levels and
                             trace_pixels(im, trace_area) > 25, lambda n: n > lost_index)
-    ui.click_word("signal-events", "Events")
+    ui.click_control("EventsButton")
     ui.word("signal-gap", "gap")
     ui.word("signal-recovery", "restored")
     mouse("windowsize", "--sync", ui.app, 560, 965)
     def narrow_count():
         image = app_image(ui)
-        number = frame_number(image, wrapped=True)
+        number = frame_number(image, ui.bounds("FrameNumber"))
         if number is not None and number > restored:
             image.save(ui.evidence / "narrow-live-frame.png")
             return number
@@ -528,7 +545,11 @@ def verify(executable, fixtures, evidence):
     (config / "gtk-3.0/bookmarks").write_text(media.as_uri() + " Samples\n" + clips.as_uri() + " Recordings\n", encoding="utf-8")
     (config / "xdg-desktop-portal").mkdir()
     (config / "xdg-desktop-portal/portals.conf").write_text("[preferred]\ndefault=gtk\n", encoding="utf-8")
-    env = dict(os.environ, PATH=str(evidence) + ":" + os.environ["PATH"], XDG_CONFIG_HOME=str(config),
+    hook = evidence / "window-hook"
+    subprocess.run(["dotnet", "build", str(Path(__file__).with_name("uno_recording_window") / "WindowCheck.csproj"),
+                    "-c", "Release", "-o", str(hook), "-p:UnoRuntimeDirectory=" + str(executable.parent)], check=True)
+    env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook / "WindowCheck.dll"),
+               CAPTURERACK_WINDOW_CHECK=str(evidence), CAPTURERACK_STUDIO_BOUNDS=str(evidence / "studio-bounds.json"), PATH=str(evidence) + ":" + os.environ["PATH"], XDG_CONFIG_HOME=str(config),
                XDG_DATA_HOME=str(evidence / "desktop-data"))
     with ExitStack() as stack:
         stack.enter_context(process(["openbox"]))
@@ -550,8 +571,7 @@ def verify(executable, fixtures, evidence):
 
         ui.open(media / "cancel.mov")
         wait("running ffprobe on cancellation input", started.is_file)
-        # The open/cancel group has a fixed right edge at the chosen client size.
-        mouse("mousemove", "--window", ui.app, 923, 31, "click", 1)
+        ui.click_control("CancelButton")
         ui.word("cancelled", "cancelled")
         cancelled = json.loads((media / "cancel.capture.json").read_text(encoding="utf-8-sig"))["qc"]
         assert cancelled["status"] == "Cancelled" and cancelled["decoded"] is None, cancelled
@@ -568,25 +588,15 @@ def verify(executable, fixtures, evidence):
         dv = ui.export(evidence / "dv.json", "dv-report")
         assert not dv["success"] and (dv["analysis"]["frames"], dv["analysis"]["trailing_bytes"]) == (1, 79), dv
         verify_monitor(ui, application, endpoint)
+        (evidence / "studio-bounds.json").unlink(missing_ok=True)
         reopened = stack.enter_context(process([str(executable)], env=env))
         restored = Desktop(evidence)
-        # The WM can finish moving the relaunched window after the first OCR
-        # snapshot. Confirm the monitor tab is open before using client coordinates.
-        def monitor_ready():
-            words = restored.screen("speaker-restart-tab")
-            if any(word["text"].casefold() == "stopped" for word in words):
-                return True
-            tab = next((word for word in words if word["text"].casefold() == "monitor"), None)
-            if tab:
-                mouse("mousemove", int(tab["left"]) + int(tab["width"]) // 2,
-                      int(tab["top"]) + int(tab["height"]) // 2, "click", 1)
-            return False
-
-        wait("restored monitor workspace", monitor_ready)
-        mouse("mousemove", "--window", restored.app, 948, 116, "click", 1)
-        wait("first frame after relaunch", lambda: frame_number(app_image(restored)) is not None)
+        restored.click_control("CaptureModeButton")
+        restored.word("speaker-restart-tab", "Stopped")
+        restored.click_control("PreviewButton")
+        wait("first frame after relaunch", lambda: frame_number(app_image(restored), restored.bounds("FrameNumber")) is not None)
         muted = check_output(endpoint, (0, 0), (0, 0))
-        restored.click_word("speaker-restart-controls", "Speakers")
+        restored.click_control("SpeakerButton")
         restored.click_word("speaker-restart-unmute", "Mute")
         playing = check_output(endpoint, (440, 660), (3277, 2333))
         (evidence / "speaker-restored.json").write_text(json.dumps(

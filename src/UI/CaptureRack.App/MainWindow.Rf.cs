@@ -1337,14 +1337,7 @@ public sealed partial class MainWindow
         void Show(string titleKey, TelemetrySeverity severity, string detail, string path)
         {
             entry = entry with { TitleKey = titleKey, Severity = severity, Summary = detail, FilePath = path };
-            var selected = QcCenterPage.DisplayedEntry;
-            qcHistory.Record(entry);
-            latestQcEntry = entry;
-            if (qcStop is null && (selected is null || selected.Id == entry.Id))
-                QcCenterPage.RenderEntry(entry);
-            QcCenterPage.RenderHistory(qcHistory.Entries, QcCenterPage.DisplayedEntry?.Id);
-            RenderQcSummaryBadge();
-            UpdateQcNavBadge();
+            PublishBackgroundQcEntry(entry);
         }
 
         string samples = LocalFormat("RfQcSamples", qc.FileSamples);

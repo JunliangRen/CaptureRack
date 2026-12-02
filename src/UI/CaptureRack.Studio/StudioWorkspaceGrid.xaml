@@ -1,0 +1,8 @@
+<Grid x:Class="CaptureRack.Studio.StudioWorkspaceGrid"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Padding="10,8" ColumnSpacing="8">
+    <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition x:Name="InspectorDockColumn" Width="Auto" />
+    </Grid.ColumnDefinitions>
+</Grid>

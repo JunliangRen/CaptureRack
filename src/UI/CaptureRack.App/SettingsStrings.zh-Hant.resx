@@ -1901,6 +1901,7 @@
   <data name="RfStatusPaused" xml:space="preserve"><value>RF 已暫停</value></data>
   <data name="RfStatusRecording" xml:space="preserve"><value>RF 錄製中</value></data>
   <data name="RfOpenFifoReport" xml:space="preserve"><value>開啟 FIFO 報告</value></data>
+  <data name="ClipQcQueueRunning" xml:space="preserve"><value>背景品管（{0}）</value></data>
   <data name="RfQcQueueRunning" xml:space="preserve"><value>RF 斜坡複驗（{0}）</value></data>
   <data name="RfQcMetricStatus" xml:space="preserve"><value>複驗結果</value></data>
   <data name="RfQcMetricFormat" xml:space="preserve"><value>RF 格式</value></data>

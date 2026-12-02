@@ -23,8 +23,7 @@ public sealed partial class MainWindow
 
     private void ApplyWorkspaceLanguage()
     {
-        CaptureModeLabel.Text = L("CaptureModeTab");
-        QcModeLabel.Text = L("QcCenterTab");
+        Navigation.SetLabels(L("CaptureModeTab"), L("QcCenterTab"));
         SourceRackHeading.Text = L("SourceRackHeading");
         LayoutFocusLabel.Text = L("LayoutFocus");
         LayoutSplitLabel.Text = L("LayoutSplit");
@@ -67,8 +66,8 @@ public sealed partial class MainWindow
 
         if (qcStop is not null)
             FooterQcStageText.Text = activeQcStage is { } stage ? L($"Qc{stage}") : L("QcStarting");
-        else if (rfQcPendingCount > 0)
-            FooterQcStageText.Text = LocalFormat("RfQcQueueRunning", rfQcPendingCount);
+        else if (BackgroundQcPendingCount > 0)
+            FooterQcStageText.Text = BackgroundQcLabel;
 
         RenderApiVersion();
         RenderStatus();

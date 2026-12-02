@@ -142,6 +142,19 @@
         <GradientStop Color="#00E53935" Offset="1.0" />
     </LinearGradientBrush>
 
+    <Style x:Key="StudioShellHeaderStyle" TargetType="Grid">
+        <Setter Property="Height" Value="42" />
+        <Setter Property="Padding" Value="12,0,0,0" />
+        <Setter Property="Background" Value="{ThemeResource StudioPanelBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource StudioHairlineBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style x:Key="StudioShellFooterStyle" TargetType="Grid">
+        <Setter Property="Background" Value="{ThemeResource StudioPanelBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource StudioHairlineBrush}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+
     <Style x:Key="StudioSectionHeadingStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="SemiBold" />
@@ -161,6 +174,11 @@
         <Setter Property="BorderBrush" Value="{ThemeResource StudioHairlineBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="4" />
+    </Style>
+
+    <Style x:Key="StudioInspectorPanelStyle" TargetType="Border" BasedOn="{StaticResource StudioInstrumentCardStyle}">
+        <Setter Property="Width" Value="314" />
+        <Setter Property="Padding" Value="0" />
     </Style>
 
     <Style x:Key="StudioInspectorCardStyle" TargetType="Border">

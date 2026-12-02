@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'src/UI/CaptureRack.Uno/**'
+      - 'src/UI/CaptureRack.Studio/**'
       - 'src/Capture/CaptureRack.Audio/**'
       - 'test/tools/speaker/**'
       - 'src/Capture/CaptureRack.Core/**'
@@ -125,11 +126,11 @@ jobs:
           cmake --build "$RUNNER_TEMP/rtl-fixture" --config Release
           cc -dynamiclib -O2 -fPIC $(pkg-config --cflags libusb-1.0) test/tools/domesday/fixture.c -o "$RUNNER_TEMP/ddd-fixture.dylib"
           CAPTURERACK_DOMESDAY_LIBUSB="$RUNNER_TEMP/ddd-fixture.dylib" CAPTURERACK_DDD_CANCEL_TEST=1 dotnet test test/CaptureRack.Monitoring.UT -c Release -p:TestDomesdayLibUsb=true --filter FullyQualifiedName~LibUsbCancellationTests
+          "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$app" bin/uno-macos/monitor --test-signal
           CAPTURERACK_DOMESDAY_LIBUSB="$RUNNER_TEMP/ddd-fixture.dylib" \
           CAPTURERACK_RTLSDR_LIBRARY="$RUNNER_TEMP/rtl-fixture/librtl_fixture.dylib" \
             "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$app" bin/uno-macos/monitor/rf --rf bin/uno-macos/rtl bin/uno-macos/ddd
           "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$app" bin/uno-macos/monitor/encoded --encoded
-          "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$app" bin/uno-macos/monitor --test-signal
       - uses: actions/upload-artifact@v6
         if: always()
         with:

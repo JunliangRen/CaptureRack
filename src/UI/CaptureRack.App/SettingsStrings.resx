@@ -1901,6 +1901,7 @@
   <data name="RfStatusPaused" xml:space="preserve"><value>RF Paused</value></data>
   <data name="RfStatusRecording" xml:space="preserve"><value>RF Recording</value></data>
   <data name="RfOpenFifoReport" xml:space="preserve"><value>Open FIFO report</value></data>
+  <data name="ClipQcQueueRunning" xml:space="preserve"><value>Background QC ({0})</value></data>
   <data name="RfQcQueueRunning" xml:space="preserve"><value>RF ramp QC ({0})</value></data>
   <data name="RfQcMetricStatus" xml:space="preserve"><value>Verification</value></data>
   <data name="RfQcMetricFormat" xml:space="preserve"><value>RF format</value></data>

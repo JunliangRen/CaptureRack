@@ -32,12 +32,16 @@ public sealed partial class MainPage : Page
     private readonly List<(Task<TestSignalRecording> Opening, Task Check)> clipChecks = [];
     private readonly CancellationTokenSource clipQcCancellation = new();
     private readonly SemaphoreSlim clipQcSlot = new(1);
+    private bool monitoring;
     private bool closing;
     private bool loadingDevices;
 
     public MainPage()
     {
         InitializeComponent();
+        Navigation.Capture.Click += SelectWorkspace_Click;
+        Navigation.QualityControl.Click += SelectWorkspace_Click;
+        UpdateNavigation();
         RfContent.ClipChanged += UpdateRfClip;
         MonitorContent.RecordingStarted += ObserveNewRecording;
         MonitorContent.SourceAvailabilityChanged += UpdateSourceAvailability;
@@ -215,16 +219,19 @@ public sealed partial class MainPage : Page
 
     private void SelectWorkspace_Click(object sender, RoutedEventArgs e)
     {
-        bool monitor = sender == MonitorTab;
-        MonitorTab.IsChecked = monitor;
-        QcTab.IsChecked = !monitor;
-        PageTitle.Text = monitor ? "CaptureRack" : "CaptureRack QC";
-        PageSubtitle.Text = monitor ? "Signal monitoring" : "Offline Media Quality Control";
+        monitoring = sender == Navigation.Capture;
+        UpdateNavigation();
+        bool monitor = monitoring;
         QcActions.Visibility = QcContent.Visibility = VisibleWhen(!monitor);
         MonitorSource.Visibility = VisibleWhen(monitor);
         UpdateMonitorPresentation();
         if (monitor)
             SetDropHighlight(false);
+    }
+
+    private void UpdateNavigation()
+    {
+        Navigation.SetActive(monitoring, !monitoring);
     }
 
     private void MonitorSource_Changed(object sender, SelectionChangedEventArgs e)
@@ -235,7 +242,7 @@ public sealed partial class MainPage : Page
 
     private void UpdateMonitorPresentation()
     {
-        bool monitor = MonitorTab.IsChecked == true;
+        bool monitor = monitoring;
         bool rf = MonitorSource.SelectedIndex >= 1;
         RfContent.UseReceiver(MonitorSource.SelectedIndex >= 2, MonitorSource.SelectedIndex == 3);
         MonitorContent.Visibility = VisibleWhen(monitor && !rf);
@@ -249,7 +256,7 @@ public sealed partial class MainPage : Page
         ? RfContent.CanSwitchSource : MonitorContent.CanSwitchSource;
 
     private void Shell_SizeChanged(object sender, SizeChangedEventArgs e) =>
-        Brand.Visibility = VisibleWhen(e.NewSize.Width >= 620);
+        Navigation.ShowBrand(e.NewSize.Width >= 620);
 
     internal void Close()
     {

@@ -59,4 +59,5 @@
     <Exec WorkingDirectory="$(AppBundlePath)/Contents/MacOS" Command="/bin/ln -s ../Resources/System.Private.CoreLib.dll System.Private.CoreLib.dll" />
     <CallTarget Targets="UnoSignAppBundle" Condition="'$(CodesignKey)' != ''" />
   </Target>
+  <Import Project="../CaptureRack.Studio/Studio.projitems" />
 </Project>

@@ -71,4 +71,5 @@
                              Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', '(?i)^[^/\\]+[/\\]Microsoft\.UI\.Xaml(\.Phone)?\.dll\.mui$')) and !$([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', '(?i)^(en|zh|ja)([-_][^/\\]+)?[/\\]'))" />
     </ItemGroup>
   </Target>
+  <Import Project="../CaptureRack.Studio/Studio.projitems" />
 </Project>

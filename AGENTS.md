@@ -28,6 +28,8 @@ This is the repository handoff for coding agents. Start with the current Git sta
 
 `CaptureRack.slnx` is the main Windows solution. Build Uno directly from its project file. Put future vendor-SDK capture providers under `Capture/CaptureCards/`. Keep device-specific code near its provider and organize shared processing by the media it receives.
 
+The studio root, top navigation, monitor/inspector columns and transport footer live in src/UI/CaptureRack.Studio. Both production hosts compile the same XAML and code-behind. Keep platform window chrome and device commands in their host. Native test-signal stops publish the finalized media path and queue each clip for background QC. The native before/after window check in test/tools/winui_studio_window/verify.py compares the same controls, responsive widths and two independently checked recordings.
+
 ## Platform boundaries and sample flow
 
 - Windows x64 is the currently supported live path for DeckLink and MSTape. The native App and Probe also build for Windows ARM64 and can run offline QC there. Check every hardware/backend combination separately before claiming ARM64 support.
