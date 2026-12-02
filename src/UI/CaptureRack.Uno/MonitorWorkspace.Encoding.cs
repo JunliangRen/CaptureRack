@@ -35,15 +35,22 @@ public sealed partial class MonitorWorkspace
 
     internal void ApplyRecordingLanguage()
     {
-        CodecOptions.Content = StudioLabels.Get("StudioCodecOptions");
-        ChooseDirectory.Content = StudioLabels.Get("Browse");
-        RecordingFormat.Header = StudioLabels.Get("EncodingOutputLabel");
+        OutputCard.RecordingLabelHeading.Text = StudioLabels.Get("RecordingLabelHeading");
+        OutputCard.RecordingLabelBox.PlaceholderText = StudioLabels.Get("RecordingLabelPlaceholder");
+        OutputCard.OutputHeading.Text = StudioLabels.Get("Output");
+        OutputCard.OutputHelpText.Text = StudioLabels.Get("OutputHelp");
+        OutputCard.BrowseLabel.Text = StudioLabels.Get("Browse");
+        OutputCard.RecordingOutputLabel.Text = StudioLabels.Get("EncodingOutputLabel");
+        OutputCard.VideoCodecLabel.Text = StudioLabels.Get("EncodingVideoLabel");
+        OutputCard.AudioCodecLabel.Text = StudioLabels.Get("EncodingAudioLabel");
+        OutputCard.RecordingBitrateLabel.Text = StudioLabels.Get("EncodingBitrateLabel");
+        OutputCard.RecordingLevelLabel.Text = StudioLabels.Get("EncodingLevelLabel");
+        OutputCard.RecordingBitrateErrorText.Text = StudioLabels.Get("EncodingBadBitrate");
+        OutputCard.RecordingInterlacedWarningText.Text = StudioLabels.Get("EncodingInterlacedWarning");
+        OutputCard.EnableDeinterlaceQuickButton.Content = StudioLabels.Get("EncodingEnableDeinterlace");
+        OutputCard.BitratePresetAutoBtn.Content = StudioLabels.Get("EncodingAuto");
         RecordingFormat.ApplyLanguage(StudioLabels.Get);
         VideoLevel.PlaceholderText = StudioLabels.Get("EncodingAuto");
-        VideoCodec.Header = StudioLabels.Get("EncodingVideoLabel");
-        AudioCodec.Header = StudioLabels.Get("EncodingAudioLabel");
-        VideoBitrate.Header = StudioLabels.Get("EncodingBitrateLabel");
-        VideoLevel.Header = StudioLabels.Get("EncodingLevelLabel");
         Deinterlace.Content = StudioLabels.Get("EncodingDeinterlace");
         UpdateCommands();
     }
@@ -98,7 +105,8 @@ public sealed partial class MonitorWorkspace
     private bool UpdateEncodingControls()
     {
         bool custom = RecordingFormat.SelectedIndex == 1;
-        CodecOptions.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
+        OutputCard.VideoCodecPanel.Visibility = OutputCard.AudioCodecPanel.Visibility =
+            OutputCard.RecordingEncoderParameters.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
         if (!custom) return true;
         var state = new RecordingEncodingControls(VideoOutput, preferredAudio, SourceChannels, 48000);
         updatingEncoding = true;
@@ -112,14 +120,15 @@ public sealed partial class MonitorWorkspace
             }
         }
         finally { updatingEncoding = false; }
-        AudioCodec.Visibility = state.ShowsAudioCodec ? Visibility.Visible : Visibility.Collapsed;
-        VideoParameters.Visibility = state.ShowsVideoParameters ? Visibility.Visible : Visibility.Collapsed;
+        OutputCard.AudioCodecPanel.Visibility = state.ShowsAudioCodec ? Visibility.Visible : Visibility.Collapsed;
+        OutputCard.RecordingEncoderParameters.Visibility = state.ShowsVideoParameters ? Visibility.Visible : Visibility.Collapsed;
         var (encoding, valid) = SelectedEncoding();
         bool requiresFilter = RecordingEncodingRules.RequiresProgressiveDeinterlaceWarning(encoding.Output, true, encoding.Deinterlace);
-        CodecWarning.Text = !valid ? StudioLabels.Get("EncodingBadBitrate") :
-            requiresFilter ? StudioLabels.Get("EncodingInterlacedWarning") :
-            state.ShowsAudioFallback ? string.Format(StudioLabels.Culture, StudioLabels.Get("EncodingAudioFallbackPcm"), SourceChannels) : "";
-        CodecWarning.Visibility = CodecWarning.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        OutputCard.RecordingBitrateErrorBanner.Visibility = valid ? Visibility.Collapsed : Visibility.Visible;
+        OutputCard.RecordingInterlacedBanner.Visibility = requiresFilter ? Visibility.Visible : Visibility.Collapsed;
+        OutputCard.AudioCodecFallbackHint.Text = state.ShowsAudioFallback
+            ? string.Format(StudioLabels.Culture, StudioLabels.Get("EncodingAudioFallbackPcm"), SourceChannels) : "";
+        OutputCard.AudioCodecFallbackHint.Visibility = state.ShowsAudioFallback ? Visibility.Visible : Visibility.Collapsed;
         return valid && !requiresFilter;
     }
 }

@@ -1,0 +1,120 @@
+<UserControl x:Class="CaptureRack.Studio.StudioOutputCard"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:studio="using:CaptureRack.Studio">
+    <Border Style="{StaticResource StudioInspectorCardStyle}">
+        <StackPanel Spacing="9">
+            <Grid>
+                <TextBlock x:Name="OutputHeading" x:FieldModifier="internal" Text="OUTPUT &amp; STORAGE"
+                    Style="{StaticResource StudioSectionHeadingStyle}" VerticalAlignment="Center" />
+                <Button x:Name="BrowseButton" x:FieldModifier="internal" HorizontalAlignment="Right"
+                    Style="{StaticResource SubtleButtonStyle}" Height="24" Padding="7,0"
+                    CornerRadius="3">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <FontIcon Glyph="&#xE838;" FontSize="11" />
+                        <TextBlock x:Name="BrowseLabel" x:FieldModifier="internal" FontSize="11" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+            <TextBox x:Name="OutputPath" x:FieldModifier="internal" IsSpellCheckEnabled="False"
+                CornerRadius="3" FontSize="13" />
+            <StackPanel x:Name="RecordingEncodingPanel" x:FieldModifier="internal" Spacing="8" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock x:Name="RecordingOutputLabel" x:FieldModifier="internal" Style="{StaticResource StudioFieldLabelStyle}" />
+                    <studio:StudioOutputPicker x:Name="RecordingOutputPicker" x:FieldModifier="internal" CornerRadius="3" HorizontalAlignment="Stretch" SelectedIndex="0" />
+                </StackPanel>
+                <StackPanel x:Name="VideoCodecPanel" x:FieldModifier="internal" Visibility="Collapsed">
+                    <TextBlock x:Name="VideoCodecLabel" x:FieldModifier="internal" Style="{StaticResource StudioFieldLabelStyle}" />
+                    <studio:StudioVideoPicker x:Name="VideoCodecPicker" x:FieldModifier="internal" CornerRadius="3" HorizontalAlignment="Stretch" SelectedIndex="0" />
+                </StackPanel>
+                <StackPanel x:Name="AudioCodecPanel" x:FieldModifier="internal" Visibility="Collapsed" Spacing="4">
+                    <TextBlock x:Name="AudioCodecLabel" x:FieldModifier="internal" Style="{StaticResource StudioFieldLabelStyle}" Margin="0" />
+                    <studio:StudioAudioPicker x:Name="AudioCodecPicker" x:FieldModifier="internal" CornerRadius="3" HorizontalAlignment="Stretch" SelectedIndex="1" />
+                    <TextBlock x:Name="AudioCodecFallbackHint" x:FieldModifier="internal" FontSize="11" TextWrapping="Wrap" Visibility="Collapsed"
+                        Foreground="{ThemeResource StudioCautionBrush}" />
+                </StackPanel>
+                <StackPanel x:Name="RecordingEncoderParameters" x:FieldModifier="internal" Spacing="8" Visibility="Collapsed">
+                    <StackPanel Spacing="5">
+                        <TextBlock x:Name="RecordingBitrateLabel" x:FieldModifier="internal" Style="{StaticResource StudioFieldLabelStyle}" Margin="0" />
+                        <TextBox x:Name="RecordingBitrateBox" x:FieldModifier="internal" MaxLength="7" CornerRadius="3"
+                            FontSize="13" InputScope="Number" />
+                        <StackPanel x:Name="BitratePresetPanel" x:FieldModifier="internal" Orientation="Horizontal" Spacing="4">
+                            <Button x:Name="BitratePresetAutoBtn" x:FieldModifier="internal" Style="{StaticResource SubtleButtonStyle}"
+                                Height="22" Padding="7,0" CornerRadius="2" FontSize="11" />
+                            <Button x:Name="BitratePreset15Btn" x:FieldModifier="internal" Style="{StaticResource SubtleButtonStyle}"
+                                Height="22" Padding="7,0" CornerRadius="2" FontSize="11"
+                                Content="15M" Tag="15000" />
+                            <Button x:Name="BitratePreset25Btn" x:FieldModifier="internal" Style="{StaticResource SubtleButtonStyle}"
+                                Height="22" Padding="7,0" CornerRadius="2" FontSize="11"
+                                Content="25M" Tag="25000" />
+                            <Button x:Name="BitratePreset50Btn" x:FieldModifier="internal" Style="{StaticResource SubtleButtonStyle}"
+                                Height="22" Padding="7,0" CornerRadius="2" FontSize="11"
+                                Content="50M" Tag="50000" />
+                        </StackPanel>
+                        <Border x:Name="RecordingBitrateErrorBanner" x:FieldModifier="internal" Visibility="Collapsed" CornerRadius="3" Padding="8,5"
+                            BorderThickness="1"
+                            Background="{ThemeResource StudioDangerSoftBrush}"
+                            BorderBrush="{ThemeResource StudioDangerBrush}">
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE783;" FontSize="11" Foreground="{ThemeResource StudioDangerBrush}"
+                                    VerticalAlignment="Top" Margin="0,2,0,0" />
+                                <TextBlock x:Name="RecordingBitrateErrorText" x:FieldModifier="internal" Grid.Column="1" FontSize="11" TextWrapping="Wrap"
+                                    Foreground="{ThemeResource StudioTextPrimaryBrush}" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel>
+                        <TextBlock x:Name="RecordingLevelLabel" x:FieldModifier="internal" Style="{StaticResource StudioFieldLabelStyle}" />
+                        <TextBox x:Name="RecordingLevelBox" x:FieldModifier="internal" MaxLength="8" CornerRadius="3"
+                            FontSize="13" />
+                    </StackPanel>
+                    <CheckBox x:Name="RecordingDeinterlaceBox" x:FieldModifier="internal" MinWidth="0" />
+                    <Border x:Name="RecordingInterlacedBanner" x:FieldModifier="internal" Visibility="Collapsed" CornerRadius="3" Padding="8,6"
+                        BorderThickness="1"
+                        Background="{ThemeResource StudioCautionSoftBrush}"
+                        BorderBrush="{ThemeResource StudioCautionBrush}">
+                        <StackPanel Spacing="6">
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE7BA;" FontSize="11" Foreground="{ThemeResource StudioCautionBrush}"
+                                    VerticalAlignment="Top" Margin="0,2,0,0" />
+                                <TextBlock x:Name="RecordingInterlacedWarningText" x:FieldModifier="internal" Grid.Column="1" FontSize="11" TextWrapping="Wrap"
+                                    Foreground="{ThemeResource StudioTextPrimaryBrush}" />
+                            </Grid>
+                            <Button x:Name="EnableDeinterlaceQuickButton" x:FieldModifier="internal" Style="{StaticResource SubtleButtonStyle}"
+                                Height="24" Padding="8,0" CornerRadius="3" FontSize="11"
+                                HorizontalAlignment="Left" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <TextBlock x:Name="RecordingEncodingHint" x:FieldModifier="internal" TextWrapping="Wrap" FontSize="11"
+                    Foreground="{ThemeResource StudioTextSecondaryBrush}" />
+            </StackPanel>
+            <StackPanel x:Name="ClipLabelSection" x:FieldModifier="internal">
+                <TextBlock x:Name="RecordingLabelHeading" x:FieldModifier="internal" Style="{StaticResource StudioFieldLabelStyle}" />
+                <TextBox x:Name="RecordingLabelBox" x:FieldModifier="internal" IsSpellCheckEnabled="False"
+                    MaxLength="48"
+                    CornerRadius="3" FontSize="13" />
+                <TextBlock x:Name="RecordingFilenamePreview" x:FieldModifier="internal" Margin="0,4,0,0"
+                    Style="{StaticResource StudioMonoTextStyle}" FontSize="10"
+                    Foreground="{ThemeResource StudioTextMutedBrush}"
+                    TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <StackPanel Spacing="5">
+                <ProgressBar x:Name="InspectorStorageBar" x:FieldModifier="internal" Minimum="0" Maximum="100" Value="0"
+                    Height="4" CornerRadius="1" Visibility="Collapsed" />
+                <TextBlock x:Name="InspectorStorageStatus" x:FieldModifier="internal" FontSize="12" TextWrapping="Wrap"
+                    Foreground="{ThemeResource StudioTextSecondaryBrush}" />
+                <TextBlock x:Name="OutputHelpText" x:FieldModifier="internal" FontSize="12" TextWrapping="Wrap"
+                    Foreground="{ThemeResource StudioTextMutedBrush}" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

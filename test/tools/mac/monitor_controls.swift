@@ -41,6 +41,22 @@ case "click":
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         mouse(type, Double(args[2])!, Double(args[3])!)
     }
+case "scroll":
+    mouse(.mouseMoved, Double(args[2])!, Double(args[3])!)
+    let scroll = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1,
+                         wheel1: Int32(args[4])!, wheel2: 0, wheel3: 0)
+    scroll?.post(tap: .cghidEventTap)
+    Thread.sleep(forTimeInterval: 0.2)
+case "double-click":
+    let point = CGPoint(x: Double(args[2])!, y: Double(args[3])!)
+    for count in 1...2 {
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+            event?.setIntegerValueField(.mouseEventClickState, value: Int64(count))
+            event?.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.035)
+        }
+    }
 case "escape", "return", "settings-back":
     for down in [true, false] {
         let code: CGKeyCode = args[1] == "return" ? 36 : args[1] == "settings-back" ? 123 : 53

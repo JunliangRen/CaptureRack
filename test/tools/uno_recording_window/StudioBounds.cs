@@ -12,10 +12,10 @@ public static partial class StartupHook
         var page = window.Content as FrameworkElement ?? throw new InvalidOperationException("Missing window content");
         var watch = new HashSet<string>
         {
-            "CaptureModeButton", "QcModeButton", "QcHistoryList", "MonitorSource", "QcCancelButton", "CheckFileButton", "QcToggleInlineLogButton", "QcInlineLogText", "SaveTsJsonButton",
-            "SampleRate", "RfOpenFile", "RfSeek", "ChooseDirectory", "BackButton", "AudioOutputPicker", "StartButton", "RecordButton", "FrameNumber",
-            "StudioSettingsButton", "EventsButton", "FocusButton", "SplitButton", "ScopesButton",
-            "SpeakerButton", "SpectrumButton", "PictureLayers", "WaveformMode", "WaveformScale", "Waveform", "VectorPlot", "SpectrumPlot", "MeterRailsHost"
+            "CaptureModeButton", "QcModeButton", "QcHistoryList", "QuickSourceButton", "SourceKind", "ToggleInspectorButton", "CloseInspectorButton", "InspectorPanel", "DecodedPanel", "RfSpectrumPlot", "QcCancelButton", "CheckFileButton", "QcToggleInlineLogButton", "QcInlineLogText", "SaveTsJsonButton",
+            "ScenarioPicker", "SampleRate", "RfOpenFile", "RfSeek", "BrowseButton", "BackButton", "AudioOutputPicker", "StartButton", "RecordButton", "FrameNumber",
+            "OpenSettingsButton", "LayoutEventsBtn", "LayoutFocusBtn", "LayoutSplitBtn", "LayoutScopesBtn",
+            "SpeakerButton", "LayoutSpectrumBtn", "PictureLayers", "WaveformMode", "WaveformScale", "Waveform", "VectorPlot", "SpectrumPlot", "MeterRailsHost"
         };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         string? previous = null;

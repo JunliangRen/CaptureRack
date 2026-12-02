@@ -7,6 +7,7 @@ namespace CaptureRack.App.Views;
 public sealed partial class TestSignalInspectorView : UserControl
 {
     private bool syncing;
+    internal ComboBox Scenario => ScenarioPicker;
 
     public TestSignalScenario SelectedScenario => ScenarioPicker.SelectedIndex switch
     {

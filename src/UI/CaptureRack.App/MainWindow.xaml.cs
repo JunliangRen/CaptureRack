@@ -28,6 +28,74 @@ namespace CaptureRack.App;
 
 public sealed partial class MainWindow : Window
 {
+    private ColumnDefinition TitleBarRightInset => TitleBarGrid.TitleBarRightInset;
+    private Studio.StudioNavigation Navigation => TitleBarGrid.Navigation;
+    private Button QuickSourceButton => TitleBarGrid.QuickSourceButton;
+    private Microsoft.UI.Xaml.Shapes.Rectangle QuickSourceDot => TitleBarGrid.QuickSourceDot;
+    private FontIcon QuickSourceIcon => TitleBarGrid.QuickSourceIcon;
+    private TextBlock ConfigurationSummary => TitleBarGrid.ConfigurationSummary;
+    private Flyout SourceRackFlyout => TitleBarGrid.SourceRackFlyout;
+    private TextBlock SourceRackHeading => TitleBarGrid.SourceRackHeading;
+    private TextBlock SourceRackLockNotice => TitleBarGrid.SourceRackLockNotice;
+    private ItemsControl SourceRackList => TitleBarGrid.SourceRackList;
+    private Border TitleBarDragRegion => TitleBarGrid.TitleBarDragRegion;
+    private StackPanel TitleBarActions => TitleBarGrid.TitleBarActions;
+    private Button ToggleInspectorButton => TitleBarGrid.ToggleInspectorButton;
+    private Button OpenSettingsButton => TitleBarGrid.OpenSettingsButton;
+    private Button LayoutFocusBtn => LayoutSegmentTrack.LayoutFocusBtn;
+    private Button LayoutSplitBtn => LayoutSegmentTrack.LayoutSplitBtn;
+    private Button LayoutScopesBtn => LayoutSegmentTrack.LayoutScopesBtn;
+    private Button LayoutSpectrumBtn => LayoutSegmentTrack.LayoutSpectrumBtn;
+    private Button LayoutEventsBtn => LayoutSegmentTrack.LayoutEventsBtn;
+    private Studio.StudioLayoutStrip LayoutSegmentTrack => StageToolbar.LayoutSegmentTrack;
+    private ContentPresenter RfOptionsSlot => StageToolbar.RfOptionsSlot;
+    private ContentPresenter MonitorBarSlot => StageToolbar.MonitorBarSlot;
+    private Border StageSignalBadge => StageToolbar.StageSignalBadge;
+    private Microsoft.UI.Xaml.Shapes.Rectangle StageSignalDot => StageToolbar.StageSignalDot;
+    private TextBlock StageSignalText => StageToolbar.StageSignalText;
+    private TextBlock OutputHeading => OutputStorageCard.OutputHeading;
+    private Button BrowseButton => OutputStorageCard.BrowseButton;
+    private TextBlock BrowseLabel => OutputStorageCard.BrowseLabel;
+    private TextBox OutputPath => OutputStorageCard.OutputPath;
+    private StackPanel RecordingEncodingPanel => OutputStorageCard.RecordingEncodingPanel;
+    private TextBlock RecordingOutputLabel => OutputStorageCard.RecordingOutputLabel;
+    private Studio.StudioOutputPicker RecordingOutputPicker => OutputStorageCard.RecordingOutputPicker;
+    private StackPanel VideoCodecPanel => OutputStorageCard.VideoCodecPanel;
+    private TextBlock VideoCodecLabel => OutputStorageCard.VideoCodecLabel;
+    private Studio.StudioVideoPicker VideoCodecPicker => OutputStorageCard.VideoCodecPicker;
+    private StackPanel AudioCodecPanel => OutputStorageCard.AudioCodecPanel;
+    private TextBlock AudioCodecLabel => OutputStorageCard.AudioCodecLabel;
+    private Studio.StudioAudioPicker AudioCodecPicker => OutputStorageCard.AudioCodecPicker;
+    private TextBlock AudioCodecFallbackHint => OutputStorageCard.AudioCodecFallbackHint;
+    private StackPanel RecordingEncoderParameters => OutputStorageCard.RecordingEncoderParameters;
+    private TextBlock RecordingBitrateLabel => OutputStorageCard.RecordingBitrateLabel;
+    private TextBox RecordingBitrateBox => OutputStorageCard.RecordingBitrateBox;
+    private Button BitratePresetAutoBtn => OutputStorageCard.BitratePresetAutoBtn;
+    private Button BitratePreset15Btn => OutputStorageCard.BitratePreset15Btn;
+    private Button BitratePreset25Btn => OutputStorageCard.BitratePreset25Btn;
+    private Button BitratePreset50Btn => OutputStorageCard.BitratePreset50Btn;
+    private Border RecordingBitrateErrorBanner => OutputStorageCard.RecordingBitrateErrorBanner;
+    private TextBlock RecordingBitrateErrorText => OutputStorageCard.RecordingBitrateErrorText;
+    private TextBlock RecordingLevelLabel => OutputStorageCard.RecordingLevelLabel;
+    private TextBox RecordingLevelBox => OutputStorageCard.RecordingLevelBox;
+    private CheckBox RecordingDeinterlaceBox => OutputStorageCard.RecordingDeinterlaceBox;
+    private Border RecordingInterlacedBanner => OutputStorageCard.RecordingInterlacedBanner;
+    private TextBlock RecordingInterlacedWarningText => OutputStorageCard.RecordingInterlacedWarningText;
+    private Button EnableDeinterlaceQuickButton => OutputStorageCard.EnableDeinterlaceQuickButton;
+    private TextBlock RecordingEncodingHint => OutputStorageCard.RecordingEncodingHint;
+    private TextBlock RecordingLabelHeading => OutputStorageCard.RecordingLabelHeading;
+    private TextBox RecordingLabelBox => OutputStorageCard.RecordingLabelBox;
+    private TextBlock RecordingFilenamePreview => OutputStorageCard.RecordingFilenamePreview;
+    private ProgressBar InspectorStorageBar => OutputStorageCard.InspectorStorageBar;
+    private TextBlock InspectorStorageStatus => OutputStorageCard.InspectorStorageStatus;
+    private TextBlock OutputHelpText => OutputStorageCard.OutputHelpText;
+    private FontIcon PreviewPlaceholderIcon => PreviewPlaceholder.PreviewPlaceholderIcon;
+    private ProgressRing PreviewPlaceholderSpinner => PreviewPlaceholder.PreviewPlaceholderSpinner;
+    private TextBlock PreviewPlaceholderText => PreviewPlaceholder.PreviewPlaceholderText;
+    private TextBlock PreviewPlaceholderHint => PreviewPlaceholder.PreviewPlaceholderHint;
+    private Button PlaceholderStartButton => PreviewPlaceholder.PlaceholderStartButton;
+    private FontIcon PlaceholderStartIcon => PreviewPlaceholder.PlaceholderStartIcon;
+    private TextBlock PlaceholderStartLabel => PreviewPlaceholder.PlaceholderStartLabel;
     private Image PreviewImage => PictureLayers.Picture;
     private Grid SafeAreaOverlay => PictureLayers.Guides;
     private Grid Ntsc480GuideOverlay => PictureLayers.Crop;
@@ -98,6 +166,12 @@ public sealed partial class MainWindow : Window
     private ActiveAppPage pageBeforeSettings = ActiveAppPage.Capture;
     private WorkspaceLayoutMode workspaceLayout = WorkspaceLayoutMode.Split;
     private SplitSecondaryInstrument splitSecondary = SplitSecondaryInstrument.Vector;
+    private Border InspectorPanel => WorkspacePage.InspectorPanel;
+    private TextBlock InputHeading => WorkspacePage.InputHeading;
+    private Button PinInspectorButton => WorkspacePage.PinInspectorButton;
+    private FontIcon PinInspectorIcon => WorkspacePage.PinInspectorIcon;
+    private Button CloseInspectorButton => WorkspacePage.CloseInspectorButton;
+    private ScrollView InspectorScroller => WorkspacePage.InspectorScroller;
     private bool inspectorPinned = true;
     private bool inspectorOverlayOpen;
     private bool IsInspectorOpen => (StudioShellLayout.CanDockInspector(lastWindowWidth) && inspectorPinned) || inspectorOverlayOpen;
@@ -134,6 +208,31 @@ public sealed partial class MainWindow : Window
         RecordButton.Click += RecordButton_Click;
         RfSeek.ValueChanged += RfSeek_Changed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PreviewImage, "DeckLink video preview");
+        OutputPath.IsTextPredictionEnabled = RecordingLabelBox.IsTextPredictionEnabled = false;
+        PlaceholderStartButton.Click += PlaceholderStartButton_Click;
+        BrowseButton.Click += BrowseButton_Click;
+        OutputPath.TextChanged += OutputPath_TextChanged;
+        RecordingOutputPicker.SelectionChanged += RecordingOutputChanged;
+        VideoCodecPicker.SelectionChanged += RecordingOutputChanged;
+        AudioCodecPicker.SelectionChanged += RecordingOutputChanged;
+        RecordingBitrateBox.TextChanged += RecordingOutputChanged;
+        BitratePresetAutoBtn.Click += DefaultBitrate_Click;
+        BitratePreset15Btn.Click += BitratePreset_Click;
+        BitratePreset25Btn.Click += BitratePreset_Click;
+        BitratePreset50Btn.Click += BitratePreset_Click;
+        RecordingLevelBox.TextChanged += RecordingOutputChanged;
+        RecordingDeinterlaceBox.Checked += RecordingOutputChanged;
+        RecordingDeinterlaceBox.Unchecked += RecordingOutputChanged;
+        EnableDeinterlaceQuickButton.Click += EnableDeinterlaceQuick_Click;
+        RecordingLabelBox.TextChanged += RecordingLabelBox_TextChanged;
+        LayoutSegmentTrack.Selected += LayoutModeButton_Click;
+        TitleBarGrid.SourceSelected += SelectSourceFromRack;
+        SourceRackFlyout.Opening += SourceRackFlyout_Opening;
+        ToggleInspectorButton.Click += ToggleInspectorButton_Click;
+        OpenSettingsButton.Click += OpenSettings_Click;
+        WorkspacePage.InspectorScrim.Tapped += InspectorScrim_Tapped;
+        WorkspacePage.PinInspectorButton.Click += PinInspectorButton_Click;
+        WorkspacePage.CloseInspectorButton.Click += CloseInspectorButton_Click;
         Navigation.Capture.Click += CaptureModeButton_Click;
         Navigation.QualityControl.Click += QcModeButton_Click;
         InitializeRfSeekInput();
@@ -517,14 +616,10 @@ public sealed partial class MainWindow : Window
             _ = RefreshDevicesAsync();
     }
 
-    private void SourceRackFlyout_Opening(object sender, object e) => RenderSourceRackList();
+    private void SourceRackFlyout_Opening(object? sender, object e) => RenderSourceRackList();
 
-    private void SourceRackItem_Click(object sender, RoutedEventArgs e)
+    private void SelectSourceFromRack(string backendId)
     {
-        if (sender is not Button { Tag: string backendId })
-            return;
-
-        SourceRackFlyout.Hide();
         if (activePage != ActiveAppPage.Capture)
             NavigateToPage(ActiveAppPage.Capture);
         SelectBackendModule(backendId, persist: true);
@@ -538,22 +633,11 @@ public sealed partial class MainWindow : Window
         SettingsChanged();
     }
 
-    private void StageToolbar_SizeChanged(object sender, SizeChangedEventArgs args) => ArrangeStageOptions();
-
-    private void ArrangeStageOptions()
-    {
-        bool wrap = IsRfActive && StageToolbar.ActualWidth is > 0 and < 940;
-        Grid.SetRow(StageOptionsScroll, wrap ? 1 : 0);
-        Grid.SetColumn(StageOptionsScroll, wrap ? 0 : 1);
-        Grid.SetColumnSpan(StageOptionsScroll, wrap ? 2 : 1);
-        StageOptionsScroll.HorizontalAlignment = wrap ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
-    }
-
     private void ApplyModuleCapabilities()
     {
         var presentation = ActivePresentation;
         var caps = presentation.Capabilities;
-        ArrangeStageOptions();
+        StageToolbar.CanWrapOptions = IsRfActive;
         LayoutSegmentTrack.Visibility = presentation.ShowsLayoutSelector ? Visibility.Visible : Visibility.Collapsed;
         StageSignalBadge.Visibility = HasLiveCapture || IsRfActive ? Visibility.Visible : Visibility.Collapsed;
         LayoutFocusBtn.Visibility = presentation.OffersLayout(WorkspaceLayoutMode.Focus) ? Visibility.Visible : Visibility.Collapsed;
@@ -589,7 +673,7 @@ public sealed partial class MainWindow : Window
             var source = module.Descriptor;
             var selected = source.BackendId == activeModule.Descriptor.BackendId;
             bool writing = selected && rackShowsRecording;
-            return new SourceRackRow(
+            return new Studio.SourceRackRow(
                 source.BackendId,
                 source.IconGlyph,
                 L(source.DisplayNameKey),
@@ -624,12 +708,7 @@ public sealed partial class MainWindow : Window
     private void UpdateResponsiveFooter(double width)
     {
         var (compact, narrow, summary, _) = FooterLayoutFor(width);
-        FooterCenterColumn.Width = compact ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-        FooterLayout.RowSpacing = compact ? 6 : 0;
-        Grid.SetRow(FooterTelemetry, compact ? 1 : 0);
-        Grid.SetColumn(FooterTelemetry, compact ? 0 : 1);
-        Grid.SetColumnSpan(FooterTelemetry, compact ? 3 : 1);
-        FooterTelemetry.HorizontalAlignment = compact ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        FooterLayout.ArrangeTelemetry(FooterTelemetry, compact);
         FooterStorageButton.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         ConfigurationSummary.Visibility = summary ? Visibility.Visible : Visibility.Collapsed;
         UpdateAudioMeterVisibility(width);
@@ -638,34 +717,9 @@ public sealed partial class MainWindow : Window
     private void UpdateInspectorLayout()
     {
         var canDock = StudioShellLayout.CanDockInspector(lastWindowWidth);
-        if (canDock && inspectorPinned)
-        {
-            WorkspacePage.InspectorColumn.Width = GridLength.Auto;
-            Grid.SetColumn(InspectorPanel, 1);
-            Grid.SetColumnSpan(InspectorPanel, 1);
-            InspectorPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
-            InspectorPanel.Margin = new Thickness(0);
-            InspectorPanel.Visibility = Visibility.Visible;
-            InspectorScrim.Visibility = Visibility.Collapsed;
-            inspectorOverlayOpen = false;
-        }
-        else if (inspectorOverlayOpen)
-        {
-            WorkspacePage.InspectorColumn.Width = new GridLength(0);
-            Grid.SetColumn(InspectorPanel, 0);
-            Grid.SetColumnSpan(InspectorPanel, 2);
-            InspectorPanel.HorizontalAlignment = HorizontalAlignment.Right;
-            InspectorPanel.Margin = new Thickness(0);
-            InspectorPanel.Visibility = Visibility.Visible;
-            InspectorScrim.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            WorkspacePage.InspectorColumn.Width = new GridLength(0);
-            InspectorPanel.Visibility = Visibility.Collapsed;
-            InspectorScrim.Visibility = Visibility.Collapsed;
-        }
-
+        bool dock = canDock && inspectorPinned;
+        if (dock) inspectorOverlayOpen = false;
+        WorkspacePage.ArrangeInspector(dock, inspectorOverlayOpen);
         UpdateInspectorButtonsVisuals(canDock);
         UpdateWheelFallbackState();
     }
@@ -686,17 +740,8 @@ public sealed partial class MainWindow : Window
             NavigateToPage(ActiveAppPage.Capture);
 
         var canDock = StudioShellLayout.CanDockInspector(lastWindowWidth);
-        if (canDock)
-        {
-            inspectorPinned = !inspectorPinned;
-            inspectorOverlayOpen = false;
-            SettingsChanged();
-        }
-        else
-        {
-            inspectorOverlayOpen = !inspectorOverlayOpen;
-        }
-
+        (inspectorPinned, inspectorOverlayOpen) = StudioShellLayout.ChangeInspector(canDock, inspectorPinned, inspectorOverlayOpen, InspectorAction.Toggle);
+        if (canDock) SettingsChanged();
         UpdateInspectorLayout();
     }
 
@@ -713,16 +758,14 @@ public sealed partial class MainWindow : Window
 
     private void PinInspectorButton_Click(object sender, RoutedEventArgs e)
     {
-        inspectorPinned = !inspectorPinned;
-        inspectorOverlayOpen = !inspectorPinned;
+        (inspectorPinned, inspectorOverlayOpen) = StudioShellLayout.ChangeInspector(true, inspectorPinned, inspectorOverlayOpen, InspectorAction.Pin);
         SettingsChanged();
         UpdateInspectorLayout();
     }
 
     private void CloseInspectorButton_Click(object sender, RoutedEventArgs e)
     {
-        inspectorPinned = false;
-        inspectorOverlayOpen = false;
+        (inspectorPinned, inspectorOverlayOpen) = StudioShellLayout.ChangeInspector(false, inspectorPinned, inspectorOverlayOpen, InspectorAction.Close);
         SettingsChanged();
         UpdateInspectorLayout();
     }
@@ -2653,19 +2696,7 @@ public sealed partial class MainWindow : Window
         RenderStatus();
     }
 
-    private sealed record SourceRackRow(
-        string BackendId,
-        string IconGlyph,
-        string Name,
-        string Subtitle,
-        string BadgeText,
-        Visibility BadgeVisibility,
-        Brush BadgeBackground,
-        Brush BadgeForeground,
-        bool IsSelectable,
-        Brush CardBackground,
-        Brush CardBorder,
-        Brush IconForeground);
+
 
     private static bool IsSessionError(Exception ex) =>
         ex is COMException or InvalidOperationException or InvalidCastException or IOException or

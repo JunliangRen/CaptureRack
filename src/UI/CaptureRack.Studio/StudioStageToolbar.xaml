@@ -1,0 +1,33 @@
+<Grid x:Class="CaptureRack.Studio.StudioStageToolbar"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:studio="using:CaptureRack.Studio" ColumnSpacing="8" RowSpacing="6" >
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+    </Grid.ColumnDefinitions>
+    <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden"
+        VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+        <studio:StudioLayoutStrip x:Name="LayoutSegmentTrack" x:FieldModifier="internal" />
+    </ScrollViewer>
+    <ScrollViewer x:Name="StageOptionsScroll" x:FieldModifier="internal" Grid.Column="1" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden"
+        VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <!-- Pluggable Slot: Monitor Bar Options (Video Preview / Audio Monitor / Future RF FFT) -->
+            <ContentPresenter x:Name="RfOptionsSlot" x:FieldModifier="internal" VerticalAlignment="Center"/>
+            <ContentPresenter x:Name="MonitorBarSlot" x:FieldModifier="internal" VerticalAlignment="Center" />
+            <Border x:Name="StageSignalBadge" x:FieldModifier="internal" CornerRadius="3" Padding="9,4"
+                Background="{ThemeResource StudioCardBrush}"
+                BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Rectangle x:Name="StageSignalDot" x:FieldModifier="internal" Width="7" Height="7" RadiusX="1" RadiusY="1"
+                        Fill="{ThemeResource StudioTextMutedBrush}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="StageSignalText" x:FieldModifier="internal" FontSize="13"
+                        Foreground="{ThemeResource StudioTextSecondaryBrush}"
+                        VerticalAlignment="Center" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Grid>

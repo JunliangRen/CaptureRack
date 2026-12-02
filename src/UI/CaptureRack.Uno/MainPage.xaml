@@ -9,23 +9,7 @@
     AllowDrop="True" DragOver="Page_DragOver" Drop="Page_Drop">
     <Grid>
         <studio:StudioShellView x:Name="WorkspaceShell" SizeChanged="Shell_SizeChanged">
-            <Grid x:Name="StudioHeader" Style="{StaticResource StudioShellHeaderStyle}" ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <studio:StudioNavigation x:Name="Navigation" VerticalAlignment="Center" />
-                <Button x:Name="StudioSettingsButton" Grid.Column="2" Content="Settings" Margin="0,0,8,0" Padding="10,4" Click="OpenSettings_Click" />
-                <ComboBox x:Name="MonitorSource" Grid.Column="1" Width="212" SelectedIndex="0"
-                          HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"
-                          AutomationProperties.Name="Monitor source" SelectionChanged="MonitorSource_Changed">
-                    <ComboBoxItem Content="Test signal" />
-                    <ComboBoxItem Content="RF file playback" />
-                    <ComboBoxItem Content="RTL-SDR receiver" />
-                    <ComboBoxItem Content="Domesday Duplicator" />
-                </ComboBox>
-            </Grid>
+            <studio:StudioHeader x:Name="StudioHeader" />
 
             <Grid x:Name="QcContent" Grid.Row="1" RowDefinitions="Auto,*">
                 <InfoBar x:Name="Status" Grid.Row="0" IsOpen="False" IsClosable="True" />

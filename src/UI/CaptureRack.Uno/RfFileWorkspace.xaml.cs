@@ -59,9 +59,37 @@ public sealed partial class RfFileWorkspace : UserControl
     private CheckBox RestoreCvbs => DecoderMenu.CvbsRestorePart;
     private NumberBox Ac3Delay => DecoderMenu.Ac3DelayPart;
 
+    internal event Action? ReceiverKindChanged;
+    internal int ReceiverKind => SourceKind.SelectedIndex;
+    private TextBox IqFolder => ReceiverOutput.OutputPath;
+    private Button BrowseIq => ReceiverOutput.BrowseButton;
+    private TextBlock CapacityStatus => ReceiverOutput.InspectorStorageStatus;
+
+    internal Studio.StudioCaptureWorkbench CaptureWorkbench => Workbench;
+
     public RfFileWorkspace()
     {
         InitializeComponent();
+        FooterLayout.SizeChanged += (_, args) => FooterLayout.ArrangeTelemetry(Reading,
+            StudioShellLayout.Footer(args.NewSize.Width, true).Compact);
+        Loaded += (_, _) => RefreshMeterTheme();
+        ActualThemeChanged += (_, _) => RefreshMeterTheme();
+        SourceKind.SelectionChanged += (_, _) => ReceiverKindChanged?.Invoke();
+        BrowseIq.Click += BrowseIq_Click;
+        IqFolder.TextChanged += IqFolder_Changed;
+        ReceiverOutput.ClipLabelSection.Visibility = Visibility.Collapsed;
+        IdlePreview.PlaceholderStartButton.Click += (sender, args) =>
+        {
+            if (!receiverMode && file == null) Open_Click(sender, args);
+            else if (receiverMode) ReceiverPreview_Click(sender, args);
+            else Play_Click(sender, args);
+        };
+        Toolbar.StageSignalBadge.Visibility = Toolbar.LayoutSegmentTrack.LayoutEventsBtn.Visibility = Visibility.Collapsed;
+        Toolbar.LayoutSegmentTrack.Selected += (sender, _) =>
+        {
+            if (sender is Button { Tag: string tag } && Enum.TryParse<WorkspaceLayoutMode>(tag, out var layout))
+                SelectLayout(layout);
+        };
         ReceiverCommands.StartButtonPart.Click += ReceiverPreview_Click;
         ReceiverCommands.RecordButtonPart.Click += RecordIq_Click;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(DecodedPicture, "Decoded RF picture");
@@ -156,13 +184,64 @@ public sealed partial class RfFileWorkspace : UserControl
             clock.Stop();
     }
 
-    private bool Split => Instrument.SelectedIndex == 3;
-    private bool ShowSpectrum => Instrument.SelectedIndex == 0 || Split && SplitInstrument.SelectedIndex == 0;
-    private bool ShowWaveform => Instrument.SelectedIndex == 1 || Split && SplitInstrument.SelectedIndex == 1;
+    private WorkspaceLayoutMode selectedLayout = WorkspaceLayoutMode.Focus;
+    private void SelectLayout(WorkspaceLayoutMode layout)
+    {
+        selectedLayout = layout;
+        UpdateInstrument();
+    }
 
-    private void Instrument_Changed(object sender, SelectionChangedEventArgs e)
+    private void RefreshMeterTheme()
+    {
+        MeterA.RefreshTheme();
+        MeterB.RefreshTheme();
+        AudioMeter.RefreshTheme();
+    }
+
+    internal void ApplyLayoutLanguage()
+    {
+        SourceHeading.Text = StudioLabels.Get("RfSourceHeading");
+        SourceKind.Header = StudioLabels.Get("Device");
+        FileChoice.Content = StudioLabels.Get("RfPlayback");
+        ReceiverOutput.OutputHeading.Text = StudioLabels.Get("Output");
+        ReceiverOutput.BrowseLabel.Text = StudioLabels.Get("Browse");
+        ReceiverOutput.OutputHelpText.Text = StudioLabels.Get("OutputHelp");
+        Toolbar.LayoutSegmentTrack.ApplyLanguage(StudioLabels.Get);
+        UpdatePlaceholder();
+    }
+
+    private (bool NeedsFile, bool NoVideo, bool Receiver, string Language)? placeholderLabels;
+
+    private void UpdatePlaceholder()
+    {
+        bool needsFile = !receiverMode && file == null;
+        bool noVideo = selectedMode == null || selectedMode.Options.AudioTrack == VHSDecode.Preview.PreviewAudioTrack.VhsHiFi;
+        IdlePreview.Visibility = decodedFrame == null || noVideo ? Visibility.Visible : Visibility.Collapsed;
+        var labels = (needsFile, noVideo, receiverMode, StudioLabels.Culture.Name);
+        if (labels != placeholderLabels)
+        {
+            placeholderLabels = labels;
+            IdlePreview.PreviewPlaceholderText.Text = StudioLabels.Get(needsFile ? "RfOpenFile" : noVideo ? "RfNoVideoModeTitle" : "WaitingPreview");
+            IdlePreview.PreviewPlaceholderHint.Text = StudioLabels.Get(needsFile ? "RfPlaybackDropHint" : noVideo ? "RfNoVideoModeHint" : "RfReadyHint");
+            IdlePreview.PlaceholderStartLabel.Text = StudioLabels.Get(needsFile ? "RfOpenFile" : receiverMode ? "StartPreview" : "Play");
+        }
+        IdlePreview.PlaceholderStartButton.Visibility = (receiverMode ? receiver != null : session?.Snapshot.IsPlaying == true) ? Visibility.Collapsed : Visibility.Visible;
+        IdlePreview.PlaceholderStartButton.IsEnabled = needsFile ? CanOpenFile :
+            receiverMode ? ReceiverCommands.StartButtonPart.IsEnabled : PlayButton.IsEnabled;
+        DecodedTools.Visibility = noVideo ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private bool Split => selectedLayout == WorkspaceLayoutMode.Split;
+    private bool ShowSpectrum => selectedLayout == WorkspaceLayoutMode.Spectrum || Split && SplitInstrument.SelectedIndex == 0;
+    private bool ShowWaveform => selectedLayout == WorkspaceLayoutMode.Scopes || Split && SplitInstrument.SelectedIndex == 1;
+
+    private void Instrument_Changed(object sender, SelectionChangedEventArgs e) => UpdateInstrument();
+
+    private void UpdateInstrument()
     {
         if (SpectrumPlot == null || WaveformPanel == null || SplitInstrument == null) return;
+        Toolbar.LayoutSegmentTrack.SetActive(selectedLayout);
+        UpdatePlaceholder();
         SplitWidth.Width = Split ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         SplitInstrument.Visibility = Split ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetColumn(SpectrumPlot, Split ? 1 : 0);
@@ -170,7 +249,7 @@ public sealed partial class RfFileWorkspace : UserControl
         SpectrumPlot.Visibility = ShowSpectrum ? Visibility.Visible : Visibility.Collapsed;
         TraceLegend.Visibility = WaveformPanel.Visibility = ShowWaveform ? Visibility.Visible : Visibility.Collapsed;
         UpdateAudioVisibility();
-        DecodedPanel.Visibility = Instrument.SelectedIndex >= 2 ? Visibility.Visible : Visibility.Collapsed;
+        DecodedPanel.Visibility = selectedLayout is WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split ? Visibility.Visible : Visibility.Collapsed;
         session?.RenderSpectrum = !receiverMode && presented && ShowSpectrum;
         RefreshNow();
     }
@@ -364,6 +443,8 @@ public sealed partial class RfFileWorkspace : UserControl
         PlayButton.Content = playing ? "Pause" : file != null && state?.Position == file.Samples ? "Replay" : "Play";
         SampleRate.IsEnabled = commands.Idle && file != null;
         Progress.IsEnabled = !working && !stepping && !closed && file != null;
+        SourceKind.IsEnabled = CanSwitchSource;
+        UpdatePlaceholder();
     }
 
     private void RefreshNow()

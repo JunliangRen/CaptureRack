@@ -29,4 +29,20 @@ public sealed class StudioShellLayoutTests
     public void FooterRetainsIndependentTransportSummaryAndMeterThresholds(double width, bool rf,
         bool compact, bool narrow, bool summary, bool meter) =>
         Assert.Equal((compact, narrow, summary, meter), StudioShellLayout.Footer(width, rf));
+
+    [Theory]
+    [InlineData(true, true, false, InspectorAction.Toggle, false, false)]
+    [InlineData(true, false, true, InspectorAction.Toggle, true, false)]
+    [InlineData(false, true, false, InspectorAction.Toggle, true, true)]
+    [InlineData(false, true, true, InspectorAction.Toggle, true, false)]
+    [InlineData(false, false, false, InspectorAction.Toggle, false, true)]
+    [InlineData(true, true, false, InspectorAction.Pin, false, true)]
+    [InlineData(true, false, true, InspectorAction.Pin, true, false)]
+    [InlineData(true, true, false, InspectorAction.Close, false, false)]
+    [InlineData(false, true, true, InspectorAction.Close, false, false)]
+    [InlineData(false, true, true, InspectorAction.Dismiss, true, false)]
+    [InlineData(false, false, true, InspectorAction.Dismiss, false, false)]
+    public void InspectorCommandsPreserveNativeDockAndOverlayTransitions(bool dockable, bool pinned, bool overlay,
+        InspectorAction action, bool expectedPin, bool expectedOverlay) =>
+        Assert.Equal((expectedPin, expectedOverlay), StudioShellLayout.ChangeInspector(dockable, pinned, overlay, action));
 }

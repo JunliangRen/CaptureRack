@@ -25,11 +25,7 @@ public sealed partial class MainWindow
     {
         Navigation.SetLabels(L("CaptureModeTab"), L("QcCenterTab"));
         SourceRackHeading.Text = L("SourceRackHeading");
-        LayoutFocusLabel.Text = L("LayoutFocus");
-        LayoutSplitLabel.Text = L("LayoutSplit");
-        LayoutScopesLabel.Text = L("ScopesTab");
-        LayoutSpectrumLabel.Text = L("SpectrumTab");
-        LayoutEventsLabel.Text = L("EventsTab");
+        LayoutSegmentTrack.ApplyLanguage(L);
 
         ScopeScaleCodeBtn.Content = L("ScopeScaleCode");
         ToolTipService.SetToolTip(ScopeLumaBtn, L("LumaHeading"));

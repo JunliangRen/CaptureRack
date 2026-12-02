@@ -1,0 +1,45 @@
+<UserControl x:Class="CaptureRack.Studio.StudioLayoutStrip"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Background="{ThemeResource StudioSegmentTrackBrush}"
+        BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
+        CornerRadius="4" Padding="2" HorizontalAlignment="Left">
+        <StackPanel Orientation="Horizontal" Spacing="2">
+            <Button x:Name="LayoutFocusBtn" x:FieldModifier="internal" Style="{StaticResource StudioSegmentButtonStyle}"
+                Tag="Focus" Click="Choose">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE714;" FontSize="12" />
+                    <TextBlock x:Name="LayoutFocusLabel" x:FieldModifier="internal" Text="Focus" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <Button x:Name="LayoutSplitBtn" x:FieldModifier="internal" Style="{StaticResource StudioSegmentButtonStyle}"
+                Tag="Split" Click="Choose">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE744;" FontSize="12" />
+                    <TextBlock x:Name="LayoutSplitLabel" x:FieldModifier="internal" Text="Studio Split" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <Button x:Name="LayoutScopesBtn" x:FieldModifier="internal" Style="{StaticResource StudioSegmentButtonStyle}"
+                Tag="Scopes" Click="Choose">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE9D2;" FontSize="12" />
+                    <TextBlock x:Name="LayoutScopesLabel" x:FieldModifier="internal" Text="Scopes" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <Button x:Name="LayoutSpectrumBtn" x:FieldModifier="internal" Style="{StaticResource StudioSegmentButtonStyle}"
+                Tag="Spectrum" Click="Choose">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE9E9;" FontSize="12" />
+                    <TextBlock x:Name="LayoutSpectrumLabel" x:FieldModifier="internal" Text="Spectrum" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <Button x:Name="LayoutEventsBtn" x:FieldModifier="internal" Style="{StaticResource StudioSegmentButtonStyle}"
+                Tag="Events" Click="Choose">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE81C;" FontSize="12" />
+                    <TextBlock x:Name="LayoutEventsLabel" x:FieldModifier="internal" Text="Events" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+    </Border>
+</UserControl>

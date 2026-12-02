@@ -29,9 +29,32 @@ public sealed partial class MainPage : Page
     private bool loadingDevices;
     private IReadOnlyList<PlaybackDevice> audioOutputs = [];
 
+    private Studio.StudioNavigation Navigation => StudioHeader.Navigation;
+    private Button StudioSettingsButton => StudioHeader.OpenSettingsButton;
+    private static readonly (string Id, string Name, string Description, string Icon)[] Sources =
+    [
+        ("TestSignal", "BackendTestSignalName", "BackendTestSignalDesc", "\uE7F4"),
+        ("RF", "BackendRfName", "BackendRfDesc", "\uEC05")
+    ];
+    private bool rfSelected;
+    private bool inspectorPinned = true;
+    private bool inspectorOverlay;
+
     public MainPage()
     {
         InitializeComponent();
+        StudioHeader.TitleBarRightInset.Width = new GridLength(0);
+        StudioHeader.SourceSelected += SelectSource;
+        RfContent.ReceiverKindChanged += UpdateMonitorPresentation;
+        StudioHeader.SourceRackFlyout.Opening += (_, _) => UpdateSourceHeader();
+        StudioSettingsButton.Click += OpenSettings_Click;
+        StudioHeader.ToggleInspectorButton.Click += (_, _) => ChangeInspector(InspectorAction.Toggle);
+        foreach (var workspace in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench })
+        {
+            workspace.PinInspectorButton.Click += (_, _) => ChangeInspector(InspectorAction.Pin);
+            workspace.CloseInspectorButton.Click += (_, _) => ChangeInspector(InspectorAction.Close);
+            workspace.InspectorScrim.Tapped += (_, _) => ChangeInspector(InspectorAction.Dismiss);
+        }
         Navigation.Capture.Click += SelectWorkspace_Click;
         Navigation.QualityControl.Click += SelectWorkspace_Click;
         SettingsPage.ShowAppearanceAndAudioOnly();
@@ -44,7 +67,7 @@ public sealed partial class MainPage : Page
         SettingsPage.BackRequested += (_, _) => CloseSettings();
         ApplyAppearance();
         ConfigureReports();
-        UpdateNavigation();
+        ShowWorkspace(false);
         RfContent.ClipChanged += UpdateRfClip;
         MonitorContent.RecordingStarted += ObserveNewRecording;
         MonitorContent.SourceAvailabilityChanged += UpdateSourceAvailability;
@@ -94,7 +117,8 @@ public sealed partial class MainPage : Page
             SettingsPage.ApplyLanguage(StudioLabels.Get, settings.Theme, language, "Split", "Off", false, "Auto", "Auto");
             SettingsPage.ShowAudioOutputs(audioOutputs, settings.DeviceId, settings.DeviceName, StudioLabels.Get);
             Navigation.SetLabels(StudioLabels.Get("CaptureModeTab"), StudioLabels.Get("QcCenterTab"));
-            StudioSettingsButton.Content = StudioLabels.Get("Settings");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StudioSettingsButton, StudioLabels.Get("Settings"));
+            UpdateSourceHeader();
             var selected = Reports.DisplayedEntry?.Id;
             reports.TransformAll(entry => entry.Relocalize(StudioLabels.Get, StudioLabels.Culture));
             Reports.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
@@ -207,12 +231,15 @@ public sealed partial class MainPage : Page
     }
 
     private void SelectWorkspace_Click(object sender, RoutedEventArgs e)
+        => ShowWorkspace(sender == Navigation.Capture);
+
+    private void ShowWorkspace(bool capture)
     {
-        monitoring = sender == Navigation.Capture;
+        monitoring = capture;
         UpdateNavigation();
         bool monitor = monitoring;
         QcContent.Visibility = VisibleWhen(!monitor);
-        MonitorSource.Visibility = VisibleWhen(monitor);
+        StudioHeader.ToggleInspectorButton.Visibility = VisibleWhen(monitor);
         UpdateMonitorPresentation();
     }
 
@@ -221,17 +248,43 @@ public sealed partial class MainPage : Page
         Navigation.SetActive(monitoring, !monitoring);
     }
 
-    private void MonitorSource_Changed(object sender, SelectionChangedEventArgs e)
+    private void SelectSource(string id)
     {
-        if (MonitorContent != null && RfContent != null)
-            UpdateMonitorPresentation();
+        if (id is not ("RF" or "TestSignal") || !StudioHeader.QuickSourceButton.IsEnabled) return;
+        rfSelected = id == "RF";
+        ShowWorkspace(true);
+        UpdateSourceHeader();
+    }
+
+    private void UpdateSourceHeader()
+    {
+        var header = StudioHeader;
+        string Label(string key) => StudioLabels.Get(key);
+        var selected = Sources[rfSelected ? 1 : 0];
+        header.ConfigurationSummary.Text = Label(selected.Name);
+        header.QuickSourceIcon.Glyph = selected.Icon;
+        header.SourceRackHeading.Text = Label("SourceRackHeading");
+        header.SourceRackList.ItemsSource = Sources.Select(source =>
+        {
+            var active = source.Id == selected.Id;
+            Microsoft.UI.Xaml.Media.Brush Brush(string key) => CaptureRack.App.StudioBrushes.Resolve(header, key);
+            return new Studio.SourceRackRow(source.Id, source.Icon, Label(source.Name), Label(source.Description),
+                "", Visibility.Collapsed, Brush("StudioCardBrush"), Brush("StudioTextMutedBrush"), true,
+                Brush(active ? "StudioAccentSoftBrush" : "StudioPanelSecondaryBrush"),
+                Brush(active ? "StudioAccentBrush" : "StudioHairlineBrush"),
+                Brush(active ? "StudioAccentBrush" : "StudioTextSecondaryBrush"));
+        }).ToArray();
+        MonitorContent.ApplyLayoutLanguage();
+        RfContent.ApplyLayoutLanguage();
+        foreach (var workbench in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench })
+            workbench.InputHeading.Text = Label("Capture");
     }
 
     private void UpdateMonitorPresentation()
     {
         bool monitor = monitoring;
-        bool rf = MonitorSource.SelectedIndex >= 1;
-        RfContent.UseReceiver(MonitorSource.SelectedIndex >= 2, MonitorSource.SelectedIndex == 3);
+        bool rf = rfSelected;
+        RfContent.UseReceiver(rf && RfContent.ReceiverKind > 0, rf && RfContent.ReceiverKind == 2);
         MonitorContent.Visibility = VisibleWhen(monitor && !rf);
         RfContent.Visibility = VisibleWhen(monitor && rf);
         MonitorContent.SetPresented(monitor && !rf);
@@ -239,11 +292,34 @@ public sealed partial class MainPage : Page
         UpdateSourceAvailability();
     }
 
-    private void UpdateSourceAvailability() => MonitorSource.IsEnabled = MonitorSource.SelectedIndex >= 1
+    private void UpdateSourceAvailability() => StudioHeader.QuickSourceButton.IsEnabled = rfSelected
         ? RfContent.CanSwitchSource : MonitorContent.CanSwitchSource;
 
-    private void Shell_SizeChanged(object sender, SizeChangedEventArgs e) =>
+    private void ChangeInspector(InspectorAction action)
+    {
+        bool dockable = StudioShellLayout.CanDockInspector(ActualWidth);
+        (inspectorPinned, inspectorOverlay) = StudioShellLayout.ChangeInspector(dockable, inspectorPinned, inspectorOverlay, action);
+        ArrangeInspector();
+    }
+
+    private void ArrangeInspector()
+    {
+        bool canDock = StudioShellLayout.CanDockInspector(ActualWidth);
+        bool dock = canDock && inspectorPinned;
+        if (dock) inspectorOverlay = false;
+        foreach (var workspace in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench })
+        {
+            workspace.ArrangeInspector(dock, inspectorOverlay);
+            workspace.PinInspectorButton.Visibility = VisibleWhen(canDock);
+            workspace.PinInspectorIcon.Glyph = inspectorPinned ? "\uE840" : "\uE718";
+        }
+    }
+
+    private void Shell_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
         Navigation.ShowBrand(e.NewSize.Width >= 620);
+        ArrangeInspector();
+    }
 
     internal void Close()
     {

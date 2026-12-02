@@ -1,3 +1,4 @@
+using CaptureRack.Monitoring.Session;
 using CaptureRack.App;
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
@@ -20,7 +21,7 @@ public sealed partial class RfFileWorkspace
     {
         playGeneration++;
         var mode = selectedMode;
-        var pair = Instrument.SelectedIndex >= 2 ? decodedFrame?.SourceTag as RfPreviewDecoder.FieldPair : null;
+        var pair = selectedLayout is WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split ? decodedFrame?.SourceTag as RfPreviewDecoder.FieldPair : null;
         await active.PauseAsync();
         if (active != session || closed) return;
         RetireDecoder(clearPicture: false);
@@ -87,6 +88,7 @@ public sealed partial class RfFileWorkspace
                 return;
             }
             decodedFrame = picture;
+            IdlePreview.Visibility = Visibility.Collapsed;
             MonitorWorkspace.PaintPixels(DecodedPicture, picture.Pixels, picture.Width, picture.Height);
             DrawSignalLine();
             FitDecodedPicture();
@@ -110,6 +112,7 @@ public sealed partial class RfFileWorkspace
     {
         held = null;
         decodedFrame = null;
+        UpdatePlaceholder();
         DecodedPicture.Source = null;
         DecodedTrace.Points.Clear();
         ScopeReading.Text = "";
@@ -145,5 +148,6 @@ public sealed partial class RfFileWorkspace
         e.Handled = true;
         ToggleFullscreen?.Invoke();
     }
-    internal void SetFullscreen(bool enabled) => FullScreenButton.Content = enabled ? "Exit full screen" : "Full screen";
+    internal void SetFullscreen(bool enabled) =>
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FullScreenButton, enabled ? "Exit full screen" : "Full screen");
 }

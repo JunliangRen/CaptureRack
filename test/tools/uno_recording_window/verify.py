@@ -133,6 +133,10 @@ def main(app, evidence):
     if os.environ.get("CAPTURERACK_SETTINGS_CHECK") == "1":
         assert (evidence / "settings-window.json").is_file() and (evidence / "configuration.json").is_file()
         return
+    if os.environ.get("CAPTURERACK_CAPTURE_LAYOUT") == "1":
+        for source in ("test-signal", "rf-file", "rf-receiver"):
+            assert (evidence / (source + ".bmp")).stat().st_size > 1024
+        return
     state = json.loads((evidence / "window.json").read_text())
     paths = [Path(name) for name in state["files"]]
     assert len(set(paths)) == len(paths) == 2 and all(p.parent == evidence for p in paths)

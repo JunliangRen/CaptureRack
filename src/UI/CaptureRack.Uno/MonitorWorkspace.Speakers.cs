@@ -87,7 +87,7 @@ public sealed partial class MonitorWorkspace
         speaker?.Volume = gain;
     }
 
-    private void Scenario_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void ScenarioChanged()
     {
         if (!updatingSpeakerControls) UpdateSpeakerRoutes();
         UpdateCommands();

@@ -48,6 +48,22 @@ public sealed partial class MainWindow
         {
             await Until(() => settingsReady && IsTestSignalActive && RootShell.ActualWidth > 0, "configured test source");
             await Task.Delay(300);
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_CAPTURE_LAYOUT") == "1")
+            {
+                await StudioWindowContract.CaptureWorkspaceAsync(this, RootShell, evidence, "test-signal", button => Press(button.Name));
+                SelectBackendModule("windows.signalcapture", persist: false);
+                await Until(() => CanOpenRfPlayback, "RF playback source");
+                await StudioWindowContract.CaptureWorkspaceAsync(this, RootShell, evidence, "rf-file", button => Press(button.Name));
+                var devices = (ComboBox)StudioWindowContract.FindVisible(RootShell, "DeviceBox")!;
+                var receiverChoice = devices.Items.OfType<object>().FirstOrDefault(item =>
+                    item.GetType().GetProperty("Label")?.GetValue(item)?.ToString()?.Contains("Domesday", StringComparison.OrdinalIgnoreCase) == true);
+                if (receiverChoice != null)
+                {
+                    devices.SelectedItem = receiverChoice;
+                    await StudioWindowContract.CaptureWorkspaceAsync(this, RootShell, evidence, "rf-receiver", button => Press(button.Name));
+                }
+                return;
+            }
             var profiles = new List<object>();
             var initialProfile = ReadRecordingEncoding(savePreference: true);
             foreach (var video in Enum.GetValues<CaptureRack.Recording.RecordingOutput>())

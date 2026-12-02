@@ -27,135 +27,14 @@
         </Grid.KeyboardAccelerators>
 
         <!-- Custom Studio Title Bar -->
-        <Grid x:Name="TitleBarGrid" Style="{StaticResource StudioShellHeaderStyle}">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition x:Name="TitleBarRightInset" Width="138" />
-            </Grid.ColumnDefinitions>
-
-            <!-- Brand + Workspace Mode Switcher + Multi-Backend Source Rack Switcher -->
-            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <studio:StudioNavigation x:Name="Navigation" />
-
-                <!-- Source Rack Switcher (Multi-Backend Aware) -->
-                <Button x:Name="QuickSourceButton" Style="{StaticResource SubtleButtonStyle}"
-                        Height="28" Padding="9,0" CornerRadius="4"
-                        Background="{ThemeResource StudioCardBrush}"
-                        BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
-                    <StackPanel Orientation="Horizontal" Spacing="7">
-                        <Rectangle x:Name="QuickSourceDot" Width="7" Height="7" RadiusX="1" RadiusY="1"
-                                   Fill="{ThemeResource StudioTextMutedBrush}" VerticalAlignment="Center" />
-                        <FontIcon x:Name="QuickSourceIcon" Glyph="&#xE714;" FontSize="12"
-                                  Foreground="{ThemeResource StudioTextSecondaryBrush}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="ConfigurationSummary" MaxWidth="520" FontSize="13"
-                                   Foreground="{ThemeResource StudioTextPrimaryBrush}"
-                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                        <FontIcon Glyph="&#xE70D;" FontSize="9" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                    </StackPanel>
-                    <ToolTipService.ToolTip>
-                        <ToolTip Placement="Bottom">
-                            <TextBlock Text="{x:Bind ConfigurationSummary.Text, Mode=OneWay}"
-                                       MaxWidth="560" TextWrapping="Wrap" />
-                        </ToolTip>
-                    </ToolTipService.ToolTip>
-                    <Button.Flyout>
-                        <Flyout x:Name="SourceRackFlyout" Placement="BottomEdgeAlignedLeft"
-                                Opening="SourceRackFlyout_Opening">
-                            <StackPanel Width="336" Spacing="10">
-                                <TextBlock x:Name="SourceRackHeading" Style="{StaticResource StudioSectionHeadingStyle}" />
-                                <TextBlock x:Name="SourceRackLockNotice" FontSize="11" TextWrapping="Wrap"
-                                           Visibility="Collapsed" Foreground="{ThemeResource StudioCautionBrush}" />
-                                <ItemsControl x:Name="SourceRackList">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Button Tag="{Binding BackendId}" IsEnabled="{Binding IsSelectable}"
-                                                    Click="SourceRackItem_Click" HorizontalAlignment="Stretch"
-                                                    Height="64" HorizontalContentAlignment="Stretch" Padding="0" Margin="0,0,0,8"
-                                                    ToolTipService.ToolTip="{Binding Subtitle}">
-                                                <Button.Template>
-                                                    <ControlTemplate TargetType="Button">
-                                                        <ContentPresenter x:Name="RootContent" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
-                                                            <VisualStateManager.VisualStateGroups>
-                                                                <VisualStateGroup x:Name="CommonStates">
-                                                                    <VisualState x:Name="Normal" />
-                                                                    <VisualState x:Name="PointerOver">
-                                                                        <VisualState.Setters>
-                                                                            <Setter Target="RootContent.Opacity" Value="0.88" />
-                                                                        </VisualState.Setters>
-                                                                    </VisualState>
-                                                                    <VisualState x:Name="Pressed">
-                                                                        <VisualState.Setters>
-                                                                            <Setter Target="RootContent.Opacity" Value="0.74" />
-                                                                        </VisualState.Setters>
-                                                                    </VisualState>
-                                                                    <VisualState x:Name="Disabled">
-                                                                        <VisualState.Setters>
-                                                                            <Setter Target="RootContent.Opacity" Value="0.55" />
-                                                                        </VisualState.Setters>
-                                                                    </VisualState>
-                                                                </VisualStateGroup>
-                                                            </VisualStateManager.VisualStateGroups>
-                                                        </ContentPresenter>
-                                                    </ControlTemplate>
-                                                </Button.Template>
-                                                <Border Background="{Binding CardBackground}"
-                                                        BorderBrush="{Binding CardBorder}"
-                                                        BorderThickness="1" CornerRadius="3" Padding="10,4">
-                                                    <Grid ColumnSpacing="9" VerticalAlignment="Center">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="Auto" />
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <FontIcon Glyph="{Binding IconGlyph}" FontSize="14"
-                                                                  VerticalAlignment="Center"
-                                                                  Foreground="{Binding IconForeground}" />
-                                                        <StackPanel Grid.Column="1" Spacing="2">
-                                                            <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
-                                                                       Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-                                                            <TextBlock Text="{Binding Subtitle}" FontSize="11" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
-                                                                       Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                                                        </StackPanel>
-                                                        <Border Grid.Column="2" VerticalAlignment="Top" CornerRadius="2" Padding="6,2"
-                                                                Visibility="{Binding BadgeVisibility}" Background="{Binding BadgeBackground}">
-                                                            <TextBlock Text="{Binding BadgeText}" FontSize="10" FontWeight="SemiBold"
-                                                                       Foreground="{Binding BadgeForeground}" />
-                                                        </Border>
-                                                    </Grid>
-                                                </Border>
-                                            </Button>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </Flyout>
-                    </Button.Flyout>
-                </Button>
-            </StackPanel>
-
-            <!-- Continuous Draggable Title Bar Region -->
-            <Border x:Name="TitleBarDragRegion" Grid.Column="1" Background="Transparent" />
-
-            <!-- Right Title Bar Actions -->
-            <StackPanel x:Name="TitleBarActions" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,8,0">
-                <Button x:Name="ToggleInspectorButton" Style="{StaticResource StudioIconButtonStyle}"
-                        Click="ToggleInspectorButton_Click" AutomationProperties.Name="Capture configuration">
-                    <FontIcon x:Name="ToggleInspectorIcon" Glyph="&#xE90C;" FontSize="14" />
-                </Button>
-                <Button x:Name="OpenSettingsButton" Style="{StaticResource StudioIconButtonStyle}"
-                        Click="OpenSettings_Click" AutomationProperties.Name="Settings">
-                    <FontIcon Glyph="&#xE713;" FontSize="14" />
-                </Button>
-            </StackPanel>
-        </Grid>
+        <studio:StudioHeader x:Name="TitleBarGrid" />
 
         <!-- Main Content Host -->
         <Grid x:Name="MainContentHost" Grid.Row="1">
 
             <!-- 1. Live Capture & Monitoring Workspace -->
-            <studio:StudioWorkspaceGrid x:Name="WorkspacePage">
+            <studio:StudioCaptureWorkbench x:Name="WorkspacePage">
+                <studio:StudioCaptureWorkbench.Stage>
                 <!-- Left/Center Monitoring Stage -->
                 <Grid x:Name="StageGrid" RowSpacing="8" ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
@@ -221,78 +100,7 @@
                         </Grid>
                     </Border>
                     <!-- De-cluttered Capability-Aware Stage Toolbar -->
-                    <Grid x:Name="StageToolbar" ColumnSpacing="8" RowSpacing="6" SizeChanged="StageToolbar_SizeChanged">
-                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden"
-                                      VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
-                            <Border x:Name="LayoutSegmentTrack" Background="{ThemeResource StudioSegmentTrackBrush}"
-                                    BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
-                                    CornerRadius="4" Padding="2" HorizontalAlignment="Left">
-                                <StackPanel Orientation="Horizontal" Spacing="2">
-                                    <Button x:Name="LayoutFocusBtn" Style="{StaticResource StudioSegmentButtonStyle}"
-                                            Tag="Focus" Click="LayoutModeButton_Click">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon Glyph="&#xE714;" FontSize="12" />
-                                            <TextBlock x:Name="LayoutFocusLabel" Text="Focus" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button x:Name="LayoutSplitBtn" Style="{StaticResource StudioSegmentButtonStyle}"
-                                            Tag="Split" Click="LayoutModeButton_Click">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon Glyph="&#xE744;" FontSize="12" />
-                                            <TextBlock x:Name="LayoutSplitLabel" Text="Studio Split" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button x:Name="LayoutScopesBtn" Style="{StaticResource StudioSegmentButtonStyle}"
-                                            Tag="Scopes" Click="LayoutModeButton_Click">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon Glyph="&#xE9D2;" FontSize="12" />
-                                            <TextBlock x:Name="LayoutScopesLabel" Text="Scopes" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button x:Name="LayoutSpectrumBtn" Style="{StaticResource StudioSegmentButtonStyle}"
-                                            Tag="Spectrum" Click="LayoutModeButton_Click">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon Glyph="&#xE9E9;" FontSize="12" />
-                                            <TextBlock x:Name="LayoutSpectrumLabel" Text="Spectrum" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Button>
-                                    <Button x:Name="LayoutEventsBtn" Style="{StaticResource StudioSegmentButtonStyle}"
-                                            Tag="Events" Click="LayoutModeButton_Click">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon Glyph="&#xE81C;" FontSize="12" />
-                                            <TextBlock x:Name="LayoutEventsLabel" Text="Events" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Button>
-                                </StackPanel>
-                            </Border>
-                        </ScrollViewer>
-
-                        <ScrollViewer x:Name="StageOptionsScroll" Grid.Column="1" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden"
-                                      VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
-                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <!-- Pluggable Slot: Monitor Bar Options (Video Preview / Audio Monitor / Future RF FFT) -->
-                            <ContentPresenter x:Name="RfOptionsSlot" VerticalAlignment="Center"/>
-                            <ContentPresenter x:Name="MonitorBarSlot" VerticalAlignment="Center" />
-
-                            <Border x:Name="StageSignalBadge" CornerRadius="3" Padding="9,4"
-                                    Background="{ThemeResource StudioCardBrush}"
-                                    BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <Rectangle x:Name="StageSignalDot" Width="7" Height="7" RadiusX="1" RadiusY="1"
-                                               Fill="{ThemeResource StudioTextMutedBrush}" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="StageSignalText" FontSize="13"
-                                               Foreground="{ThemeResource StudioTextSecondaryBrush}"
-                                               VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-                        </ScrollViewer>
-                    </Grid>
+                    <studio:StudioStageToolbar x:Name="StageToolbar" />
 
                     <!-- Stage Body: Video Monitor + Draggable Split Divider + Modular Instruments Deck -->
                     <Grid x:Name="MonitorViewport" Grid.Row="1" SizeChanged="MonitorViewport_SizeChanged">
@@ -327,33 +135,7 @@
                                         BorderBrush="#24FFFFFF" BorderThickness="1">
                                     <Grid Background="Transparent" Tapped="PreviewSurface_Tapped">
                                         <studio:StudioPreviewPicture x:Name="PictureLayers" />
-                                        <StackPanel x:Name="PreviewPlaceholder" HorizontalAlignment="Center"
-                                                    VerticalAlignment="Center" Spacing="12" Margin="20">
-                                            <Border Width="44" Height="44" CornerRadius="4" HorizontalAlignment="Center"
-                                                    Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1">
-                                                <Grid>
-                                                    <FontIcon x:Name="PreviewPlaceholderIcon" Glyph="&#xE714;" FontSize="20" Foreground="#CBD5E1" />
-                                                    <ProgressRing x:Name="PreviewPlaceholderSpinner" Width="20" Height="20"
-                                                                  IsActive="False" Visibility="Collapsed" />
-                                                </Grid>
-                                            </Border>
-                                            <StackPanel Spacing="4">
-                                                <TextBlock x:Name="PreviewPlaceholderText" Text="Waiting for preview"
-                                                           FontSize="14" FontWeight="SemiBold" Foreground="#F1F5F9"
-                                                           TextAlignment="Center" TextWrapping="Wrap" />
-                                                <TextBlock x:Name="PreviewPlaceholderHint" FontSize="12"
-                                                           Foreground="#94A3B8" TextAlignment="Center" TextWrapping="Wrap"
-                                                           MaxWidth="320" />
-                                            </StackPanel>
-                                            <Button x:Name="PlaceholderStartButton" HorizontalAlignment="Center"
-                                                    RequestedTheme="Dark" CornerRadius="4" Padding="14,6"
-                                                    Click="PlaceholderStartButton_Click">
-                                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                                    <FontIcon x:Name="PlaceholderStartIcon" Glyph="&#xE768;" FontSize="12" />
-                                                    <TextBlock x:Name="PlaceholderStartLabel" FontSize="12" FontWeight="SemiBold" />
-                                                </StackPanel>
-                                            </Button>
-                                        </StackPanel>
+                                        <studio:StudioPreviewPlaceholder x:Name="PreviewPlaceholder" />
                                     </Grid>
                                 </Border>
 
@@ -775,44 +557,8 @@
                 </Grid>
 
                 <!-- Overlay Scrim when Inspector is floating on narrow windows -->
-                <Border x:Name="InspectorScrim" Grid.ColumnSpan="2" Margin="-10,-8"
-                        Background="{ThemeResource StudioOverlayScrimBrush}" Visibility="Collapsed"
-                        Tapped="InspectorScrim_Tapped" />
-
-                <!-- Right Collapsible / Pinnable Modular Inspector Drawer -->
-                <Border x:Name="InspectorPanel" Style="{StaticResource StudioInspectorPanelStyle}" Grid.Column="1">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-
-                        <Grid Padding="12,9,8,9" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="0,0,0,1">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <FontIcon Glyph="&#xE9E9;" FontSize="13" Foreground="{ThemeResource StudioAccentBrush}" />
-                                <TextBlock x:Name="InputHeading" Text="Capture" FontSize="14" FontWeight="SemiBold"
-                                           Foreground="{ThemeResource StudioTextPrimaryBrush}" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
-                                <Button x:Name="PinInspectorButton" Style="{StaticResource StudioIconButtonStyle}"
-                                        Width="26" Height="26" Click="PinInspectorButton_Click">
-                                    <FontIcon x:Name="PinInspectorIcon" Glyph="&#xE718;" FontSize="12" />
-                                </Button>
-                                <Button x:Name="CloseInspectorButton" Style="{StaticResource StudioIconButtonStyle}"
-                                        Width="26" Height="26" Click="CloseInspectorButton_Click">
-                                    <FontIcon Glyph="&#xE711;" FontSize="11" />
-                                </Button>
-                            </StackPanel>
-                        </Grid>
-
-                        <ScrollView x:Name="InspectorScroller" Grid.Row="1" Background="Transparent"
-                                    ContentOrientation="Vertical" VerticalScrollMode="Enabled" VerticalScrollBarVisibility="Auto"
-                                    HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Hidden"
-                                    HorizontalContentAlignment="Stretch">
+                </studio:StudioCaptureWorkbench.Stage>
+                <studio:StudioCaptureWorkbench.Inspector>
                             <StackPanel Padding="10" Spacing="8">
                                 <Border x:Name="InspectorNotice" Visibility="Collapsed" CornerRadius="3"
                                         Padding="10,8" BorderThickness="1"
@@ -834,136 +580,13 @@
                                 <studio:StudioInspectorSlot x:Name="InspectorSlot" />
 
                                 <!-- Shared Output, Tape Label & Storage Capacity Card -->
-                                <Border x:Name="OutputStorageCard" Style="{StaticResource StudioInspectorCardStyle}">
-                                    <StackPanel Spacing="9">
-                                        <Grid>
-                                            <TextBlock x:Name="OutputHeading" Text="OUTPUT &amp; STORAGE"
-                                                       Style="{StaticResource StudioSectionHeadingStyle}" VerticalAlignment="Center" />
-                                            <Button x:Name="BrowseButton" HorizontalAlignment="Right"
-                                                    Style="{StaticResource SubtleButtonStyle}" Height="24" Padding="7,0"
-                                                    CornerRadius="3" Click="BrowseButton_Click">
-                                                <StackPanel Orientation="Horizontal" Spacing="5">
-                                                    <FontIcon Glyph="&#xE838;" FontSize="11" />
-                                                    <TextBlock x:Name="BrowseLabel" FontSize="11" />
-                                                </StackPanel>
-                                            </Button>
-                                        </Grid>
-
-                                        <TextBox x:Name="OutputPath" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
-                                                 CornerRadius="3" FontSize="13" TextChanged="OutputPath_TextChanged" />
-
-                                        <StackPanel x:Name="RecordingEncodingPanel" Spacing="8" Visibility="Collapsed">
-                                            <StackPanel>
-                                                <TextBlock x:Name="RecordingOutputLabel" Style="{StaticResource StudioFieldLabelStyle}" />
-                                                <studio:StudioOutputPicker x:Name="RecordingOutputPicker" CornerRadius="3" HorizontalAlignment="Stretch"
-                                                          SelectionChanged="RecordingOutputChanged" SelectedIndex="0" />
-                                            </StackPanel>
-                                            <StackPanel x:Name="VideoCodecPanel" Visibility="Collapsed">
-                                                <TextBlock x:Name="VideoCodecLabel" Style="{StaticResource StudioFieldLabelStyle}" />
-                                                <studio:StudioVideoPicker x:Name="VideoCodecPicker" CornerRadius="3" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="RecordingOutputChanged" />
-                                            </StackPanel>
-                                            <StackPanel x:Name="AudioCodecPanel" Visibility="Collapsed" Spacing="4">
-                                                <TextBlock x:Name="AudioCodecLabel" Style="{StaticResource StudioFieldLabelStyle}" Margin="0" />
-                                                <studio:StudioAudioPicker x:Name="AudioCodecPicker" CornerRadius="3" HorizontalAlignment="Stretch" SelectedIndex="1" SelectionChanged="RecordingOutputChanged" />
-                                                <TextBlock x:Name="AudioCodecFallbackHint" FontSize="11" TextWrapping="Wrap" Visibility="Collapsed"
-                                                           Foreground="{ThemeResource StudioCautionBrush}" />
-                                            </StackPanel>
-                                            <StackPanel x:Name="RecordingEncoderParameters" Spacing="8" Visibility="Collapsed">
-                                                <StackPanel Spacing="5">
-                                                    <TextBlock x:Name="RecordingBitrateLabel" Style="{StaticResource StudioFieldLabelStyle}" Margin="0" />
-                                                    <TextBox x:Name="RecordingBitrateBox" MaxLength="7" CornerRadius="3"
-                                                             FontSize="13" InputScope="Number" TextChanged="RecordingOutputChanged" />
-                                                    <StackPanel x:Name="BitratePresetPanel" Orientation="Horizontal" Spacing="4">
-                                                        <Button x:Name="BitratePresetAutoBtn" Style="{StaticResource SubtleButtonStyle}"
-                                                                Height="22" Padding="7,0" CornerRadius="2" FontSize="11"
-                                                                Click="DefaultBitrate_Click" />
-                                                        <Button x:Name="BitratePreset15Btn" Style="{StaticResource SubtleButtonStyle}"
-                                                                Height="22" Padding="7,0" CornerRadius="2" FontSize="11"
-                                                                Content="15M" Tag="15000" Click="BitratePreset_Click" />
-                                                        <Button x:Name="BitratePreset25Btn" Style="{StaticResource SubtleButtonStyle}"
-                                                                Height="22" Padding="7,0" CornerRadius="2" FontSize="11"
-                                                                Content="25M" Tag="25000" Click="BitratePreset_Click" />
-                                                        <Button x:Name="BitratePreset50Btn" Style="{StaticResource SubtleButtonStyle}"
-                                                                Height="22" Padding="7,0" CornerRadius="2" FontSize="11"
-                                                                Content="50M" Tag="50000" Click="BitratePreset_Click" />
-                                                    </StackPanel>
-                                                    <Border x:Name="RecordingBitrateErrorBanner" Visibility="Collapsed" CornerRadius="3" Padding="8,5"
-                                                            BorderThickness="1"
-                                                            Background="{ThemeResource StudioDangerSoftBrush}"
-                                                            BorderBrush="{ThemeResource StudioDangerBrush}">
-                                                        <Grid ColumnSpacing="6">
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="Auto" />
-                                                                <ColumnDefinition Width="*" />
-                                                            </Grid.ColumnDefinitions>
-                                                            <FontIcon Glyph="&#xE783;" FontSize="11" Foreground="{ThemeResource StudioDangerBrush}"
-                                                                      VerticalAlignment="Top" Margin="0,2,0,0" />
-                                                            <TextBlock x:Name="RecordingBitrateErrorText" Grid.Column="1" FontSize="11" TextWrapping="Wrap"
-                                                                       Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-                                                        </Grid>
-                                                    </Border>
-                                                </StackPanel>
-                                                <StackPanel>
-                                                    <TextBlock x:Name="RecordingLevelLabel" Style="{StaticResource StudioFieldLabelStyle}" />
-                                                    <TextBox x:Name="RecordingLevelBox" MaxLength="8" CornerRadius="3"
-                                                             FontSize="13" TextChanged="RecordingOutputChanged" />
-                                                </StackPanel>
-                                                <CheckBox x:Name="RecordingDeinterlaceBox" MinWidth="0"
-                                                          Checked="RecordingOutputChanged" Unchecked="RecordingOutputChanged" />
-                                                <Border x:Name="RecordingInterlacedBanner" Visibility="Collapsed" CornerRadius="3" Padding="8,6"
-                                                        BorderThickness="1"
-                                                        Background="{ThemeResource StudioCautionSoftBrush}"
-                                                        BorderBrush="{ThemeResource StudioCautionBrush}">
-                                                    <StackPanel Spacing="6">
-                                                        <Grid ColumnSpacing="6">
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="Auto" />
-                                                                <ColumnDefinition Width="*" />
-                                                            </Grid.ColumnDefinitions>
-                                                            <FontIcon Glyph="&#xE7BA;" FontSize="11" Foreground="{ThemeResource StudioCautionBrush}"
-                                                                      VerticalAlignment="Top" Margin="0,2,0,0" />
-                                                            <TextBlock x:Name="RecordingInterlacedWarningText" Grid.Column="1" FontSize="11" TextWrapping="Wrap"
-                                                                       Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-                                                        </Grid>
-                                                        <Button x:Name="EnableDeinterlaceQuickButton" Style="{StaticResource SubtleButtonStyle}"
-                                                                Height="24" Padding="8,0" CornerRadius="3" FontSize="11"
-                                                                HorizontalAlignment="Left" Click="EnableDeinterlaceQuick_Click" />
-                                                    </StackPanel>
-                                                </Border>
-                                            </StackPanel>
-                                            <TextBlock x:Name="RecordingEncodingHint" TextWrapping="Wrap" FontSize="11"
-                                                       Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                                        </StackPanel>
-
-                                        <StackPanel>
-                                            <TextBlock x:Name="RecordingLabelHeading" Style="{StaticResource StudioFieldLabelStyle}" />
-                                            <TextBox x:Name="RecordingLabelBox" IsSpellCheckEnabled="False"
-                                                     IsTextPredictionEnabled="False" MaxLength="48"
-                                                     CornerRadius="3" FontSize="13" TextChanged="RecordingLabelBox_TextChanged" />
-                                            <TextBlock x:Name="RecordingFilenamePreview" Margin="0,4,0,0"
-                                                       Style="{StaticResource StudioMonoTextStyle}" FontSize="10"
-                                                       Foreground="{ThemeResource StudioTextMutedBrush}"
-                                                       TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
-
-                                        <StackPanel Spacing="5">
-                                            <ProgressBar x:Name="InspectorStorageBar" Minimum="0" Maximum="100" Value="0"
-                                                         Height="4" CornerRadius="1" Visibility="Collapsed" />
-                                            <TextBlock x:Name="InspectorStorageStatus" FontSize="12" TextWrapping="Wrap"
-                                                       Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                                            <TextBlock x:Name="OutputHelpText" FontSize="12" TextWrapping="Wrap"
-                                                       Foreground="{ThemeResource StudioTextMutedBrush}" />
-                                        </StackPanel>
-                                    </StackPanel>
-                                </Border>
+                                <studio:StudioOutputCard x:Name="OutputStorageCard" />
 
                                 <!-- Slot 5: Extensible Host Slot for Future Transport Control (ITransportController) -->
                                 <ContentPresenter x:Name="TransportControlSlot" Visibility="Collapsed" />
                             </StackPanel>
-                        </ScrollView>
-                    </Grid>
-                </Border>
-            </studio:StudioWorkspaceGrid>
+                </studio:StudioCaptureWorkbench.Inspector>
+            </studio:StudioCaptureWorkbench>
 
             <!-- 2. Extracted Multi-Format QC Center View (MOV + TS/TS192/M2T + Session History) -->
             <views:QcCenterView x:Name="QcCenterPage" Visibility="Collapsed" />
@@ -981,17 +604,7 @@
                         Background="{StaticResource StudioRecSweepBrush}" />
             </Grid>
 
-            <Grid x:Name="FooterLayout" Padding="12,8" ColumnSpacing="10" RowSpacing="8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition x:Name="FooterCenterColumn" Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
+            <studio:StudioFooterGrid x:Name="FooterLayout">
                 <!-- Left Cluster: Preview + Broadcast Crimson Record + Animated Reel & Timecode -->
                 <StackPanel x:Name="FooterLeftCluster" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <studio:StudioCaptureCommands x:Name="CaptureCommands" />
@@ -1173,7 +786,7 @@
                         </Button.Flyout>
                     </Button>
                 </StackPanel>
-            </Grid>
+            </studio:StudioFooterGrid>
         </studio:StudioTransportFooter>
     </studio:StudioShellView>
 </Window>

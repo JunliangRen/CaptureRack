@@ -18,7 +18,7 @@ public static partial class StartupHook
             if (Get("FileName") != file || Get("TitleKey") != title) throw new InvalidDataException(file);
             outcomes.Add(new { file, title, severity = Get("Severity"), summary = Get("Summary") });
         }
-        var settings = (Button)page.FindName("StudioSettingsButton");
+        var settings = (Button)Header(page).FindName("OpenSettingsButton");
         Press(settings);
         var panel = (UserControl)page.FindName("SettingsPage");
         if (panel.Visibility != Visibility.Visible) throw new InvalidOperationException("Settings did not open.");

@@ -13,7 +13,7 @@ public static partial class StartupHook
 {
     private static async Task ExerciseDecodedFileAsync(FrameworkElement page)
     {
-        ((ComboBox)page.FindName("MonitorSource")).SelectedIndex = 1;
+        await ChooseSourceAsync(page, "RfFile");
         var workspace = (UserControl)page.FindName("RfContent");
         T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
         var evidence = new List<object>();
@@ -27,7 +27,7 @@ public static partial class StartupHook
             Control<ComboBox>("Family").SelectedItem = real == null ? "CVBS" : "VHS";
             Control<ComboBox>("Standard").SelectedItem = standard;
             if (real != null) Control<ComboBox>("Profile").SelectedItem = "S-VHS";
-            Control<ComboBox>("Instrument").SelectedIndex = 2;
+            ChooseLayout(workspace, "Focus");
             Control<CheckBox>("Safe").IsChecked = true;
             Control<ComboBox>("Filter").SelectedIndex = 1;
             Control<ComboBox>("Raster").SelectedIndex = 0;
@@ -204,7 +204,7 @@ public static partial class StartupHook
                     owner.GetValue(workspace) != session || (long)progress.Value != anchor)
                     throw new InvalidDataException("Field view changed the file or playhead.");
             }
-            Control<ComboBox>("Instrument").SelectedIndex = 3;
+            ChooseLayout(workspace, "Split");
             Control<ComboBox>("SplitInstrument").SelectedIndex = 1;
             await Until(() => Control<Border>("WaveformPanel").ActualWidth > 0 && picture.ActualWidth > 0
                 && Control<Polyline>("TraceA").Points.Count > 0 && Control<Viewbox>("SignalPlot").ActualWidth >= 100,
@@ -216,9 +216,9 @@ public static partial class StartupHook
             if (legendX < buttonX + fullScreen.ActualWidth && legendX + legend.ActualWidth > buttonX)
                 throw new InvalidOperationException("Waveform legend overlaps the full-screen button");
             Press(fullScreen);
-            await Until(() => Equals(Control<Button>("FullScreenButton").Content, "Exit full screen"), "enter full screen");
+            await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("FullScreenButton")), "Exit full screen"), "enter full screen");
             Press(Control<Button>("FullScreenButton"));
-            await Until(() => Equals(Control<Button>("FullScreenButton").Content, "Full screen"), "exit full screen");
+            await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("FullScreenButton")), "Full screen"), "exit full screen");
             if (owner.GetValue(workspace) != session || (long)progress.Value != anchor)
                 throw new InvalidOperationException("Layout or fullscreen replaced the reader or moved its playhead");
             evidence.Add(new { standard, source = real == null ? "generated CVBS" : "recorded S-VHS",

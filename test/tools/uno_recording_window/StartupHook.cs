@@ -11,9 +11,15 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 public static partial class StartupHook
 {
     private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    private static FrameworkElement Part(FrameworkElement owner, string name) =>
+        owner.FindName(name) as FrameworkElement ??
+        owner.GetType().GetProperty(name, Members)?.GetValue(owner) as FrameworkElement ??
+        owner.GetType().GetField(name, Members)?.GetValue(owner) as FrameworkElement ??
+        throw new InvalidOperationException($"Missing {owner.Name}.{name}");
+
     private static T RfPart<T>(UserControl workspace, string name) where T : FrameworkElement
     {
-        FrameworkElement Scope(string id) => (FrameworkElement)workspace.FindName(id);
+        FrameworkElement Scope(string id) => Part(workspace, id);
         var selectors = Scope("Selectors");
         FrameworkElement Options() => (FrameworkElement)((Flyout)((Button)Scope("OptionsButton")).Flyout).Content;
         FrameworkElement Decoder() => (FrameworkElement)Options().FindName("DecoderMenu");
@@ -46,7 +52,7 @@ public static partial class StartupHook
             "BetaAudio" => Decoder().FindName("BetaMonitorAudio"),
             "Ac3Delay" => Decoder().FindName(name),
             "Safe" or "Filter" or "Aspect" or "Crop480" => Options().FindName(name),
-            _ => workspace.FindName(name)
+            _ => Part(workspace, name)
         };
         return element as T ?? throw new InvalidOperationException($"Missing {typeof(T).Name} '{name}'");
     }
@@ -103,8 +109,43 @@ public static partial class StartupHook
         }
     }
 
+    private static FrameworkElement Header(FrameworkElement page) => (FrameworkElement)page.FindName("StudioHeader");
+
     private static void Navigate(FrameworkElement page, string command) =>
-        Press((Button)((UserControl)page.FindName("Navigation")).FindName(command));
+        Press((Button)((UserControl)Header(page).FindName("Navigation")).FindName(command));
+
+    private static async Task<Button> ChooseSourceAsync(FrameworkElement page, string id)
+    {
+        var header = Header(page);
+        string module = id == "TestSignal" ? id : "RF";
+        var trigger = (Button)header.FindName("QuickSourceButton");
+        trigger.Flyout.ShowAt(trigger);
+        var list = (ItemsControl)header.FindName("SourceRackList");
+        Button? Choice() => Descendants(list).OfType<Button>().FirstOrDefault(item => Equals(item.Tag, module));
+        await Until(() => Choice() != null, $"open source rack for {id}");
+        Press(Choice()!);
+        if (module == "RF")
+        {
+            var rf = (FrameworkElement)page.FindName("RfContent");
+            var selector = (ComboBox)Part(rf, "SourceKind");
+            selector.SelectedIndex = id switch { "RfFile" => 0, "RtlSdr" => 1, "Domesday" => 2, _ => throw new ArgumentOutOfRangeException(nameof(id)) };
+        }
+        return trigger;
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        yield return root;
+        for (int i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var item in Descendants(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i))) yield return item;
+    }
+
+    private static void ChooseLayout(FrameworkElement workspace, string layout)
+    {
+        var bar = Part(workspace, "Toolbar");
+        var strip = (FrameworkElement)bar.FindName("LayoutSegmentTrack");
+        Press((Button)strip.FindName($"Layout{layout}Btn"));
+    }
 
     private static void Press(ButtonBase button)
     {
@@ -115,14 +156,12 @@ public static partial class StartupHook
 
     private static async Task ExerciseReceiverAsync(FrameworkElement page)
     {
-        var source = (ComboBox)page.FindName("MonitorSource");
-        source.SelectedIndex = 2;
+        var source = await ChooseSourceAsync(page, "RtlSdr");
         var workspace = (UserControl)page.FindName("RfContent");
         T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
         var preview = Control<Button>("ReceiverPreview");
         var record = Control<Button>("RecordIq");
         var state = Control<TextBlock>("State");
-        var instrument = Control<ComboBox>("Instrument");
         CaptureRack.SignalCapture.RtlIqMonitor? Receiver() =>
             workspace.GetType().GetField("receiver", Members)!.GetValue(workspace) as CaptureRack.SignalCapture.RtlIqMonitor;
         CaptureRack.SignalCapture.RtlIqClip? Clip() =>
@@ -148,7 +187,7 @@ public static partial class StartupHook
             await clip.Ready;
             vga.Value = i == 0 ? 4 : 8;
             long start = live.Latest!.Frames;
-            instrument.SelectedIndex = i == 0 ? 1 : 0;
+            ChooseLayout(workspace, i == 0 ? "Scopes" : "Spectrum");
             await Until(() => live.Latest.Frames > start + 1_024_000, "one second of I/Q input");
             if (i == 0 && Control<Microsoft.UI.Xaml.Shapes.Polyline>("TraceA").Points.Count < 4)
                 throw new InvalidOperationException("No live I/Q waveform.");
@@ -180,14 +219,13 @@ public static partial class StartupHook
                 r.QueueOverflows != 0 || r.DeviceDroppedIqPairs != null) throw new InvalidDataException(path);
             return r;
         }).ToArray();
-        var hifi = await ExerciseRtlHifiAsync(workspace, source);
+        var hifi = await ExerciseRtlHifiAsync(workspace, page);
         File.WriteAllText(Path.Combine(Evidence, "rtl-window.json"), JsonSerializer.Serialize(new { paths, reports, afterStop, hifi }));
     }
 
     private static async Task ExerciseDomesdayAsync(FrameworkElement page)
     {
-        var source = (ComboBox)page.FindName("MonitorSource");
-        source.SelectedIndex = 3;
+        var source = await ChooseSourceAsync(page, "Domesday");
         var workspace = (UserControl)page.FindName("RfContent");
         T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
         T? Field<T>(string name) where T : class => workspace.GetType().GetField(name, Members)!.GetValue(workspace) as T;
@@ -213,7 +251,7 @@ public static partial class StartupHook
             await clip.Ready;
             if (index == 1) overlap = !clips[0].Completion.IsCompleted;
             clips.Add(clip);
-            Control<ComboBox>("Instrument").SelectedIndex = 3;
+            ChooseLayout(workspace, "Split");
             Control<ComboBox>("SplitInstrument").SelectedIndex = index == 0 ? 1 : 0;
             Control<ComboBox>("SignalPlane").SelectedIndex = index == 0 ? 3 : 0;
             Control<NumberBox>("Threads").Value = index + 1;
@@ -253,6 +291,15 @@ public static partial class StartupHook
             var page = (FrameworkElement)window.Content!;
             await Until(() => page.ActualHeight > 0, "initial layout");
             Navigate(page, "CaptureModeButton");
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_CAPTURE_LAYOUT") == "1")
+            {
+                await StudioWindowContract.CaptureWorkspaceAsync(window, page, Evidence, "test-signal", Press);
+                await ChooseSourceAsync(page, "RfFile");
+                await StudioWindowContract.CaptureWorkspaceAsync(window, page, Evidence, "rf-file", Press);
+                await ChooseSourceAsync(page, "Domesday");
+                await StudioWindowContract.CaptureWorkspaceAsync(window, page, Evidence, "rf-receiver", Press);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RF_DECODE") == "1")
             {
                 await ExerciseDecodedFileAsync(page);
@@ -272,8 +319,8 @@ public static partial class StartupHook
             if (Environment.GetEnvironmentVariable("CAPTURERACK_SETTINGS_CHECK") == "1") return;
             var workspace = (UserControl)page.FindName("MonitorContent");
             T Control<T>(string name) where T : FrameworkElement => (T)(name is "PreviewButton" or "RecordButton"
-                ? ((FrameworkElement)workspace.FindName("CaptureCommands")).FindName(name == "PreviewButton" ? "StartButton" : name)
-                : workspace.FindName(name));
+                ? Part(workspace, "CaptureCommands").FindName(name == "PreviewButton" ? "StartButton" : name)
+                : Part(workspace, name));
             T? Field<T>(string name) where T : class =>
                 workspace.GetType().GetField(name, Members)!.GetValue(workspace) as T;
             T FlyoutControl<T>(string name) => (T)workspace.GetType().GetProperty(name, Members)!.GetValue(workspace)!;
@@ -296,7 +343,7 @@ public static partial class StartupHook
             Control<TextBox>("OutputDirectory").Text = Evidence;
             await Until(() => Control<TextBlock>("CapacityText").Text.Contains("GiB"), "recording volume capacity");
             Button("PreviewButton");
-            Button("SplitButton");
+            ChooseLayout(workspace, "Split");
             var record = Control<Button>("RecordButton");
             int Frame() => int.TryParse(Control<TextBlock>("FrameNumber").Text.Split(' ')[^1], out int frame) ? frame : -1;
             await Until(() => record.IsEnabled && Frame() >= 0, "first multi-channel picture");
@@ -320,11 +367,11 @@ public static partial class StartupHook
                 if (!slotHeld) throw new InvalidOperationException("Unexpected pending QC at startup.");
                 for (int index = 0; index < 2; index++)
                 {
+                    var videoCodec = FlyoutControl<ComboBox>("VideoCodec");
+                    var audioCodec = FlyoutControl<ComboBox>("AudioCodec");
                     if (index == 1)
                     {
                         format.SelectedIndex = 1;
-                        var videoCodec = FlyoutControl<ComboBox>("VideoCodec");
-                        var audioCodec = FlyoutControl<ComboBox>("AudioCodec");
                         if (((ComboBoxItem)audioCodec.Items[3]).IsEnabled)
                             throw new InvalidOperationException("Stereo MP2 was enabled for an eight-channel recording.");
                         videoCodec.SelectedIndex = 5; // ProRes 422 LT
@@ -338,7 +385,11 @@ public static partial class StartupHook
                     Button("RecordButton");
                     await Until(() => Field<TestSignalRecording>("recording")?.VideoFrames > 5, "first encoded packets");
                     StudioWindowContract.CheckCaptureActions(workspace, true);
-                    if (format.IsEnabled) throw new InvalidOperationException("Format changed during recording.");
+                    if (format.IsEnabled || videoCodec.IsEnabled || audioCodec.IsEnabled ||
+                        new[] { "BitratePresetAutoBtn", "BitratePreset15Btn", "BitratePreset25Btn", "BitratePreset50Btn",
+                            "EnableDeinterlaceQuickButton" }.Any(name =>
+                                ((Button)Control<UserControl>("OutputCard").FindName(name)).IsEnabled))
+                        throw new InvalidOperationException("Recording settings still accept keyboard input during recording.");
                     var clip = Field<TestSignalRecording>("recording")!;
                     if (index == 0)
                     {
@@ -352,12 +403,17 @@ public static partial class StartupHook
                         slot.Release();
                         slotHeld = false;
                     }
-                    Button(index == 0 ? "ScopesButton" : "SpectrumButton");
+                    ChooseLayout(workspace, index == 0 ? "Scopes" : "Spectrum");
                     route.SelectedIndex = 3;
                     Press(mute);
                     if (route.SelectedIndex != 3 || mute.IsChecked != true)
                         throw new InvalidOperationException("The speaker controls did not apply the selected route and mute.");
-                    await Until(() => clip.VideoFrames >= 190, "recording on muted 7/8 monitor route");
+                    await Until(() => clip.Completion.IsCompleted || clip.VideoFrames >= 190, "recording on muted 7/8 monitor route");
+                    if (clip.Completion.IsCompleted)
+                    {
+                        await clip.Completion;
+                        throw new InvalidOperationException("The recording ended before the stop command.");
+                    }
                     Button("RecordButton");
                     await Until(() => record.IsEnabled && Field<TestSignalRecording>("recording") is null, "finalization");
                     files.Add((await clip.Completion).Path);
@@ -388,7 +444,7 @@ public static partial class StartupHook
                     }
                     if (Field<TestSignalMonitorSession>("session") != receiver)
                         throw new InvalidOperationException("The recording or layout transition reopened the receiver.");
-                    Button("SplitButton");
+                    ChooseLayout(workspace, "Split");
                     int stoppedAt = Frame();
                     var meter = (TextBlock)Control<UserControl>("AudioPanel").FindName("LeftLevel");
                     await Until(() => Frame() > stoppedAt && meter.Text == "−∞", "silent 7/8 meter after stop");

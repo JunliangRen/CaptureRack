@@ -16,7 +16,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 #endif
 public static partial class StartupHook
 {
-    private static async Task<object> ExerciseRtlHifiAsync(UserControl workspace, ComboBox source)
+    private static async Task<object> ExerciseRtlHifiAsync(UserControl workspace, FrameworkElement page)
     {
         T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
         T? Field<T>(string name) where T : class => workspace.GetType().GetField(name, Members)!.GetValue(workspace) as T;
@@ -86,14 +86,14 @@ public static partial class StartupHook
             await Until(() => preview.IsEnabled && Field<RfReceiverMonitor>("receiver") == null, "Hi-Fi receiver close");
         }
         if (!overlap) throw new InvalidOperationException("First FLAC verification did not overlap the second clip");
-        source.SelectedIndex = 1;
+        await ChooseSourceAsync(page, "RfFile");
         async Task Open(string path)
         {
             Func<Task<string?>> choose = () => Task.FromResult<string?>(path);
             await (Task)workspace.GetType().GetMethod("OpenAsync", Members)!.Invoke(workspace, [choose])!;
             if (Control<TextBlock>("PlaybackPath").Text != path) throw new InvalidOperationException("RF file did not open: " + path);
             if (!Equals(Control<ComboBox>("Profile").SelectedItem, "Hi-Fi audio") ||
-                !Equals(Control<ComboBox>("Standard").SelectedItem, "NTSC") || Control<ComboBox>("Instrument").SelectedIndex != 2)
+                !Equals(Control<ComboBox>("Standard").SelectedItem, "NTSC") || Control<Grid>("DecodedPanel").Visibility != Visibility.Visible)
                 throw new InvalidOperationException("Hi-Fi playback defaults");
         }
         foreach (var path in files) await Open(path);

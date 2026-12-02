@@ -39,7 +39,7 @@ public sealed partial class RfFileWorkspace
         ResetInstruments();
         var show = enabled ? Visibility.Visible : Visibility.Collapsed;
         var hide = enabled ? Visibility.Collapsed : Visibility.Visible;
-        ReceiverControls.Visibility = ReceiverTransport.Visibility = show;
+        ReceiverControls.Visibility = ReceiverOutput.Visibility = ReceiverCommands.Visibility = show;
         FileControls.Visibility = FileTransport.Visibility = SampleRate.Visibility = hide;
         DomesdayOptionsPanel.Visibility = domesday ? Visibility.Visible : Visibility.Collapsed;
         RtlOptionsPanel.Visibility = Vga.Visibility = domesday ? Visibility.Collapsed : Visibility.Visible;
@@ -338,7 +338,7 @@ public sealed partial class RfFileWorkspace
     {
         bool idle = receiver == null && !transitioning && !discovering && !pickingFolder && recording == null;
         if (idle != CanSwitchSource) { CanSwitchSource = idle; SourceAvailabilityChanged?.Invoke(); }
-        RefreshReceivers.IsEnabled = Receivers.IsEnabled = idle;
+        SourceKind.IsEnabled = RefreshReceivers.IsEnabled = Receivers.IsEnabled = idle;
         FrequencyPreset.IsEnabled = FrequencyHz.IsEnabled = RatePreset.IsEnabled = InputRate.IsEnabled = idle;
         RtlMode.IsEnabled = HifiFormat.IsEnabled = idle;
         DddRate.IsEnabled = DddFormat.IsEnabled = DddSwitches.IsEnabled = DddRamp.IsEnabled = idle;
@@ -350,6 +350,7 @@ public sealed partial class RfFileWorkspace
         ReceiverCommands.StartButtonPart.IsEnabled = !discovering && !transitioning && recording == null && Receivers.SelectedItem != null && (domesdayMode ? domesdayProbe != null : TuningError == null);
         ReceiverCommands.RecordButtonPart.IsEnabled = recording != null ? recording.Ready.IsCompletedSuccessfully :
             !transitioning && !pickingFolder && receiver?.Latest != null && Path.IsPathFullyQualified(IqFolder.Text);
+        UpdatePlaceholder();
     }
 
     private void PaintReceiver()

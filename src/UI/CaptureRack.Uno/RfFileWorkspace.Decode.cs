@@ -1,3 +1,4 @@
+using CaptureRack.Monitoring.Session;
 using CaptureRack.App;
 using CaptureRack.Audio;
 using CaptureRack.DeckLink;
@@ -95,13 +96,9 @@ public sealed partial class RfFileWorkspace
             bool tape = video && selectedMode!.Options.SourceFormat is not (PreviewSourceFormat.Cvbs or PreviewSourceFormat.LaserDisc);
             SwitchPlane.Visibility = tape ? Visibility.Visible : Visibility.Collapsed;
             if (!tape && SignalPlane.SelectedIndex == 3) SignalPlane.SelectedIndex = 0;
-            DecodedItem.IsEnabled = selectedMode != null;
-            DecodedItem.Visibility = selectedMode != null ? Visibility.Visible : Visibility.Collapsed;
-            if (preferred != null) Instrument.SelectedIndex = 2;
-            SplitItem.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
+            if (preferred != null) SelectLayout(WorkspaceLayoutMode.Focus);
             InspectionButtons.Visibility = video && !receiverMode ? Visibility.Visible : Visibility.Collapsed;
-            if (!video && Instrument.SelectedIndex == 3) Instrument.SelectedIndex = selectedMode == null ? 0 : 2;
-            if (selectedMode == null && Instrument.SelectedIndex == 2) Instrument.SelectedIndex = 0;
+            UpdateInstrument();
             UpdateOptionsIndicator();
             UpdateAudioVisibility();
         }
@@ -126,14 +123,14 @@ public sealed partial class RfFileWorkspace
              RfDecoderOptions.ThreadCount(Threads.Value) != Math.Min(4, Environment.ProcessorCount));
 
     private void UpdateAudioVisibility() =>
-        DecodedAudio.Visibility = Instrument.SelectedIndex >= 2 && selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }
+        DecodedAudio.Visibility = (selectedLayout is WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split) && selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }
             ? Visibility.Visible : Visibility.Collapsed;
 
     private void Decoder_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (bindingDecoders || DecodedPanel == null || closed) return;
         BindDecoders();
-        if (selectedMode != null && Instrument.SelectedIndex != 3) Instrument.SelectedIndex = 2;
+        if (selectedMode != null && !Split) SelectLayout(WorkspaceLayoutMode.Focus);
         ReloadDecoder();
     }
 
@@ -253,7 +250,7 @@ public sealed partial class RfFileWorkspace
         active.FieldMode = SelectedFieldMode;
         active.FullRaster = Raster.SelectedIndex == 1;
         active.ScopeFeed.DeinterlaceMode = (PreviewDeinterlaceMode)Math.Max(0, Filter.SelectedIndex);
-        if (Instrument.SelectedIndex < 2) return;
+        if (selectedLayout is not (WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split)) return;
         DrawDecodedFrame(active);
         if (decodedAudio is { } audio)
         {
@@ -274,7 +271,11 @@ public sealed partial class RfFileWorkspace
     {
         var previous = decodedFrame?.SourceTag;
         var fresh = active.ScopeFeed.TryTakeLatest(ref decodedFrame);
-        if (fresh) decodedPictures++;
+        if (fresh)
+        {
+            decodedPictures++;
+            IdlePreview.Visibility = Visibility.Collapsed;
+        }
         string flags = active.Locks is { } locks
             ? string.Join(" · ", new[] { Flag("H", locks.HorizontalLocked), Flag("V", locks.VerticalLocked),
                 Flag("C", locks.ColorLocked) }.Where(s => s != null)) : "";

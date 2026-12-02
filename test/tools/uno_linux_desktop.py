@@ -93,14 +93,15 @@ class Desktop:
         self.app = wait("Uno X11 window", lambda: window("CaptureRack QC"))
         mouse("windowmove", self.app, 5, 10, "windowsize", self.app, 1024, 965, "windowactivate", "--sync", self.app)
 
-    def screen(self, name):
+    def screen(self, name, segmentation="11"):
         picture = self.evidence / (name + ".png")
         command("import", "-window", "root", picture)
-        tsv = command("tesseract", picture, "stdout", "--psm", "11", "tsv")
+        tsv = command("tesseract", picture, "stdout", "--psm", segmentation, "tsv")
         return [word for word in csv.DictReader(io.StringIO(tsv), delimiter="\t") if word.get("text")]
 
     def word(self, screenshot, text):
-        return wait("visible " + text, lambda: next((w for w in self.screen(screenshot)
+        return wait("visible " + text, lambda: next((w for mode in ("11", "6")
+                    for w in self.screen(screenshot, mode)
                     if w["text"].strip().strip(":").casefold() == text.casefold()), None))
 
     def click_word(self, screenshot, text):
@@ -217,18 +218,18 @@ def frame_number(image, bounds):
 
 
 def verify_rf_file(ui):
-    # The first match is the source selector in the studio header.
-    ui.click_control("MonitorSource")
-    mouse("key", "Home", "Down", "Return")
+    mouse("windowsize", "--sync", ui.app, 1300, 965)
+    ui.click_control("QuickSourceButton")
+    ui.click_word("rf-source-rack", "Baseband")
+    ui.click_control("LayoutSpectrumBtn")
     ui.click_control("RfOpenFile")
     ui.submit_path(create_carriers(ui.evidence))
     ui.word("rf-opened", "Paused")
-    heading = ui.word("rf-plot", "spectrum")
-    reading = ui.word("rf-reading", "min")
-    top = int(heading["top"]) + int(heading["height"]) + 2
-    bottom = int(reading["top"]) - 2
     geometry = dict(line.split("=", 1) for line in mouse("getwindowgeometry", "--shell", ui.app).splitlines())
-    plot = (int(heading["left"]) - 12, top, int(geometry["X"]) + int(geometry["WIDTH"]) - 12, bottom)
+    def screen_bounds(name):
+        x, y, right, bottom = ui.bounds(name)
+        return (x + int(geometry["X"]), y + int(geometry["Y"]), right + int(geometry["X"]), bottom + int(geometry["Y"]))
+    plot = screen_bounds("SpectrumPlot")
 
     def screenshot(name):
         path = ui.evidence / (name + ".png")
@@ -256,11 +257,8 @@ def verify_rf_file(ui):
     ui.click_control("RfOpenFile")
     ui.submit_path(create_iq_steps(ui.evidence))
     ui.word("rf-iq-ready", "Paused")
-    _, selector_y = ui.click_word("rf-instrument", "spectrum")
-    mouse("key", "Home", "Down", "Return")
-    left, width = int(geometry["X"]), int(geometry["WIDTH"])
-    scope_bounds = (round(left + width * .23), selector_y + 24,
-                    left + width - 24, int(reading["top"]) - 12)
+    ui.click_control("LayoutScopesBtn")
+    scope_bounds = screen_bounds("Waveform")
     iq_initial = require_iq_window(lambda: screenshot("rf-iq-first"), scope_bounds, stepped=True)
     mouse("mousemove", "--window", ui.app, round(slider_left + .68 * (slider_right - slider_left)),
           (slider_top + slider_bottom) // 2, "click", 1)
@@ -293,8 +291,8 @@ def verify_rf_file(ui):
     mouse("key", "Return", "Tab")
     check_editor("0.000001")
     app_image(ui).save(ui.evidence / "rf-rate-edited.png")
-    ui.click_control("MonitorSource")
-    mouse("key", "Home", "Return")
+    ui.click_control("QuickSourceButton")
+    ui.click_word("test-source-rack", "Test")
     ui.word("rf-return-test", "Normal")
     (ui.evidence / "rf-playback.json").write_text(json.dumps(
         dict(opened=initial, seek=moved, replay=replay, iq_initial=iq_initial, iq_seek=iq_seek), indent=2))
@@ -347,15 +345,17 @@ def verify_monitor(ui, app, endpoint):
     ui.word("monitor-idle", "Stopped")
     verify_rf_file(ui)
     mouse("windowsize", "--sync", ui.app, 450, 965)
-    wait("narrow layout puts Events below Focus", lambda: ui.bounds("EventsButton")[1] > ui.bounds("FocusButton")[3])
-    ui.click_control("EventsButton")
+    wait("narrow studio toolbar", lambda: ui.bounds("LayoutFocusBtn")[1] == ui.bounds("LayoutScopesBtn")[1])
+    # Reach the overflowed last item with keyboard focus in the scrollable native strip.
+    ui.click_control("LayoutFocusBtn")
+    mouse("key", "Tab", "Tab", "Tab", "Tab", "Return")
     wait("narrow signal events panel", lambda: any(
-        word["text"].casefold() == "events" and int(word["top"]) > ui.bounds("EventsButton")[3] + 30
+        word["text"].casefold() == "events" and int(word["top"]) > ui.bounds("LayoutEventsBtn")[3] + 30
         for word in ui.screen("narrow-signal-events")))
-    ui.click_control("FocusButton")
+    mouse("key", "shift+Tab", "shift+Tab", "shift+Tab", "shift+Tab", "Return")
     mouse("windowsize", "--sync", ui.app, 1024, 965)
-    wait("wide studio header after resize", lambda: ui.bounds("StudioSettingsButton")[0] > 900)
-    ui.click_control("StudioSettingsButton")
+    wait("wide studio header after resize", lambda: ui.bounds("OpenSettingsButton")[0] > 900)
+    ui.click_control("OpenSettingsButton")
     ui.click_control("AudioOutputPicker")
     # The private server has A then B. Keyboard selection also works when OCR splits the sink name.
     mouse("key", "End", "Return")
@@ -363,8 +363,10 @@ def verify_monitor(ui, app, endpoint):
     ui.click_control("BackButton")
     wait("pinned speaker device " + endpoint, lambda: preferences_match(DeviceId=endpoint))
     clips = ui.evidence / "clips"
-    ui.click_control("ChooseDirectory")
+    ui.click_control("ToggleInspectorButton")
+    ui.click_control("BrowseButton")
     ui.choose_output_folder()
+    ui.click_control("CloseInspectorButton")
     preview()
     _, frame1 = shot("monitor-focus", bars, lambda n: n >= 0)
     ui.click_control("SpeakerButton")
@@ -372,10 +374,10 @@ def verify_monitor(ui, app, endpoint):
     playing = check_output(endpoint, (440, 660), (3277, 2333))
     app_image(ui).save(ui.evidence / "speaker-playing.png")
     mouse("key", "Escape")
-    ui.click_control("SpectrumButton")
+    ui.click_control("LayoutSpectrumBtn")
     pcm_area = tuple(ui.bounds("SpectrumPlot"))
     pcm_live, _ = shot("pcm-spectrum-playing", lambda im: pcm_tone_peaks(im, pcm_area))
-    ui.click_control("SplitButton")
+    ui.click_control("LayoutSplitBtn")
     ui.word("monitor-split-label", "Vectorscope")
     trace_area = tuple(ui.bounds("Waveform"))
     meter_bounds = ui.bounds("MeterRailsHost")
@@ -395,7 +397,7 @@ def verify_monitor(ui, app, endpoint):
     assert first_workers, "Missing FFmpeg preview worker"
 
     # In the scopes layout the two plots occupy separate columns and no decoded picture is visible.
-    ui.click_control("ScopesButton")
+    ui.click_control("LayoutScopesBtn")
     # Wait for the new arrangement before clicking: split puts these selectors in the right column.
     wait("side-by-side scope plots", lambda: ui.bounds("Waveform")[2] <= ui.bounds("VectorPlot")[0])
     def select_scopes(key):
@@ -411,7 +413,7 @@ def verify_monitor(ui, app, endpoint):
          and chroma_points(im, vector_area) >= 2, lambda n: n > newer)
     assert children() == first_workers, "Changing instruments reopened the receiver"
     select_scopes("Home")
-    ui.click_control("SplitButton")
+    ui.click_control("LayoutSplitBtn")
 
     # Advance via the actual navigation buttons; the moving chart can confuse full-screen OCR.
     ui.click_control("QcModeButton")
@@ -430,7 +432,7 @@ def verify_monitor(ui, app, endpoint):
 
     record()
     wait("first MOV receiving samples", writing)
-    ui.click_control("ScopesButton")
+    ui.click_control("LayoutScopesBtn")
     shot("record-first-scopes", lambda im: not bars(im) and chroma_points(im, vector_area) >= 2)
     record()
     wait("first clip in QC", (ui.evidence / "record-qc-started").is_file)
@@ -439,19 +441,19 @@ def verify_monitor(ui, app, endpoint):
     try:
         record()
         wait("second MOV receiving samples while first QC is held", writing)
-        ui.click_control("SplitButton")
+        ui.click_control("LayoutSplitBtn")
         _, during = shot("record-second", bars, lambda n: n > returned)
         # Use the two previously observed controls. OCR over the moving chart can take many seconds.
         ui.click_control("SpeakerButton")
         mouse("sleep", ".3", "mousemove", *mute_button, "click", 1)
         app_image(ui).save(ui.evidence / "speaker-muted.png")
         mouse("key", "Escape")
-        ui.click_control("SpectrumButton")
+        ui.click_control("LayoutSpectrumBtn")
         pcm_muted, _ = shot("record-muted-spectrum", lambda im: pcm_tone_peaks(im, pcm_area))
         record()
         wait("both MOVs finalized", lambda: len(list(clips.glob("*.mov"))) == 2)
         muted = check_output(endpoint, (0, 0), (0, 0))
-        ui.click_control("SplitButton")
+        ui.click_control("LayoutSplitBtn")
     finally:
         (ui.evidence / "release-record-qc").touch()
     _, after = shot("record-preview-continues", lambda im: bars(im) and meters(im) == levels and
@@ -478,13 +480,20 @@ def verify_monitor(ui, app, endpoint):
     shot("monitor-stopped", lambda im: not bars(im) and not meters(im))
     release(first_workers)
 
-    ui.click_word("monitor-scenario", "Normal")
-    ui.click_word("monitor-choose-faults", "faults")
+    ui.click_control("ToggleInspectorButton")
+    ui.click_control("ScenarioPicker")
+    mouse("key", "Home", "Down", "Return")
+    ui.word("monitor-selected-faults", "faults")
+    ui.click_control("CloseInspectorButton")
     preview()
     _, first_fault = shot("monitor-restart", bars, lambda n: n < 45)
     # The fault is a twelve-frame blackout. The ballistic meters decay during it and recover on the tone.
+    # Legal-range black leaves a flat trace at code 64 on the 0–1023 scale.
+    # Check the portion above black for lingering picture detail.
+    x0, y0, x1, y1 = trace_area
+    above_black = (x0, y0, x1, y0 + round((y1 - y0) * .89))
     def lost_signal(image):
-        if max(image.getpixel((310, 480))) > 8 or bars(image) or trace_pixels(image, trace_area) > 5:
+        if bars(image) or trace_pixels(image, above_black) > 5:
             return False
         current = meters(image)
         return len(current) == 2 and all(value < full - 6 for value, full in zip(current, levels))
@@ -492,7 +501,7 @@ def verify_monitor(ui, app, endpoint):
     loss, lost_index = shot("monitor-loss", lost_signal, lambda n: 45 <= n % 120 <= 56)
     relock, restored = shot("monitor-restored", lambda im: bars(im) and meters(im) == levels and
                             trace_pixels(im, trace_area) > 25, lambda n: n > lost_index)
-    ui.click_control("EventsButton")
+    ui.click_control("LayoutEventsBtn")
     ui.word("signal-gap", "gap")
     ui.word("signal-recovery", "restored")
     mouse("windowsize", "--sync", ui.app, 560, 965)

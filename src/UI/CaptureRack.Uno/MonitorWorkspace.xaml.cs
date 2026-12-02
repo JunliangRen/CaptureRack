@@ -38,12 +38,56 @@ public sealed partial class MonitorWorkspace : UserControl
     private bool stopping;
     private bool closed;
 
+    private TextBox OutputDirectory => OutputCard.OutputPath;
+    private Button ChooseDirectory => OutputCard.BrowseButton;
+    private Studio.StudioOutputPicker RecordingFormat => OutputCard.RecordingOutputPicker;
+    private Studio.StudioVideoPicker VideoCodec => OutputCard.VideoCodecPicker;
+    private Studio.StudioAudioPicker AudioCodec => OutputCard.AudioCodecPicker;
+    private TextBox VideoBitrate => OutputCard.RecordingBitrateBox;
+    private TextBox VideoLevel => OutputCard.RecordingLevelBox;
+    private CheckBox Deinterlace => OutputCard.RecordingDeinterlaceBox;
+    private TextBlock CapacityText => OutputCard.InspectorStorageStatus;
+    private ComboBox Scenario => TestInspector.Scenario;
     private Button PreviewButton => CaptureCommands.StartButtonPart;
     private Button RecordButton => CaptureCommands.RecordButtonPart;
+
+    private Studio.StudioLayoutStrip LayoutStrip => Toolbar.LayoutSegmentTrack;
+    internal void ApplyLayoutLanguage()
+    {
+        IdlePreview.PreviewPlaceholderText.Text = StudioLabels.Get("WaitingPreview");
+        IdlePreview.PreviewPlaceholderHint.Text = StudioLabels.Get("PreviewBeforeRecording");
+        IdlePreview.PlaceholderStartLabel.Text = StudioLabels.Get("StartPreview");
+        LayoutStrip.ApplyLanguage(StudioLabels.Get);
+        TestInspector.ApplyLanguage(StudioLabels.Get);
+    }
+
+    internal Studio.StudioCaptureWorkbench CaptureWorkbench => Workbench;
 
     public MonitorWorkspace()
     {
         InitializeComponent();
+        FooterLayout.SizeChanged += (_, args) => FooterLayout.ArrangeTelemetry(ClipStatus,
+            StudioShellLayout.Footer(args.NewSize.Width, false).Compact);
+        AudioPanel.Loaded += (_, _) => AudioPanel.RefreshTheme();
+        AudioPanel.ActualThemeChanged += (_, _) => AudioPanel.RefreshTheme();
+        Toolbar.StageSignalBadge.Visibility = Visibility.Collapsed;
+        OutputCard.RecordingEncodingPanel.Visibility = Visibility.Visible;
+
+        ChooseDirectory.Click += ChooseDirectory_Click;
+        OutputDirectory.TextChanged += Directory_TextChanged;
+        VideoBitrate.TextChanged += Directory_TextChanged;
+        VideoLevel.TextChanged += Directory_TextChanged;
+        RecordingFormat.SelectionChanged += RecordingFormat_SelectionChanged;
+        VideoCodec.SelectionChanged += Encoding_SelectionChanged;
+        AudioCodec.SelectionChanged += Encoding_SelectionChanged;
+        Deinterlace.Click += Deinterlace_Click;
+        OutputCard.BitratePresetAutoBtn.Click += (_, _) => VideoBitrate.Text = "";
+        foreach (var button in new[] { OutputCard.BitratePreset15Btn, OutputCard.BitratePreset25Btn, OutputCard.BitratePreset50Btn })
+            button.Click += (_, _) => VideoBitrate.Text = button.Tag.ToString();
+        OutputCard.EnableDeinterlaceQuickButton.Click += (_, _) => { Deinterlace.IsChecked = true; UpdateCommands(); };
+        IdlePreview.PlaceholderStartButton.Click += Preview_Click;
+        TestInspector.ScenarioChanged += (_, _) => ScenarioChanged();
+        LayoutStrip.Selected += SelectLayout_Click;
         PreviewButton.Click += Preview_Click;
         RecordButton.Click += Record_Click;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Picture, "Test signal picture");
@@ -186,11 +230,12 @@ public sealed partial class MonitorWorkspace : UserControl
                 var channels = SourceChannels;
                 var encoding = SelectedEncoding().Encoding;
                 var localTime = DateTime.Now;
+                string label = string.IsNullOrWhiteSpace(OutputCard.RecordingLabelBox.Text) ? "TestSignal" : OutputCard.RecordingLabelBox.Text;
                 var start = Task.Run(() =>
                 {
                     var path = encoding.IsSoftware
-                        ? Path.Combine(directory, $"{RecordingPaths.BuildPrefix("TestSignal", localTime)}_{encoding.FileTagForAudioChannels(channels)}.mkv")
-                        : RecordingPaths.BuildMovPath(directory, "TestSignal", localTime, "10bit-Uncompressed",
+                        ? Path.Combine(directory, $"{RecordingPaths.BuildPrefix(label, localTime)}_{encoding.FileTagForAudioChannels(channels)}.mkv")
+                        : RecordingPaths.BuildMovPath(directory, label, localTime, "10bit-Uncompressed",
                             channels == 8 ? "16bit-8ch-PCM" : "16bit-PCM");
                     return active.StartRecording(path, encoding);
                 });
@@ -239,6 +284,7 @@ public sealed partial class MonitorWorkspace : UserControl
     private void UpdateCommands()
     {
         if (CaptureCommands is null || OutputDirectory is null || !encodingControlsReady) return;
+        IdlePreview.Visibility = session == null ? Visibility.Visible : Visibility.Collapsed;
         canRecord = session?.CanStartRecording == true;
         var commands = new WorkspaceCommandState
         {
@@ -271,15 +317,19 @@ public sealed partial class MonitorWorkspace : UserControl
         RememberEncoding();
         RefreshCapacity();
         RecordButton.IsEnabled = commands.Recording.Enabled && (recording != null || valid);
-        CodecOptions.IsEnabled = commands.CanChooseOutput;
+        OutputCard.RecordingLabelBox.IsEnabled = commands.CanChooseOutput;
+        VideoCodec.IsEnabled = AudioCodec.IsEnabled = VideoBitrate.IsEnabled =
+            VideoLevel.IsEnabled = Deinterlace.IsEnabled = commands.CanChooseOutput;
+        OutputCard.BitratePresetAutoBtn.IsEnabled = OutputCard.BitratePreset15Btn.IsEnabled =
+            OutputCard.BitratePreset25Btn.IsEnabled = OutputCard.BitratePreset50Btn.IsEnabled =
+            OutputCard.EnableDeinterlaceQuickButton.IsEnabled = commands.CanChooseOutput;
         RecordingFormat.IsEnabled = OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
     }
 
     private void SelectLayout_Click(object sender, RoutedEventArgs e)
     {
-        requestedLayout = sender == SpectrumButton ? WorkspaceLayoutMode.Spectrum :
-            sender == EventsButton ? WorkspaceLayoutMode.Events : sender == ScopesButton ? WorkspaceLayoutMode.Scopes :
-            sender == SplitButton ? WorkspaceLayoutMode.Split : WorkspaceLayoutMode.Focus;
+        if (sender is Button { Tag: string tag } && Enum.TryParse<WorkspaceLayoutMode>(tag, out var mode))
+            requestedLayout = mode;
         RefreshLayout();
     }
 
@@ -288,35 +338,10 @@ public sealed partial class MonitorWorkspace : UserControl
     private void RefreshLayout()
     {
         var layout = Presentation.Arrange(requestedLayout, SplitSecondaryInstrument.Vector);
-        FocusButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Focus;
-        SplitButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Split;
-        ScopesButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Scopes;
-        SpectrumButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Spectrum;
-        EventsButton.IsChecked = layout.Mode == WorkspaceLayoutMode.Events;
+        LayoutStrip.SetActive(layout.Mode);
         SpectrumPanel.Visibility = layout.Mode == WorkspaceLayoutMode.Spectrum ? Visibility.Visible : Visibility.Collapsed;
         EventsPanel.Visibility = layout.Mode == WorkspaceLayoutMode.Events ? Visibility.Visible : Visibility.Collapsed;
         var stacked = ActualWidth < 680;
-        LayoutCommands.Orientation = ActualWidth < 540 ? Orientation.Vertical : Orientation.Horizontal;
-        var wrapStatus = ActualWidth < 900;
-        Grid.SetColumnSpan(LayoutCommands, wrapStatus ? 2 : 1);
-        Grid.SetRow(StatusFields, wrapStatus ? 1 : 0);
-        Grid.SetColumn(StatusFields, wrapStatus ? 0 : 1);
-        Grid.SetColumnSpan(StatusFields, wrapStatus ? 2 : 1);
-        bool docked = StudioShellLayout.CanDockInspector(ActualWidth);
-        Grid.SetRow(InspectorPanel, docked ? 1 : 0);
-        Grid.SetColumn(InspectorPanel, docked ? 1 : 0);
-        Grid.SetRowSpan(InspectorPanel, docked ? 3 : 1);
-        InspectorPanel.Width = docked ? 314 : double.NaN;
-        InspectorPanel.VerticalAlignment = docked ? VerticalAlignment.Top : VerticalAlignment.Stretch;
-        bool stackSettings = docked || ActualWidth < 900;
-        Grid.SetColumn(DirectoryControls, stackSettings ? 0 : 1);
-        Grid.SetColumnSpan(DirectoryControls, stackSettings ? 4 : 1);
-        Grid.SetRow(DirectoryControls, stackSettings ? 1 : 0);
-        Grid.SetColumnSpan(EncodingControls, docked ? 3 : 1);
-        Grid.SetRow(OutputDirectory, docked ? 1 : 0);
-        Grid.SetColumn(OutputDirectory, docked ? 0 : 1);
-        Grid.SetColumnSpan(OutputDirectory, docked ? 2 : 1);
-        Grid.SetRow(ChooseDirectory, docked ? 1 : 0);
         var split = layout.ShowsSplitDivider;
         WaveColumn.Width = new GridLength(split && !stacked ? 2 : 0, GridUnitType.Star);
         WaveRow.Height = new GridLength(split && stacked ? 2 : 0, GridUnitType.Star);
