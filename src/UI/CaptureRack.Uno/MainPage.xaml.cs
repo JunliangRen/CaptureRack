@@ -15,32 +15,33 @@ using Windows.Storage.Pickers;
 
 namespace CaptureRack.Uno;
 
-internal sealed record RecordedClipEntry(Guid Id, string Path, string Status, QcResult? Report = null, UnoQcBanner? Banner = null, QcCaptureLog? Capture = null, RfClipReport? RfReport = null)
-{
-    public string FileName => System.IO.Path.GetFileName(Path);
-    public string ReportPath => Report?.CaptureLog ?? Path;
-    public bool HasReport => Report != null || RfReport != null;
-}
-
 public sealed partial class MainPage : Page
 {
     private CancellationTokenSource? runningQc;
     private readonly QcSessionHistory reports = new();
     private bool savingReport;
 
-    private readonly QcHistory<RecordedClipEntry> clipHistory = new(entry => entry.Id);
     private readonly List<(Task<TestSignalRecording> Opening, Task Check)> clipChecks = [];
     private readonly CancellationTokenSource clipQcCancellation = new();
     private readonly SemaphoreSlim clipQcSlot = new(1);
     private bool monitoring;
     private bool closing;
     private bool loadingDevices;
+    private IReadOnlyList<PlaybackDevice> audioOutputs = [];
 
     public MainPage()
     {
         InitializeComponent();
         Navigation.Capture.Click += SelectWorkspace_Click;
         Navigation.QualityControl.Click += SelectWorkspace_Click;
+        SettingsPage.ShowAppearanceAndAudioOnly();
+        SettingsPage.OutputBackendDescription = OperatingSystem.IsMacOS() ? "Core Audio" :
+            OperatingSystem.IsLinux() ? "PulseAudio" : null;
+        SettingsPage.ThemeChanged += (_, theme) => ChangeAppearance(theme, StudioLabels.Culture.Name);
+        SettingsPage.LanguageChanged += (_, language) => ChangeAppearance(MonitorContent.SpeakerPreferences.Theme, language);
+        SettingsPage.AudioOutputChanged += (_, device) => MonitorContent.SetSpeakerDevice(device);
+        SettingsPage.AudioOutputsRequested += async (_, _) => await RefreshSpeakerDevicesAsync();
+        SettingsPage.BackRequested += (_, _) => CloseSettings();
         ApplyAppearance();
         ConfigureReports();
         UpdateNavigation();
@@ -90,107 +91,81 @@ public sealed partial class MainPage : Page
             StudioLabels.SetLanguage(settings.LanguageOverride);
             RequestedTheme = settings.Theme switch { "Dark" => ElementTheme.Dark, "Light" => ElementTheme.Light, _ => ElementTheme.Default };
             var language = StudioLabels.Culture.Name;
-            foreach (ComboBoxItem item in ThemeChoice.Items)
-                item.Content = StudioLabels.Get("Theme" + item.Tag);
-            ThemeChoice.SelectedItem = ThemeChoice.Items.Cast<ComboBoxItem>().FirstOrDefault(x => Equals(x.Tag, settings.Theme))
-                ?? ThemeChoice.Items[1];
-            LanguageChoice.SelectedItem = LanguageChoice.Items.Cast<ComboBoxItem>().First(x => Equals(x.Tag, language));
-            ThemeChoice.Header = StudioLabels.Get("Theme");
-            LanguageChoice.Header = StudioLabels.Get("Language");
+            SettingsPage.ApplyLanguage(StudioLabels.Get, settings.Theme, language, "Split", "Off", false, "Auto", "Auto");
+            SettingsPage.ShowAudioOutputs(audioOutputs, settings.DeviceId, settings.DeviceName, StudioLabels.Get);
             Navigation.SetLabels(StudioLabels.Get("CaptureModeTab"), StudioLabels.Get("QcCenterTab"));
-            RefreshDevices.Content = StudioLabels.Get("Refresh");
             StudioSettingsButton.Content = StudioLabels.Get("Settings");
-            SpeakerDevice.Header = StudioLabels.Get("AudioOutputLabel");
             var selected = Reports.DisplayedEntry?.Id;
             reports.TransformAll(entry => entry.Relocalize(StudioLabels.Get, StudioLabels.Culture));
             Reports.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
-            if (selected is Guid id && reports.Find(id) is { } entry) Reports.RenderEntry(entry);
+            if (runningQc is null && selected is Guid id && reports.Find(id) is { } entry) Reports.RenderEntry(entry);
             Reports.RenderHistory(reports.Entries, selected);
             MonitorContent.ApplyRecordingLanguage();
+            RfContent.ApplyDecoderLanguage();
         }
         finally { applyingAppearance = false; }
     }
 
-    private void Appearance_Changed(object sender, SelectionChangedEventArgs e)
+    private void ChangeAppearance(string theme, string language)
     {
-        if (applyingAppearance || MonitorContent == null ||
-            ThemeChoice.SelectedItem is not ComboBoxItem { Tag: string theme } ||
-            LanguageChoice.SelectedItem is not ComboBoxItem { Tag: string language }) return;
+        if (applyingAppearance) return;
         MonitorContent.SetAppearance(theme, language);
         ApplyAppearance();
     }
 
-    private async void Settings_Opened(object sender, object e) => await RefreshSpeakerDevicesAsync();
+    private async void OpenSettings_Click(object sender, RoutedEventArgs e)
+    {
+        WorkspaceShell.Visibility = Visibility.Collapsed;
+        SettingsPage.Visibility = Visibility.Visible;
+        SettingsPage.FocusBack();
+        await RefreshSpeakerDevicesAsync();
+    }
 
-    private void Settings_Closed(object sender, object e) => MonitorContent.SaveSpeakerPreferences();
-
-    private async void RefreshDevices_Click(object sender, RoutedEventArgs e) => await RefreshSpeakerDevicesAsync();
+    private void CloseSettings()
+    {
+        SettingsPage.Visibility = Visibility.Collapsed;
+        WorkspaceShell.Visibility = Visibility.Visible;
+        StudioSettingsButton.Focus(FocusState.Programmatic);
+    }
 
     private async Task RefreshSpeakerDevicesAsync()
     {
         if (loadingDevices) return;
         loadingDevices = true;
-        RefreshDevices.IsEnabled = SpeakerDevice.IsEnabled = false;
-        DeviceListStatus.Text = StudioLabels.Get("StudioLoadingOutputs");
+        SettingsPage.ShowNotice("", "", InfoBarSeverity.Informational, false);
         IReadOnlyList<PlaybackDevice> devices = [];
         try
         {
             devices = await Task.Run(MonitorContent.SpeakerBackend.ListDevices);
-            if (!closing) DeviceListStatus.Text = devices.Count == 0 ? StudioLabels.Get("StudioNoOutputs") : "";
+            if (!closing && devices.Count == 0) SettingsPage.ShowNotice(StudioLabels.Get("StudioNoOutputs"), "", InfoBarSeverity.Informational, true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
             ArgumentException or NotSupportedException or COMException or Win32Exception or DllNotFoundException or
             EntryPointNotFoundException or BadImageFormatException)
         {
-            if (!closing) DeviceListStatus.Text = string.Format(StudioLabels.Culture, StudioLabels.Get("StudioOutputListError"), ex.Message);
+            if (!closing) SettingsPage.ShowNotice(StudioLabels.Get("AudioOutputLabel"), string.Format(StudioLabels.Culture, StudioLabels.Get("StudioOutputListError"), ex.Message), InfoBarSeverity.Warning, true);
         }
         finally
         {
             if (!closing)
             {
                 var profile = MonitorContent.SpeakerPreferences;
-                var (choices, selected) = PlaybackDeviceChoices.Create(devices, profile.DeviceId, profile.DeviceName,
-                    StudioLabels.Get("AudioOutputDefault"), StudioLabels.Get("AudioOutputUnavailable"));
-                SpeakerDevice.ItemsSource = choices;
-                SpeakerDevice.SelectedItem = selected;
-                RefreshDevices.IsEnabled = SpeakerDevice.IsEnabled = true;
+                audioOutputs = devices;
+                SettingsPage.ShowAudioOutputs(audioOutputs, profile.DeviceId, profile.DeviceName, StudioLabels.Get);
             }
             loadingDevices = false;
         }
     }
 
-    private void SpeakerDevice_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!loadingDevices && SpeakerDevice.SelectedItem is PlaybackDevice endpoint)
-            MonitorContent.SetSpeakerDevice(endpoint);
-    }
-
     private void UpdateRfClip(RfClipEntry entry) =>
-        UpdateClip(new(entry.Id, entry.Path, entry.Error is null || entry.Report is null ? entry.Status :
-            $"{entry.Status} · {entry.Report.Summary}", RfReport: entry.Report));
-
-    private void UpdateClip(RecordedClipEntry row)
-    {
-        clipHistory.Record(row);
-        if (row.Report is { } result)
-        {
-            var selected = Reports.DisplayedEntry?.Id;
-            var entry = QcSessionHistoryEntry.FromResult(row.Path, QcEntryKind.Mov, new OfflineQcResult.Media(result),
-                row.Capture, null, StudioLabels.Get, StudioLabels.Culture) with { Id = row.Id };
-            reports.Record(entry);
-            if (runningQc == null && (selected is null || selected == entry.Id)) Reports.RenderEntry(entry);
-            Reports.RenderHistory(reports.Entries, Reports.DisplayedEntry?.Id);
-        }
-        ClipHistoryPanel.Visibility = Visibility.Visible;
-        ClipHistoryItems.ItemsSource = clipHistory.Entries.ToArray();
-    }
+        Reports.PublishBackground(reports, QcSessionHistoryEntry.ForRfClip(entry), runningQc != null);
 
     private void ObserveNewRecording(Task<TestSignalRecording> opening)
     {
         var dispatcher = DispatcherQueue;
-        void Publish(RecordedClipEntry row) => dispatcher.TryEnqueue(() =>
+        void Publish(QcSessionHistoryEntry row) => dispatcher.TryEnqueue(() =>
         {
-            if (!closing) UpdateClip(row);
+            if (!closing) Reports.PublishBackground(reports, row, runningQc != null);
         });
 
         // Publication and QC finish on workers, including when the window closes during a clip.
@@ -200,65 +175,35 @@ public sealed partial class MainPage : Page
             TestSignalRecording handle;
             try { handle = await opening; }
             catch (Exception) { return; } // The start command presents the opening error.
-            var entry = new RecordedClipEntry(Guid.NewGuid(), handle.Path, "Recording");
+            var entry = QcSessionHistoryEntry.ForRecording(Guid.NewGuid(), handle.Path, "RecordingActive", "", TelemetrySeverity.Info);
             Publish(entry);
             try
             {
                 var clip = await handle.Completion;
-                entry = entry with { Path = clip.Path };
-                Publish(entry with { Status = clip.Capture.CaptureError ?? "Queued for QC" });
+                entry = entry with { FilePath = clip.Path, FileName = Path.GetFileName(clip.Path) };
+                Publish(entry with { TitleKey = "ClipQcQueued", Summary = clip.Capture.CaptureError ?? "" });
                 await clipQcSlot.WaitAsync();
                 try
                 {
-                    Publish(entry with { Status = "Checking recording" });
+                    Publish(entry with { TitleKey = "QcChecking" });
                     var result = await clip.RunQcAsync(clipQcCancellation.Token);
-                    var banner = UnoQcBanner.From(new OfflineQcResult.Media(result), clip.Capture);
-                    Publish(WithReport(entry with { Capture = clip.Capture }, result, banner));
+                    dispatcher.TryEnqueue(() =>
+                    {
+                        if (!closing) Reports.PublishBackground(reports,
+                            QcSessionHistoryEntry.FromResult(clip.Path, QcEntryKind.Mov, new OfflineQcResult.Media(result),
+                                clip.Capture, null, StudioLabels.Get, StudioLabels.Culture) with { Id = entry.Id }, runningQc != null);
+                    });
                 }
                 finally { clipQcSlot.Release(); }
             }
             catch (Exception ex)
             {
-                Publish(entry with { Path = handle.PublishedPath ?? entry.Path, Status = ex.Message });
+                var path = handle.PublishedPath ?? entry.FilePath;
+                Publish(entry with { FilePath = path, FileName = Path.GetFileName(path), TitleKey = "RecordingFailed",
+                    Summary = ex.Message, Severity = TelemetrySeverity.Danger });
             }
         });
         clipChecks.Add((opening, check));
-    }
-
-    private static RecordedClipEntry WithReport(RecordedClipEntry entry, QcResult result, UnoQcBanner banner)
-    {
-        var title = banner.Severity == QcSeverity.Warning && result.Status == QcStatus.Passed
-            ? "QC passed with warnings" : banner.Title;
-        return entry with { Status = $"{title} · {result.Summary}", Report = result, Banner = banner };
-    }
-
-    private async void ViewClipReport_Click(object sender, RoutedEventArgs e)
-    {
-        if (runningQc is null && sender is FrameworkElement { DataContext: RecordedClipEntry { Report: not null } row })
-            ShowClipReport(row);
-        else if (runningQc is null && sender is FrameworkElement { XamlRoot: { } root, DataContext: RecordedClipEntry { RfReport: { } report } rf })
-        {
-            var dialog = new ContentDialog
-            {
-                XamlRoot = root, Title = rf.FileName, CloseButtonText = "Close",
-                Content = new ScrollViewer
-                {
-                    MaxHeight = Math.Max(120, root.Size.Height * 0.6),
-                    Content = new TextBlock { Text = report.Details, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }
-                }
-            };
-            await dialog.ShowAsync();
-        }
-    }
-
-    private void ShowClipReport(RecordedClipEntry row)
-    {
-        if (reports.Find(row.Id) is { } existing)
-        {
-            Reports.RenderEntry(existing);
-            Reports.RenderHistory(reports.Entries, existing.Id);
-        }
-        else TrackResult(row.Path, QcEntryKind.Mov, new OfflineQcResult.Media(row.Report!), null, row.Id, row.Capture);
     }
 
     private void SelectWorkspace_Click(object sender, RoutedEventArgs e)
@@ -319,6 +264,7 @@ public sealed partial class MainPage : Page
 
     private void Page_DragOver(object sender, DragEventArgs e)
     {
+        if (SettingsPage.Visibility == Visibility.Visible) return;
         bool qc = QcContent.Visibility == Visibility.Visible && Reports.CanCheckFile;
         bool rf = RfContent.Visibility == Visibility.Visible && RfContent.CanOpenFile;
         var accept = (qc || rf) && e.DataView.Contains(StandardDataFormats.StorageItems);
@@ -327,7 +273,7 @@ public sealed partial class MainPage : Page
 
     private async void Page_Drop(object sender, DragEventArgs e)
     {
-
+        if (SettingsPage.Visibility == Visibility.Visible) return;
         if (RfContent.Visibility == Visibility.Visible && RfContent.CanOpenFile && e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             await RfContent.OpenDroppedAsync(e.DataView);
@@ -389,7 +335,6 @@ public sealed partial class MainPage : Page
         var check = new OfflineFileQc(path);
         using var cancellation = new CancellationTokenSource();
         runningQc = cancellation;
-        ClipHistoryItems.IsEnabled = false;
         var entryKind = check.Kind switch
         {
             OfflineFileKind.Media => QcEntryKind.Mov,
@@ -433,7 +378,6 @@ public sealed partial class MainPage : Page
         finally
         {
             runningQc = null;
-            ClipHistoryItems.IsEnabled = true;
             Reports.FinishRunning();
             Reports.IsCancelVisible = false;
         }
@@ -452,8 +396,8 @@ public sealed partial class MainPage : Page
             if (closing) return true;
             if (match == QcRecordingPathMatch.PublishedMedia)
             {
-                var row = clipHistory.Entries.FirstOrDefault(entry => entry.Path == saved);
-                ShowStatus("Recorded clip", row?.Status ?? "Queued for QC");
+                var row = reports.Entries.FirstOrDefault(entry => entry.FilePath == saved);
+                ShowStatus("Recorded clip", StudioLabels.Get(row?.TitleKey ?? "ClipQcQueued"));
                 return true;
             }
             if (!work.Check.IsCompleted && match != QcRecordingPathMatch.Independent)

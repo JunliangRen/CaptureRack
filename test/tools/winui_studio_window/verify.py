@@ -25,7 +25,8 @@ def exercise(checkout, output, background, *, rf=False):
     subprocess.run([binary / "CaptureRack.App.exe"], env=env, timeout=180, check=True)
     if (error := output / "error.txt").exists():
         raise AssertionError(error.read_text(encoding="utf-8-sig"))
-    return json.loads((output / ("rf-window.json" if rf else "window.json")).read_text(encoding="utf-8-sig"))
+    result = "settings-window.json" if os.environ.get("CAPTURERACK_SETTINGS_CHECK") == "1" else "rf-window.json" if rf else "window.json"
+    return json.loads((output / result).read_bytes())
 
 
 def compare(before, after):
@@ -73,6 +74,8 @@ if __name__ == "__main__":
         print("Native RF geometry, paused field and waveform parity verified.")
         sys.exit(0)
     compare(exercise(baseline, evidence / "before", args.baseline_background_qc), exercise(candidate, evidence / "after", True))
+    for name in ("settings-window.json", "settings-matched.json"):
+        assert json.loads((evidence / "before" / name).read_bytes()) == json.loads((evidence / "after" / name).read_bytes()), name
     def profiles(folder):
         return json.loads((evidence / folder / "profiles.json").read_bytes())
     def configuration(folder):

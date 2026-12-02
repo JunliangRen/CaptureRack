@@ -294,6 +294,7 @@
 
                 <!-- RF Ramp Verification Details -->
                 <StackPanel x:Name="RfRampResultSection" Spacing="12" Visibility="Collapsed">
+                    <TextBlock x:Name="RfRecordingDetails" Visibility="Collapsed" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                     <Border Style="{StaticResource StudioInspectorCardStyle}" Padding="14">
                         <StackPanel Spacing="10">
                             <TextBlock x:Name="RfRampFormatText" Style="{StaticResource StudioMonoTextStyle}"

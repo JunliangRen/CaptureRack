@@ -15,9 +15,13 @@ public static partial class StartupHook
     {
         FrameworkElement Scope(string id) => (FrameworkElement)workspace.FindName(id);
         var selectors = Scope("Selectors");
+        FrameworkElement Options() => (FrameworkElement)((Flyout)((Button)Scope("OptionsButton")).Flyout).Content;
+        FrameworkElement Decoder() => (FrameworkElement)Options().FindName("DecoderMenu");
         var family = (ComboBox)selectors.FindName("PreviewTypeBox");
         object? element = name switch
         {
+            "ReceiverPreview" => Scope("ReceiverCommands").FindName("StartButton"),
+            "RecordIq" => Scope("ReceiverCommands").FindName("RecordButton"),
             "Family" => family,
             "Standard" => selectors.FindName(Equals(family.SelectedItem, "VHS") ? "VhsStandard" : "VideoStandard"),
             "Profile" => selectors.FindName((family.SelectedItem as string) switch
@@ -35,11 +39,22 @@ public static partial class StartupHook
             "TraceA" => Scope("Waveform").FindName("RfTraceA"),
             "TraceB" => Scope("Waveform").FindName("RfTraceB"),
             "LeftLevel" or "RightLevel" or "WaitingStatusOverlay" or "PreviewTrackStatus" => Scope("AudioMeter").FindName(name),
-            "Safe" or "Filter" or "Raster" or "Threads" or "RestoreCvbs" or "Aspect" or "BetaAudio" or "Ac3Delay" or "Crop480"
-                => ((FrameworkElement)((Flyout)((Button)workspace.FindName("OptionsButton")).Flyout).Content).FindName(name),
+            "FieldView" => Decoder().FindName(name),
+            "Raster" => Decoder().FindName("Region"),
+            "Threads" => Decoder().FindName("ThreadBudget"),
+            "RestoreCvbs" => Decoder().FindName("CvbsRestore"),
+            "BetaAudio" => Decoder().FindName("BetaMonitorAudio"),
+            "Ac3Delay" => Decoder().FindName(name),
+            "Safe" or "Filter" or "Aspect" or "Crop480" => Options().FindName(name),
             _ => workspace.FindName(name)
         };
         return element as T ?? throw new InvalidOperationException($"Missing {typeof(T).Name} '{name}'");
+    }
+
+    private static IEnumerable<object> ClipEntries(FrameworkElement page)
+    {
+        var history = page.GetType().GetField("reports", Members)!.GetValue(page)!;
+        return ((System.Collections.IEnumerable)history.GetType().GetProperty("Entries")!.GetValue(history)!).Cast<object>();
     }
 
     private static bool HasPeak(TextBlock value) => double.TryParse(value.Text, out var db) && double.IsFinite(db);
@@ -68,7 +83,11 @@ public static partial class StartupHook
             }))
                 throw new InvalidOperationException("The window dispatcher rejected the recording test.");
         }
-        catch (Exception ex) { SaveError(ex); }
+        catch (Exception ex)
+        {
+            SaveError(ex);
+            Environment.Exit(1); // The hook could not attach a dispatcher to close the test window.
+        }
     }
 
     private static void SaveError(Exception ex) => File.WriteAllText(Path.Combine(Evidence, "error.txt"), ex.ToString());
@@ -148,8 +167,7 @@ public static partial class StartupHook
         await Until(() => Receiver()?.Latest != null, "receiver reopen");
         Press(preview);
         await Until(() => Receiver() == null && preview.IsEnabled, "receiver close");
-        var history = (ItemsControl)page.FindName("ClipHistoryItems");
-        await Until(() => history.Items.OfType<object>().Count(row =>
+        await Until(() => ClipEntries(page).Count(row =>
             row.GetType().GetProperty("RfReport")?.GetValue(row) is CaptureRack.SignalCapture.RfClipReport report &&
             report.MediaPath != null && paths.Contains(report.MediaPath) && report.InputSamples > 0 &&
             report.InputSamples == report.WrittenSamples && report.Summary.Contains("Device-side loss unavailable")) == 2,
@@ -215,8 +233,7 @@ public static partial class StartupHook
             afterStop.Add(receiver.Latest.Frames - stopped);
         }
         foreach (var clip in clips) await clip.Completion;
-        var history = (ItemsControl)page.FindName("ClipHistoryItems");
-        await Until(() => history.Items.OfType<object>().Count(row =>
+        await Until(() => ClipEntries(page).Count(row =>
             row.GetType().GetProperty("RfReport")?.GetValue(row) is CaptureRack.SignalCapture.RfClipReport report &&
             clips.Any(c => c.Path == report.MediaPath && c.InputSamples == report.InputSamples && report.InputSamples == report.WrittenSamples)
             && report.Summary.Contains("ramp verified")) == 2, "two independent QC history entries");
@@ -251,9 +268,12 @@ public static partial class StartupHook
                 await ExerciseReceiverAsync(page);
                 return;
             }
-            await CheckStudioSettingsAndReportsAsync(page);
+            await CheckStudioSettingsAndReportsAsync(window, page);
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_SETTINGS_CHECK") == "1") return;
             var workspace = (UserControl)page.FindName("MonitorContent");
-            T Control<T>(string name) where T : FrameworkElement => (T)workspace.FindName(name);
+            T Control<T>(string name) where T : FrameworkElement => (T)(name is "PreviewButton" or "RecordButton"
+                ? ((FrameworkElement)workspace.FindName("CaptureCommands")).FindName(name == "PreviewButton" ? "StartButton" : name)
+                : workspace.FindName(name));
             T? Field<T>(string name) where T : class =>
                 workspace.GetType().GetField(name, Members)!.GetValue(workspace) as T;
             T FlyoutControl<T>(string name) => (T)workspace.GetType().GetProperty(name, Members)!.GetValue(workspace)!;
@@ -317,6 +337,7 @@ public static partial class StartupHook
                         frame % 150 < 100 && frame % 270 is >= 90 and < 230, "multi-tone signal");
                     Button("RecordButton");
                     await Until(() => Field<TestSignalRecording>("recording")?.VideoFrames > 5, "first encoded packets");
+                    StudioWindowContract.CheckCaptureActions(workspace, true);
                     if (format.IsEnabled) throw new InvalidOperationException("Format changed during recording.");
                     var clip = Field<TestSignalRecording>("recording")!;
                     if (index == 0)
@@ -336,7 +357,7 @@ public static partial class StartupHook
                     Press(mute);
                     if (route.SelectedIndex != 3 || mute.IsChecked != true)
                         throw new InvalidOperationException("The speaker controls did not apply the selected route and mute.");
-                    await Until(() => clip.VideoFrames >= 24, "recording on muted 7/8 monitor route");
+                    await Until(() => clip.VideoFrames >= 190, "recording on muted 7/8 monitor route");
                     Button("RecordButton");
                     await Until(() => record.IsEnabled && Field<TestSignalRecording>("recording") is null, "finalization");
                     files.Add((await clip.Completion).Path);
@@ -371,6 +392,7 @@ public static partial class StartupHook
                     int stoppedAt = Frame();
                     var meter = (TextBlock)Control<UserControl>("AudioPanel").FindName("LeftLevel");
                     await Until(() => Frame() > stoppedAt && meter.Text == "−∞", "silent 7/8 meter after stop");
+                    StudioWindowContract.CheckCaptureActions(workspace, false);
                     route.SelectedIndex = 0;
                     await Until(() => HasPeak(meter), "PCM level returning on 1/2 after stop");
                 }
@@ -397,10 +419,9 @@ public static partial class StartupHook
                 await Until(() => conflicting.Completion.IsFaulted && record.IsEnabled, "late report conflict");
                 var savedWithReportError = conflicting.PublishedPath ?? throw new InvalidOperationException("Lost published clip path.");
                 Navigate(page, "QcModeButton");
-                var history = (ItemsControl)page.FindName("ClipHistoryItems");
-                await Until(() => history.ItemsSource is System.Collections.IEnumerable rows && rows.Cast<object>().Any(row =>
-                    Equals(row.GetType().GetProperty("Path")!.GetValue(row), savedWithReportError) &&
-                    row.GetType().GetProperty("Status")!.GetValue(row) is string historyStatus && historyStatus.Contains(".checkpoint.json")),
+                await Until(() => ClipEntries(page).Any(row =>
+                    Equals(row.GetType().GetProperty("FilePath")!.GetValue(row), savedWithReportError) &&
+                    row.GetType().GetProperty("Summary")!.GetValue(row) is string historyStatus && historyStatus.Contains(".checkpoint.json")),
                     "published clip and checkpoint in failed history entry");
                 if (!File.Exists(savedWithReportError) || File.ReadAllText(savedWithReportError + ".encoding.json") != "prior report")
                     throw new InvalidOperationException("The collision changed the published media or earlier encoding report.");

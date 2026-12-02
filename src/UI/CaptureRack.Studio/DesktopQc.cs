@@ -1,8 +1,9 @@
 using CaptureRack.QualityControl;
+using CaptureRack.SignalCapture;
 
 namespace CaptureRack.App;
 
-public enum QcEntryKind { Mov, TransportStream, Dv, RfRamp }
+public enum QcEntryKind { Mov, TransportStream, Dv, RfRamp, Recording, RfRecording }
 
 public sealed record QcSessionHistoryEntry(
     Guid Id,
@@ -22,6 +23,28 @@ public sealed record QcSessionHistoryEntry(
     DvFileReport? DvReport = null,
     long? RfSampleCount = null)
 {
+    public RfClipReport? RfReport { get; init; }
+
+    internal static QcSessionHistoryEntry ForRecording(Guid id, string path, string titleKey, string summary, TelemetrySeverity severity) =>
+        new(id, path, Path.GetFileName(path), QcEntryKind.Recording, DateTimeOffset.UtcNow, titleKey, summary, severity, []);
+
+    internal static QcSessionHistoryEntry ForRfClip(RfClipEntry clip)
+    {
+        var (key, severity) = clip.Stage switch
+        {
+            RfClipStage.Failed => ("RecordingFailed", TelemetrySeverity.Danger),
+            RfClipStage.Saved => ("ClipSaved", TelemetrySeverity.Normal),
+            RfClipStage.Verifying => ("RfVerifyRamp", TelemetrySeverity.Info),
+            RfClipStage.Finalizing => ("DsRecordFinalizing", TelemetrySeverity.Info),
+            _ => ("RecordingActive", TelemetrySeverity.Info)
+        };
+        return ForRecording(clip.Id, clip.Path, key, clip.Status, severity) with
+        {
+            Kind = clip.Report is null ? QcEntryKind.Recording : QcEntryKind.RfRecording,
+            RfReport = clip.Report
+        };
+    }
+
     internal static QcSessionHistoryEntry FromResult(string path, QcEntryKind kind, OfflineQcResult result,
         QcCaptureLog? capture, QcStage? stage, Func<string, string> localize, IFormatProvider culture, QcOutcome? outcome = null)
     {
@@ -81,6 +104,12 @@ public sealed class QcSessionHistory(int maxEntries = 30)
     public void Record(QcSessionHistoryEntry entry) => history.Record(entry);
     public void TransformAll(Func<QcSessionHistoryEntry, QcSessionHistoryEntry> transform) => history.TransformAll(transform);
     public QcSessionHistoryEntry? Find(Guid id) => history.Find(id);
+    public bool RecordBackground(QcSessionHistoryEntry entry, Guid? selection, bool foregroundBusy)
+    {
+        Record(entry);
+        return !foregroundBusy && (selection is null || selection == entry.Id);
+    }
+
     public void Clear() => history.Clear();
 }
 

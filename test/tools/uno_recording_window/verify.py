@@ -100,16 +100,39 @@ def main(app, evidence):
                         "-c:a", "pcm_s16le", str(prior)], check=True)
         subprocess.run(["dotnet", "build", Path(__file__).with_name("WindowCheck.csproj"), "-c", "Release",
                         "-o", folder, f"-p:UnoRuntimeDirectory={runtime}"], check=True)
+        if sys.platform == "darwin":
+            # Publish a separate acceptance bundle. The unmodified distribution bundle
+            # is exercised through its native file panel, receiver controls and recording UI.
+            publish = Path(folder) / "publish"
+            repo = Path(__file__).resolve().parents[3]
+            subprocess.run(["dotnet", "publish", repo / "src/UI/CaptureRack.Uno", "-c", "Release",
+                            "-f", "net11.0-desktop", "-r", "osx-arm64", "--self-contained",
+                            "-p:PackageFormat=app", "-o", publish,
+                            f"-p:CustomAfterMicrosoftCommonTargets={Path(__file__).with_name('MacFixture.targets').resolve()}",
+                            f"-p:StudioWindowCheckAssembly={hook}"], check=True)
+            app, = publish.glob("*.app/Contents/MacOS/" + app.name)
         (evidence / "settings.json").write_text(json.dumps({"LanguageOverride": "en", "Theme": "Dark"}), encoding="utf-8")
         subprocess.run([sys.executable, Path(__file__).resolve().parents[1] / "create_uno_qc_fixtures.py", evidence / "fixtures"], check=True)
         env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook), CAPTURERACK_WINDOW_CHECK=str(evidence),
                    CAPTURERACK_UNO_PREFERENCES=str(evidence / "settings.json"),
                    CAPTURERACK_WINDOW_PRIOR_MOV=str(prior), CAPTURERACK_WINDOW_DIRECTORY_ALIAS=str(alias))
-        with (evidence / "window.log").open("wb") as log:
-            subprocess.run([app], env=env, stdout=log, stderr=subprocess.STDOUT, timeout=210, check=True)
+        if sys.platform == "darwin":
+            env.pop("DOTNET_STARTUP_HOOKS")
+        try:
+            with (evidence / "window.log").open("wb") as log:
+                subprocess.run([app], env=env, stdout=log, stderr=subprocess.STDOUT, timeout=210, check=True)
+        except (subprocess.SubprocessError, OSError):
+            for filename in ("window.log", "error.txt"):
+                diagnostic = evidence / filename
+                if diagnostic.exists():
+                    print(diagnostic.read_text(errors="replace")[-4000:], file=sys.stderr)
+            raise
     error = evidence / "error.txt"
     if error.exists():
         raise AssertionError(error.read_text())
+    if os.environ.get("CAPTURERACK_SETTINGS_CHECK") == "1":
+        assert (evidence / "settings-window.json").is_file() and (evidence / "configuration.json").is_file()
+        return
     state = json.loads((evidence / "window.json").read_text())
     paths = [Path(name) for name in state["files"]]
     assert len(set(paths)) == len(paths) == 2 and all(p.parent == evidence for p in paths)

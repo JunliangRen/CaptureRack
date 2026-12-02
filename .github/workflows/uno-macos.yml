@@ -114,6 +114,25 @@ jobs:
         env:
           ARCHIVED_APP: ${{ steps.archive.outputs.archived_app }}
         run: '"$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$ARCHIVED_APP" bin/uno-macos/configuration --configuration'
+      - name: Exercise shared controls and encoded recordings in an instrumented window
+        if: ${{ !cancelled() && steps.archive.outcome == 'success' }}
+        env:
+          ARCHIVED_APP: ${{ steps.archive.outputs.archived_app }}
+        run: |
+          app="$ARCHIVED_APP"
+          mkdir -p bin/uno-macos/monitor
+          # The distribution bundle below is driven by native input. A separate test
+          # bundle exercises the same command and sample assertions as the other hosts.
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/uno_recording_window/verify.py "$app/Contents/MacOS/$exe" bin/uno-macos/monitor/encoded
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: uno-macos-encoded-window
+          path: |
+            bin/uno-macos/monitor/encoded/*.log
+            bin/uno-macos/monitor/encoded/error.txt
+            bin/uno-macos/monitor/encoded/*.json
       - name: Exercise monitoring and consecutive recordings in the archived window
         if: ${{ !cancelled() && steps.archive.outcome == 'success' }}
         env:
@@ -142,7 +161,6 @@ jobs:
           CAPTURERACK_DOMESDAY_LIBUSB="$RUNNER_TEMP/ddd-fixture.dylib" \
           CAPTURERACK_RTLSDR_LIBRARY="$RUNNER_TEMP/rtl-fixture/librtl_fixture.dylib" \
             "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$app" bin/uno-macos/monitor/rf --rf bin/uno-macos/rtl bin/uno-macos/ddd || failed=1
-          "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/mac/uno_monitor.py "$app" bin/uno-macos/monitor/encoded --encoded || failed=1
           exit "$failed"
       - uses: actions/upload-artifact@v6
         if: always()
@@ -157,7 +175,7 @@ jobs:
             bin/uno-macos/monitor/*.png
             bin/uno-macos/monitor/*.json
             bin/uno-macos/monitor/app.log
-            bin/uno-macos/monitor/clips/*.capture.json
+            bin/uno-macos/monitor/home/clips/*.capture.json
             bin/uno-macos/monitor/rf/*.json
             bin/uno-macos/monitor/rf/*.png
             bin/uno-macos/monitor/rf/app.log
@@ -166,7 +184,8 @@ jobs:
             bin/uno-macos/configuration/app.log
             bin/uno-macos/monitor/encoded/*.json
             bin/uno-macos/monitor/encoded/*.png
-            bin/uno-macos/monitor/encoded/app.log
+            bin/uno-macos/monitor/encoded/window.log
+            bin/uno-macos/monitor/encoded/error.txt
             bin/uno-macos/monitor/encoded/clips/*.json
             bin/uno-macos/test-results/speaker-loopback.json
             bin/uno-macos/test-results/recording.json

@@ -89,10 +89,12 @@ public sealed partial class MainWindow
                 await OpenRfPlaybackPathAsync(composite);
                 family.SelectedIndex = 1;
                 ((ComboBox)selectors.FindName("VideoStandard")).SelectedIndex = pal ? 1 : 0;
-                ((ComboBox)options.FindName("Region")).SelectedIndex = 1;
                 var decodeButtonBounds = Bounds(decoderButton);
                 decoderButton.Flyout.ShowAt(decoderButton);
                 await Until(() => decoderButton.Flyout.IsOpen, "native decoder options");
+                var flyout = (FrameworkElement)((Flyout)decoderButton.Flyout).Content;
+                await Until(() => StudioWindowContract.FindVisible(flyout, "Region") is ComboBox, "arranged raster selector");
+                ((ComboBox)StudioWindowContract.FindVisible(flyout, "Region")!).SelectedIndex = 1;
                 decoderButton.Flyout.Hide();
                 if (!Bounds(decoderButton).SequenceEqual(decodeButtonBounds)) throw new InvalidOperationException("Decoder button moved.");
                 RfSeek.Value = (double)target / rfInspector.PlaybackFile!.Rate;

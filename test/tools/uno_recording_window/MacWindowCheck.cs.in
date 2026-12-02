@@ -1,0 +1,8 @@
+using System.Runtime.CompilerServices;
+
+internal static class MacWindowCheck
+{
+    // The Uno bundle calls CoreCLR directly and does not invoke the SDK apphost's startup hooks.
+    [ModuleInitializer]
+    internal static void Start() => StartupHook.Initialize();
+}

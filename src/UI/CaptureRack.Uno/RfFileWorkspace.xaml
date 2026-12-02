@@ -110,9 +110,7 @@
                                     <studio:StudioRfOptionsButton.Flyout>
                                         <Flyout Placement="BottomEdgeAlignedRight">
                                             <StackPanel Width="250" Spacing="10">
-                                                <ComboBox x:Name="Raster" SelectedIndex="0" Header="Raster" AutomationProperties.Name="Raster">
-                                                    <ComboBoxItem Content="Active video" /><ComboBoxItem Content="Full raster" />
-                                                </ComboBox>
+                                                <studio:StudioRfDecoderMenu x:Name="DecoderMenu" />
                                                 <ComboBox x:Name="Filter" SelectedIndex="1" Header="Deinterlacing" AutomationProperties.Name="Deinterlacing">
                                                     <ComboBoxItem Content="Original" /><ComboBoxItem Content="BobWeaver" /><ComboBoxItem Content="BobWeaver ×2" />
                                                 </ComboBox>
@@ -121,12 +119,6 @@
                                                     <ComboBoxItem Content="Auto" /><ComboBoxItem Content="4:3" />
                                                     <ComboBoxItem Content="16:9" /><ComboBoxItem Content="Square pixels" />
                                                 </ComboBox>
-                                                <NumberBox x:Name="Threads" Header="Decode threads" Minimum="1" Maximum="64"
-                                                           SmallChange="1" SpinButtonPlacementMode="Compact" />
-                                                <CheckBox x:Name="RestoreCvbs" Content="CVBS 50 Ω" />
-                                                <CheckBox x:Name="BetaAudio" Content="Hi-Fi audio" IsChecked="True" />
-                                                <NumberBox x:Name="Ac3Delay" Header="AC-3 RF delay (ms)" Value="128"
-                                                           SmallChange="1" SpinButtonPlacementMode="Compact" />
                                                 <CheckBox x:Name="Crop480" Visibility="Collapsed" />
                                             </StackPanel>
                                         </Flyout>
@@ -199,8 +191,7 @@
             <TextBox x:Name="IqFolder" Header="I/Q recording folder" TextChanged="IqFolder_Changed" />
             <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button x:Name="BrowseIq" Content="Choose folder…" Click="BrowseIq_Click" />
-                <Button x:Name="ReceiverPreview" Content="Start preview" Click="ReceiverPreview_Click" />
-                <Button x:Name="RecordIq" Content="Record I/Q" Click="RecordIq_Click" />
+                <studio:StudioCaptureCommands x:Name="ReceiverCommands" />
             </StackPanel>
             <TextBlock x:Name="TuningWarning" Visibility="Collapsed" TextWrapping="Wrap" />
             <TextBlock x:Name="CapacityStatus" TextWrapping="Wrap" />

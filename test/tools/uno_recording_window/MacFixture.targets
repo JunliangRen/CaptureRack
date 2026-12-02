@@ -1,0 +1,6 @@
+<Project>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'CaptureRack.Uno'">
+    <Compile Include="$(MSBuildThisFileDirectory)MacWindowCheck.cs.in" Link="MacWindowCheck.cs" />
+    <Reference Include="WindowCheck" HintPath="$(StudioWindowCheckAssembly)" Private="true" />
+  </ItemGroup>
+</Project>

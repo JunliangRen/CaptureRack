@@ -38,9 +38,14 @@ public sealed partial class MonitorWorkspace : UserControl
     private bool stopping;
     private bool closed;
 
+    private Button PreviewButton => CaptureCommands.StartButtonPart;
+    private Button RecordButton => CaptureCommands.RecordButtonPart;
+
     public MonitorWorkspace()
     {
         InitializeComponent();
+        PreviewButton.Click += Preview_Click;
+        RecordButton.Click += Record_Click;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Picture, "Test signal picture");
         AudioPanel.ApplyLanguage(StudioLabels.Get, System.Globalization.CultureInfo.CurrentCulture);
         AudioPanel.MonitorRouteSelected += (_, route) => SpeakerRoute.SelectedIndex = route.PairIndex;
@@ -233,7 +238,7 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private void UpdateCommands()
     {
-        if (RecordButton is null || OutputDirectory is null || !encodingControlsReady) return;
+        if (CaptureCommands is null || OutputDirectory is null || !encodingControlsReady) return;
         canRecord = session?.CanStartRecording == true;
         var commands = new WorkspaceCommandState
         {
@@ -253,14 +258,15 @@ public sealed partial class MonitorWorkspace : UserControl
             HasOutputPath = !string.IsNullOrWhiteSpace(OutputDirectory.Text),
             PreviewStop = stopping ? PreviewStopState.Stopping : PreviewStopState.Available
         }.Evaluate();
-        PreviewButton.Content = session == null ? "Start preview" : "Stop preview";
+        CaptureCommands.ShowActions(StudioLabels.Get(session == null ? "StartPreview" : "StopPreview"),
+            recording != null ? StudioLabels.Get("StopRecording") : RecordingFormat.SelectedIndex == 0 ? "Record MOV" : "Record",
+            session != null, recording != null, recordingTransition);
         PreviewButton.IsEnabled = commands.PreviewOrPlayback.Enabled;
         if (Scenario.IsEnabled != commands.Idle)
         {
             Scenario.IsEnabled = commands.Idle;
             SourceAvailabilityChanged?.Invoke();
         }
-        RecordButton.Content = recording != null ? "Stop recording" : RecordingFormat.SelectedIndex == 0 ? "Record MOV" : "Record";
         var valid = UpdateEncodingControls();
         RememberEncoding();
         RefreshCapacity();

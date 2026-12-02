@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 
 public static partial class StartupHook
 {
-    private static async Task CheckStudioSettingsAndReportsAsync(FrameworkElement page)
+    private static async Task CheckStudioSettingsAndReportsAsync(Window window, FrameworkElement page)
     {
         Navigate(page, "QcModeButton");
         var report = (UserControl)page.FindName("Reports");
@@ -19,17 +19,33 @@ public static partial class StartupHook
             outcomes.Add(new { file, title, severity = Get("Severity"), summary = Get("Summary") });
         }
         var settings = (Button)page.FindName("StudioSettingsButton");
-        var flyout = (Flyout)settings.Flyout;
-        flyout.ShowAt(settings);
-        var panel = (FrameworkElement)flyout.Content;
-        var theme = (ComboBox)panel.FindName("ThemeChoice");
-        var language = (ComboBox)panel.FindName("LanguageChoice");
+        Press(settings);
+        var panel = (UserControl)page.FindName("SettingsPage");
+        if (panel.Visibility != Visibility.Visible) throw new InvalidOperationException("Settings did not open.");
+        await Until(() => StudioWindowContract.FindVisible(panel, "LanguagePicker") != null, "render shared settings controls");
+        var theme = (ComboBox)StudioWindowContract.FindVisible(panel, "ThemePicker")!;
+        var language = (ComboBox)StudioWindowContract.FindVisible(panel, "LanguagePicker")!;
+        await StudioWindowContract.CheckSettingsAsync(window, panel, Evidence);
         var heading = (TextBlock)report.FindName("QcHeading");
+        // The selected DV report remains in history while a new MOV is being decoded.
+        // Switching the UI language must leave the foreground file and its progress visible.
+        var pending = (Task)check.Invoke(page, [Path.Combine(Evidence, "fixtures", "clean.mov")])!;
+        if (pending.IsCompleted) throw new InvalidOperationException("Expected an active MOV check");
+        language.SelectedIndex = 1;
+        if (((TextBlock)report.FindName("QcFileName")).Text != "clean.mov" ||
+            ((ProgressBar)report.FindName("QcProgressBar")).Visibility != Visibility.Visible)
+            throw new InvalidDataException("Changing language replaced the active QC presentation");
+        await pending;
         var labels = new HashSet<string>();
+        var deviceLabels = new HashSet<string>();
+        var outputs = (ComboBox)StudioWindowContract.FindVisible(panel, "AudioOutputPicker")!;
         foreach (ComboBoxItem item in language.Items)
         {
             language.SelectedItem = item;
             if (!labels.Add(heading.Text)) throw new InvalidDataException("Duplicated QC heading for " + item.Tag);
+            var systemDefault = (CaptureRack.Audio.PlaybackDevice)outputs.Items[0];
+            if (systemDefault.Id != "" || !deviceLabels.Add(systemDefault.Name))
+                throw new InvalidDataException("Stale default output label for " + item.Tag);
             foreach (ComboBoxItem appearance in theme.Items)
             {
                 theme.SelectedItem = appearance;
@@ -39,7 +55,9 @@ public static partial class StartupHook
         }
         language.SelectedIndex = 0;
         theme.SelectedIndex = 0;
-        flyout.Hide();
+        Press((Button)StudioWindowContract.FindVisible(panel, "BackButton")!);
+        if (panel.Visibility != Visibility.Collapsed || report.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("Settings did not return to QC.");
         File.WriteAllText(Path.Combine(Evidence, "configuration.json"), JsonSerializer.Serialize(new { outcomes, labels }));
         Navigate(page, "CaptureModeButton");
     }

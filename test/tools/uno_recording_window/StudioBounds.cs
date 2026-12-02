@@ -12,8 +12,8 @@ public static partial class StartupHook
         var page = window.Content as FrameworkElement ?? throw new InvalidOperationException("Missing window content");
         var watch = new HashSet<string>
         {
-            "CaptureModeButton", "QcModeButton", "MonitorSource", "QcCancelButton", "CheckFileButton", "QcToggleInlineLogButton", "QcInlineLogText", "SaveTsJsonButton",
-            "SampleRate", "RfOpenFile", "RfSeek", "ChooseDirectory", "PreviewButton", "RecordButton", "FrameNumber",
+            "CaptureModeButton", "QcModeButton", "QcHistoryList", "MonitorSource", "QcCancelButton", "CheckFileButton", "QcToggleInlineLogButton", "QcInlineLogText", "SaveTsJsonButton",
+            "SampleRate", "RfOpenFile", "RfSeek", "ChooseDirectory", "BackButton", "AudioOutputPicker", "StartButton", "RecordButton", "FrameNumber",
             "StudioSettingsButton", "EventsButton", "FocusButton", "SplitButton", "ScopesButton",
             "SpeakerButton", "SpectrumButton", "PictureLayers", "WaveformMode", "WaveformScale", "Waveform", "VectorPlot", "SpectrumPlot", "MeterRailsHost"
         };

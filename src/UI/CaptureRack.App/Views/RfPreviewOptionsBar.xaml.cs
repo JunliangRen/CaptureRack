@@ -22,6 +22,19 @@ public sealed partial class RfPreviewOptionsBar : UserControl
     private ComboBoxItem LdAc3Item => Selectors.LdAc3ItemPart;
     private ComboBoxItem LdSilentItem => Selectors.LdSilentItemPart;
 
+    private CheckBox BetaMonitorAudio => DecoderMenu.BetaMonitorAudioPart;
+    private StackPanel FieldViewPanel => DecoderMenu.FieldViewPanelPart;
+
+    private ComboBox FieldView => DecoderMenu.FieldViewPart;
+
+    private StackPanel RegionPanel => DecoderMenu.RegionPanelPart;
+
+    private ComboBox Region => DecoderMenu.RegionPart;
+
+    private NumberBox ThreadBudget => DecoderMenu.ThreadBudgetPart;
+    private NumberBox Ac3Delay => DecoderMenu.Ac3DelayPart;
+    private CheckBox CvbsRestore => DecoderMenu.CvbsRestorePart;
+
     private bool hifiFile;
     private bool binding;
     private int? pendingPreviewTypeIndex;
@@ -248,15 +261,11 @@ public sealed partial class RfPreviewOptionsBar : UserControl
         ToolTipService.SetToolTip(LdTrack, labels("RfTrackLabel"));
         AutomationProperties.SetName(LdTrack, labels("RfTrackLabel"));
 
-        ThreadBudget.Header = labels("RfPreviewThreads");
-        Ac3Delay.Header = labels("RfAc3Delay");
+        DecoderMenu.ApplyLanguage(labels);
         DecoderOptionsButton.Label = labels("RfDecoderOptionsButton");
         AutomationProperties.SetName(VhsStandard, labels("RfStandardLabel"));
-        FieldViewLabel.Text = labels("RfFieldViewLabel");
-        RegionLabel.Text = labels("RfRegionLabel");
+
         AutomationProperties.SetName(VhsProfile, labels("RfTrackLabel"));
-        AutomationProperties.SetName(FieldView, labels("RfFieldViewLabel"));
-        AutomationProperties.SetName(Region, labels("RfRegionLabel"));
 
         binding = true;
         try
@@ -267,14 +276,6 @@ public sealed partial class RfPreviewOptionsBar : UserControl
             LdPcmItem.Content = labels("RfLdDigitalPcm");
             LdDtsItem.Content = labels("RfLdDts");
             LdAc3Item.Content = labels("RfLdAc3");
-
-            FieldFrameItem.Content = labels("RfFieldFrame");
-            FieldSplitItem.Content = labels("RfFieldSplit");
-            FieldTopItem.Content = labels("RfFieldTop");
-            FieldBottomItem.Content = labels("RfFieldBottom");
-
-            RegionActiveItem.Content = labels("RfRegionActive");
-            RegionFullItem.Content = labels("RfRegionFull");
 
             // Refresh closed ComboBox text presenters after Content updates.
             RefreshComboDisplay(BetaProfile);

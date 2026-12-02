@@ -28,7 +28,7 @@ public sealed partial class RfFileWorkspace
         if (pair == null || selectedMode != mode) await InspectAsync();
         else
         {
-            held = new(pair, 0);
+            held = new(pair, SelectedFieldMode);
             await active.SeekAsync(held.Position(active.File));
             await InspectAsync(held);
         }
@@ -39,7 +39,7 @@ public sealed partial class RfFileWorkspace
         if (CanInspect && held != null) _ = InspectAsync(held);
     }
 
-    private async Task InspectAsync(RfFieldInspection? selection = null, bool? forward = null, int fieldMode = 0)
+    private async Task InspectAsync(RfFieldInspection? selection = null, bool? forward = null, int? fieldMode = null)
     {
         if (!CanInspect || session is not { } active || selectedMode is not { Options: var options }) return;
         inspectionRequest?.Cancel();
@@ -47,6 +47,7 @@ public sealed partial class RfFileWorkspace
         inspectionRequest = request;
         var token = request.Token;
         long target = active.Snapshot.Position;
+        int view = fieldMode ?? SelectedFieldMode;
         bool full = Raster.SelectedIndex == 1;
         var filter = (PreviewDeinterlaceMode)Math.Max(0, Filter.SelectedIndex);
         try
@@ -55,8 +56,8 @@ public sealed partial class RfFileWorkspace
             {
                 string? ffmpeg = active.File.ContainerRate == 0 ? null : FfmpegTools.FindTool("ffmpeg");
                 var cursor = selection ?? RfFieldInspection.Locate(active.File, options, target, ffmpeg, token);
-                if (selection == null && cursor != null && fieldMode is 2 or 3)
-                    cursor = cursor with { Mode = fieldMode };
+                if (selection == null && cursor != null && view != 0)
+                    cursor = cursor with { Mode = view };
                 if (forward is bool direction && cursor != null)
                     cursor = cursor.Step(active.File, options, direction, ffmpeg, token) ?? cursor;
                 token.ThrowIfCancellationRequested();
@@ -132,7 +133,9 @@ public sealed partial class RfFileWorkspace
 
     private async void WholeFrame_Click(object sender, RoutedEventArgs e)
     {
-        if (held != null && !stepping) await InspectAsync(held with { Mode = 0 });
+        if (held == null || stepping) return;
+        if (SelectedFieldMode != 0) DecoderMenu.FieldViewPart.SelectedIndex = 0;
+        else await InspectAsync(held with { Mode = 0 });
     }
 
     internal Action? ToggleFullscreen { get; set; }

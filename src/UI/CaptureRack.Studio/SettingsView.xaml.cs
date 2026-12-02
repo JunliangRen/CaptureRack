@@ -1,4 +1,5 @@
 using CaptureRack.Audio;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -33,10 +34,19 @@ public sealed partial class SettingsView : UserControl
     public SettingsView()
     {
         InitializeComponent();
+        PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key != Windows.System.VirtualKey.Left) return;
+            var alt = InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Menu);
+            if (!args.KeyStatus.IsMenuKeyDown && !alt.HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
+            // Consume Alt+Left before a focused ComboBox processes the arrow and changes its selection.
+            args.Handled = true;
+            BackRequested?.Invoke(this, EventArgs.Empty);
+        };
         AudioOutputPicker.DropDownOpened += (_, _) => AudioOutputsRequested?.Invoke(this, EventArgs.Empty);
     }
 
-    public void ShowAudioOutputs(IReadOnlyList<PlaybackDevice> devices, string selectedId, string storedName, Func<string,string> localize)
+    public void ShowAudioOutputs(IReadOnlyList<PlaybackDevice> devices, string selectedId, string storedName, Func<string, string> localize)
     {
         var (choices, selected) = PlaybackDeviceChoices.Create(devices, selectedId, storedName,
             localize("AudioOutputDefault"), localize("AudioOutputUnavailable"));
@@ -53,9 +63,21 @@ public sealed partial class SettingsView : UserControl
 
     private void AudioOutputPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!updatingOutputs && AudioOutputPicker.SelectedItem is PlaybackDevice device)
+        if (Visibility == Visibility.Visible && !updatingOutputs && AudioOutputPicker.SelectedItem is PlaybackDevice device)
             AudioOutputChanged?.Invoke(this, device);
     }
+
+    internal void ShowAppearanceAndAudioOnly()
+    {
+        DefaultLayoutCard.Visibility = SettingsDeinterlaceCard.Visibility = SettingsAspectCard.Visibility =
+            SettingsMatrixCard.Visibility = ToolchainSection.Visibility = ShortcutsSection.Visibility =
+            AboutSection.Visibility = Visibility.Collapsed;
+        RefreshOutputsButton.Visibility = Visibility.Visible;
+    }
+
+    private void RefreshOutputs_Click(object sender, RoutedEventArgs e) => AudioOutputsRequested?.Invoke(this, EventArgs.Empty);
+
+    internal string? OutputBackendDescription { get; set; }
 
     public void FocusBack() => BackButton.Focus(FocusState.Programmatic);
 
@@ -88,6 +110,7 @@ public sealed partial class SettingsView : UserControl
     public void ApplyLanguage(Func<string, string> localize, string theme, string language, string layout,
         string deinterlace, bool deinterlaceLocked, string aspect, string matrix)
     {
+        RefreshOutputsButton.Content = localize("Refresh");
         SettingsHeading.Text = localize("Settings");
         AutomationProperties.SetName(BackButton, localize("Back"));
         ToolTipService.SetToolTip(BackButton, localize("Back"));
@@ -107,7 +130,7 @@ public sealed partial class SettingsView : UserControl
         DefaultLayoutFocusItem.Content = localize("LayoutFocus");
 
         AudioOutputCard.Header = localize("AudioOutputLabel");
-        AudioOutputCard.Description = localize("AudioOutputDescription");
+        AudioOutputCard.Description = OutputBackendDescription ?? localize("AudioOutputDescription");
         AutomationProperties.SetName(AudioOutputPicker, localize("AudioOutputLabel"));
         PreviewDefaultsHeading.Text = localize("PreviewDefaultsHeading");
         PreviewDefaultsSubtitle.Text = localize("PreviewOnlyNotice");

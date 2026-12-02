@@ -1945,4 +1945,6 @@
   <data name="StudioOutputListError" xml:space="preserve"><value>オーディオ出力を取得できません。{0}</value></data>
   <data name="StudioFreeSpaceUnknown" xml:space="preserve"><value>空き容量を取得できません</value></data>
   <data name="StudioCodecOptions" xml:space="preserve"><value>コーデック…</value></data>
+  <data name="ClipSaved" xml:space="preserve"><value>録画を保存しました</value></data>
+  <data name="ClipQcQueued" xml:space="preserve"><value>品質チェック待ち</value></data>
 </root>

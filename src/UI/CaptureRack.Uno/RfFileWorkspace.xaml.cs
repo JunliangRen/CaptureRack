@@ -50,9 +50,20 @@ public sealed partial class RfFileWorkspace : UserControl
     private bool closed;
     private string? notice;
 
+    internal void ApplyDecoderLanguage() => DecoderMenu.ApplyLanguage(StudioLabels.Get);
+
+    private int SelectedFieldMode => Math.Max(0, DecoderMenu.FieldViewPart.SelectedIndex);
+    private ComboBox Raster => DecoderMenu.RegionPart;
+    private NumberBox Threads => DecoderMenu.ThreadBudgetPart;
+    private CheckBox BetaAudio => DecoderMenu.BetaMonitorAudioPart;
+    private CheckBox RestoreCvbs => DecoderMenu.CvbsRestorePart;
+    private NumberBox Ac3Delay => DecoderMenu.Ac3DelayPart;
+
     public RfFileWorkspace()
     {
         InitializeComponent();
+        ReceiverCommands.StartButtonPart.Click += ReceiverPreview_Click;
+        ReceiverCommands.RecordButtonPart.Click += RecordIq_Click;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(DecodedPicture, "Decoded RF picture");
         OpenButton.Click += Open_Click;
         FilePicker.Label.Text = "Open RF file…";
@@ -67,6 +78,13 @@ public sealed partial class RfFileWorkspace : UserControl
         SampleRate.Minimum = RfPlaybackFile.MinimumRateMsps;
         SampleRate.Maximum = RfPlaybackFile.MaximumRateMsps;
         ((DecimalFormatter)SampleRate.NumberFormatter).FractionDigits = 6;
+        DecoderMenu.ApplyLanguage(StudioLabels.Get);
+        BetaAudio.Content = "Hi-Fi audio";
+        DecoderMenu.FieldViewPart.SelectionChanged += (_, _) =>
+        {
+            UpdateOptionsIndicator();
+            if (CanInspect) _ = InspectAsync(held is null ? null : held with { Mode = SelectedFieldMode });
+        };
         Threads.Value = Math.Min(4, Environment.ProcessorCount);
         Threads.ValueChanged += (_, _) => DecodeSettingChanged();
         Ac3Delay.ValueChanged += (_, _) => DecodeSettingChanged();

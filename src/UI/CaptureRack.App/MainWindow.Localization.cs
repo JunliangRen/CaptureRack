@@ -113,23 +113,14 @@ public sealed partial class MainWindow
         var recordingActive = IsCaptureRecording && qcStop is null;
         var finalizing = (recordingTransition && qcStop is null) || LiveMediaSource?.IsFinalizing == true;
 
-        PreviewActionIcon.Glyph = previewActive && IsRfActive && rfInspector.IsPlayback ? "\uE769" : previewActive ? "\uE71A" : "\uE768";
+        bool playback = IsRfActive && rfInspector.IsPlayback;
         var captureOnly = LiveMediaSource is { HasPreview: false };
-        PreviewActionLabel.Text = L(IsRfActive && rfInspector.IsPlayback ? previewActive ? "RfPause" : "RfPlay" : captureOnly
+        var previewLabel = L(playback ? previewActive ? "RfPause" : "RfPlay" : captureOnly
             ? previewActive ? "DsStopInput" : "DsStartInput"
             : previewActive ? "StopPreview" : "StartPreview");
-        PlaceholderStartLabel.Text = PreviewActionLabel.Text;
-
-        RecordActionLabel.Text = L(recordingActive ? "StopRecording" : "StartRecording");
-        RecordActionDot.Visibility = !recordingActive && !finalizing ? Visibility.Visible : Visibility.Collapsed;
-        RecordActionStopIcon.Visibility = recordingActive && !finalizing ? Visibility.Visible : Visibility.Collapsed;
-        RecordActionSpinner.Visibility = finalizing ? Visibility.Visible : Visibility.Collapsed;
-        RecordActionSpinner.IsActive = finalizing;
-        RecordActionSpinner.Foreground = recordingActive
-            ? new SolidColorBrush(Microsoft.UI.Colors.White)
-            : ThemeBrush("StudioRecBrush");
-        RecordButton.Style = (Style)Application.Current.Resources[recordingActive
-            ? "StudioRecordActiveButtonStyle" : "StudioRecordIdleButtonStyle"];
+        CaptureCommands.ShowActions(previewLabel, L(recordingActive ? "StopRecording" : "StartRecording"),
+            previewActive, recordingActive, finalizing, playback);
+        PlaceholderStartLabel.Text = previewLabel;
 
         FooterFinalizingPill.Visibility = finalizing && qcStop is null ? Visibility.Visible : Visibility.Collapsed;
         FooterFinalizingSpinner.IsActive = FooterFinalizingPill.Visibility == Visibility.Visible;
@@ -143,8 +134,6 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(CancelQcButton, L("CancelQc"));
         AutomationProperties.SetName(CancelQcButton, L("CancelQc"));
 
-        AutomationProperties.SetName(StartButton, PreviewActionLabel.Text);
-        AutomationProperties.SetName(RecordButton, RecordActionLabel.Text);
         SyncFullscreenPreviewWindow();
     }
 

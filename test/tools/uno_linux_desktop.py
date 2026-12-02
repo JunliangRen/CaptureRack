@@ -327,7 +327,7 @@ def verify_monitor(ui, app, endpoint):
             raise
 
     def preview():
-        ui.click_control("PreviewButton")
+        ui.click_control("StartButton")
 
     def bars(image):
         return chart_span(image, image.height // 2, 16, image.width - 16)
@@ -356,11 +356,11 @@ def verify_monitor(ui, app, endpoint):
     mouse("windowsize", "--sync", ui.app, 1024, 965)
     wait("wide studio header after resize", lambda: ui.bounds("StudioSettingsButton")[0] > 900)
     ui.click_control("StudioSettingsButton")
-    ui.click_word("speaker-devices", "default")
+    ui.click_control("AudioOutputPicker")
     # The private server has A then B. Keyboard selection also works when OCR splits the sink name.
     mouse("key", "End", "Return")
     app_image(ui).save(ui.evidence / "speaker-pinned.png")
-    mouse("key", "Escape")
+    ui.click_control("BackButton")
     wait("pinned speaker device " + endpoint, lambda: preferences_match(DeviceId=endpoint))
     clips = ui.evidence / "clips"
     ui.click_control("ChooseDirectory")
@@ -457,9 +457,9 @@ def verify_monitor(ui, app, endpoint):
     _, after = shot("record-preview-continues", lambda im: bars(im) and meters(im) == levels and
                     trace_pixels(im, trace_area) > 25, lambda n: n > during)
     ui.click_control("QcModeButton")
-    ui.word("record-history", "clips")
+    ui.word("record-history", "history")
     wait("both capture reports", lambda: len(list(clips.glob("*.capture.json"))) == 2, seconds=60)
-    ui.click_word("record-reports", "View")
+    ui.click_control("QcHistoryList", y_fraction=.25)
     ui.word("record-open-report", "log")
     checks = {}
     for movie in sorted(clips.glob("*.mov")):
@@ -595,7 +595,7 @@ def verify(executable, fixtures, evidence):
         restored = Desktop(evidence)
         restored.click_control("CaptureModeButton")
         restored.word("speaker-restart-tab", "Stopped")
-        restored.click_control("PreviewButton")
+        restored.click_control("StartButton")
         wait("first frame after relaunch", lambda: frame_number(app_image(restored), restored.bounds("FrameNumber")) is not None)
         muted = check_output(endpoint, (0, 0), (0, 0))
         restored.click_control("SpeakerButton")

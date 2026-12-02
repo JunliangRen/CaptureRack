@@ -64,6 +64,12 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet publish src/UI/CaptureRack.App/CaptureRack.App.csproj -c Release -r $env:RID --self-contained -o bin/publish/App
           dotnet publish src/CaptureRack.Probe/CaptureRack.Probe.csproj -c Release -r $env:RID --self-contained -o bin/publish/Probe
+      - name: Compare native WinUI and Uno studio settings in real windows
+        if: matrix.arch == 'x64'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet publish src/UI/CaptureRack.Uno -c Release -r win-x64 --self-contained -o bin/publish/Uno
+          python -B test/tools/winui_studio_window/compare_hosts.py . bin/publish/Uno/CaptureRack.Uno.exe bin/studio-parity
       - name: Verify packaged RF preview modes
         env:
           NuGetPackageSourceCredentials_RealtimePreview: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}

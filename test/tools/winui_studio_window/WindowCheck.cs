@@ -69,22 +69,30 @@ public sealed partial class MainWindow
             }
             // Physical client bounds can differ with display scale. Resize the same window,
             // wait for its effective width to settle and compare the resulting UI with baseline.
-            var original = AppWindow.Size;
-            var originalWidth = RootShell.ActualWidth;
-            foreach (var width in new[] { 1110, 830, 740, 650 })
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_SETTINGS_CHECK") != "1")
             {
-                var pixels = (int)Math.Round((width - originalWidth) * RootShell.XamlRoot.RasterizationScale);
-                AppWindow.Resize(new Windows.Graphics.SizeInt32(original.Width + pixels, original.Height));
-                await Until(() => Math.Abs(RootShell.ActualWidth - width) <= 2, "resize " + width);
-                RootShell.UpdateLayout();
-                responsive[width.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
-                    [RootShell.ActualWidth, StageGrid.ActualWidth, (double)InspectorPanel.Visibility,
-                     CaptureFooter.ActualHeight, StartButton.ActualWidth, RecordButton.ActualWidth];
+                var original = AppWindow.Size;
+                var originalWidth = RootShell.ActualWidth;
+                foreach (var width in new[] { 1110, 830, 740, 650 })
+                {
+                    var pixels = (int)Math.Round((width - originalWidth) * RootShell.XamlRoot.RasterizationScale);
+                    AppWindow.Resize(new Windows.Graphics.SizeInt32(original.Width + pixels, original.Height));
+                    await Until(() => Math.Abs(RootShell.ActualWidth - width) <= 2, "resize " + width);
+                    RootShell.UpdateLayout();
+                    responsive[width.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
+                        [RootShell.ActualWidth, StageGrid.ActualWidth, (double)InspectorPanel.Visibility,
+                         CaptureFooter.ActualHeight, StartButton.ActualWidth, RecordButton.ActualWidth];
+                }
+                AppWindow.Resize(original);
+                await Until(() => Math.Abs(RootShell.ActualWidth - originalWidth) <= 1, "restore width");
             }
-            AppWindow.Resize(original);
-            await Until(() => Math.Abs(RootShell.ActualWidth - originalWidth) <= 1, "restore width");
             Press("QcModeButton");
             await Until(() => QcCenterPage.Visibility == Visibility.Visible, "QC navigation");
+            Press("OpenSettingsButton");
+            await Until(() => StudioWindowContract.FindVisible(SettingsPage, "AudioOutputPicker") != null, "render settings page");
+            await StudioWindowContract.CheckSettingsAsync(this, SettingsPage, evidence);
+            Press("BackButton");
+            await Until(() => QcCenterPage.Visibility == Visibility.Visible, "settings returns to QC");
             var settings = new List<object>();
             foreach (var theme in new[] { "Dark", "System", "Light" })
             foreach (var language in new[] { "en", "ja", "zh-Hans", "zh-Hant" })
@@ -108,6 +116,7 @@ public sealed partial class MainWindow
                     canCheck = QcCenterPage.CanCheckFile, cancel = QcCenterPage.IsCancelVisible });
             }
             File.WriteAllText(Path.Combine(evidence, "configuration.json"), JsonSerializer.Serialize(new { settings, reports }));
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_SETTINGS_CHECK") == "1") return;
             Press("CaptureModeButton");
             await Until(() => WorkspacePage.Visibility == Visibility.Visible, "capture navigation");
             Press("StartButton");
@@ -133,6 +142,7 @@ public sealed partial class MainWindow
                     File.Exists(Path.ChangeExtension(clips[0], ".capture.json")))
                     throw new InvalidOperationException("Second recording failed to overlap first QC.");
                 if (i == 1) hold.TrySetResult();
+                StudioWindowContract.CheckCaptureActions(RootShell, true);
                 if (Button("QcModeButton").IsEnabled) throw new InvalidOperationException("QC navigation unlocked during recording.");
                 await Task.Delay(i == 0 ? 1700 : 600);
                 clips.Add(statusFilePath!);
@@ -143,6 +153,7 @@ public sealed partial class MainWindow
                     throw new InvalidOperationException("The stopped clip did not display its published media path.");
                 var prior = previewFrame;
                 await Until(() => previewFrame != null && !ReferenceEquals(previewFrame, prior), "picture advances after stop");
+                StudioWindowContract.CheckCaptureActions(RootShell, false);
                 if (!ReferenceEquals(receiver, captureTask)) throw new InvalidOperationException("Preview session reopened.");
             }
             await Until(() => clips.All(path => qcHistory.Entries.Any(e => e.FilePath == path && e.MovResult != null)), "both reports");

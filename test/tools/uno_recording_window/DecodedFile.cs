@@ -186,6 +186,24 @@ public static partial class StartupHook
             VerifyFieldPixels(true);
             Press(Control<Button>("WholeFrame"));
             await Until(() => status.Text.StartsWith("Field pair", StringComparison.Ordinal), "both fields");
+            var fieldView = Control<ComboBox>("FieldView");
+            foreach (int mode in new[] { 2, 3, 1, 0 })
+            {
+                fieldView.SelectedIndex = mode;
+                await WaitForSettingsAtAnchor();
+                if (mode is 2 or 3) VerifyFieldPixels(true);
+                else if (((WriteableBitmap)picture.Source).PixelHeight != raster.PixelHeight)
+                    throw new InvalidDataException("Incorrect full-height field view " + mode);
+            }
+            async Task WaitForSettingsAtAnchor()
+            {
+                await Until(() => workspace.GetType().GetField("inspectionRequest", Members)!.GetValue(workspace) == null,
+                    "repaint selected field view");
+                var selected = workspace.GetType().GetField("held", Members)!.GetValue(workspace)!;
+                if ((int)selected.GetType().GetProperty("Mode")!.GetValue(selected)! != fieldView.SelectedIndex ||
+                    owner.GetValue(workspace) != session || (long)progress.Value != anchor)
+                    throw new InvalidDataException("Field view changed the file or playhead.");
+            }
             Control<ComboBox>("Instrument").SelectedIndex = 3;
             Control<ComboBox>("SplitInstrument").SelectedIndex = 1;
             await Until(() => Control<Border>("WaveformPanel").ActualWidth > 0 && picture.ActualWidth > 0

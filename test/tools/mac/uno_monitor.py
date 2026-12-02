@@ -200,7 +200,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     moved = carrier("rf-second-carrier", .5)
     # The clock occupies the right side. Seek near the end, then let the
     # reader deliver its actual last sample and offer Replay.
-    ui.click_seek(.985)
+    ui.click_seek(.93)
     ui.click("rf-play-to-end", "Play")
     ui.click("rf-end", "Replay")
     replay = carrier("rf-replayed", .25)
@@ -233,7 +233,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     for documents in {profile / "Documents", Path.home() / "Documents"}:
         fixture = files.enter_context(tempfile.NamedTemporaryFile(
             dir=documents, prefix="Composite ", suffix=" 20msps.s16"))
-        for _ in range(480):  # 19.2 seconds for real-time playback and OCR.
+        for _ in range(1200):  # Leave time for Vision before pausing a running file.
             fixture.write(block)
         fixture.flush()
     ui.click("rf-open-cvbs", "Open RF file")
@@ -256,7 +256,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
         if time.monotonic() >= deadline:
             raise AssertionError("Decoded PAL picture did not advance")
     pictures = ui.frame_number()
-    ui.click("rf-decoded-pause", "Pause")
+    command(ui.helper, "click", *ui.locate("Pause"))
     def field_sample(name, pattern):
         deadline = time.monotonic() + 12
         while time.monotonic() < deadline:
@@ -269,7 +269,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     paused = field_sample("rf-paused-pair", "Field pair")
     # A fixed screen position can hit the paused thumb itself. Seek into the
     # early part of the track, leaving time to verify resume and pause with OCR.
-    fraction = .35 if paused < len(block) * 480 * .2 else .10
+    fraction = .35 if paused < len(block) * 1200 * .2 else .10
     ui.click_seek(fraction)
     deadline = time.monotonic() + 12
     while (anchor := field_sample("rf-paused-seek", "Field pair")) == paused:
@@ -279,18 +279,18 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     following = field_sample("rf-stepped", "(?:Top|Bottom) field")
     assert abs(following - anchor - 400_000) < 2000, (anchor, following)
     ui.click("rf-options", "Decoder")
-    ui.wait("rf-controls", "Decode threads")
-    ui.click("rf-active-crop", "Active video")
+    ui.wait("rf-controls", "Decoder threads")
+    ui.click("rf-active-crop", "Active")
     ui.click("rf-full-raster", "Full raster")
     ui.wait("rf-full-held", "Full raster")
     assert ui.locate("NTSC 480") is None, "NTSC crop option visible on PAL"
-    ui.dismiss_flyout("rf-close-raster", "Decode threads")
+    ui.dismiss_flyout("rf-close-raster", "Decoder threads")
     assert field_sample("rf-held-sample", "(?:Top|Bottom) field") == following
     ui.click("rf-open-aspect", "Decoder")
     ui.click("rf-aspect", "Auto")
     ui.click("rf-square", "Square pixels")
     ui.wait("rf-square-held", "Square pixels")
-    ui.dismiss_flyout("rf-close-options", "Decode threads")
+    ui.dismiss_flyout("rf-close-options", "Decoder threads")
     assert field_sample("rf-aspect-sample", "(?:Top|Bottom) field") == following
     ui.click("rf-step-prev", "Previous")
     deadline = time.monotonic() + 12
@@ -365,8 +365,8 @@ def verify_rf_file(ui, out, profile, files, endpoint):
 
 
 def set_output_folder(ui, clips):
-    # The runner's isolated home is next to the recording directory. Finder's
-    # column view exposes both under the same parent.
+    # Finder opens the isolated home. Keep the destination here so the row
+    # stays visible even when the evidence directory contains many screenshots.
     ui.click("browse-output", "Browse")
     ui.click("output-directory-row", clips.name, exact=True)
     ui.click("confirm-output-directory", "Open", exact=True)
@@ -374,7 +374,7 @@ def set_output_folder(ui, clips):
 
 
 def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
-    clips = out / "clips"
+    clips = out / "home" / "clips"
     clips.mkdir()
     gate, entered = out / "pause-qc", out / "qc-entered"
     gate.touch()
@@ -388,13 +388,33 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
                      f"while test -e {shlex.quote(str(gate))}; do sleep .1; done\nfi\n"
                      f'exec {shlex.quote(real_probe)} "$@"\n')
     probe.chmod(0o755)
+    ui.click("default-speakers", "Speakers")
+    ui.wait("default-speaker-state", "Mute")
+    if ui.locate("Muted", exact=True):
+        ui.click("enable-default-speakers", "Mute")
+    ui.wait("default-playing", "Playing")
+    initial = check_output(endpoint, (440, 660), (3277, 2333))
+    (out / "default-output.json").write_text(json.dumps(initial))
+    ui.dismiss_flyout("default-speakers", "Mute")
     ui.click("speaker-settings", "Settings")
     ui.click("speaker-devices", "System default")
     ui.click("speaker-pin-device", endpoint)
     ui.wait("speaker-pinned", endpoint)
-    ui.dismiss_flyout("speaker-settings", "Refresh devices")
+    selection = out / "home/preferences.json"
+    deadline = time.monotonic() + 8
+    while json.loads(selection.read_text()).get("DeviceName") != endpoint:
+        if time.monotonic() >= deadline:
+            raise AssertionError("The settings page did not select the loopback endpoint")
+        time.sleep(.1)
+    command(ui.helper, "settings-back")
     ui.click("open-pinned-speakers", "Speakers")
-    ui.click("speaker-unmute", "Mute")
+    ui.wait("speaker-mute-state", "Mute")
+    if ui.locate("Muted", exact=True):
+        ui.click("speaker-unmute", "Mute")
+    ui.wait("speaker-playing-state", "Playing")
+    saved_output = json.loads(selection.read_text())
+    if saved_output["DeviceName"] != endpoint:
+        raise AssertionError(("Navigating back changed the selected output", saved_output["DeviceName"]))
     playing = check_output(endpoint, (440, 660), (3277, 2333))
     ui.shot("speaker-playing")
     ui.dismiss_flyout("playing-speakers", "Mute")
@@ -447,10 +467,10 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
     ui.wait("preview-after-recording", "Input present")
     assert receiver_pid in ffmpeg_children(ui.process)
     ui.click("show-qc", "QC Center")
-    ui.wait("recorded-history", "Recorded clips")
+    ui.wait("recorded-history", "Session QC history")
     deadline = time.monotonic() + 150
     while True:
-        ui.wait("recorded-results", "Recorded clips")
+        ui.wait("recorded-results", "Session QC history")
         movies = sorted(clips.glob("*.mov"))
         # The selected report and its history row can both say "QC passed".
         # Wait for the final result of each distinct recording.
@@ -472,7 +492,9 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
         assert capture["missingVideoFrames"] == capture["noInputFrames"] == 0
         assert Path(qc["artifacts"]["frameMd5"]).is_file() and Path(qc["artifacts"]["qcToolsReport"]).is_file()
         checks.append(dict(file=movie.name, frames=video, pcm_sample_frames=audio))
-    ui.click("select-recorded-report", "View report")
+    # Select an actual history row by its timestamped subtitle.
+    row = next(word for word in ui.words if re.search(r"\d{2}:\d{2}.*QC passed", word["text"], re.I))
+    command(ui.helper, "click", round(row["left"] + row["width"] / 2), round(row["y"]))
     ui.wait("opened-recorded-report", "File QC passed")
     probe.unlink()
     ui.click("return-recorded", "Capture")
@@ -482,7 +504,7 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint, scopes_row):
 
 
 def record_encoded(ui, out, overrides, endpoint):
-    clips = out / "clips"
+    clips = out / "home" / "clips"
     clips.mkdir()
     gate, entered = out / "pause-qc", out / "qc-entered"
     probe = overrides / "ffprobe"
@@ -740,9 +762,15 @@ def verify_domesday(ui, out):
     ui.click("ddd-release", "Stop preview")
     ui.wait("ddd-stopped", "Stopped")
     ui.click("ddd-qc", "QC Center", exact=True)
-    ui.click("ddd-history-report", "View report", exact=True)
+    ui.wait("ddd-history-report", "Session QC history")
+    header = ui.locate("Session QC history")
+    # The detail pane retains the last selected RTL report. Select the newest
+    # saved FLAC row in the history pane, rather than its duplicate title on the left.
+    formats = [word for word in ui.words if word["text"].strip().upper() == "FLAC"
+               and word["left"] > header[0] and word["y"] > header[1]]
+    row = min(formats, key=lambda word: word["y"])
+    command(ui.helper, "click", round(row["left"] + row["width"] / 2), round(row["y"]))
     ui.wait("ddd-file-check", "ramp verified")
-    ui.click("ddd-report-close", "Close", exact=True)
     (out / "ddd-window.json").write_text(json.dumps(dict(paths=[p.name for p in paths], afterStop=after)))
 
 
@@ -754,60 +782,64 @@ def check_configuration(ui, profile, preferences):
              ("continuity.ts", "Continuity", "TS transport warnings"),
              ("truncated.dv", "Truncated", "DV structure check failed")]
     ui.click("configuration-qc", "QC Center")
-    with ExitStack() as stack:
-        for filename, label, _ in cases:
-            for docs in {profile / "Documents", Path.home() / "Documents"}:
-                docs.mkdir(exist_ok=True)
-                fixture = stack.enter_context(tempfile.NamedTemporaryFile(
-                    dir=docs, prefix=label + " ", suffix=Path(filename).suffix))
+    for filename, label, title in cases:
+        # Finder can resolve Documents against the app home or the account home.
+        # Present one fixture at a time so a delayed Finder sort cannot move the row under the pointer.
+        with ExitStack() as files:
+            for documents in {profile / "Documents", Path.home() / "Documents"}:
+                documents.mkdir(exist_ok=True)
+                fixture = files.enter_context(tempfile.NamedTemporaryFile(
+                    dir=documents, prefix=label + " ", suffix=Path(filename).suffix))
                 fixture.write((fixtures / filename).read_bytes())
                 fixture.flush()
-        for filename, label, title in cases:
             ui.click(label + "-pick", "Check MOV")
+            ui.wait(label + "-panel", "Open", exact=True)
             ui.click(label + "-file", label)
             ui.click(label + "-open", "Open", exact=True)
             ui.wait(label + "-report", title)
             assert ui.locate(label), (filename, ui.words)
 
-        ui.click("configuration-settings", "Settings")
+    ui.click("configuration-settings", "Settings")
 
-        def saved(key, expected):
-            deadline = time.monotonic() + 8
-            while time.monotonic() < deadline:
-                if json.loads(preferences.read_text(encoding="utf-8-sig")).get(key) == expected:
-                    return
-                time.sleep(.05)
-            raise AssertionError((key, expected, preferences.read_text()))
+    def saved(key, expected):
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            if json.loads(preferences.read_text(encoding="utf-8-sig")).get(key) == expected:
+                return
+            time.sleep(.05)
+        raise AssertionError((key, expected, preferences.read_text()))
 
-        for before, after, value in [("Dark Studio", "Use system setting", "System"),
-                                     ("Use system setting", "Light Studio", "Light"),
-                                     ("Light Studio", "Dark Studio", "Dark")]:
-            ui.wait(value + "-menu", before, exact=True)
-            if not ui.locate(after):
-                command(ui.helper, "click", *ui.locate(before, exact=True))
-            ui.click(value + "-choice", after)
-            saved("Theme", value)
-            deadline = time.monotonic() + 8
-            while True:
-                ui.wait(value + "-applied", after)
-                if not ui.locate(before):
-                    break
-                if time.monotonic() >= deadline:
-                    raise AssertionError("Theme selector remained expanded: " + value)
-                time.sleep(.1)
+    for before, after, value in [("Dark Studio", "Use system setting", "System"),
+                                 ("Use system setting", "Light Studio", "Light"),
+                                 ("Light Studio", "Dark Studio", "Dark")]:
+        ui.wait(value + "-menu", before, exact=True)
+        if not ui.locate(after, exact=True):
+            command(ui.helper, "click", *ui.locate(before, exact=True))
+        ui.click(value + "-choice", after, exact=True)
+        saved("Theme", value)
+        deadline = time.monotonic() + 8
+        while True:
+            ui.wait(value + "-applied", after)
+            if not ui.locate(before, exact=True):
+                break
+            if time.monotonic() >= deadline:
+                raise AssertionError("Theme selector remained expanded: " + value)
+            time.sleep(.1)
 
-        # Language captions change with the selection. Click the center of the same
-        # arranged combo, using its keyboard selection to exercise every language.
-        ui.wait("language-choices", "English")
-        point = ui.locate("English")
-        for language, direction in [("zh-Hans", "next-item"), ("zh-Hant", "next-item"), ("ja", "next-item"),
-                                    ("zh-Hant", "previous-item"), ("zh-Hans", "previous-item"), ("en", "previous-item")]:
-            command(ui.helper, "click", *point)
-            command(ui.helper, direction)
-            saved("LanguageOverride", language)
-            ui.shot("configuration-" + language)
-        ui.dismiss_flyout("configuration-settings", "Dark Studio")
-        ui.wait("report-after-settings", "DV structure check failed")
+    # Language captions change with the selection. Click the center of the same
+    # arranged combo, using its keyboard selection to exercise every language.
+    ui.wait("language-choices", "English")
+    point = ui.locate("English")
+    for language in ("zh-Hans", "zh-Hant", "ja", "en"):
+        command(ui.helper, "click", *point)
+        # Re-anchor the open popup to the selected row. Screen layout and
+        # pointer focus can change when the previous selection relocalizes the page.
+        ui.wait("language-popup", "English", exact=True)
+        command(ui.helper, "select-item", ["en", "zh-Hans", "zh-Hant", "ja"].index(language))
+        saved("LanguageOverride", language)
+        ui.shot("configuration-" + language)
+    command(ui.helper, "settings-back")
+    ui.wait("report-after-settings", "DV structure check failed")
     (ui.folder / "verified.json").write_text(json.dumps({
         "reports": {name: title for name, _, title in cases},
         "themes": ["System", "Light", "Dark"], "languages": ["en", "zh-Hans", "zh-Hant", "ja"]}))
@@ -837,11 +869,11 @@ def main(endpoint):
         time.sleep(1)
         command(ui.helper, "front", process.pid)
         ui.wait("startup", "Capture")
-        initial = json.loads(command(ui.helper, "window", process.pid))
-        if initial["Y"] > 32:
-            # macOS can cascade the initial window partly below the hosted display.
-            command(ui.helper, "drag-up", initial["X"] + initial["Width"] / 2, initial["Y"] + 14, 42)
+        command(ui.helper, "fit-window", process.pid)
+        print("Acceptance window bounds:", command(ui.helper, "window", process.pid), flush=True)
+        ui.wait("startup-qc", "Check MOV")
         ui.click("qc-home", "Capture")
+        ui.wait("source-ready", "Test signal")
         mode = sys.argv[3:4]
         if mode in (["--configuration"], ["--rf"], ["--encoded"]):
             if mode == ["--configuration"]:
@@ -991,7 +1023,7 @@ def main(endpoint):
                 raise AssertionError(f"FFmpeg processes survived window close: {survivors}")
             time.sleep(.1)
         saved = {clip["file"] for clip in recordings}
-        closed, = [movie for movie in (out / "clips").glob("*.mov") if movie.name not in saved]
+        closed, = [movie for movie in (out / "home" / "clips").glob("*.mov") if movie.name not in saved]
         interrupted = json.loads(closed.with_suffix(".capture.json").read_text(encoding="utf-8-sig"))
         written = interrupted["capture"]["expected"]["videoFrames"]
         decoded = command("ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",

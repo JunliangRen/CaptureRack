@@ -1945,4 +1945,6 @@
   <data name="StudioOutputListError" xml:space="preserve"><value>无法列出音频输出。{0}</value></data>
   <data name="StudioFreeSpaceUnknown" xml:space="preserve"><value>可用空间未知</value></data>
   <data name="StudioCodecOptions" xml:space="preserve"><value>编码选项…</value></data>
+  <data name="ClipSaved" xml:space="preserve"><value>录制已保存</value></data>
+  <data name="ClipQcQueued" xml:space="preserve"><value>等待质检</value></data>
 </root>

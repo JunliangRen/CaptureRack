@@ -90,6 +90,7 @@ public sealed partial class RfFileWorkspace
             Standard.Visibility = family.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             Profile.Visibility = Profile.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             bool video = selectedMode != null && selectedMode.Options.AudioTrack != PreviewAudioTrack.VhsHiFi;
+            DecoderMenu.FieldViewPanelPart.Visibility = DecoderMenu.RegionPanelPart.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
             Aspect.Visibility = Raster.Visibility = Safe.Visibility = Filter.Visibility = SignalPlane.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
             bool tape = video && selectedMode!.Options.SourceFormat is not (PreviewSourceFormat.Cvbs or PreviewSourceFormat.LaserDisc);
             SwitchPlane.Visibility = tape ? Visibility.Visible : Visibility.Collapsed;
@@ -118,7 +119,7 @@ public sealed partial class RfFileWorkspace
 
     private void UpdateOptionsIndicator() =>
         OptionsButton.HasOverrides = selectedMode != null &&
-            (Raster.Visibility == Visibility.Visible && Raster.SelectedIndex > 0 ||
+            (Raster.Visibility == Visibility.Visible && (Raster.SelectedIndex > 0 || SelectedFieldMode > 0) ||
              RestoreCvbs.Visibility == Visibility.Visible && RestoreCvbs.IsChecked == true ||
              BetaAudio.Visibility == Visibility.Visible && BetaAudio.IsChecked != true ||
              Ac3Delay.Visibility == Visibility.Visible && RfDecoderOptions.Ac3DelayMilliseconds(Ac3Delay.Value) != 128 ||
@@ -149,7 +150,7 @@ public sealed partial class RfFileWorkspace
         if (receiver != null || session?.Snapshot.IsPlaying == true) ReplaceDecoder();
         else
         {
-            var fieldMode = held?.Mode ?? 0;
+            var fieldMode = held?.Mode ?? SelectedFieldMode;
             RetireDecoder();
             _ = InspectAsync(fieldMode: fieldMode);
         }
@@ -169,6 +170,7 @@ public sealed partial class RfFileWorkspace
         var next = new RfPreviewDecoder(options, decodedAudio, selectedMode.Profile, decodedSpeaker)
         {
             MeasureSwitch = !receiverMode || SignalPlane.SelectedIndex == 3,
+            FieldMode = SelectedFieldMode,
             FullRaster = Raster.SelectedIndex == 1
         };
         next.ScopeFeed.DeinterlaceMode = (PreviewDeinterlaceMode)Math.Max(0, Filter.SelectedIndex);
@@ -248,6 +250,7 @@ public sealed partial class RfFileWorkspace
     {
         if (decoder is not { } active) return;
         UpdateDecodedSpeaker();
+        active.FieldMode = SelectedFieldMode;
         active.FullRaster = Raster.SelectedIndex == 1;
         active.ScopeFeed.DeinterlaceMode = (PreviewDeinterlaceMode)Math.Max(0, Filter.SelectedIndex);
         if (Instrument.SelectedIndex < 2) return;

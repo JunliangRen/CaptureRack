@@ -1,0 +1,27 @@
+<StackPanel x:Class="CaptureRack.Studio.StudioCaptureCommands"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+    <Border x:Name="StartButtonHost" Background="Transparent">
+        <Button x:Name="StartButton" Style="{StaticResource StudioTransportPrimaryButtonStyle}"
+                IsEnabled="False">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon x:Name="PreviewActionIcon" Glyph="&#xE768;" FontSize="13" />
+                <TextBlock x:Name="PreviewActionLabel" FontSize="13" VerticalAlignment="Center" />
+            </StackPanel>
+        </Button>
+    </Border>
+    <Border x:Name="RecordButtonHost" Background="Transparent">
+        <Button x:Name="RecordButton" Style="{StaticResource StudioRecordIdleButtonStyle}"
+                IsEnabled="False">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Ellipse x:Name="RecordActionDot" Width="8" Height="8"
+                         Fill="{ThemeResource StudioRecBrush}" VerticalAlignment="Center" />
+                <FontIcon x:Name="RecordActionStopIcon" Glyph="&#xE71A;" FontSize="12"
+                          Visibility="Collapsed" VerticalAlignment="Center" />
+                <ProgressRing x:Name="RecordActionSpinner" Width="13" Height="13"
+                              IsActive="False" Visibility="Collapsed" VerticalAlignment="Center" />
+                <TextBlock x:Name="RecordActionLabel" FontSize="13" VerticalAlignment="Center" />
+            </StackPanel>
+        </Button>
+    </Border>
+</StackPanel>

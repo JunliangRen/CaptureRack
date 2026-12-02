@@ -48,6 +48,7 @@ public sealed partial class MonitorWorkspace
         if (device.Id == SpeakerPreferences.DeviceId) return;
         SpeakerPreferences = SpeakerPreferences with { DeviceId = device.Id, DeviceName = device.Name };
         speaker?.DeviceId = device.Id;
+        SaveSpeakerPreferences();
     }
 
     internal void SaveSpeakerPreferences()

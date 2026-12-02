@@ -105,6 +105,13 @@ public sealed partial class MainWindow : Window
     private double lastWindowWidth = 1320;
     private double lastSweepTrackWidth;
 
+    private Border StartButtonHost => CaptureCommands.StartButtonHostPart;
+    private Button StartButton => CaptureCommands.StartButtonPart;
+    private TextBlock PreviewActionLabel => CaptureCommands.PreviewActionLabelPart;
+    private Border RecordButtonHost => CaptureCommands.RecordButtonHostPart;
+    private Button RecordButton => CaptureCommands.RecordButtonPart;
+    private TextBlock RecordActionLabel => CaptureCommands.RecordActionLabelPart;
+
     public MainWindow()
     {
         activeModule = moduleRegistry.DefaultModule;
@@ -123,6 +130,8 @@ public sealed partial class MainWindow : Window
         rfSeekDebounce.Tick += (_, _) => CommitDebouncedRfSeek();
 
         InitializeComponent();
+        StartButton.Click += StartButton_Click;
+        RecordButton.Click += RecordButton_Click;
         RfSeek.ValueChanged += RfSeek_Changed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PreviewImage, "DeckLink video preview");
         Navigation.Capture.Click += CaptureModeButton_Click;
@@ -1957,12 +1966,8 @@ public sealed partial class MainWindow : Window
 
     private void PublishBackgroundQcEntry(QcSessionHistoryEntry entry)
     {
-        var selected = QcCenterPage.DisplayedEntry;
-        qcHistory.Record(entry);
         latestQcEntry = entry;
-        if (qcStop is null && (selected is null || selected.Id == entry.Id))
-            QcCenterPage.RenderEntry(entry);
-        QcCenterPage.RenderHistory(qcHistory.Entries, QcCenterPage.DisplayedEntry?.Id);
+        QcCenterPage.PublishBackground(qcHistory, entry, qcStop != null);
         RenderQcSummaryBadge();
         UpdateQcNavBadge();
     }
@@ -2564,6 +2569,7 @@ public sealed partial class MainWindow : Window
         RecordButtonHost.Visibility = RecordButton.Visibility = workspaceCommands.ShowRecording ? Visibility.Visible : Visibility.Collapsed;
         RecordButton.IsEnabled = workspaceCommands.Recording.Enabled;
         var previewTip = LocalizedReason(workspaceCommands.PreviewOrPlayback);
+        CaptureCommands.Visibility = fileMode && !workspaceCommands.ShowRecording ? Visibility.Collapsed : Visibility.Visible;
         ToolTipService.SetToolTip(StartButtonHost, previewTip);
         ToolTipService.SetToolTip(RfPlayPauseButtonHost, previewTip);
         ToolTipService.SetToolTip(RecordButtonHost, LocalizedReason(workspaceCommands.Recording));

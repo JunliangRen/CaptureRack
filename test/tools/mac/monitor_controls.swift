@@ -41,15 +41,17 @@ case "click":
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         mouse(type, Double(args[2])!, Double(args[3])!)
     }
-case "escape", "return":
+case "escape", "return", "settings-back":
     for down in [true, false] {
-        let code: CGKeyCode = args[1] == "return" ? 36 : 53
+        let code: CGKeyCode = args[1] == "return" ? 36 : args[1] == "settings-back" ? 123 : 53
         let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+        if args[1] == "settings-back" { event?.flags = .maskAlternate }
         event?.post(tap: .cghidEventTap)
         Thread.sleep(forTimeInterval: 0.05)
     }
-case "next-item", "previous-item":
-    for key: CGKeyCode in [args[1] == "next-item" ? 125 : 126, 36] {
+case "select-item":
+    let index = Int(args[2])!
+    for key: CGKeyCode in Array(repeating: 126, count: 4) + Array(repeating: 125, count: index) + [36] {
         for down in [true, false] {
             CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down)?.post(tap: .cghidEventTap)
             Thread.sleep(forTimeInterval: 0.05)
@@ -66,12 +68,22 @@ case "paste-path":
             Thread.sleep(forTimeInterval: 0.05)
         }
     }
-case "drag-up":
-    let x = Double(args[2])!, y = Double(args[3])!, end = Double(args[4])!
-    mouse(.mouseMoved, x, y)
-    mouse(.leftMouseDown, x, y)
-    for n in 1...12 { mouse(.leftMouseDragged, x, y + (end - y) * Double(n) / 12) }
-    mouse(.leftMouseUp, x, end)
+case "fit-window":
+    let app = AXUIElementCreateApplication(Int32(args[2])!)
+    var value: CFTypeRef?
+    let result = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value)
+    guard result == .success, let windows = value as? [AXUIElement], let window = windows.first else {
+        fputs("Cannot inspect app windows: \(result.rawValue)\n", stderr)
+        exit(1)
+    }
+    var origin = CGPoint(x: 2, y: 28)
+    var size = CGSize(width: screen.width - 4, height: screen.height - 60)
+    let moved = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &origin)!)
+    let resized = AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
+    guard moved == .success && resized == .success else {
+        fputs("Cannot fit app window: \(moved.rawValue), \(resized.rawValue)\n", stderr)
+        exit(1)
+    }
 default:
     exit(2)
 }

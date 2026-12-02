@@ -7,68 +7,33 @@
     xmlns:local="using:CaptureRack.Uno"
     Background="{ThemeResource StudioWindowBackgroundBrush}"
     AllowDrop="True" DragOver="Page_DragOver" Drop="Page_Drop">
-    <studio:StudioShellView SizeChanged="Shell_SizeChanged">
-        <Grid x:Name="StudioHeader" Style="{StaticResource StudioShellHeaderStyle}" ColumnSpacing="8">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <studio:StudioNavigation x:Name="Navigation" VerticalAlignment="Center" />
-            <Button x:Name="StudioSettingsButton" Grid.Column="2" Content="Settings" Margin="0,0,8,0" Padding="10,4">
-                <Button.Flyout>
-                    <Flyout Opened="Settings_Opened" Closed="Settings_Closed">
-                        <StackPanel Width="246" Spacing="8">
-                            <studio:StudioThemePicker x:Name="ThemeChoice" HorizontalAlignment="Stretch" SelectionChanged="Appearance_Changed" />
-                            <studio:StudioLanguagePicker x:Name="LanguageChoice" HorizontalAlignment="Stretch" SelectionChanged="Appearance_Changed" />
-                            <ComboBox x:Name="SpeakerDevice" Header="Audio output" HorizontalAlignment="Stretch"
-                                      DisplayMemberPath="Name" SelectionChanged="SpeakerDevice_SelectionChanged" />
-                            <Button x:Name="RefreshDevices" Content="Refresh devices" Click="RefreshDevices_Click" />
-                            <TextBlock x:Name="DeviceListStatus" TextWrapping="Wrap" FontSize="12" />
-                        </StackPanel>
-                    </Flyout>
-                </Button.Flyout>
-            </Button>
-            <ComboBox x:Name="MonitorSource" Grid.Column="1" Width="212" SelectedIndex="0"
-                      HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"
-                      AutomationProperties.Name="Monitor source" SelectionChanged="MonitorSource_Changed">
-                <ComboBoxItem Content="Test signal" />
-                <ComboBoxItem Content="RF file playback" />
-                <ComboBoxItem Content="RTL-SDR receiver" />
-                <ComboBoxItem Content="Domesday Duplicator" />
-            </ComboBox>
-        </Grid>
+    <Grid>
+        <studio:StudioShellView x:Name="WorkspaceShell" SizeChanged="Shell_SizeChanged">
+            <Grid x:Name="StudioHeader" Style="{StaticResource StudioShellHeaderStyle}" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <studio:StudioNavigation x:Name="Navigation" VerticalAlignment="Center" />
+                <Button x:Name="StudioSettingsButton" Grid.Column="2" Content="Settings" Margin="0,0,8,0" Padding="10,4" Click="OpenSettings_Click" />
+                <ComboBox x:Name="MonitorSource" Grid.Column="1" Width="212" SelectedIndex="0"
+                          HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"
+                          AutomationProperties.Name="Monitor source" SelectionChanged="MonitorSource_Changed">
+                    <ComboBoxItem Content="Test signal" />
+                    <ComboBoxItem Content="RF file playback" />
+                    <ComboBoxItem Content="RTL-SDR receiver" />
+                    <ComboBoxItem Content="Domesday Duplicator" />
+                </ComboBox>
+            </Grid>
 
-        <Grid x:Name="QcContent" Grid.Row="1" RowDefinitions="Auto,Auto,*">
-            <InfoBar x:Name="Status" Grid.Row="1" IsOpen="False" IsClosable="True" />
-            <views:QcCenterView x:Name="Reports" Grid.Row="2" />
-            <StackPanel x:Name="ClipHistoryPanel" Visibility="Collapsed" Spacing="6">
-                <TextBlock Text="Recorded clips" FontWeight="SemiBold" />
-                <ScrollViewer MaxHeight="220" HorizontalScrollMode="Disabled">
-                    <ItemsControl x:Name="ClipHistoryItems">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="local:RecordedClipEntry">
-                                <Grid Padding="0,4" ColumnSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel>
-                                        <TextBlock Text="{x:Bind FileName}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                        <TextBlock Text="{x:Bind Status}" FontSize="12" TextWrapping="Wrap" />
-                                        <TextBlock Text="{x:Bind ReportPath}" FontSize="12" TextWrapping="Wrap"
-                                                   IsTextSelectionEnabled="True" />
-                                    </StackPanel>
-                                    <Button Grid.Column="1" Content="View report" VerticalAlignment="Center"
-                                            IsEnabled="{x:Bind HasReport}" Click="ViewClipReport_Click" />
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-            </StackPanel>
-        </Grid>
-        <local:MonitorWorkspace x:Name="MonitorContent" Grid.Row="1" Visibility="Collapsed" />
-        <local:RfFileWorkspace x:Name="RfContent" Grid.Row="1" Visibility="Collapsed" />
-    </studio:StudioShellView>
+            <Grid x:Name="QcContent" Grid.Row="1" RowDefinitions="Auto,*">
+                <InfoBar x:Name="Status" Grid.Row="0" IsOpen="False" IsClosable="True" />
+                <views:QcCenterView x:Name="Reports" Grid.Row="1" />
+            </Grid>
+            <local:MonitorWorkspace x:Name="MonitorContent" Grid.Row="1" Visibility="Collapsed" />
+            <local:RfFileWorkspace x:Name="RfContent" Grid.Row="1" Visibility="Collapsed" />
+        </studio:StudioShellView>
+        <views:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
+    </Grid>
 </Page>

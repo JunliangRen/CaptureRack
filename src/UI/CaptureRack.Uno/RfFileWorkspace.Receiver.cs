@@ -344,10 +344,11 @@ public sealed partial class RfFileWorkspace
         DddRate.IsEnabled = DddFormat.IsEnabled = DddSwitches.IsEnabled = DddRamp.IsEnabled = idle;
         Vga.IsEnabled = supportsVga && !discovering && !transitioning;
         IqFolder.IsEnabled = BrowseIq.IsEnabled = !pickingFolder && recording == null;
-        ReceiverPreview.Content = receiver == null ? "Start preview" : "Stop preview";
-        ReceiverPreview.IsEnabled = !discovering && !transitioning && recording == null && Receivers.SelectedItem != null && (domesdayMode ? domesdayProbe != null : TuningError == null);
-        RecordIq.Content = recording != null ? "Stop recording" : domesdayMode || HifiRecording ? "Record RF" : "Record I/Q";
-        RecordIq.IsEnabled = recording != null ? recording.Ready.IsCompletedSuccessfully :
+        ReceiverCommands.ShowActions(StudioLabels.Get(receiver == null ? "StartPreview" : "StopPreview"),
+            recording != null ? StudioLabels.Get("StopRecording") : domesdayMode || HifiRecording ? "Record RF" : "Record I/Q",
+            receiver != null, recording != null);
+        ReceiverCommands.StartButtonPart.IsEnabled = !discovering && !transitioning && recording == null && Receivers.SelectedItem != null && (domesdayMode ? domesdayProbe != null : TuningError == null);
+        ReceiverCommands.RecordButtonPart.IsEnabled = recording != null ? recording.Ready.IsCompletedSuccessfully :
             !transitioning && !pickingFolder && receiver?.Latest != null && Path.IsPathFullyQualified(IqFolder.Text);
     }
 

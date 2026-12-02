@@ -278,18 +278,27 @@ public sealed partial class QcCenterView : UserControl
                 new(localize("DvInfoRecordingDate"), stats.FirstFrame?.RecordingDate ?? "—")
             };
         }
-        else if (entry.Kind == QcEntryKind.RfRamp)
+        else if (entry.Kind is QcEntryKind.RfRamp or QcEntryKind.RfRecording)
         {
             QcPipelineCard.Visibility = MovResultSection.Visibility = TsResultSection.Visibility = Visibility.Collapsed;
             RfRampResultSection.Visibility = Visibility.Visible;
             var ext = Path.GetExtension(entry.FileName).TrimStart('.').ToUpperInvariant();
             RfRampFormatText.Text = string.IsNullOrEmpty(ext) ? "RF" : $"{ext} · {entry.Summary}";
+            RfRecordingDetails.Text = entry.RfReport?.Details ?? "";
+            RfRecordingDetails.Visibility = entry.RfReport is null ? Visibility.Collapsed : Visibility.Visible;
             RfRampFifoReportButton.Visibility = files.HasRfFifoReport ? Visibility.Visible : Visibility.Collapsed;
         }
         else
         {
             QcPipelineCard.Visibility = MovResultSection.Visibility = TsResultSection.Visibility = RfRampResultSection.Visibility = Visibility.Collapsed;
         }
+    }
+
+    internal void PublishBackground(QcSessionHistory history, QcSessionHistoryEntry entry, bool foregroundBusy)
+    {
+        if (history.RecordBackground(entry, displayedEntry?.Id, foregroundBusy))
+            RenderEntry(entry);
+        RenderHistory(history.Entries, displayedEntry?.Id);
     }
 
     public void RenderHistory(IReadOnlyList<QcSessionHistoryEntry> entries, Guid? selectedId)
