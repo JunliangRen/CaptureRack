@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 
-def exercise(checkout, output, background):
+def exercise(checkout, output, background, *, rf=False):
     output.mkdir()
     binary = output / "app"
     targets = Path(__file__).with_name("Fixture.targets").resolve()
@@ -18,11 +18,12 @@ def exercise(checkout, output, background):
                     "-p:Platform=x64", "-r", "win-x64", "--self-contained", "-o", binary,
                     f"-p:CustomAfterMicrosoftCommonTargets={targets}"], check=True)
     env = dict(os.environ, CAPTURERACK_STUDIO_CHECK=str(output),
-               CAPTURERACK_EXPECT_BACKGROUND="1" if background else "0")
+               CAPTURERACK_EXPECT_BACKGROUND="1" if background else "0",
+               CAPTURERACK_STUDIO_RF="1" if rf else "0")
     subprocess.run([binary / "CaptureRack.App.exe"], env=env, timeout=180, check=True)
     if (error := output / "error.txt").exists():
         raise AssertionError(error.read_text(encoding="utf-8-sig"))
-    return json.loads((output / "window.json").read_text(encoding="utf-8-sig"))
+    return json.loads((output / ("rf-window.json" if rf else "window.json")).read_text(encoding="utf-8-sig"))
 
 
 def compare(before, after):
@@ -43,9 +44,31 @@ def compare(before, after):
 
 
 if __name__ == "__main__":
-    baseline, candidate, evidence = (Path(arg).resolve() for arg in sys.argv[1:])
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("baseline", type=Path)
+    parser.add_argument("candidate", type=Path)
+    parser.add_argument("evidence", type=Path)
+    parser.add_argument("--rf", action="store_true", help="compare the RF controls and calibrated waveforms")
+    parser.add_argument("--baseline-background-qc", action="store_true", help="baseline already finalizes QC in the background")
+    parser.add_argument("--uno-scopes", type=Path, help="compare native RF planes against a generated-CVBS Uno window run")
+    args = parser.parse_args()
+    baseline, candidate, evidence = (p.resolve() for p in (args.baseline, args.candidate, args.evidence))
     if baseline == candidate:
         raise ValueError("Supply two independent source checkouts")
     evidence.mkdir(parents=True, exist_ok=False)
-    compare(exercise(baseline, evidence / "before", False), exercise(candidate, evidence / "after", True))
+    if args.rf:
+        before = exercise(baseline, evidence / "before", True, rf=True)
+        after = exercise(candidate, evidence / "after", True, rf=True)
+        assert before == after, "Native RF geometry, playhead, ADC trace or FFT changed"
+        for standard in ("pal", "ntsc"):
+            def scope(folder):
+                return json.loads((evidence / folder / (standard + ".json")).read_bytes())
+            assert scope("before") == scope("after"), standard + " paused field or Y/U/V waveform changed"
+            if args.uno_scopes:
+                uno = json.loads((args.uno_scopes / (standard + ".json")).read_bytes())
+                assert scope("after") == uno, standard + " native/Uno field or Y/U/V waveform differs"
+        print("Native RF geometry, paused field and waveform parity verified.")
+        sys.exit(0)
+    compare(exercise(baseline, evidence / "before", args.baseline_background_qc), exercise(candidate, evidence / "after", True))
     print("Native studio geometry, commands and two recordings verified.")

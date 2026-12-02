@@ -11,6 +11,12 @@ namespace CaptureRack.App.Views;
 
 public sealed partial class RfInspectorView : UserControl
 {
+    private Button RfOpenFile => FilePicker.Open;
+    private FontIcon RfOpenFileIcon => FilePicker.Icon;
+    private ProgressRing RfOpenFileSpinner => FilePicker.Busy;
+    private TextBlock RfOpenFileLabel => FilePicker.Label;
+    private TextBlock PlaybackFilePath => FilePicker.PathLabel;
+
     private sealed record Choice(string Key, string Label, RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool Vga, bool File = false);
     private sealed record SwitchChoice(string Label, string? Pattern);
     private sealed record RateChoice(string Label, int Hardware, int Output);

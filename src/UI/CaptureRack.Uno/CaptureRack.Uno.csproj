@@ -12,15 +12,12 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Capture/CaptureRack.SignalCapture/CaptureRack.SignalCapture.csproj" />
+    <EmbeddedResource Include="../CaptureRack.App/SettingsStrings.resx" LogicalName="CaptureRack.Studio.Labels.resources" />
     <UnoIcon Include="Assets/qc_icon.png" />
     <ProjectReference Include="../../Capture/CaptureRack.Audio/CaptureRack.Audio.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.RfPreview/CaptureRack.RfPreview.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
-    <Compile Include="../CaptureRack.App/Controls/RfSpectrumPlot.cs" Link="Controls/RfSpectrumPlot.cs" />
-    <Compile Include="../CaptureRack.App/Controls/RfPeakMeter.xaml.cs" Link="Controls/RfPeakMeter.xaml.cs" />
-    <Compile Include="../CaptureRack.App/Controls/StudioBrushes.cs" Link="Controls/StudioBrushes.cs" />
-    <Page Include="../CaptureRack.App/Controls/RfPeakMeter.xaml" Link="Controls/RfPeakMeter.xaml" />
     <Page Include="../CaptureRack.App/Styles/StudioTheme.xaml" Link="Styles/StudioTheme.xaml" />
   </ItemGroup>
 

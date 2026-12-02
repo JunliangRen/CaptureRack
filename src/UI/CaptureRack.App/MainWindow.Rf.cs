@@ -17,6 +17,12 @@ namespace CaptureRack.App;
 
 public sealed partial class MainWindow
 {
+    private Slider RfSeek => Timeline.Seek;
+    private TextBlock RfPlaybackName => Timeline.FileName;
+
+    private Microsoft.UI.Xaml.Shapes.Polyline RfTraceA => RfScopeViewbox.First;
+    private Microsoft.UI.Xaml.Shapes.Polyline RfTraceB => RfScopeViewbox.Second;
+
     private readonly Views.RfInspectorView rfInspector = new();
     private bool rfFileSound = true;
     private bool IsRfHifiFile => IsRfActive && rfInspector.PreviewOptions.PreviewType == RfPreviewType.VhsHifi;
@@ -227,9 +233,7 @@ public sealed partial class MainWindow
             displayedAudioGeneration = audio.Generation;
             if (spectrum) ResetRfSpectrum();
         }
-        string? status = audio.Locked ? audio.Track : string.IsNullOrEmpty(audio.Track)
-            ? L("RfWaitingAudio") : $"{audio.Track} · {L("RfWaitingAudio")}";
-        StereoMeter.SetPreviewTrackStatus(status, waiting: !audio.Locked);
+        StereoMeter.SetPreviewTrackStatus(audio.MeterStatus(L("RfWaitingAudio")), waiting: !audio.Locked);
         if (audio.Locked && audio.Levels is { } levels) StereoMeter.UpdateLevels(levels, settingsCulture);
         if (spectrum && audio.Levels is { Spectrum: { } bins } pcm)
         {
@@ -435,7 +439,7 @@ public sealed partial class MainWindow
 
     private void RefreshSignalScope()
     {
-        if (RfScopeValue is null || RfTraceA is null || RfTraceB is null || RfScaleLow is null) return;
+        if (RfScopeValue is null || RfScopeViewbox is null || RfScaleLow is null) return;
         int mode = RfScopeSource.SelectedIndex;
         RfTraceA.Points.Clear();
         RfTraceB.Points.Clear();
@@ -460,8 +464,8 @@ public sealed partial class MainWindow
 #endif
         if (mode == 0 && displayedRfMeasurement is { } measurement)
         {
-            RfTraceA.Points = RfAdcTrace(measurement.A, measurement.FullScale);
-            if (measurement.B is { } b) RfTraceB.Points = RfAdcTrace(b, measurement.FullScale);
+            RfTraceA.Points = CaptureRack.Studio.StudioRfWaveform.Project(measurement.A, measurement.FullScale);
+            if (measurement.B is { } b) RfTraceB.Points = CaptureRack.Studio.StudioRfWaveform.Project(b, measurement.FullScale);
         }
     }
 
@@ -489,13 +493,6 @@ public sealed partial class MainWindow
         RfTraceA.Points = points;
     }
 #endif
-
-    private static PointCollection RfAdcTrace(RfLevels levels, int fullScale)
-    {
-        var points = new PointCollection();
-        foreach (var (x, y) in RfWaveform.Project(levels, fullScale)) points.Add(new Point(x, y));
-        return points;
-    }
 
     private void ResetRfMonitor()
     {
@@ -1559,8 +1556,8 @@ public sealed partial class MainWindow
             if (lastRfTracePaint == 0 || now - lastRfTracePaint >= 33)
             {
                 lastRfTracePaint = now;
-                RfTraceA.Points = RfAdcTrace(m.A, m.FullScale);
-                if (m.B is not null) RfTraceB.Points = RfAdcTrace(m.B, m.FullScale);
+                RfTraceA.Points = CaptureRack.Studio.StudioRfWaveform.Project(m.A, m.FullScale);
+                if (m.B is not null) RfTraceB.Points = CaptureRack.Studio.StudioRfWaveform.Project(m.B, m.FullScale);
             }
         }
     }

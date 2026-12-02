@@ -15,10 +15,12 @@ public partial class App : Application
     {
         var evidence = Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_CHECK")!;
         Directory.CreateDirectory(evidence);
+        UnhandledException += (_, failure) => File.WriteAllText(Path.Combine(evidence, "unhandled.txt"), failure.Exception.ToString());
+        bool rf = Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_RF") == "1";
         var profile = Path.Combine(evidence, "settings.json");
         File.WriteAllText(profile, JsonSerializer.Serialize(new
         {
-            CaptureBackendId = "builtin.test-signal", DeckLink = new { }, OutputFolder = evidence,
+            CaptureBackendId = rf ? "windows.signalcapture" : "builtin.test-signal", Rf = new { DeviceKey = "rf:playback" }, DeckLink = new { }, OutputFolder = evidence,
             LanguageOverride = "en", WorkspaceLayout = "Focus"
         }));
         // Isolate all settings reads and deferred saves without changing production configuration.
@@ -27,6 +29,7 @@ public partial class App : Application
         var main = new MainWindow();
         window = main;
         main.Activate();
-        main.CheckStudioWindow(evidence);
+        if (rf) main.CheckRfWindow(evidence);
+        else main.CheckStudioWindow(evidence);
     }
 }

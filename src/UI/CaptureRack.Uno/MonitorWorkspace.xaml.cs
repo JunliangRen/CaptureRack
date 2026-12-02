@@ -19,7 +19,7 @@ public sealed partial class MonitorWorkspace : UserControl
 {
     private static readonly WorkspacePresentation Presentation = new(WorkspaceCapabilities.TestSignal, false, true);
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1d / 60) };
-    private readonly BroadcastMeterBallistics meter = new();
+    private Image Picture => PictureLayers.Picture;
     private TestSignalMonitorSession? session;
     private PreviewFrame? frame;
     private VideoScopes? visibleScopes;
@@ -41,6 +41,9 @@ public sealed partial class MonitorWorkspace : UserControl
     public MonitorWorkspace()
     {
         InitializeComponent();
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Picture, "Test signal picture");
+        AudioPanel.ApplyLanguage(StudioLabels.Get, System.Globalization.CultureInfo.CurrentCulture);
+        AudioPanel.MonitorRouteSelected += (_, route) => SpeakerRoute.SelectedIndex = route.PairIndex;
         LoadSpeakerPreferences();
         WaveformMode.SelectedIndex = SpeakerPreferences.ScopeWaveformMode == "RgbParade" ? 1 : 0;
         WaveformScale.SelectedIndex = SpeakerPreferences.ScopeLumaScale == "Ire" ? 1 : 0;
@@ -121,8 +124,7 @@ public sealed partial class MonitorWorkspace : UserControl
         FrameSummary.Text = "";
         EventList.ItemsSource = null;
         EmptyEvents.Visibility = Visibility.Visible;
-        meter.Reset();
-        LeftMeter.Value = RightMeter.Value = 0;
+        AudioPanel.Reset();
         ShowFilterError(null);
     }
 
@@ -333,8 +335,8 @@ public sealed partial class MonitorWorkspace : UserControl
         var aspect = PreviewGeometry.DisplayAspectRatio(PreviewAspectMode.Auto,
             frame?.Width ?? 0, frame?.Height ?? 0, frame?.DisplayAspectRatio ?? 0);
         var bounds = PreviewGeometry.FitSurface(e.NewSize.Width, e.NewSize.Height, aspect, 0);
-        Picture.Width = bounds.Width;
-        Picture.Height = bounds.Height;
+        PictureLayers.Width = bounds.Width;
+        PictureLayers.Height = bounds.Height;
     }
 
     private void UpdateClock()
@@ -369,10 +371,8 @@ public sealed partial class MonitorWorkspace : UserControl
             PaintEvents(active.ReadEvents());
         if (AudioPanel.Visibility == Visibility.Visible && active.AudioLevels is { } levels)
         {
-            meter.UpdateInput(levels.LeftPeak, levels.RightPeak, levels.LeftClips, levels.RightClips);
-            meter.StepFrame();
-            LeftMeter.Value = meter.LeftNormalized;
-            RightMeter.Value = meter.RightNormalized;
+            AudioPanel.UpdateLevels(levels, System.Globalization.CultureInfo.CurrentCulture);
+            AudioPanel.StepBallistics();
         }
     }
 

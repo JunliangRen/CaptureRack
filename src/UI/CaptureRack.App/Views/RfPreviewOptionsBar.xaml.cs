@@ -7,6 +7,21 @@ namespace CaptureRack.App.Views;
 
 public sealed partial class RfPreviewOptionsBar : UserControl
 {
+    private ComboBox PreviewTypeBox => Selectors.PreviewTypeBoxPart;
+    private ComboBox VideoStandard => Selectors.VideoStandardPart;
+    private ComboBox VhsStandard => Selectors.VhsStandardPart;
+    private ComboBox VhsProfile => Selectors.VhsProfilePart;
+    private ComboBoxItem SuperVhsItem => Selectors.SuperVhsItemPart;
+    private ComboBoxItem VhsHifiItem => Selectors.VhsHifiItemPart;
+    private ComboBox BetaProfile => Selectors.BetaProfilePart;
+    private ComboBoxItem BetaHifiItem => Selectors.BetaHifiItemPart;
+    private ComboBox LdTrack => Selectors.LdTrackPart;
+    private ComboBoxItem LdAnalogItem => Selectors.LdAnalogItemPart;
+    private ComboBoxItem LdPcmItem => Selectors.LdPcmItemPart;
+    private ComboBoxItem LdDtsItem => Selectors.LdDtsItemPart;
+    private ComboBoxItem LdAc3Item => Selectors.LdAc3ItemPart;
+    private ComboBoxItem LdSilentItem => Selectors.LdSilentItemPart;
+
     private bool hifiFile;
     private bool binding;
     private int? pendingPreviewTypeIndex;
@@ -235,7 +250,7 @@ public sealed partial class RfPreviewOptionsBar : UserControl
 
         ThreadBudget.Header = labels("RfPreviewThreads");
         Ac3Delay.Header = labels("RfAc3Delay");
-        DecoderOptionsLabel.Text = labels("RfDecoderOptionsButton");
+        DecoderOptionsButton.Label = labels("RfDecoderOptionsButton");
         AutomationProperties.SetName(VhsStandard, labels("RfStandardLabel"));
         FieldViewLabel.Text = labels("RfFieldViewLabel");
         RegionLabel.Text = labels("RfRegionLabel");
@@ -393,6 +408,6 @@ public sealed partial class RfPreviewOptionsBar : UserControl
             (BetaMonitorAudio.Visibility == Visibility.Visible && BetaMonitorAudio.IsChecked != true) ||
             (Ac3Delay.Visibility == Visibility.Visible && Ac3DelayMs != 128) ||
             (DecoderOptionsButton.IsEnabled && Threads != defaultThreads);
-        DecoderOverrideDot.Opacity = custom ? 1 : 0;
+        DecoderOptionsButton.HasOverrides = custom;
     }
 }

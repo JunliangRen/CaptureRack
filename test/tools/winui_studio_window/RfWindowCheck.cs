@@ -1,0 +1,143 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.IO;
+using System.Text.Json;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Windows.Foundation;
+
+namespace CaptureRack.App;
+
+public sealed partial class MainWindow
+{
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
+    private static partial int PostWindowMessage(nint window, uint message, nuint wParam, nint lParam);
+
+    internal async void CheckRfWindow(string evidence)
+    {
+        static async Task Until(Func<bool> ready, string stage)
+        {
+            var time = Stopwatch.StartNew();
+            while (!ready())
+            {
+                if (time.Elapsed.TotalSeconds > 30) throw new TimeoutException(stage);
+                await Task.Delay(25);
+            }
+        }
+        static void Press(Button button)
+        {
+            if (!button.IsEnabled) throw new InvalidOperationException(button.Name);
+            var peer = FrameworkElementAutomationPeer.CreatePeerForElement(button) ?? new ButtonAutomationPeer(button);
+            ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
+        }
+        double[] Bounds(FrameworkElement element)
+        {
+            var origin = element.TransformToVisual(RootShell).TransformPoint(new Point());
+            return [origin.X, origin.Y, element.ActualWidth, element.ActualHeight];
+        }
+        try
+        {
+            await Until(() => settingsReady && CanOpenRfPlayback, "RF file source");
+            (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();
+            var path = Path.Combine(evidence, "tone_20.000msps.s16");
+            using (var output = new BinaryWriter(File.Create(path)))
+                for (int i = 0; i < 65536; i++) output.Write((short)((i % 4) switch { 1 => 16384, 3 => -16384, _ => 0 }));
+            await OpenRfPlaybackPathAsync(path);
+            Press(LayoutSplitBtn);
+            RfScopeSource.SelectedIndex = 0;
+            await Until(() => RfTraceA.Points.Count == 256 && RfScopeViewbox.ActualHeight > 0, "paused ADC waveform");
+            await Task.Delay(400);
+            RootShell.UpdateLayout();
+            var points = RfTraceA.Points.Select(p => new[] { p.X, p.Y }).ToArray();
+            var monitor = rfFileMonitor!;
+            var geometry = new Dictionary<string, double[]>();
+            foreach (var element in new FrameworkElement[] { PreviewSurface, RfScopeViewbox, RfMeterA, RfSeek, RfPlayPauseButton })
+                geometry[element.Name] = Bounds(element);
+            var sample = monitor.Snapshot.Position;
+            var options = rfInspector.PreviewOptions;
+            var selectors = options.FindName("Selectors") as FrameworkElement ?? options;
+            var family = (ComboBox)selectors.FindName("PreviewTypeBox");
+            var decoderButton = (Button)options.FindName("DecoderOptionsButton");
+            geometry[decoderButton.Name] = Bounds(decoderButton);
+            var before = Bounds(family);
+            family.IsDropDownOpen = true;
+            var popupField = family.GetType().GetField("popupBorder", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            await Until(() => popupField?.GetValue(family) is FrameworkElement popup &&
+                popup.ActualWidth == family.ActualWidth, "decoder popup matches its button");
+            family.IsDropDownOpen = false;
+            RootShell.UpdateLayout();
+            if (!Bounds(family).SequenceEqual(before)) throw new InvalidOperationException("Decoder selector moved.");
+            RfScopeSource.SelectedIndex = 5;
+            await Until(() => monitor.Spectrum != null && ScopeFft.ActualWidth > 0, "paused FFT");
+            var spectrum = monitor.Spectrum!;
+            var peak = spectrum.Levels.Max();
+            var bin = Array.IndexOf(spectrum.Levels, peak);
+            if (bin != 1024 || Math.Abs(peak + 6.0206) > 0.1) throw new InvalidOperationException($"FFT {bin} {peak}");
+            foreach (bool pal in new[] { false, true })
+            {
+                string system = pal ? "pal" : "ntsc";
+                string composite = Path.Combine(evidence, system + "_20msps.s16");
+                long target;
+                using (var stream = File.Create(composite))
+                {
+                    var block = CompositeFixture.Generate(pal);
+                    for (int i = 0; i < 24; i++) stream.Write(MemoryMarshal.AsBytes(block.AsSpan()));
+                    target = stream.Length / 4;
+                }
+                await OpenRfPlaybackPathAsync(composite);
+                family.SelectedIndex = 1;
+                ((ComboBox)selectors.FindName("VideoStandard")).SelectedIndex = pal ? 1 : 0;
+                ((ComboBox)options.FindName("Region")).SelectedIndex = 1;
+                var decodeButtonBounds = Bounds(decoderButton);
+                decoderButton.Flyout.ShowAt(decoderButton);
+                await Until(() => decoderButton.Flyout.IsOpen, "native decoder options");
+                decoderButton.Flyout.Hide();
+                if (!Bounds(decoderButton).SequenceEqual(decodeButtonBounds)) throw new InvalidOperationException("Decoder button moved.");
+                RfSeek.Value = (double)target / rfInspector.PlaybackFile!.Rate;
+                int height = pal ? 625 : 525;
+                await Until(() => fieldSearch == null && heldPair != null && previewFrame?.SourceTag is RfPreviewDecoder.FieldPair rendered &&
+                    ReferenceEquals(rendered.First, heldPair.First) &&
+                    previewBitmap?.PixelHeight == height, system + " paused full raster");
+                long anchor = new RfFieldInspection(heldPair!, 0).Position(rfInspector.PlaybackFile!);
+                var rows = new List<object>();
+                for (int plane = 0; plane < 3; plane++)
+                {
+                    RfScopeSource.SelectedIndex = 2 + plane;
+                    if (RfTraceA.Points.Count != previewBitmap!.PixelWidth)
+                        throw new InvalidOperationException(system + " scope width");
+                    rows.Add(new { label = RfScopeValue.Text, scale = RfScaleHigh.Text,
+                        points = RfTraceA.Points.Select(p => new[] { p.X, p.Y }).ToArray() });
+                }
+                File.WriteAllText(Path.Combine(evidence, system + ".json"), JsonSerializer.Serialize(new { anchor, rows }));
+            }
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_TAPE") is { Length: > 0 } tape)
+            {
+                await OpenRfPlaybackPathAsync(tape);
+                ((ComboBox)selectors.FindName("VhsStandard")).SelectedIndex = 1;
+                family.SelectedIndex = 4;
+                Press(RfPlayPauseButton);
+                await Until(() => rfSession.PreviewActive && previewBitmap != null && heldPair != null, "decoded PAL tape");
+                var first = heldPair!.First;
+                await Until(() => heldPair != null && !ReferenceEquals(heldPair.First, first), "advancing PAL tape");
+                monitor = rfFileMonitor!;
+                Press(PreviewFullscreenButton);
+                await Until(() => previewFullscreen, "enter fullscreen");
+                SetPreviewFullscreen(false);
+                await Until(() => !previewFullscreen, "exit fullscreen");
+                if (!ReferenceEquals(monitor, rfFileMonitor)) throw new InvalidOperationException("Receiver reopened.");
+                Press(RfPlayPauseButton);
+                await Until(() => !rfSession.PreviewActive, "pause decoded tape");
+            }
+
+            File.WriteAllText(Path.Combine(evidence, "rf-window.json"), JsonSerializer.Serialize(new { geometry, points, bin, peak, sample }));
+        }
+        catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }
+        finally
+        {
+            // Exercise the same cancellable AppWindow.Closing path as the title-bar button.
+            PostWindowMessage(WinRT.Interop.WindowNative.GetWindowHandle(this), 0x0010, 0, 0);
+        }
+    }
+}

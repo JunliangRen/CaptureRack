@@ -131,6 +131,7 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="3*" />
                 <ColumnDefinition x:Name="WaveColumn" Width="0" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
                 <RowDefinition Height="3*" />
@@ -138,8 +139,8 @@
             </Grid.RowDefinitions>
             <Border x:Name="PicturePanel" Background="#090B0F" BorderBrush="{StaticResource UnoStudioHairlineBrush}" BorderThickness="1" CornerRadius="4">
                 <Grid x:Name="PictureArea" SizeChanged="PictureArea_SizeChanged">
-                    <Image x:Name="Picture" AutomationProperties.Name="Test signal picture" Stretch="Fill"
-                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <studio:StudioPreviewPicture x:Name="PictureLayers"
+                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                     <Border VerticalAlignment="Top" HorizontalAlignment="Left" Background="#C0161920" CornerRadius="3" Padding="7,3" Margin="6">
                         <StackPanel MaxWidth="320">
                             <TextBlock x:Name="InputState" Text="Stopped" FontSize="12" />
@@ -235,33 +236,8 @@
                     </Grid>
                 </Grid>
             </Border>
+            <instruments:BroadcastMeterControl x:Name="AudioPanel" Grid.Column="2" Grid.RowSpan="2" Margin="6,0,0,0" />
         </Grid>
-        <Border x:Name="AudioPanel" Grid.Row="3" Padding="12,6" CornerRadius="4" Background="{StaticResource UnoStudioPanelBrush}"
-                BorderBrush="{StaticResource UnoStudioHairlineBrush}" BorderThickness="1">
-            <Grid ColumnSpacing="12" RowSpacing="2">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <TextBlock Text="PCM" FontSize="12" FontWeight="SemiBold" />
-                <Grid Grid.Column="1">
-                    <TextBlock Text="−60" FontSize="11" HorizontalAlignment="Left" />
-                    <TextBlock Text="−30" FontSize="11" HorizontalAlignment="Center" />
-                    <TextBlock Text="0 dBFS" FontSize="11" HorizontalAlignment="Right" />
-                </Grid>
-                <TextBlock Grid.Row="1" Text="L" FontSize="12" />
-                <TextBlock Grid.Row="2" Text="R" FontSize="12" />
-                <ProgressBar x:Name="LeftMeter" Grid.Row="1" Grid.Column="1" Height="8" Minimum="0" Maximum="1"
-                             Foreground="{StaticResource UnoStudioAccentBrush}" AutomationProperties.Name="Left audio level" />
-                <ProgressBar x:Name="RightMeter" Grid.Row="2" Grid.Column="1" Height="8" Minimum="0" Maximum="1"
-                             Foreground="{StaticResource UnoStudioAccentBrush}" AutomationProperties.Name="Right audio level" />
-            </Grid>
-        </Border>
         <studio:StudioTransportFooter Grid.Row="4" Grid.ColumnSpan="2" Padding="12,8" ColumnSpacing="10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />

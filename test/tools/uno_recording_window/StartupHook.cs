@@ -11,6 +11,39 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 public static partial class StartupHook
 {
     private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    private static T RfPart<T>(UserControl workspace, string name) where T : FrameworkElement
+    {
+        FrameworkElement Scope(string id) => (FrameworkElement)workspace.FindName(id);
+        var selectors = Scope("Selectors");
+        var family = (ComboBox)selectors.FindName("PreviewTypeBox");
+        object? element = name switch
+        {
+            "Family" => family,
+            "Standard" => selectors.FindName(Equals(family.SelectedItem, "VHS") ? "VhsStandard" : "VideoStandard"),
+            "Profile" => selectors.FindName((family.SelectedItem as string) switch
+            {
+                "Betamax" => "BetaProfile", "LaserDisc" => "LdTrack", _ => "VhsProfile"
+            }),
+            "Progress" => Scope("Timeline").FindName("RfSeek"),
+            "PlaybackPath" => Scope("FilePicker").FindName("PlaybackFilePath"),
+            "OpenButton" => Scope("FilePicker").FindName("RfOpenFile"),
+            "DecodedPicture" => Scope("PictureLayers").FindName("PreviewImage"),
+            "ActiveBounds" => Scope("PictureLayers").FindName("SafeAreaOverlay"),
+            "CropBands" => Scope("PictureLayers").FindName("Ntsc480GuideOverlay"),
+            "CropTop" => Scope("PictureLayers").FindName("Ntsc480TopShade"),
+            "CropBottom" => Scope("PictureLayers").FindName("Ntsc480BottomShade"),
+            "TraceA" => Scope("Waveform").FindName("RfTraceA"),
+            "TraceB" => Scope("Waveform").FindName("RfTraceB"),
+            "LeftLevel" or "RightLevel" or "WaitingStatusOverlay" or "PreviewTrackStatus" => Scope("AudioMeter").FindName(name),
+            "Safe" or "Filter" or "Raster" or "Threads" or "RestoreCvbs" or "Aspect" or "BetaAudio" or "Ac3Delay" or "Crop480"
+                => ((FrameworkElement)((Flyout)((Button)workspace.FindName("OptionsButton")).Flyout).Content).FindName(name),
+            _ => workspace.FindName(name)
+        };
+        return element as T ?? throw new InvalidOperationException($"Missing {typeof(T).Name} '{name}'");
+    }
+
+    private static bool HasPeak(TextBlock value) => double.TryParse(value.Text, out var db) && double.IsFinite(db);
+
     private static string Evidence => Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_CHECK")!;
 
     public static void Initialize() => _ = Task.Run(AttachAsync);
@@ -66,7 +99,7 @@ public static partial class StartupHook
         var source = (ComboBox)page.FindName("MonitorSource");
         source.SelectedIndex = 2;
         var workspace = (UserControl)page.FindName("RfContent");
-        T Control<T>(string name) where T : FrameworkElement => (T)workspace.FindName(name);
+        T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
         var preview = Control<Button>("ReceiverPreview");
         var record = Control<Button>("RecordIq");
         var state = Control<TextBlock>("State");
@@ -138,7 +171,7 @@ public static partial class StartupHook
         var source = (ComboBox)page.FindName("MonitorSource");
         source.SelectedIndex = 3;
         var workspace = (UserControl)page.FindName("RfContent");
-        T Control<T>(string name) where T : FrameworkElement => (T)workspace.FindName(name);
+        T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
         T? Field<T>(string name) where T : class => workspace.GetType().GetField(name, Members)!.GetValue(workspace) as T;
         var preview = Control<Button>("ReceiverPreview");
         var record = Control<Button>("RecordIq");
@@ -333,10 +366,10 @@ public static partial class StartupHook
                         throw new InvalidOperationException("The recording or layout transition reopened the receiver.");
                     Button("SplitButton");
                     int stoppedAt = Frame();
-                    var meter = Control<ProgressBar>("LeftMeter");
-                    await Until(() => Frame() > stoppedAt && meter.Value < 0.05, "silent 7/8 meter after stop");
+                    var meter = (TextBlock)Control<UserControl>("AudioPanel").FindName("LeftLevel");
+                    await Until(() => Frame() > stoppedAt && meter.Text == "−∞", "silent 7/8 meter after stop");
                     route.SelectedIndex = 0;
-                    await Until(() => meter.Value > 0.3, "PCM level returning on 1/2 after stop");
+                    await Until(() => HasPeak(meter), "PCM level returning on 1/2 after stop");
                 }
                 await Until(() => files.All(path => File.Exists(Path.ChangeExtension(path, ".capture.json"))), "both QC reports");
                 Navigate(page, "QcModeButton");

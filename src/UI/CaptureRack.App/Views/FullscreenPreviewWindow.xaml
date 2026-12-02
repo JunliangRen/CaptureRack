@@ -1,6 +1,7 @@
 <Window
     x:Class="CaptureRack.App.Views.FullscreenPreviewWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:studio="using:CaptureRack.Studio"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="CaptureRack Preview">
     <Grid x:Name="RootCanvas" Background="#000000" RequestedTheme="Dark"
@@ -25,26 +26,7 @@
         <Border x:Name="PreviewSurface" HorizontalAlignment="Center" VerticalAlignment="Center"
                 Background="#000000">
             <Grid>
-                <Image x:Name="PreviewImage" Stretch="Fill" />
-
-                <Grid x:Name="SafeAreaOverlay" Visibility="Collapsed" IsHitTestVisible="False">
-                    <Border Margin="18" BorderBrush="{ThemeResource StudioSafeGuideBrush}"
-                            BorderThickness="1" Opacity="0.55" />
-                    <Border Margin="36" BorderBrush="{ThemeResource StudioSafeGuideBrush}"
-                            BorderThickness="1" Opacity="0.35" />
-                    <Rectangle Width="18" Height="1" Fill="{ThemeResource StudioSafeGuideBrush}"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.65" />
-                    <Rectangle Width="1" Height="18" Fill="{ThemeResource StudioSafeGuideBrush}"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.65" />
-                </Grid>
-
-                <Grid x:Name="Ntsc480GuideOverlay" Visibility="Collapsed" IsHitTestVisible="False">
-                    <Border x:Name="Ntsc480TopShade" VerticalAlignment="Top" Height="4"
-                            Background="#66F59E0B" BorderBrush="#CCF59E0B" BorderThickness="0,0,0,1" />
-                    <Border x:Name="Ntsc480BottomShade" VerticalAlignment="Bottom" Height="2"
-                            Background="#66F59E0B" BorderBrush="#CCF59E0B" BorderThickness="0,1,0,0" />
-                </Grid>
-
+                <studio:StudioPreviewPicture x:Name="PictureLayers" />
                 <StackPanel x:Name="PreviewPlaceholder" HorizontalAlignment="Center"
                             VerticalAlignment="Center" Spacing="12" Margin="20" Visibility="Collapsed">
                     <Border Width="44" Height="44" CornerRadius="4" HorizontalAlignment="Center"

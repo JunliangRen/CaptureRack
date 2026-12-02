@@ -13,7 +13,7 @@ def main(app, out):
         subprocess.run(["dotnet", "build", Path(__file__).with_name("WindowCheck.csproj"),
                         "-c", "Release", "-o", hook, f"-p:UnoRuntimeDirectory={app.parent}"], check=True)
         env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(Path(hook) / "WindowCheck.dll"),
-                   CAPTURERACK_WINDOW_RF_DECODE="1", CAPTURERACK_WINDOW_CHECK=str(out))
+                   CAPTURERACK_WINDOW_RF_DECODE="1", CAPTURERACK_WINDOW_CHECK=str(out), CAPTURERACK_WINDOW_TEMP=hook)
         with (out / "window.log").open("wb") as log:
             subprocess.run([app], env=env, stdout=log, stderr=log, check=True, timeout=210)
     if (out / "error.txt").exists():

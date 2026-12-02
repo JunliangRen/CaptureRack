@@ -368,8 +368,8 @@ public sealed partial class RfFileWorkspace
             if (q != null) MeterB.Show("Q", q, reading.FullScale, false);
             if (ShowWaveform)
             {
-                TraceA.Points = WaveformPoints(reading.A, reading.FullScale);
-                if (q != null) TraceB.Points = WaveformPoints(q, reading.FullScale);
+                TraceA.Points = CaptureRack.Studio.StudioRfWaveform.Project(reading.A, reading.FullScale);
+                if (q != null) TraceB.Points = CaptureRack.Studio.StudioRfWaveform.Project(q, reading.FullScale);
             }
             long now = Environment.TickCount64;
             if (now >= nextTextUpdate)

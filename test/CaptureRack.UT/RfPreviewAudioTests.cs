@@ -5,6 +5,17 @@ namespace CaptureRack.UT;
 
 public class RfPreviewAudioTests
 {
+    [Theory]
+    [InlineData(null, false, "等待音频")]
+    [InlineData("", false, "等待音频")]
+    [InlineData("Hi-Fi", false, "Hi-Fi · 等待音频")]
+    [InlineData("Digital PCM", true, "Digital PCM")]
+    public void MeterUsesSelectedTrackAndLocalizedLockStatus(string? track, bool locked, string expected)
+    {
+        var reading = new RfAudioReading(7, track, locked, null);
+        Assert.Equal(expected, reading.MeterStatus("等待音频"));
+    }
+
     [Fact]
     public void SelectedPcmSpectrumTracksToneAndClearsOnLoss()
     {

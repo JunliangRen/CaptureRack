@@ -18,7 +18,7 @@ public static partial class StartupHook
 {
     private static async Task<object> ExerciseRtlHifiAsync(UserControl workspace, ComboBox source)
     {
-        T Control<T>(string name) where T : FrameworkElement => (T)workspace.FindName(name);
+        T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
         T? Field<T>(string name) where T : class => workspace.GetType().GetField(name, Members)!.GetValue(workspace) as T;
         var preview = Control<Button>("ReceiverPreview");
         var record = Control<Button>("RecordIq");
@@ -100,10 +100,10 @@ public static partial class StartupHook
         await Open(Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RTL_AUDIO")!);
         var play = Control<Button>("PlayButton");
         var listen = Control<ToggleButton>("Listen");
-        var left = Control<ProgressBar>("AudioLeft");
-        var right = Control<ProgressBar>("AudioRight");
-        var state = Control<TextBlock>("AudioState");
-        bool Locked() => state.Text == "Hi-Fi audio" && left.Value > 0 && right.Value > 0;
+        var left = Control<TextBlock>("LeftLevel");
+        var right = Control<TextBlock>("RightLevel");
+        var state = Control<TextBlock>("PreviewTrackStatus");
+        bool Locked() => state.Text == "Hi-Fi audio" && HasPeak(left) && HasPeak(right);
 #if WINDOW_LOOPBACK
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041)) throw new PlatformNotSupportedException("WASAPI process loopback");
         using var endpoints = new MMDeviceEnumerator();
@@ -138,7 +138,7 @@ public static partial class StartupHook
             return false;
         }, "WASAPI process loopback received both Hi-Fi channels");
 #endif
-        await Until(() => state.Text == "Waiting for audio" && left.Value == 0 && right.Value == 0, "Hi-Fi RF gap");
+        await Until(() => Control<FrameworkElement>("WaitingStatusOverlay").Visibility == Visibility.Visible && !HasPeak(left) && !HasPeak(right), "Hi-Fi RF gap");
 #if WINDOW_LOOPBACK
         await Task.Delay(250);
         lock (peaks) Array.Clear(peaks);
@@ -152,7 +152,7 @@ public static partial class StartupHook
         File.WriteAllText(Path.Combine(Evidence, "rtl-speaker.json"), JsonSerializer.Serialize(new { available = hasOutput, peaks, silentGap = hasOutput ? true : (bool?)null }));
 #endif
         Press(play);
-        await Until(() => left.Value == 0 && right.Value == 0 && Field<SpeakerMonitor>("decodedSpeaker") == null, "Hi-Fi pause");
+        await Until(() => !HasPeak(left) && !HasPeak(right) && Field<SpeakerMonitor>("decodedSpeaker") == null, "Hi-Fi pause");
         return new { files, overlap, stereo = true, loss = true, relock = true };
     }
 }

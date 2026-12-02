@@ -13,6 +13,26 @@ namespace CaptureRack.Uno;
 
 public sealed partial class RfFileWorkspace
 {
+    private ComboBox Family => Selectors.PreviewTypeBoxPart;
+    private ComboBox Standard => Family.SelectedItem as string == "VHS" ? Selectors.VhsStandardPart : Selectors.VideoStandardPart;
+    private ComboBox Profile => (Family.SelectedItem as string) switch
+    {
+        "Betamax" => Selectors.BetaProfilePart,
+        "LaserDisc" => Selectors.LdTrackPart,
+        _ => Selectors.VhsProfilePart
+    };
+
+    private void InitializeSelectors()
+    {
+        // Uno binds the negotiated package catalog, which also includes audio-only files.
+        foreach (var box in new[] { Family, Selectors.VideoStandardPart, Selectors.VhsStandardPart,
+            Selectors.VhsProfilePart, Selectors.BetaProfilePart, Selectors.LdTrackPart })
+        {
+            box.Items.Clear();
+            box.SelectionChanged += Decoder_Changed;
+        }
+    }
+
     private RfDecoderMode? selectedMode;
     private bool bindingDecoders;
     private RfPreviewDecoder? decoder;
@@ -22,7 +42,15 @@ public sealed partial class RfFileWorkspace
     private PreviewFrame? decodedFrame;
     private RfPreviewAudio? decodedAudio;
     private SpeakerMonitor? decodedSpeaker;
-    private readonly BroadcastMeterBallistics audioMeter = new();
+    private long meterGeneration = -1;
+
+    private void ClearAudioMeter()
+    {
+        meterGeneration = -1;
+        AudioMeter.Reset();
+        AudioMeter.SetPreviewTrackStatus(StudioLabels.Get("RfWaitingAudio"), waiting: true);
+    }
+
     internal Func<UnoSpeakerPreferences>? SpeakerSettings { get; set; }
 
     private void BindDecoders(bool selectHifiFile = false)
@@ -54,9 +82,11 @@ public sealed partial class RfFileWorkspace
             BetaAudio.Visibility = hasBetaAudio ? Visibility.Visible : Visibility.Collapsed;
             RestoreCvbs.Visibility = selectedMode?.Options.SourceFormat == PreviewSourceFormat.Cvbs ? Visibility.Visible : Visibility.Collapsed;
             Ac3Delay.Visibility = selectedMode?.Options.AudioTrack == PreviewAudioTrack.LaserDiscAc3Rf ? Visibility.Visible : Visibility.Collapsed;
-            OptionsButton.Visibility = selectedMode != null ? Visibility.Visible : Visibility.Collapsed;
-            ShowOptionsPanel();
+            OptionsButton.IsEnabled = selectedMode != null;
             Family.IsEnabled = modes.Length > 0;
+            foreach (var box in new[] { Selectors.VideoStandardPart, Selectors.VhsStandardPart,
+                Selectors.VhsProfilePart, Selectors.BetaProfilePart, Selectors.LdTrackPart })
+                if (box != Standard && box != Profile) box.Visibility = Visibility.Collapsed;
             Standard.Visibility = family.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             Profile.Visibility = Profile.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             bool video = selectedMode != null && selectedMode.Options.AudioTrack != PreviewAudioTrack.VhsHiFi;
@@ -71,8 +101,8 @@ public sealed partial class RfFileWorkspace
             InspectionButtons.Visibility = video && !receiverMode ? Visibility.Visible : Visibility.Collapsed;
             if (!video && Instrument.SelectedIndex == 3) Instrument.SelectedIndex = selectedMode == null ? 0 : 2;
             if (selectedMode == null && Instrument.SelectedIndex == 2) Instrument.SelectedIndex = 0;
-            DecodedAudio.Visibility = selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }
-                ? Visibility.Visible : Visibility.Collapsed;
+            UpdateOptionsIndicator();
+            UpdateAudioVisibility();
         }
         finally { bindingDecoders = false; }
 
@@ -86,6 +116,18 @@ public sealed partial class RfFileWorkspace
         }
     }
 
+    private void UpdateOptionsIndicator() =>
+        OptionsButton.HasOverrides = selectedMode != null &&
+            (Raster.Visibility == Visibility.Visible && Raster.SelectedIndex > 0 ||
+             RestoreCvbs.Visibility == Visibility.Visible && RestoreCvbs.IsChecked == true ||
+             BetaAudio.Visibility == Visibility.Visible && BetaAudio.IsChecked != true ||
+             Ac3Delay.Visibility == Visibility.Visible && RfDecoderOptions.Ac3DelayMilliseconds(Ac3Delay.Value) != 128 ||
+             RfDecoderOptions.ThreadCount(Threads.Value) != Math.Min(4, Environment.ProcessorCount));
+
+    private void UpdateAudioVisibility() =>
+        DecodedAudio.Visibility = Instrument.SelectedIndex >= 2 && selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }
+            ? Visibility.Visible : Visibility.Collapsed;
+
     private void Decoder_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (bindingDecoders || DecodedPanel == null || closed) return;
@@ -93,9 +135,6 @@ public sealed partial class RfFileWorkspace
         if (selectedMode != null && Instrument.SelectedIndex != 3) Instrument.SelectedIndex = 2;
         ReloadDecoder();
     }
-
-    private void ShowOptionsPanel() =>
-        OptionsPanel.Visibility = selectedMode != null && OptionsButton.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
 
     private void DecodeSettingChanged()
     {
@@ -164,9 +203,7 @@ public sealed partial class RfFileWorkspace
         }
         decodedSpeaker = null;
         decodedAudio = null;
-        audioMeter.Reset();
-        AudioLeft.Value = AudioRight.Value = 0;
-        AudioState.Text = "Waiting for audio";
+        ClearAudioMeter();
         if (clearPicture)
         {
             decodedPictures = 0;
@@ -203,8 +240,7 @@ public sealed partial class RfFileWorkspace
                 held = new(pair, 0);
                 UpdateCommands();
             }
-            AudioState.Text = "Waiting for audio";
-            AudioLeft.Value = AudioRight.Value = 0;
+            ClearAudioMeter();
         }
     }
 
@@ -219,13 +255,15 @@ public sealed partial class RfFileWorkspace
         if (decodedAudio is { } audio)
         {
             var reading = audio.ReadForDisplay();
-            AudioState.Text = reading.Locked ? reading.Track : "Waiting for audio";
-            if (reading.Levels is { } levels)
-                audioMeter.UpdateInput(levels.LeftPeak, levels.RightPeak, levels.LeftClips, levels.RightClips);
-            else audioMeter.Reset();
-            audioMeter.StepFrame();
-            AudioLeft.Value = audioMeter.LeftNormalized;
-            AudioRight.Value = audioMeter.RightNormalized;
+            if (reading.Generation != meterGeneration)
+            {
+                AudioMeter.Reset();
+                meterGeneration = reading.Generation;
+            }
+            AudioMeter.SetPreviewTrackStatus(reading.MeterStatus(StudioLabels.Get("RfWaitingAudio")), waiting: !reading.Locked);
+            if (reading.Locked && reading.Levels is { } levels)
+                AudioMeter.UpdateLevels(levels, System.Globalization.CultureInfo.CurrentCulture);
+            AudioMeter.StepBallistics();
         }
     }
 

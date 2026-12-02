@@ -13,9 +13,9 @@ public static partial class StartupHook
         var watch = new HashSet<string>
         {
             "CaptureModeButton", "QcModeButton", "MonitorSource", "CancelButton", "OpenFileButton",
-            "SampleRate", "OpenButton", "ChooseDirectory", "PreviewButton", "RecordButton", "FrameNumber",
+            "SampleRate", "RfOpenFile", "RfSeek", "ChooseDirectory", "PreviewButton", "RecordButton", "FrameNumber",
             "StudioSettingsButton", "EventsButton", "FocusButton", "SplitButton", "ScopesButton",
-            "SpeakerButton", "SpectrumButton", "Picture", "WaveformMode", "WaveformScale", "Waveform", "VectorPlot", "SpectrumPlot", "LeftMeter", "RightMeter"
+            "SpeakerButton", "SpectrumButton", "PictureLayers", "WaveformMode", "WaveformScale", "Waveform", "VectorPlot", "SpectrumPlot", "MeterRailsHost"
         };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         string? previous = null;

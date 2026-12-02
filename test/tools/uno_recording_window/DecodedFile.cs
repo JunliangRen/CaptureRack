@@ -15,14 +15,13 @@ public static partial class StartupHook
     {
         ((ComboBox)page.FindName("MonitorSource")).SelectedIndex = 1;
         var workspace = (UserControl)page.FindName("RfContent");
-        T Control<T>(string name) where T : FrameworkElement => (T)workspace.FindName(name);
+        T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
         var evidence = new List<object>();
         foreach (bool pal in new[] { false, true })
         {
             string standard = pal ? "PAL" : "NTSC";
             string? real = Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_" + standard + "_SVHS");
-            using var scratch = new TempSignal(real == null, pal);
-            string path = real ?? scratch.Path;
+            string path = real ?? GenerateComposite(pal);
             var source = RfPlaybackFile.Open(path, null, CancellationToken.None) with { Rate = real == null ? 20_000_000 : 40_000_000 };
             await (Task)workspace.GetType().GetMethod("SetFileAsync", Members)!.Invoke(workspace, [source, 0L])!;
             Control<ComboBox>("Family").SelectedItem = real == null ? "CVBS" : "VHS";
@@ -77,7 +76,12 @@ public static partial class StartupHook
             long anchor = FieldSample();
             var crop = Control<CheckBox>("Crop480");
             var bounds = Control<Grid>("PictureBounds");
-            Control<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton>("OptionsButton").IsChecked = true;
+            var optionsButton = Control<Button>("OptionsButton");
+            var heightBeforeOptions = workspace.ActualHeight;
+            optionsButton.Flyout.ShowAt(optionsButton);
+            await Until(() => optionsButton.Flyout.IsOpen, "decoder options flyout");
+            if (workspace.ActualHeight != heightBeforeOptions)
+                throw new InvalidOperationException("Decoder options resized the workspace");
             if ((crop.Visibility == Visibility.Visible) == pal ||
                 (Control<CheckBox>("RestoreCvbs").Visibility == Visibility.Visible) != (real == null))
                 throw new InvalidOperationException("Preview controls do not match the selected source and raster.");
@@ -132,13 +136,13 @@ public static partial class StartupHook
             }
             File.WriteAllText(Path.Combine(Evidence, standard.ToLowerInvariant() + ".json"), JsonSerializer.Serialize(new { anchor, rows }));
             Control<ComboBox>("SignalPlane").SelectedIndex = 2;
-            Control<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton>("OptionsButton").IsChecked = false;
+            optionsButton.Flyout.Hide();
             if (Math.Abs(anchor - progress.Value) > source.Rate / 10 || trace.Points.Count < 100)
                 throw new InvalidOperationException($"Stale paused field {anchor} at {progress.Value} or waveform ({trace.Points.Count} points)");
             Press(Control<Button>("NextField"));
             await Until(() => status.Text.Contains("field · sample ") && FieldSample() > anchor && play.IsEnabled, "next field");
             long next = FieldSample();
-            if ((long)progress.Value != next || Control<ProgressBar>("AudioLeft").Value != 0)
+            if ((long)progress.Value != next || HasPeak(Control<TextBlock>("LeftLevel")))
                 throw new InvalidOperationException("Field did not own its playhead or inspection produced audio");
             void VerifyFieldPixels(bool full)
             {
@@ -210,7 +214,33 @@ public static partial class StartupHook
             if (!pal)
             {
                 long paused = (long)progress.Value;
+                async Task CheckPopup(string name)
+                {
+                    var box = Control<ComboBox>(name);
+                    var neighbor = Control<Button>("FullScreenButton");
+                    double NeighborX() => neighbor.TransformToVisual(workspace).TransformPoint(default).X;
+                    workspace.UpdateLayout();
+                    await Until(() => box.Visibility == Visibility.Visible && box.ActualWidth > 0, "arranged " + box.Name);
+                    var position = NeighborX();
+                    var width = box.ActualWidth;
+                    box.IsDropDownOpen = true;
+                    await Task.Delay(120);
+                    workspace.UpdateLayout();
+                    var popup = box.GetType().GetField("popupBorder", Members)?.GetValue(box) as FrameworkElement;
+                    if (popup == null || Math.Abs(popup.ActualWidth - width) > .5)
+                        throw new InvalidOperationException($"{name}: open width {popup?.ActualWidth}, button {width}");
+                    box.IsDropDownOpen = false;
+                    workspace.UpdateLayout();
+                    if (width != box.ActualWidth || position != NeighborX())
+                        throw new InvalidOperationException($"{box.Name}: width {width} to {box.ActualWidth}, neighbor {position} to {NeighborX()}");
+                }
+                await CheckPopup("Family");
+                Control<ComboBox>("Family").SelectedItem = "Betamax";
+                await CheckPopup("Standard");
+                Control<ComboBox>("Profile").SelectedItem = "SuperBetaHiFi";
+                await CheckPopup("Profile");
                 Control<ComboBox>("Family").SelectedItem = "LaserDisc";
+                await CheckPopup("Profile");
                 Control<ComboBox>("Profile").SelectedItem = "AC-3 RF";
                 var delay = Control<NumberBox>("Ac3Delay");
                 delay.Value = 240;
@@ -229,29 +259,29 @@ public static partial class StartupHook
             Control<ComboBox>("Standard").SelectedItem = "NTSC";
             var profiles = Control<ComboBox>("Profile");
             profiles.SelectedItem = "SuperBetaHiFi";
-            var state = Control<TextBlock>("AudioState");
-            var left = Control<ProgressBar>("AudioLeft");
-            var right = Control<ProgressBar>("AudioRight");
-            bool Locked() => state.Text == "SuperBetaHiFi · Hi-Fi audio" && left.Value > 0 && right.Value > 0;
+            var state = Control<TextBlock>("PreviewTrackStatus");
+            var left = Control<TextBlock>("LeftLevel");
+            var right = Control<TextBlock>("RightLevel");
+            bool Locked() => state.Text == "SuperBetaHiFi · Hi-Fi audio" && HasPeak(left) && HasPeak(right);
             Press(Control<Button>("PlayButton"));
             await Until(Locked, "SuperBeta Hi-Fi stereo meter");
-            await Until(() => state.Text == "Waiting for audio" && left.Value == 0 && right.Value == 0,
+            await Until(() => Control<FrameworkElement>("WaitingStatusOverlay").Visibility == Visibility.Visible && !HasPeak(left) && !HasPeak(right),
                 "both meters clear during the RF gap");
             await Until(Locked, "stereo re-locks after the RF gap");
             Press(Control<Button>("PlayButton"));
             await Until(() => Equals(Control<Button>("PlayButton").Content, "Play") && Control<Button>("PlayButton").IsEnabled &&
                 Control<TextBlock>("DecoderStatus").Text.StartsWith("Field pair", StringComparison.Ordinal) &&
-                left.Value == 0 && right.Value == 0 && state.Text == "Waiting for audio", "silent inspection on a locked Hi-Fi track");
+                !HasPeak(left) && !HasPeak(right) && Control<FrameworkElement>("WaitingStatusOverlay").Visibility == Visibility.Visible, "silent inspection on a locked Hi-Fi track");
             Press(Control<Button>("NextField"));
             await Until(() => Control<TextBlock>("DecoderStatus").Text.Contains("field · sample ") &&
                 Control<Button>("PlayButton").IsEnabled, "silent Hi-Fi field step");
-            if (left.Value != 0 || right.Value != 0 || workspace.GetType().GetField("decodedSpeaker", Members)!.GetValue(workspace) != null)
+            if (HasPeak(left) || HasPeak(right) || workspace.GetType().GetField("decodedSpeaker", Members)!.GetValue(workspace) != null)
                 throw new InvalidOperationException("Paused field step reopened the speaker");
             Control<CheckBox>("BetaAudio").IsChecked = false;
-            if (Control<StackPanel>("DecodedAudio").Visibility != Visibility.Collapsed || !Equals(profiles.SelectedItem, "SuperBetaHiFi"))
+            if (Control<Grid>("DecodedAudio").Visibility != Visibility.Collapsed || !Equals(profiles.SelectedItem, "SuperBetaHiFi"))
                 throw new InvalidOperationException("Hi-Fi switch did not preserve the Betamax tape profile.");
             profiles.SelectedItem = "SuperBeta";
-            if (Control<StackPanel>("DecodedAudio").Visibility != Visibility.Collapsed || left.Value != 0 || right.Value != 0)
+            if (Control<Grid>("DecodedAudio").Visibility != Visibility.Collapsed || HasPeak(left) || HasPeak(right))
                 throw new InvalidOperationException("Stale stereo reading on a video-only track.");
             File.WriteAllText(Path.Combine(Evidence, "rf-audio-window.json"), JsonSerializer.Serialize(
                 new { track = "SuperBeta Hi-Fi", stereo = true, loss = true, reacquired = true, clearedOnSwitch = true }));
@@ -264,8 +294,8 @@ public static partial class StartupHook
             Control<ComboBox>("Standard").SelectedItem = "PAL";
             Control<ComboBox>("Profile").SelectedItem = "Digital PCM";
             Press(Control<Button>("PlayButton"));
-            await Until(() => Control<TextBlock>("AudioState").Text == "Digital PCM" &&
-                Control<ProgressBar>("AudioLeft").Value > 0 && Control<ProgressBar>("AudioRight").Value > 0 &&
+            await Until(() => Control<TextBlock>("PreviewTrackStatus").Text == "Digital PCM" &&
+                HasPeak(Control<TextBlock>("LeftLevel")) && HasPeak(Control<TextBlock>("RightLevel")) &&
                 Control<Image>("DecodedPicture").Source is WriteableBitmap, "PAL LaserDisc picture and digital stereo");
             File.WriteAllText(Path.Combine(Evidence, "rf-disc-window.json"), JsonSerializer.Serialize(
                 new { track = "Digital PCM", standard = "PAL", picture = true, stereo = true }));
@@ -273,17 +303,15 @@ public static partial class StartupHook
         File.WriteAllText(Path.Combine(Evidence, "rf-decode-window.json"), JsonSerializer.Serialize(evidence));
     }
 
-    private sealed class TempSignal : IDisposable
+    private static string GenerateComposite(bool pal)
     {
-        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid() + "_20msps.s16");
-        public TempSignal(bool generate, bool pal)
-        {
-            if (!generate) return;
-            var signal = CompositeFixture.Generate(pal);
-            using var stream = File.Create(Path);
-            for (int i = 0; i < 24; i++) stream.Write(MemoryMarshal.AsBytes(signal.AsSpan()));
-        }
-
-        public void Dispose() => File.Delete(Path);
+        // The launcher owns this directory until the window and its last reader have exited.
+        var directory = Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_TEMP") ?? Evidence;
+        var path = Path.Combine(directory, (pal ? "pal" : "ntsc") + "_20msps.s16");
+        var signal = CompositeFixture.Generate(pal);
+        using var stream = File.Create(path);
+        for (int i = 0; i < 24; i++)
+            stream.Write(MemoryMarshal.AsBytes(signal.AsSpan()));
+        return path;
     }
 }

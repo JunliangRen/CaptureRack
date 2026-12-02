@@ -47,15 +47,15 @@ def chart_span(image, y, left, right):
     return None
 
 
-def meter_lengths(image, left, right, pcm_y):
-    def length(y):
-        lengths = []
-        for colored, group in itertools.groupby(range(left, right), lambda x: vivid(image.getpixel((x, y)))):
-            if colored:
-                lengths.append(sum(1 for _ in group))
-        return max(lengths, default=0)
-    rows = [length(y) for y in range(pcm_y, min(image.height, pcm_y + 65))]
-    return [max(group) for active, group in itertools.groupby(rows, lambda v: v > 30) if active]
+def rail_lengths(image, bounds):
+    """Heights of the contiguous gradient fills, excluding text, routing pills and peak holds."""
+    left, top, right, bottom = map(round, bounds)
+    crop = image.crop((left, top, right, bottom)).convert("RGB")
+    heights = []
+    for x in range(crop.width):
+        pixels = (vivid(crop.getpixel((x, y))) for y in range(crop.height))
+        heights.append(max((sum(1 for _ in run) for colored, run in itertools.groupby(pixels) if colored), default=0))
+    return [max(run) for active, run in itertools.groupby(heights, lambda value: value > 12) if active]
 
 
 def vivid(rgb):

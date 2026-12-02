@@ -20,6 +20,12 @@ namespace CaptureRack.App.Views;
 
 internal sealed partial class FullscreenPreviewWindow : Window
 {
+    private Image PreviewImage => PictureLayers.Picture;
+    private Grid SafeAreaOverlay => PictureLayers.Guides;
+    private Grid Ntsc480GuideOverlay => PictureLayers.Crop;
+    private Border Ntsc480TopShade => PictureLayers.TopBand;
+    private Border Ntsc480BottomShade => PictureLayers.BottomBand;
+
     private static readonly SolidColorBrush WhiteSpinnerBrush = new(Colors.White);
     private static readonly SolidColorBrush TransparentBrush = new(Colors.Transparent);
 

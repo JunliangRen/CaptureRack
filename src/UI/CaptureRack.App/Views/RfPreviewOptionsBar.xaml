@@ -2,67 +2,18 @@
     x:Class="CaptureRack.App.Views.RfPreviewOptionsBar"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:controls="using:CaptureRack.App.Controls"
+    xmlns:studio="using:CaptureRack.Studio"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid ColumnSpacing="6" VerticalAlignment="Center">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="110" />
-            <ColumnDefinition Width="120" />
-            <ColumnDefinition Width="176" />
+            <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <!-- Primary Decoder Type Picker -->
-        <controls:ToolbarComboBox x:Name="PreviewTypeBox" Width="110" Height="30" CornerRadius="3" VerticalAlignment="Center" />
-
-        <!-- Contextual Quick Selector (Standard / LD Track / Betamax Profile) -->
-        <controls:ToolbarComboBox x:Name="VideoStandard" Grid.Column="1" HorizontalAlignment="Left" Width="96" Height="30" CornerRadius="3" SelectedIndex="0"
-                  VerticalAlignment="Center" Visibility="Collapsed">
-            <x:String>NTSC</x:String>
-            <x:String>PAL</x:String>
-        </controls:ToolbarComboBox>
-        <controls:ToolbarComboBox x:Name="VhsStandard" Grid.Column="1" HorizontalAlignment="Left" Width="120" Height="30" CornerRadius="3" SelectedIndex="0"
-                  VerticalAlignment="Center" Visibility="Collapsed">
-            <x:String>NTSC</x:String>
-            <x:String>PAL</x:String>
-            <x:String>SECAM</x:String>
-            <x:String>MESECAM</x:String>
-        </controls:ToolbarComboBox>
-        <controls:ToolbarComboBox x:Name="VhsProfile" Grid.Column="2" HorizontalAlignment="Left" Width="88" Height="30" CornerRadius="3" SelectedIndex="0"
-                  VerticalAlignment="Center" Visibility="Collapsed">
-            <ComboBoxItem Content="VHS" />
-            <ComboBoxItem x:Name="SuperVhsItem" Content="S-VHS" />
-            <ComboBoxItem x:Name="VhsHifiItem" Content="Hi-Fi" />
-        </controls:ToolbarComboBox>
-        <controls:ToolbarComboBox x:Name="BetaProfile" Grid.Column="2" HorizontalAlignment="Left" Width="168" Height="30" CornerRadius="3" SelectedIndex="0"
-                  VerticalAlignment="Center" Visibility="Collapsed">
-            <ComboBoxItem x:Name="BetaStandardItem" Content="Betamax" />
-            <ComboBoxItem x:Name="BetaHifiItem" Content="Betamax Hi-Fi" />
-            <ComboBoxItem Content="SuperBeta" />
-            <ComboBoxItem Content="SuperBeta Hi-Fi" />
-            <ComboBoxItem Content="ED Beta" />
-        </controls:ToolbarComboBox>
-        <controls:ToolbarComboBox x:Name="LdTrack" Grid.Column="2" HorizontalAlignment="Left" Width="176" Height="30" CornerRadius="3" SelectedIndex="0"
-                  VerticalAlignment="Center" Visibility="Collapsed">
-            <ComboBoxItem x:Name="LdAnalogItem" Content="LD · Analog" />
-            <ComboBoxItem x:Name="LdPcmItem" Content="LD · Digital PCM" />
-            <ComboBoxItem x:Name="LdDtsItem" Content="LD · DTS" />
-            <ComboBoxItem x:Name="LdAc3Item" Content="LD · AC-3 RF" />
-            <ComboBoxItem x:Name="LdSilentItem" Content="Video" />
-        </controls:ToolbarComboBox>
+        <studio:StudioRfSelectors x:Name="Selectors" />
 
         <!-- Secondary RF Decoder Options Popover (Prevents toolbar overflow) -->
-        <Button x:Name="DecoderOptionsButton" Grid.Column="3" HorizontalAlignment="Left" Style="{StaticResource SubtleButtonStyle}"
-                Height="30" Padding="9,0" CornerRadius="3" IsEnabled="False"
-                Background="{ThemeResource StudioCardBrush}"
-                BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-                <FontIcon Glyph="&#xE9E9;" FontSize="12" />
-                <TextBlock x:Name="DecoderOptionsLabel" Text="Decoder" FontSize="12" VerticalAlignment="Center" />
-                <Rectangle x:Name="DecoderOverrideDot" Width="5" Height="5" RadiusX="1" RadiusY="1"
-                           Fill="{ThemeResource StudioAccentBrush}" Opacity="0"
-                           VerticalAlignment="Center" />
-                <FontIcon Glyph="&#xE70D;" FontSize="9" Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-            </StackPanel>
-            <Button.Flyout>
+        <studio:StudioRfOptionsButton x:Name="DecoderOptionsButton" Grid.Column="1" IsEnabled="False">
+            <studio:StudioRfOptionsButton.Flyout>
                 <Flyout Placement="BottomEdgeAlignedRight">
                     <StackPanel Width="250" Spacing="10">
                         <CheckBox x:Name="BetaMonitorAudio" Content="Hi-Fi" IsChecked="True" Visibility="Collapsed"/>
@@ -91,7 +42,7 @@
                         <CheckBox x:Name="CvbsRestore" Content="CVBS 50 Ω" MinWidth="0" Visibility="Collapsed" />
                     </StackPanel>
                 </Flyout>
-            </Button.Flyout>
-        </Button>
+            </studio:StudioRfOptionsButton.Flyout>
+        </studio:StudioRfOptionsButton>
     </Grid>
 </UserControl>

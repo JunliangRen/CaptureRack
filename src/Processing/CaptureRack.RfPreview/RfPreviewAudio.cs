@@ -2,7 +2,11 @@ using CaptureRack.Audio;
 
 namespace CaptureRack.App;
 
-internal sealed record RfAudioReading(long Generation, string? Track, bool Locked, StereoLevels? Levels);
+internal sealed record RfAudioReading(long Generation, string? Track, bool Locked, StereoLevels? Levels)
+{
+    internal string? MeterStatus(string waiting) =>
+        Locked ? Track : string.IsNullOrEmpty(Track) ? waiting : $"{Track} · {waiting}";
+}
 
 // One sink per preview selection. Track tokens prevent delayed PCM or lock events
 // from the preceding track (including a reacquisition of the same name).

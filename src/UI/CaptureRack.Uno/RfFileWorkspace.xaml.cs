@@ -7,9 +7,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Foundation;
 using Windows.Globalization.NumberFormatting;
 using Windows.Storage;
 
@@ -17,6 +15,20 @@ namespace CaptureRack.Uno;
 
 public sealed partial class RfFileWorkspace : UserControl
 {
+    private Slider Progress => Timeline.Seek;
+
+    private Button OpenButton => FilePicker.Open;
+    private TextBlock PlaybackPath => FilePicker.PathLabel;
+
+    private Microsoft.UI.Xaml.Shapes.Polyline TraceA => Waveform.First;
+    private Microsoft.UI.Xaml.Shapes.Polyline TraceB => Waveform.Second;
+
+    private Image DecodedPicture => PictureLayers.Picture;
+    private Grid ActiveBounds => PictureLayers.Guides;
+    private Grid CropBands => PictureLayers.Crop;
+    private Border CropTop => PictureLayers.TopBand;
+    private Border CropBottom => PictureLayers.BottomBand;
+
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1d / 60) };
     private readonly DispatcherTimer seekDebounce = new() { Interval = TimeSpan.FromMilliseconds(65) };
     private readonly CancellationTokenSource lifetime = new();
@@ -41,6 +53,17 @@ public sealed partial class RfFileWorkspace : UserControl
     public RfFileWorkspace()
     {
         InitializeComponent();
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(DecodedPicture, "Decoded RF picture");
+        OpenButton.Click += Open_Click;
+        FilePicker.Label.Text = "Open RF file…";
+        PlaybackPath.Visibility = Visibility.Visible;
+        PlaybackPath.Text = "Drop an RF file here";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PlaybackPath, "RF file path");
+        Progress.IsEnabled = false;
+        Progress.StepFrequency = 1;
+        Progress.IsThumbToolTipEnabled = false;
+        Progress.ValueChanged += Seek_Changed;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Progress, "RF playback position");
         SampleRate.Minimum = RfPlaybackFile.MinimumRateMsps;
         SampleRate.Maximum = RfPlaybackFile.MaximumRateMsps;
         ((DecimalFormatter)SampleRate.NumberFormatter).FractionDigits = 6;
@@ -51,11 +74,11 @@ public sealed partial class RfFileWorkspace : UserControl
         BetaAudio.Unchecked += (_, _) => DecodeSettingChanged();
         RestoreCvbs.Checked += (_, _) => DecodeSettingChanged();
         RestoreCvbs.Unchecked += (_, _) => DecodeSettingChanged();
-        OptionsButton.Checked += (_, _) => ShowOptionsPanel();
-        OptionsButton.Unchecked += (_, _) => ShowOptionsPanel();
+        OptionsButton.Label = StudioLabels.Get("RfDecoderOptionsButton");
         Aspect.SelectionChanged += (_, _) => FitDecodedPicture();
         Crop480.Checked += (_, _) => FitDecodedPicture();
         Crop480.Unchecked += (_, _) => FitDecodedPicture();
+        InitializeSelectors();
         BindDecoders();
         PictureCanvas.SizeChanged += (_, _) => FitDecodedPicture();
         Safe.Checked += (_, _) => FitDecodedPicture();
@@ -68,7 +91,11 @@ public sealed partial class RfFileWorkspace : UserControl
             decoder?.MeasureSwitch = !receiverMode || SignalPlane.SelectedIndex == 3;
             DrawSignalLine();
         };
-        Raster.SelectionChanged += (_, _) => RepaintHeld();
+        Raster.SelectionChanged += (_, _) =>
+        {
+            UpdateOptionsIndicator();
+            RepaintHeld();
+        };
         Filter.SelectionChanged += (_, _) => RepaintHeld();
         rfHistory.Changed += PresentClip;
         spaceClock.Tick += (_, _) => RefreshCapacity();
@@ -87,17 +114,10 @@ public sealed partial class RfFileWorkspace : UserControl
         Progress.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => dragging = true), true);
         Progress.AddHandler(PointerReleasedEvent, new PointerEventHandler(EndDrag), true);
         Progress.AddHandler(PointerCaptureLostEvent, new PointerEventHandler(EndDrag), true);
-        MeterA.ApplyLanguage(MeterLabel, CultureInfo.CurrentCulture);
-        MeterB.ApplyLanguage(MeterLabel, CultureInfo.CurrentCulture);
+        AudioMeter.ApplyLanguage(StudioLabels.Get, CultureInfo.CurrentCulture);
+        MeterA.ApplyLanguage(StudioLabels.Get, CultureInfo.CurrentCulture);
+        MeterB.ApplyLanguage(StudioLabels.Get, CultureInfo.CurrentCulture);
     }
-
-    private static string MeterLabel(string key) => key switch
-    {
-        "RfLevelMeterHint" => "Short-window peaks and held sample extrema",
-        "RfClipPositiveTooltip" => "{0:N0} positive clips",
-        "RfClipNegativeTooltip" => "{0:N0} negative clips",
-        _ => key
-    };
 
     internal event Action? SourceAvailabilityChanged;
     internal bool CanSwitchSource { get; private set; } = true;
@@ -131,6 +151,7 @@ public sealed partial class RfFileWorkspace : UserControl
         Grid.SetColumn(WaveformPanel, Split ? 1 : 0);
         SpectrumPlot.Visibility = ShowSpectrum ? Visibility.Visible : Visibility.Collapsed;
         TraceLegend.Visibility = WaveformPanel.Visibility = ShowWaveform ? Visibility.Visible : Visibility.Collapsed;
+        UpdateAudioVisibility();
         DecodedPanel.Visibility = Instrument.SelectedIndex >= 2 ? Visibility.Visible : Visibility.Collapsed;
         session?.RenderSpectrum = !receiverMode && presented && ShowSpectrum;
         RefreshNow();
@@ -190,6 +211,7 @@ public sealed partial class RfFileWorkspace : UserControl
         displayedEpoch = -1;
         displayedPosition = null;
         PlaybackPath.Text = source.Path;
+        Timeline.FileName.Text = System.IO.Path.GetFileName(source.Path);
         ToolTipService.SetToolTip(PlaybackPath, source.Path);
         TraceALabel.Text = source.IsIq ? "I" : "ADC";
         TraceBLabel.Visibility = MeterB.Visibility = source.IsIq ? Visibility.Visible : Visibility.Collapsed;
@@ -374,8 +396,8 @@ public sealed partial class RfFileWorkspace : UserControl
         if (ShowWaveform && state.Measurement is { } measurement &&
             !ReferenceEquals(measurement, displayedWaveform) && (!state.IsPlaying || now >= nextWaveformUpdate))
         {
-            TraceA.Points = WaveformPoints(measurement.A, measurement.FullScale);
-            if (measurement.B is { } q) TraceB.Points = WaveformPoints(q, measurement.FullScale);
+            TraceA.Points = CaptureRack.Studio.StudioRfWaveform.Project(measurement.A, measurement.FullScale);
+            if (measurement.B is { } q) TraceB.Points = CaptureRack.Studio.StudioRfWaveform.Project(q, measurement.FullScale);
             displayedWaveform = measurement;
             nextWaveformUpdate = now + 33;
         }
@@ -395,13 +417,6 @@ public sealed partial class RfFileWorkspace : UserControl
         }
         if (!state.IsPlaying && !working && !seeking && pendingSeek == null && !spectrumPending)
             clock.Stop();
-    }
-
-    private static PointCollection WaveformPoints(RfLevels levels, int fullScale)
-    {
-        var points = new PointCollection();
-        foreach (var (x, y) in RfWaveform.Project(levels, fullScale)) points.Add(new Point(x, y));
-        return points;
     }
 
     private static string LevelsText(string name, RfLevels levels) =>

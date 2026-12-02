@@ -28,6 +28,12 @@ namespace CaptureRack.App;
 
 public sealed partial class MainWindow : Window
 {
+    private Image PreviewImage => PictureLayers.Picture;
+    private Grid SafeAreaOverlay => PictureLayers.Guides;
+    private Grid Ntsc480GuideOverlay => PictureLayers.Crop;
+    private Border Ntsc480TopShade => PictureLayers.TopBand;
+    private Border Ntsc480BottomShade => PictureLayers.BottomBand;
+
     private enum ActiveAppPage { Capture, QcCenter, Settings }
 
     private static readonly DeckLinkBackend DeckLink = new CaptureBackendRegistry(new DeckLinkBackend())
@@ -117,6 +123,8 @@ public sealed partial class MainWindow : Window
         rfSeekDebounce.Tick += (_, _) => CommitDebouncedRfSeek();
 
         InitializeComponent();
+        RfSeek.ValueChanged += RfSeek_Changed;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PreviewImage, "DeckLink video preview");
         Navigation.Capture.Click += CaptureModeButton_Click;
         Navigation.QualityControl.Click += QcModeButton_Click;
         InitializeRfSeekInput();

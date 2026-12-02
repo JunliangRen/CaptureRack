@@ -30,6 +30,8 @@ This is the repository handoff for coding agents. Start with the current Git sta
 
 The studio root, top navigation, monitor/inspector columns and transport footer live in src/UI/CaptureRack.Studio. Both production hosts compile the same XAML and code-behind. Keep platform window chrome and device commands in their host. Native test-signal stops publish the finalized media path and queue each clip for background QC. The native before/after window check in test/tools/winui_studio_window/verify.py compares the same controls, responsive widths and two independently checked recordings.
 
+The shared studio controls also own the preview image and guide layers, bipolar ADC meter, broadcast audio meter, RF scope traces, FFT plot, decoder selectors and options button, file picker and seek slider. WinUI and Uno keep their device commands and file-reader ownership in the host. For a native regression run, compare two independent checkouts with test/tools/winui_studio_window/verify.py --rf. Pass --uno-scopes with the generated-CVBS Uno window evidence to compare the held NTSC/PAL source positions and every Y/U/V scope coordinate. Use --baseline-background-qc for the test-signal comparison when both checkouts already support background QC.
+
 ## Platform boundaries and sample flow
 
 - Windows x64 is the currently supported live path for DeckLink and MSTape. The native App and Probe also build for Windows ARM64 and can run offline QC there. Check every hardware/backend combination separately before claiming ARM64 support.

@@ -15,7 +15,7 @@ import time
 from contextlib import ExitStack, contextmanager
 
 from PIL import Image, ImageChops, ImageOps
-from uno_monitor_pixels import chart_span, chroma_points, meter_lengths, parade_traces, pcm_tone_peaks, trace_pixels
+from uno_monitor_pixels import chart_span, chroma_points, rail_lengths, parade_traces, pcm_tone_peaks, trace_pixels
 from verify_test_signal_movies import inspect_clip
 from uno_rf_playback import create_carriers, create_iq_steps, require_carrier, require_iq_window
 from speaker.verify_loopback import check_output, test_outputs
@@ -140,12 +140,13 @@ class Desktop:
         wait("GTK file chooser", lambda: (active := active_window()) and active != self.app)
         self.click_word("picker-bookmark", "Samples")
         try:
-            row = wait("visible GTK file row " + path.name, lambda: visible_control(
+            wait("visible GTK file row " + path.name, lambda: visible_control(
                 (path.name,), (Atspi.Role.TABLE_CELL, Atspi.Role.TABLE_ROW, Atspi.Role.LIST_ITEM)))
         finally:
             command("import", "-window", "root", self.evidence / "picker-file-list.png")
-        mouse("mousemove", row.x + row.width // 2, row.y + row.height // 2, "click", "--repeat", 2, 1)
-        wait("return from GTK file chooser", lambda: active_window() == self.app)
+        # The portal can reorder rows as directory metadata arrives. Accept the exact
+        # visible filename so a delayed sort cannot accidentally open cancel.mov.
+        self.submit_path(path)
 
     def choose_output_folder(self):
         wait("GTK output folder chooser", lambda: (active := active_window()) and active != self.app)
@@ -219,7 +220,7 @@ def verify_rf_file(ui):
     # The first match is the source selector in the studio header.
     ui.click_control("MonitorSource")
     mouse("key", "Home", "Down", "Return")
-    ui.click_control("OpenButton")
+    ui.click_control("RfOpenFile")
     ui.submit_path(create_carriers(ui.evidence))
     ui.word("rf-opened", "Paused")
     heading = ui.word("rf-plot", "spectrum")
@@ -239,18 +240,20 @@ def verify_rf_file(ui):
         return require_carrier(lambda: screenshot(name), plot, expected)
 
     initial = carrier("rf-first-carrier", .25)
-    play = ui.click_word("rf-play", "Play")
+    ui.click_word("rf-play", "Play")
     ui.click_word("rf-pause", "Pause")
     ui.word("rf-paused", "Paused")
     # Click in the second half of the real slider, then jump to EOF by key.
-    mouse("mousemove", 662, play[1], "click", 1)
+    slider_left, slider_top, slider_right, slider_bottom = ui.bounds("RfSeek")
+    mouse("mousemove", "--window", ui.app, round(slider_left + .66 * (slider_right - slider_left)),
+          (slider_top + slider_bottom) // 2, "click", 1)
     moved = carrier("rf-second-carrier", .5)
     mouse("key", "End")
     ui.click_word("rf-end", "Replay")
     replay = carrier("rf-replayed", .25)
     ui.click_word("rf-stop", "Pause")
     ui.word("rf-return-paused", "Paused")
-    ui.click_control("OpenButton")
+    ui.click_control("RfOpenFile")
     ui.submit_path(create_iq_steps(ui.evidence))
     ui.word("rf-iq-ready", "Paused")
     _, selector_y = ui.click_word("rf-instrument", "spectrum")
@@ -259,13 +262,14 @@ def verify_rf_file(ui):
     scope_bounds = (round(left + width * .23), selector_y + 24,
                     left + width - 24, int(reading["top"]) - 12)
     iq_initial = require_iq_window(lambda: screenshot("rf-iq-first"), scope_bounds, stepped=True)
-    mouse("mousemove", round(left + width * .68), play[1], "click", 1)
+    mouse("mousemove", "--window", ui.app, round(slider_left + .68 * (slider_right - slider_left)),
+          (slider_top + slider_bottom) // 2, "click", 1)
     iq_seek = require_iq_window(lambda: screenshot("rf-iq-seek"), scope_bounds, stepped=False)
     # Read back the visible NumberBox text. A correct FFT alone cannot detect
     # a clamped editor or a decimal formatter displaying a 1 Hz rate as zero.
     high_rate = ui.evidence / "rate_125.123456msps.s16"
     high_rate.write_bytes(bytes(8192))
-    ui.click_control("OpenButton")
+    ui.click_control("RfOpenFile")
     ui.submit_path(high_rate)
     ui.word("rf-rate-loaded", "Paused")
     gi.require_version("Gtk", "3.0")
@@ -329,11 +333,7 @@ def verify_monitor(ui, app, endpoint):
         return chart_span(image, image.height // 2, 16, image.width - 16)
 
     def meters(image):
-        lengths = []
-        for rect in meter_bounds:
-            bar = image.crop(rect)
-            lengths.extend(meter_lengths(bar, 0, bar.width, 0))
-        return lengths
+        return rail_lengths(image, meter_bounds)
 
     def children():
         result = subprocess.run(["pgrep", "-P", str(app.pid), "-x", "ffmpeg"], text=True, capture_output=True, check=False)
@@ -378,14 +378,14 @@ def verify_monitor(ui, app, endpoint):
     ui.click_control("SplitButton")
     ui.word("monitor-split-label", "Vectorscope")
     trace_area = tuple(ui.bounds("Waveform"))
-    meter_bounds = [ui.bounds(name) for name in ("LeftMeter", "RightMeter")]
+    meter_bounds = ui.bounds("MeterRailsHost")
     split, frame2 = shot("monitor-split", lambda im: bars(im) and len(meters(im)) == 2 and
                          trace_pixels(im, trace_area) > 25, lambda n: n > frame1)
     levels = meters(split)
-    assert levels[0] > levels[1] > split.width / 4, levels
+    assert levels[0] > levels[1] > (meter_bounds[3] - meter_bounds[1]) / 4, levels
     left, right = bars(split)
     # Restrict the difference to the chart's six embedded digits, independent of the UI frame counter.
-    _, picture_top, _, picture_bottom = ui.bounds("Picture")
+    _, picture_top, _, picture_bottom = ui.bounds("PictureLayers")
     digits = (round(left + .30 * (right-left)), (picture_top + picture_bottom) // 2,
               round(left + .74 * (right-left)), picture_bottom)
     _, newer = shot("monitor-new-picture",

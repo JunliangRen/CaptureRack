@@ -171,6 +171,57 @@ public sealed class RfFileMonitorTests : IDisposable
         Assert.False(session.Snapshot.IsPlaying);
     }
 
+    [Theory]
+    [InlineData(false, 20_000_000, 5)]
+    [InlineData(false, 40_000_000, 42)]
+    [InlineData(true, 1_024_000, 17)]
+    [InlineData(true, 2_400_000, 34)]
+    public async Task PausedInstrumentsUseTheSameFilePositionAndSignalCalibration(bool iq, int rate, int offset)
+    {
+        int[] cosine = [1, 0, -1, 0];
+        int[] sine = [0, 1, 0, -1];
+        string path = Path.Combine(directory.FullName, iq ? "tone.cu8" : "tone.s16");
+        using (var writer = new BinaryWriter(File.Create(path)))
+        {
+            for (int i = 0; i < 8192; i++)
+            {
+                if (iq)
+                {
+                    writer.Write((byte)(128 + 64 * cosine[i % 4]));
+                    writer.Write((byte)(128 + 64 * sine[i % 4]));
+                }
+                else
+                    writer.Write((short)(16384 * cosine[i % 4]));
+            }
+        }
+        var file = RfPlaybackFile.Open(path, null, Stop) with { Rate = rate };
+        await using var session = new RfFileMonitorSession(file, null);
+        await session.SeekAsync(offset).WaitAsync(Stop);
+        var state = session.Snapshot;
+        Assert.Equal(offset, state.Position);
+        Assert.False(state.IsPlaying);
+        var reading = Assert.IsType<RfMeasurement>(session.TakeMeterReading());
+        void AssertTrace(RfLevels levels, int[] phase)
+        {
+            var expected = Enumerable.Range(0, 256).Select(i => (i, 50 - 24.5 * phase[(offset + i) % 4]));
+            Assert.Equal(expected, RfWaveform.Project(levels, reading.FullScale));
+            Assert.Equal((-reading.FullScale / 2, reading.FullScale / 2, 0L), (levels.Min, levels.Max, levels.Clips));
+        }
+        AssertTrace(reading.A, cosine);
+        if (iq)
+            AssertTrace(Assert.IsType<RfLevels>(reading.B), sine);
+        else
+            Assert.Null(reading.B);
+
+        await UntilAsync(() => session.Spectrum is not null);
+        var fft = session.Spectrum!;
+        double peak = fft.Levels.Max();
+        int bin = Array.IndexOf(fft.Levels, (float)peak);
+        Assert.Equal(rate / 4d, fft.StartHz + bin * (fft.EndHz - fft.StartHz) / (fft.Levels.Length - 1));
+        Assert.InRange(peak, -6.03, -6.01);
+        Assert.Equal(offset, session.Snapshot.Position);
+    }
+
     [Fact]
     public async Task PausedSeekClearsOldPeaksAndSpectrumAndShowsTheNewWindow()
     {
