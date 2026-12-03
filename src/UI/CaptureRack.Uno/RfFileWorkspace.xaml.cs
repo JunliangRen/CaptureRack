@@ -15,6 +15,7 @@ namespace CaptureRack.Uno;
 
 public sealed partial class RfFileWorkspace : UserControl
 {
+    private global::CaptureRack.App.Controls.BroadcastMeterControl AudioMeter => CapturePage.StereoMeter;
     private Studio.StudioWorkspaceStage StageGrid => CapturePage.StageGrid;
     private Studio.StudioCaptureWorkbench Workbench => CapturePage.Workbench;
     private Studio.StudioTransportFooter TransportFooter => CapturePage.CaptureFooter;
@@ -158,6 +159,7 @@ public sealed partial class RfFileWorkspace : UserControl
     public RfFileWorkspace()
     {
         InitializeComponent();
+        CapturePage.ArrangeMeter(rf: true);
         RfMeasurements.Visibility = Visibility.Visible;
         ReceiverCommands.Visibility = Visibility.Collapsed;
         PlayButton.Click += Play_Click;
@@ -310,22 +312,22 @@ public sealed partial class RfFileWorkspace : UserControl
     private WorkspaceLayoutMode selectedLayout = WorkspaceLayoutMode.Focus;
     internal bool HasMonitorAudio => selectedMode is { Options.AudioTrack: not VHSDecode.Preview.PreviewAudioTrack.None };
 
-    internal bool RunShortcut(Windows.System.VirtualKey key)
+    internal bool RunShortcut(StudioShortcut command)
     {
         var args = new RoutedEventArgs();
-        switch (key)
+        switch (command)
         {
-            case Windows.System.VirtualKey.F5 when receiverMode && ReceiverCommands.StartButtonPart.IsEnabled:
+            case StudioShortcut.Preview when receiverMode && ReceiverCommands.StartButtonPart.IsEnabled:
                 ReceiverPreview_Click(ReceiverCommands.StartButtonPart, args); break;
-            case Windows.System.VirtualKey.F9 when receiverMode && ReceiverCommands.RecordButtonPart.IsEnabled:
+            case StudioShortcut.Record when receiverMode && ReceiverCommands.RecordButtonPart.IsEnabled:
                 RecordIq_Click(ReceiverCommands.RecordButtonPart, args); break;
-            case Windows.System.VirtualKey.Space or Windows.System.VirtualKey.F5 when !receiverMode && PlayButton.IsEnabled:
+            case StudioShortcut.PlayPause or StudioShortcut.Preview when !receiverMode && PlayButton.IsEnabled:
                 Play_Click(PlayButton, args); break;
-            case Windows.System.VirtualKey.O when CanOpenFile:
+            case StudioShortcut.OpenFile when CanOpenFile:
                 Open_Click(OpenButton, args); break;
-            case Windows.System.VirtualKey.Left when !receiverMode && PreviousField.IsEnabled:
+            case StudioShortcut.PreviousField when !receiverMode && PreviousField.IsEnabled:
                 Step_Click(PreviousField, args); break;
-            case Windows.System.VirtualKey.Right when !receiverMode && NextField.IsEnabled:
+            case StudioShortcut.NextField when !receiverMode && NextField.IsEnabled:
                 Step_Click(NextField, args); break;
             default: return false;
         }
@@ -391,6 +393,10 @@ public sealed partial class RfFileWorkspace : UserControl
     internal double PreferredSplitRatio { get; set; } = 0.63;
     private bool HasDecodedVideo => selectedMode is { Options.AudioTrack: not VHSDecode.Preview.PreviewAudioTrack.VhsHiFi };
     private bool HasDecodedAudio => selectedMode is { Options.AudioTrack: not VHSDecode.Preview.PreviewAudioTrack.None };
+    internal global::CaptureRack.App.WorkspaceCapabilities ShortcutCapabilities =>
+        global::CaptureRack.App.WorkspaceCapabilities.Rf.WithRfMode(DecoderToolbar.PreviewType, DecoderToolbar.LdAudioIndex);
+    private WorkspacePresentation RfPresentation => new(global::CaptureRack.App.WorkspaceCapabilities.Rf.WithDecodedTracks(
+        HasDecodedVideo, HasDecodedAudio), true, false);
     private WorkspaceLayout instrumentLayout;
     private SplitSecondaryInstrument splitInstrument = SplitSecondaryInstrument.Vector;
     private bool SpectrumPanel => instrumentLayout.ShowsInstruments && instrumentLayout.PanelInstrument == SplitSecondaryInstrument.Spectrum;
@@ -427,23 +433,20 @@ public sealed partial class RfFileWorkspace : UserControl
     private void UpdateInstrument()
     {
         if (CapturePage == null) return;
-        Toolbar.LayoutSegmentTrack.SetActive(selectedLayout);
         UpdatePlaceholder();
-        var layout = new WorkspacePresentation(global::CaptureRack.App.WorkspaceCapabilities.Rf.WithDecodedTracks(
-            HasDecodedVideo, HasDecodedAudio), true, false).Arrange(DisplayedLayout, splitInstrument);
+        var layout = RfPresentation.Arrange(DisplayedLayout, splitInstrument);
         if (!instrumentLayout.ShowsPreview && layout.ShowsPreview && decodedFrame is { } frame)
             MonitorWorkspace.PaintPixels(DecodedPicture, frame.Pixels, frame.Width, frame.Height);
         bool showVideoScopes = layout.ShowsLuma &&
             (!instrumentLayout.ShowsLuma || instrumentLayout.PanelInstrument != layout.PanelInstrument);
         instrumentLayout = layout;
         if (!HasDecodedAudio) pcmSpectrum = false;
-        InstrumentDeck.Apply(layout);
+        StageGrid.ApplyLayout(layout, PreferredSplitRatio);
         InstrumentDeck.SetPanelTitle(layout.PanelInstrument, StudioLabels.Get, ShowPcm);
         InstrumentDeck.RfSpectrumSwitcher.Visibility = SpectrumPanel && HasDecodedAudio ? Visibility.Visible : Visibility.Collapsed;
         Studio.StudioNavigation.ApplySegmentState(this, InstrumentDeck.RfSpectrumRfBtn, !ShowPcm);
         Studio.StudioNavigation.ApplySegmentState(this, InstrumentDeck.RfSpectrumPcmBtn, ShowPcm);
         SpectrumPlot.Visibility = ShowPcm ? Visibility.Collapsed : Visibility.Visible;
-        MonitorViewport.ArrangeContent(layout.ShowsPreview, layout.ShowsInstruments, PreferredSplitRatio);
         bool iq = receiverMode ? !domesdayMode : file?.IsIq == true;
         DecodedScope.ShowSignal(ScopeSignal, iq, StudioLabels.Get);
         if (showVideoScopes)

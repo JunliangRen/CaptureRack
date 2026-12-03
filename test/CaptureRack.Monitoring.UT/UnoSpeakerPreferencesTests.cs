@@ -33,6 +33,7 @@ public sealed class UnoSpeakerPreferencesTests
             {
                 DeviceId = "device",
                 SoftwareEncoding = software,
+                InspectorPinned = software,
                 CustomEncoding = new(CaptureRack.Recording.RecordingOutput.Mpeg2, 15000, "4", true,
                     CaptureRack.Recording.RecordingAudioCodec.Mp2384),
                 LanguageOverride = language,

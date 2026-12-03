@@ -1,3 +1,4 @@
+using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -6,6 +7,14 @@ namespace CaptureRack.Studio;
 public sealed partial class StudioWorkspaceStage : Grid
 {
     public StudioWorkspaceStage() => InitializeComponent();
+
+    internal void ApplyLayout(WorkspaceLayout layout, double splitRatio)
+    {
+        Toolbar.LayoutSegmentTrack.SetActive(layout.Mode);
+        Deck.Apply(layout);
+        Viewport.MonitorPicture.Housing.Visibility = layout.ShowsPreview ? Visibility.Visible : Visibility.Collapsed;
+        Viewport.ArrangeContent(layout.ShowsPreview, layout.ShowsInstruments, splitRatio);
+    }
 
     public UIElement Options { get => Toolbar.Options; set => Toolbar.Options = value; }
     public UIElement LeftRail { get => Viewport.LeftRail; set => Viewport.LeftRail = value; }

@@ -30,10 +30,10 @@ public static partial class StartupHook
             "RecordIq" => Scope("ReceiverCommands").FindName("RecordButton"),
             "Family" => family,
             "OptionsButton" => Part(Scope("DecoderToolbar"), "DecoderOptionsButton"),
-            "Standard" => selectors.FindName(Equals(family.SelectedItem, "VHS") ? "VhsStandard" : "VideoStandard"),
-            "Profile" => selectors.FindName((family.SelectedItem as string) switch
+            "Standard" => selectors.FindName(family.SelectedIndex == 4 ? "VhsStandard" : "VideoStandard"),
+            "Profile" => selectors.FindName(family.SelectedIndex switch
             {
-                "Betamax" => "BetaProfile", "LD" => "LdTrack", _ => "VhsProfile"
+                2 => "BetaProfile", 3 => "LdTrack", _ => "VhsProfile"
             }),
             "Progress" => Scope("Timeline").FindName("RfSeek"),
             "PlaybackPath" => Scope("FilePicker").FindName("PlaybackFilePath"),

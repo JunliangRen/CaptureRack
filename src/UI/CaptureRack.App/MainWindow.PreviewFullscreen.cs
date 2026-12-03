@@ -7,7 +7,6 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Input;
 
 namespace CaptureRack.App;
 
@@ -27,46 +26,34 @@ public sealed partial class MainWindow
             SetPreviewFullscreen(false);
     }
 
-    private void PreviewFullscreen_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    private bool ToggleShortcutFullscreen()
     {
-        if (previewFullscreen)
-        {
-            SetPreviewFullscreen(false);
-            args.Handled = true;
-            return;
-        }
-
-        if (activePage != ActiveAppPage.Capture || !ActiveWorkspaceCapabilities.SupportsVideoPreview ||
-            EffectiveWorkspaceLayout is not (WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split))
-            return;
-
-        SetPreviewFullscreen(true);
-        args.Handled = true;
+        if (!previewFullscreen && (activePage != ActiveAppPage.Capture || !StudioShortcutPolicy.CanEnterFullscreen(
+                EffectiveWorkspaceLayout, ActiveWorkspaceCapabilities.SupportsVideoPreview))) return false;
+        SetPreviewFullscreen(!previewFullscreen);
+        return true;
     }
 
-    private void ExitPreviewFullscreen_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    private bool ExitShortcut()
     {
         if (previewFullscreen)
         {
             SetPreviewFullscreen(false);
-            args.Handled = true;
-            return;
+            return true;
         }
 
         if (AnyDropdownOpen() || (RootShell.XamlRoot is { } root &&
             Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.Child is not Microsoft.UI.Xaml.Controls.ToolTip)))
-            return;
+            return false;
 
-        if (activePage == ActiveAppPage.Capture && inspectorOverlayOpen)
+        if (activePage == ActiveAppPage.Capture && inspectorState.Overlay)
         {
-            inspectorOverlayOpen = false;
+            inspectorState.Change(lastWindowWidth, InspectorAction.Dismiss);
             UpdateInspectorLayout();
-            args.Handled = true;
-            return;
+            return true;
         }
 
-        if (activePage == ActiveAppPage.Settings && TryBackFromSettings())
-            args.Handled = true;
+        return activePage == ActiveAppPage.Settings && TryBackFromSettings();
     }
 
     private void UpdatePreviewFullscreenButton() => MonitorViewport.MonitorPicture.SetFullscreen(previewFullscreen);

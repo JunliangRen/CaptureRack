@@ -1,6 +1,7 @@
 <Grid x:Class="CaptureRack.Studio.StudioCapturePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CaptureRack.App.Controls"
     xmlns:studio="using:CaptureRack.Studio">
     <Grid.RowDefinitions>
         <RowDefinition Height="*" />
@@ -8,7 +9,11 @@
     </Grid.RowDefinitions>
     <studio:StudioCaptureWorkbench x:Name="Workbench" x:FieldModifier="internal">
         <studio:StudioCaptureWorkbench.Stage>
-            <studio:StudioWorkspaceStage x:Name="StageGrid" x:FieldModifier="internal" />
+            <studio:StudioWorkspaceStage x:Name="StageGrid" x:FieldModifier="internal">
+                <studio:StudioWorkspaceStage.OuterMeter>
+                    <controls:BroadcastMeterControl x:Name="StereoMeter" x:FieldModifier="internal" />
+                </studio:StudioWorkspaceStage.OuterMeter>
+            </studio:StudioWorkspaceStage>
         </studio:StudioCaptureWorkbench.Stage>
     </studio:StudioCaptureWorkbench>
     <studio:StudioTransportFooter x:Name="CaptureFooter" x:FieldModifier="internal" Grid.Row="1">

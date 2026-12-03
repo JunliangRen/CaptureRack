@@ -156,6 +156,7 @@ public sealed partial class RfFileWorkspace
         else await InspectAsync(held with { Mode = 0 });
     }
 
+    internal bool CanEnterFullscreen => StudioShortcutPolicy.CanEnterFullscreen(instrumentLayout.Mode, HasDecodedVideo);
     internal Action? ToggleFullscreen { get; set; }
     private bool fullscreen;
     internal void SetFullscreen(bool enabled)

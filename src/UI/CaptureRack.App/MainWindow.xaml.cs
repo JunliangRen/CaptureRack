@@ -29,6 +29,7 @@ namespace CaptureRack.App;
 
 public sealed partial class MainWindow : Window
 {
+    private global::CaptureRack.App.Controls.BroadcastMeterControl StereoMeter => CapturePage.StereoMeter;
     private Studio.StudioWorkspaceStage StageGrid => CapturePage.StageGrid;
     private Studio.StudioCaptureWorkbench WorkspacePage => CapturePage.Workbench;
     private Studio.StudioTransportFooter CaptureFooter => CapturePage.CaptureFooter;
@@ -210,12 +211,10 @@ public sealed partial class MainWindow : Window
     private Border InspectorPanel => WorkspacePage.InspectorPanel;
     private TextBlock InputHeading => WorkspacePage.InputHeading;
     private Button PinInspectorButton => WorkspacePage.PinInspectorButton;
-    private FontIcon PinInspectorIcon => WorkspacePage.PinInspectorIcon;
     private Button CloseInspectorButton => WorkspacePage.CloseInspectorButton;
     private ScrollView InspectorScroller => WorkspacePage.InspectorScroller;
-    private bool inspectorPinned = true;
-    private bool inspectorOverlayOpen;
-    private bool IsInspectorOpen => (StudioShellLayout.CanDockInspector(lastWindowWidth) && inspectorPinned) || inspectorOverlayOpen;
+    private StudioInspectorState inspectorState = new();
+    private bool IsInspectorOpen => inspectorState.IsOpen(lastWindowWidth);
     private bool showSafeArea;
     private double lastWindowWidth = 1320;
     private double lastSweepTrackWidth;
@@ -261,6 +260,7 @@ public sealed partial class MainWindow : Window
         rfSeekDebounce.Tick += (_, _) => CommitDebouncedRfSeek();
 
         InitializeComponent();
+        Studio.StudioShortcuts.Install(RootShell, InvokeStudioShortcut);
         RfPlaybackBar.Visibility = Visibility.Collapsed;
         RfPlaybackBar.AllowDrop = true;
         RfPlaybackBar.DragOver += RfPlaybackBar_DragOver;
@@ -618,9 +618,7 @@ public sealed partial class MainWindow : Window
     {
         InspectorSlot.Content = LiveMediaSource as UserControl ?? (IsDeckLinkActive ? deckLinkInspector :
             IsTestSignalActive ? testSignalInspector : IsRfActive ? rfInspector : plannedInspectorView);
-        Grid.SetColumnSpan(StageToolbar, IsRfActive ? 2 : 1);
-        Grid.SetRow(StereoMeter, IsRfActive ? 1 : 0);
-        Grid.SetRowSpan(StereoMeter, IsRfActive ? 2 : 3);
+        CapturePage.ArrangeMeter(IsRfActive);
         RfOptionsSlot.Content = IsRfActive ? rfInspector.PreviewOptions : null;
         MonitorBarSlot.Content = IsRfActive || HasLiveCapture ? monitorOptionsBar : null;
         MonitorBarSlot.Visibility = IsRfActive || HasLiveCapture ? Visibility.Visible : Visibility.Collapsed;
@@ -795,22 +793,10 @@ public sealed partial class MainWindow : Window
 
     private void UpdateInspectorLayout()
     {
-        var canDock = StudioShellLayout.CanDockInspector(lastWindowWidth);
-        bool dock = canDock && inspectorPinned;
-        if (dock) inspectorOverlayOpen = false;
-        WorkspacePage.ArrangeInspector(dock, inspectorOverlayOpen);
-        UpdateInspectorButtonsVisuals(canDock);
+        var layout = inspectorState.Arrange(lastWindowWidth);
+        WorkspacePage.ArrangeInspector(layout);
+        TitleBarGrid.SetInspectorOpen(layout.Open);
         UpdateWheelFallbackState();
-    }
-
-    private void UpdateInspectorButtonsVisuals(bool canDock)
-    {
-        var open = InspectorPanel.Visibility == Visibility.Visible;
-        PinInspectorButton.Visibility = canDock ? Visibility.Visible : Visibility.Collapsed;
-        PinInspectorIcon.Glyph = inspectorPinned ? "\uE840" : "\uE718";
-        ToggleInspectorButton.Background = open
-            ? ThemeBrush("StudioSegmentActiveBrush")
-            : StudioBrushes.Transparent;
     }
 
     private void ToggleInspector()
@@ -819,7 +805,7 @@ public sealed partial class MainWindow : Window
             NavigateToPage(ActiveAppPage.Capture);
 
         var canDock = StudioShellLayout.CanDockInspector(lastWindowWidth);
-        (inspectorPinned, inspectorOverlayOpen) = StudioShellLayout.ChangeInspector(canDock, inspectorPinned, inspectorOverlayOpen, InspectorAction.Toggle);
+        inspectorState.Change(lastWindowWidth, InspectorAction.Toggle);
         if (canDock) SettingsChanged();
         UpdateInspectorLayout();
     }
@@ -837,21 +823,21 @@ public sealed partial class MainWindow : Window
 
     private void PinInspectorButton_Click(object sender, RoutedEventArgs e)
     {
-        (inspectorPinned, inspectorOverlayOpen) = StudioShellLayout.ChangeInspector(true, inspectorPinned, inspectorOverlayOpen, InspectorAction.Pin);
+        inspectorState.Change(lastWindowWidth, InspectorAction.Pin);
         SettingsChanged();
         UpdateInspectorLayout();
     }
 
     private void CloseInspectorButton_Click(object sender, RoutedEventArgs e)
     {
-        (inspectorPinned, inspectorOverlayOpen) = StudioShellLayout.ChangeInspector(false, inspectorPinned, inspectorOverlayOpen, InspectorAction.Close);
+        inspectorState.Change(lastWindowWidth, InspectorAction.Close);
         SettingsChanged();
         UpdateInspectorLayout();
     }
 
     private void InspectorScrim_Tapped(object sender, TappedRoutedEventArgs e)
     {
-        inspectorOverlayOpen = false;
+        inspectorState.Change(lastWindowWidth, InspectorAction.Dismiss);
         UpdateInspectorLayout();
     }
 
@@ -931,19 +917,10 @@ public sealed partial class MainWindow : Window
     private void ApplyWorkspaceLayout()
     {
         var arrangement = ActivePresentation.Arrange(workspaceLayout, splitSecondary);
-        var layout = arrangement.Mode;
-        ApplySegmentState(LayoutFocusBtn, layout == WorkspaceLayoutMode.Focus);
-        ApplySegmentState(LayoutSplitBtn, layout == WorkspaceLayoutMode.Split);
-        ApplySegmentState(LayoutScopesBtn, layout == WorkspaceLayoutMode.Scopes);
-        ApplySegmentState(LayoutSpectrumBtn, layout == WorkspaceLayoutMode.Spectrum);
-        ApplySegmentState(LayoutEventsBtn, layout == WorkspaceLayoutMode.Events);
-
         RfMeterRack.Visibility = IsRfActive ? Visibility.Visible : Visibility.Collapsed;
         bool revealScope = arrangement.ShowsRfOscilloscope && RfStage.Visibility != Visibility.Visible;
-        InstrumentDeck.Apply(arrangement);
+        StageGrid.ApplyLayout(arrangement, splitPreviewRatio);
         if (revealScope) RefreshSignalScope();
-        PreviewMonitorHousing.Visibility = arrangement.ShowsPreview ? Visibility.Visible : Visibility.Collapsed;
-        MonitorViewport.ArrangeContent(arrangement.ShowsPreview, arrangement.ShowsInstruments, splitPreviewRatio);
         if (arrangement.ShowsInstruments) RefreshSecondaryInstrument(arrangement.PanelInstrument);
 
         UpdateRfFileSpectrum();
@@ -1397,93 +1374,44 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void TogglePreview_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    private bool InvokeStudioShortcut(StudioShortcut command)
     {
-        if (activePage == ActiveAppPage.Capture && workspaceCommands.PreviewOrPlayback.Enabled)
+        bool capture = activePage == ActiveAppPage.Capture;
+        if (command.Layout() is { } layout)
         {
-            StartButton_Click(StartButton, new RoutedEventArgs());
-            args.Handled = true;
+            if (!StudioShortcutPolicy.AllowsLayout(layout, capture, previewFullscreen, ActiveWorkspaceCapabilities)) return false;
+            SetWorkspaceLayout(layout, saveIfDefaultable: true);
+            return true;
         }
-    }
-
-    private void ToggleRecord_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (activePage == ActiveAppPage.Capture && workspaceCommands.Recording.Enabled)
+        switch (command)
         {
-            RecordButton_Click(RecordButton, new RoutedEventArgs());
-            args.Handled = true;
-        }
-    }
-
-    private void LayoutFocus_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (activePage == ActiveAppPage.Capture && !previewFullscreen)
-        {
-            SetWorkspaceLayout(WorkspaceLayoutMode.Focus, saveIfDefaultable: true);
-            args.Handled = true;
-        }
-    }
-
-    private void LayoutSplit_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (activePage == ActiveAppPage.Capture && !previewFullscreen)
-        {
-            SetWorkspaceLayout(WorkspaceLayoutMode.Split, saveIfDefaultable: true);
-            args.Handled = true;
-        }
-    }
-
-    private void LayoutScopes_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (activePage == ActiveAppPage.Capture && !previewFullscreen && ActiveWorkspaceCapabilities.SupportsVideoScopes)
-        {
-            SetWorkspaceLayout(WorkspaceLayoutMode.Scopes, saveIfDefaultable: false);
-            args.Handled = true;
-        }
-    }
-
-    private void LayoutSpectrum_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (activePage == ActiveAppPage.Capture && !previewFullscreen && ActiveWorkspaceCapabilities.SupportsAudioSpectrum)
-        {
-            SetWorkspaceLayout(WorkspaceLayoutMode.Spectrum, saveIfDefaultable: false);
-            args.Handled = true;
-        }
-    }
-
-    private void LayoutEvents_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (activePage == ActiveAppPage.Capture && !previewFullscreen && ActiveWorkspaceCapabilities.SupportsEvents)
-        {
-            SetWorkspaceLayout(WorkspaceLayoutMode.Events, saveIfDefaultable: false);
-            args.Handled = true;
-        }
-    }
-
-    private void ToggleAudioMonitor_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (activePage != ActiveAppPage.Capture || (!HasLiveCapture && !RfHasAudio) || !ActiveWorkspaceCapabilities.SupportsLocalAudioMonitor || AnyDropdownOpen())
-            return;
-
-        if (RootShell.XamlRoot is { } root)
-        {
-            if (VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.Child is not ToolTip))
-                return;
-            var focused = FocusManager.GetFocusedElement(root);
-            if (focused is TextBox or NumberBox or RichEditBox or PasswordBox or AutoSuggestBox or ComboBox or ComboBoxItem)
-                return;
-        }
-
-        ToggleAudioMonitor();
-        args.Handled = true;
-    }
-
-    private void ToggleInspector_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (!previewFullscreen)
-        {
-            ToggleInspector();
-            args.Handled = true;
+            case StudioShortcut.Fullscreen: return ToggleShortcutFullscreen();
+            case StudioShortcut.Escape: return ExitShortcut();
+            case StudioShortcut.Inspector when !previewFullscreen:
+                ToggleInspector();
+                return true;
+            case StudioShortcut.Preview when capture && workspaceCommands.PreviewOrPlayback.Enabled:
+            case StudioShortcut.PlayPause when CanHandleRfPlaybackShortcut(command) && workspaceCommands.PreviewOrPlayback.Enabled:
+                StartButton_Click(StartButton, new RoutedEventArgs());
+                return true;
+            case StudioShortcut.Record when capture && workspaceCommands.Recording.Enabled:
+                RecordButton_Click(RecordButton, new RoutedEventArgs());
+                return true;
+            case StudioShortcut.Mute when capture && (HasLiveCapture || RfHasAudio) && ActiveWorkspaceCapabilities.SupportsLocalAudioMonitor:
+                if (AnyDropdownOpen() || Studio.StudioShortcuts.UsesFocusedInput(command, RootShell.XamlRoot)) return false;
+                ToggleAudioMonitor();
+                return true;
+#if REALTIME_RF
+            case StudioShortcut.PreviousField or StudioShortcut.NextField when CanHandleRfPlaybackShortcut(command) &&
+                (CanStepRfField || CanPauseAndStepRfField):
+                TriggerRfFieldStep(forward: command == StudioShortcut.NextField);
+                return true;
+#endif
+            case StudioShortcut.OpenFile when capture && IsRfActive && CanOpenRfPlayback:
+                OpenRfPlaybackFile();
+                return true;
+            default:
+                return false;
         }
     }
 

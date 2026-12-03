@@ -89,7 +89,7 @@ public sealed partial class MainWindow
         workspaceLayout = string.Equals(settings.WorkspaceLayout, "Focus", StringComparison.OrdinalIgnoreCase)
             ? WorkspaceLayoutMode.Focus : WorkspaceLayoutMode.Split;
         splitPreviewRatio = Math.Clamp(settings.SplitPreviewRatio, 0.35, 0.82);
-        inspectorPinned = settings.InspectorPinned;
+        inspectorState = new(settings.InspectorPinned);
         showSafeArea = settings.ShowSafeArea;
         showNtsc480Guide = settings.ShowNtsc480Guide;
         previewDeinterlace = ParsePreviewDeinterlace(settings.PreviewDeinterlace);
@@ -288,7 +288,7 @@ public sealed partial class MainWindow
             Theme = activeTheme,
             WorkspaceLayout = savedLayout,
             SplitPreviewRatio = Math.Round(splitPreviewRatio, 3),
-            InspectorPinned = inspectorPinned,
+            InspectorPinned = inspectorState.Pinned,
             ShowSafeArea = showSafeArea,
             ShowNtsc480Guide = showNtsc480Guide,
             PreviewDeinterlace = previewDeinterlace.ToString(),

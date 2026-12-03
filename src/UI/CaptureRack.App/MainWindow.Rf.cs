@@ -180,11 +180,8 @@ public sealed partial class MainWindow
         if (rfSession.PreviewActive && rfAudio is not null) RenderRfAudio();
     }
 
-    private void UpdateAudioMeterVisibility(double width)
-    {
-        bool enabled = ActivePresentation.ShowsAudioMeter(width, rfAudioAvailable: rfAudio is not null);
-        StereoMeter.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-    }
+    private void UpdateAudioMeterVisibility(double width) =>
+        CapturePage.ShowMeter(ActivePresentation, width, rfAudio: rfAudio is not null);
 
     private void ConfigureRfAudioMeter(bool newSession = false)
     {
@@ -636,60 +633,9 @@ public sealed partial class MainWindow
             await running;
     }
 
-    private bool CanHandleRfPlaybackShortcut(bool allowSliderFocus = false)
-    {
-        if (activePage != ActiveAppPage.Capture || !IsRfActive || !rfInspector.IsPlayback || AnyDropdownOpen())
-            return false;
-        if (RootShell.XamlRoot is { } root)
-        {
-            if (VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.Child is not ToolTip))
-                return false;
-            var focused = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root);
-            if (focused is TextBox or NumberBox or RichEditBox or PasswordBox or AutoSuggestBox or ComboBox or ComboBoxItem)
-                return false;
-            if (!allowSliderFocus && focused is Slider)
-                return false;
-        }
-        return true;
-    }
-
-    private void RfPlayPause_Invoked(Microsoft.UI.Xaml.Input.KeyboardAccelerator sender, Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (!CanHandleRfPlaybackShortcut(allowSliderFocus: true) || !workspaceCommands.PreviewOrPlayback.Enabled)
-            return;
-        if (RootShell.XamlRoot is { } root && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root) is Button or CheckBox)
-            return;
-        StartButton_Click(StartButton, new RoutedEventArgs());
-        args.Handled = true;
-    }
-
-    private void RfStepPrev_Invoked(Microsoft.UI.Xaml.Input.KeyboardAccelerator sender, Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (!CanHandleRfPlaybackShortcut() || !(CanStepRfField || CanPauseAndStepRfField))
-            return;
-#if REALTIME_RF
-        TriggerRfFieldStep(forward: false);
-        args.Handled = true;
-#endif
-    }
-
-    private void RfStepNext_Invoked(Microsoft.UI.Xaml.Input.KeyboardAccelerator sender, Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (!CanHandleRfPlaybackShortcut() || !(CanStepRfField || CanPauseAndStepRfField))
-            return;
-#if REALTIME_RF
-        TriggerRfFieldStep(forward: true);
-        args.Handled = true;
-#endif
-    }
-
-    private void RfOpenFile_Invoked(Microsoft.UI.Xaml.Input.KeyboardAccelerator sender, Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs args)
-    {
-        if (activePage != ActiveAppPage.Capture || !IsRfActive || !CanOpenRfPlayback)
-            return;
-        OpenRfPlaybackFile();
-        args.Handled = true;
-    }
+    private bool CanHandleRfPlaybackShortcut(StudioShortcut command) =>
+        activePage == ActiveAppPage.Capture && IsRfActive && rfInspector.IsPlayback && !AnyDropdownOpen() &&
+        !Studio.StudioShortcuts.UsesFocusedInput(command, RootShell.XamlRoot);
 
     private bool CanOpenRfPlayback => rfInspector.IsPlayback && !inspectingField && !openingPlayback && !rfSession.RecordingActive;
 

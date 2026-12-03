@@ -17,6 +17,7 @@ namespace CaptureRack.Uno;
 
 public sealed partial class MonitorWorkspace : UserControl
 {
+    private global::CaptureRack.App.Controls.BroadcastMeterControl AudioPanel => CapturePage.StereoMeter;
     private Studio.StudioWorkspaceStage StageGrid => CapturePage.StageGrid;
     private Studio.StudioCaptureWorkbench Workbench => CapturePage.Workbench;
     private Studio.StudioTransportFooter TransportFooter => CapturePage.CaptureFooter;
@@ -448,14 +449,15 @@ public sealed partial class MonitorWorkspace : UserControl
         RefreshLayout();
     }
 
-    internal bool RunShortcut(Windows.System.VirtualKey key)
+    internal bool RunShortcut(StudioShortcut command)
     {
-        if (key == Windows.System.VirtualKey.F5 && PreviewButton.IsEnabled) Preview_Click(PreviewButton, new RoutedEventArgs());
-        else if (key == Windows.System.VirtualKey.F9 && RecordButton.IsEnabled) Record_Click(RecordButton, new RoutedEventArgs());
+        if (command == StudioShortcut.Preview && PreviewButton.IsEnabled) Preview_Click(PreviewButton, new RoutedEventArgs());
+        else if (command == StudioShortcut.Record && RecordButton.IsEnabled) Record_Click(RecordButton, new RoutedEventArgs());
         else return false;
         return true;
     }
 
+    internal bool CanEnterFullscreen => StudioShortcutPolicy.CanEnterFullscreen(Presentation.ResolveLayout(requestedLayout), true);
     internal Action? ToggleFullscreen { get; set; }
     private bool fullscreen;
 
@@ -477,14 +479,11 @@ public sealed partial class MonitorWorkspace : UserControl
     private void RefreshLayout()
     {
         var layout = Presentation.Arrange(fullscreen ? WorkspaceLayoutMode.Focus : requestedLayout, splitInstrument);
-        LayoutStrip.SetActive(layout.Mode);
         var spectrum = layout.ShowsInstruments && layout.PanelInstrument == SplitSecondaryInstrument.Spectrum;
-        InstrumentDeck.Apply(layout);
+        StageGrid.ApplyLayout(layout, SpeakerPreferences.SplitPreviewRatio);
         UpdateInstrumentHeader(layout.PanelInstrument);
         InstrumentDeck.EventDetails.Visibility = InstrumentDeck.EventsBody.Visibility;
-        MonitorViewport.ArrangeContent(layout.ShowsPreview, layout.ShowsInstruments, SpeakerPreferences.SplitPreviewRatio);
-        PicturePanel.Visibility = layout.ShowsPreview ? Visibility.Visible : Visibility.Collapsed;
-        AudioPanel.Visibility = !fullscreen && Presentation.ShowsAudioMeter(ActualWidth, false) ? Visibility.Visible : Visibility.Collapsed;
+        CapturePage.ShowMeter(Presentation, XamlRoot?.Size.Width ?? ActualWidth, rfAudio: false, fullscreen);
         if (session is { } active)
         {
             active.SetScopeDisplayMode(SelectedScopeMode, IreScale);

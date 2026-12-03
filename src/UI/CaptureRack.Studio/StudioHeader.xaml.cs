@@ -17,6 +17,10 @@ public sealed partial class StudioHeader : Grid
             Brush(selected ? "StudioAccentBrush" : "StudioHairlineBrush"), Brush(selected ? "StudioAccentBrush" : "StudioTextSecondaryBrush"));
     }
 
+    internal void SetInspectorOpen(bool open) => ToggleInspectorButton.Background = open
+        ? CaptureRack.App.StudioBrushes.Resolve(this, "StudioSegmentActiveBrush")
+        : CaptureRack.App.StudioBrushes.Transparent;
+
     internal void SetRackAvailability(bool canSwitch, string reason)
     {
         SourceRackLockNotice.Text = reason;

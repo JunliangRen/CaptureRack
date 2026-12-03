@@ -44,6 +44,14 @@ class SharedMonitorOwnership(unittest.TestCase):
         for host in HOSTS:
             self.assertIsNotNone(ET.parse(UI / host).find(".//" + STUDIO + "StudioCapturePage.Inspector"))
 
+    def test_native_and_uno_share_the_audio_meter_column(self):
+        control = "{using:CaptureRack.App.Controls}BroadcastMeterControl"
+        page = ET.parse(UI / "CaptureRack.Studio/StudioCapturePage.xaml")
+        slot = page.find(".//" + STUDIO + "StudioWorkspaceStage.OuterMeter")
+        self.assertEqual([child.tag for child in slot], [control])
+        for host in HOSTS:
+            self.assertFalse(list(ET.parse(UI / host).iter(control)), host)
+
     def test_decoder_controls_and_events_have_one_owner(self):
         tree = ET.parse(UI / "CaptureRack.Studio/StudioRfDecoderToolbar.xaml")
         for name in ("StudioRfSelectors", "StudioRfOptionsButton", "StudioRfDecoderMenu"):

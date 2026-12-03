@@ -35,12 +35,12 @@ public sealed partial class MainPage : Page
     private StudioSource selectedSource = StudioSourceCatalog.TestSignal;
     private bool rfSelected => selectedSource == StudioSourceCatalog.Rf;
     private bool SourceHasMonitor => selectedSource.Support == StudioSourceSupport.Shared;
-    private bool inspectorPinned = true;
-    private bool inspectorOverlay;
+    private readonly StudioInspectorState inspector;
 
     public MainPage()
     {
         InitializeComponent();
+        inspector = new(MonitorContent.SpeakerPreferences.InspectorPinned);
         StudioHeader.TitleBarRightInset.Width = new GridLength(0);
         StudioHeader.SourceSelected += SelectSource;
         SourceInfoStage.SwitchToDeckLinkRequested += (_, _) => SelectSource(StudioSourceCatalog.TestSignal.Id);
@@ -59,9 +59,7 @@ public sealed partial class MainPage : Page
         {
             footer.OpenInspectorFromFooterRequested += (_, _) =>
             {
-                if (StudioShellLayout.CanDockInspector(ActualWidth)) inspectorPinned = true;
-                else inspectorOverlay = true;
-                ArrangeInspector();
+                if (!inspector.IsOpen(ActualWidth)) ChangeInspector(InspectorAction.Toggle);
             };
             footer.QcResultsButtonRequested += (_, _) => ShowWorkspace(false);
             footer.QcModeButtonRequested += (_, _) => ShowWorkspace(false);
@@ -133,22 +131,6 @@ public sealed partial class MainPage : Page
             commands.CanSwitchDisplay = () => fullDisplayAvailable;
         }
         appWindow.Changed += (_, args) => { if (args.DidPresenterChange) RefreshPresenter(); };
-        var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
-        escape.Invoked += (_, args) =>
-        {
-            if (appWindow.Presenter.Kind != Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen) return;
-            RfContent.ToggleFullscreen();
-            args.Handled = true;
-        };
-        KeyboardAccelerators.Add(escape);
-        var f11 = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.F11 };
-        f11.Invoked += (_, args) =>
-        {
-            if (!monitoring || !SourceHasMonitor || SettingsPage.Visibility == Visibility.Visible) return;
-            RfContent.ToggleFullscreen();
-            args.Handled = true;
-        };
-        KeyboardAccelerators.Add(f11);
         InstallMonitorShortcuts();
     }
 
@@ -410,22 +392,19 @@ public sealed partial class MainPage : Page
 
     private void ChangeInspector(InspectorAction action)
     {
-        bool dockable = StudioShellLayout.CanDockInspector(ActualWidth);
-        (inspectorPinned, inspectorOverlay) = StudioShellLayout.ChangeInspector(dockable, inspectorPinned, inspectorOverlay, action);
+        inspector.Change(ActualWidth, action);
+        if (inspector.Pinned != MonitorContent.SpeakerPreferences.InspectorPinned)
+            MonitorContent.SetInspectorPinned(inspector.Pinned);
         ArrangeInspector();
     }
 
     private void ArrangeInspector()
     {
-        bool canDock = StudioShellLayout.CanDockInspector(ActualWidth);
-        bool dock = canDock && inspectorPinned;
-        if (dock) inspectorOverlay = false;
-        foreach (var workspace in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench, SourceInfoWorkbench })
-        {
-            workspace.ArrangeInspector(!fullscreen && dock, !fullscreen && inspectorOverlay);
-            workspace.PinInspectorButton.Visibility = VisibleWhen(canDock);
-            workspace.PinInspectorIcon.Glyph = inspectorPinned ? "\uE840" : "\uE718";
-        }
+        var layout = inspector.Arrange(ActualWidth, fullscreen);
+        StudioHeader.SetInspectorOpen(layout.Open);
+        MonitorContent.CaptureWorkbench.ArrangeInspector(layout);
+        RfContent.CaptureWorkbench.ArrangeInspector(layout);
+        SourceInfoWorkbench.ArrangeInspector(layout);
     }
 
     private void Shell_SizeChanged(object sender, SizeChangedEventArgs e)

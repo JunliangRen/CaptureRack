@@ -101,6 +101,31 @@ public sealed partial class MainWindow
                         [RootShell.ActualWidth, StageGrid.ActualWidth, (double)InspectorPanel.Visibility,
                          CaptureFooter.ActualHeight, StartButton.ActualWidth, RecordButton.ActualWidth];
                 }
+                var bindings = RootShell.KeyboardAccelerators.Select(key => new
+                {
+                    key = key.Key.ToString(), modifiers = key.Modifiers.ToString(), key.IsEnabled
+                }).ToArray();
+                var inspectorStates = new List<object>();
+                foreach (var width in new[] { 1179, 1180, 1181 })
+                {
+                    var pixels = (int)Math.Round((width - originalWidth) * RootShell.XamlRoot.RasterizationScale);
+                    AppWindow.Resize(new Windows.Graphics.SizeInt32(original.Width + pixels, original.Height));
+                    await Until(() => Math.Abs(RootShell.ActualWidth - width) < 0.55, "inspector threshold " + width);
+                    foreach (var action in new[] { "initial", "toggle", "restore" })
+                    {
+                        if (action != "initial")
+                        {
+                            var previous = InspectorPanel.Visibility;
+                            Press("ToggleInspectorButton");
+                            await Until(() => previous != InspectorPanel.Visibility, "inspector " + action);
+                        }
+                        RootShell.UpdateLayout();
+                        inspectorStates.Add(new { width, action, effectiveWidth = RootShell.ActualWidth,
+                            visible = InspectorPanel.Visibility.ToString(), column = Grid.GetColumn(InspectorPanel),
+                            scrim = WorkspacePage.InspectorScrim.Visibility.ToString(), pin = PinInspectorButton.Visibility.ToString() });
+                    }
+                }
+                File.WriteAllText(Path.Combine(evidence, "interactions.json"), JsonSerializer.Serialize(new { bindings, inspectorStates }));
                 AppWindow.Resize(original);
                 await Until(() => Math.Abs(RootShell.ActualWidth - originalWidth) <= 1, "restore width");
             }

@@ -10,9 +10,6 @@
         <studio:StudioCapturePage.Options>
             <instruments:PreviewMonitorOptionsBar x:Name="MonitorOptions" />
         </studio:StudioCapturePage.Options>
-        <studio:StudioCapturePage.RightRail>
-            <instruments:BroadcastMeterControl x:Name="AudioPanel" Margin="6,0,0,0" />
-        </studio:StudioCapturePage.RightRail>
         <studio:StudioCapturePage.Inspector>
             <StackPanel Style="{StaticResource StudioInspectorCardsStyle}">
                 <views:TestSignalInspectorView x:Name="TestInspector" />

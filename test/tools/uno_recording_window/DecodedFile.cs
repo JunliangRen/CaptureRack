@@ -337,11 +337,20 @@ public static partial class StartupHook
                 Control<Button>("PlayButton").IsEnabled, "silent Hi-Fi field step");
             if (HasPeak(left) || HasPeak(right) || workspace.GetType().GetField("decodedSpeaker", Members)!.GetValue(workspace) != null)
                 throw new InvalidOperationException("Paused field step reopened the speaker");
+            var meter = Control<FrameworkElement>("AudioMeter");
+            foreach (var mode in new[] { "Scopes", "Spectrum", "Split" })
+            {
+                ChooseLayout(workspace, mode);
+                workspace.UpdateLayout();
+                if (meter.Visibility != Visibility.Visible || meter.ActualHeight <= 0 || Grid.GetColumn(meter) != 1 ||
+                    Grid.GetRow(meter) != 1 || Grid.GetRowSpan(meter) != 2)
+                    throw new InvalidOperationException("RF audio meter left its monitoring column in " + mode);
+            }
             Control<CheckBox>("BetaAudio").IsChecked = false;
-            if (Control<Grid>("DecodedAudio").Visibility != Visibility.Collapsed || profiles.SelectedIndex != 3)
+            if (Control<FrameworkElement>("AudioMeter").Visibility != Visibility.Collapsed || profiles.SelectedIndex != 3)
                 throw new InvalidOperationException("Hi-Fi switch did not preserve the Betamax tape profile.");
             profiles.SelectedIndex = 2;
-            if (Control<Grid>("DecodedAudio").Visibility != Visibility.Collapsed || HasPeak(left) || HasPeak(right))
+            if (Control<FrameworkElement>("AudioMeter").Visibility != Visibility.Collapsed || HasPeak(left) || HasPeak(right))
                 throw new InvalidOperationException("Stale stereo reading on a video-only track.");
             File.WriteAllText(Path.Combine(Evidence, "rf-audio-window.json"), JsonSerializer.Serialize(
                 new { track = "SuperBeta Hi-Fi", stereo = true, loss = true, reacquired = true, clearedOnSwitch = true }));

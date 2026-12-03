@@ -1,4 +1,3 @@
-using CaptureRack.App;
 using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -12,51 +11,59 @@ public sealed partial class MainPage
 {
     private void InstallMonitorShortcuts()
     {
-        void Add(VirtualKey key, Func<bool> execute, VirtualKeyModifiers modifiers = VirtualKeyModifiers.None)
+        var back = new KeyboardAccelerator { Key = VirtualKey.Left, Modifiers = VirtualKeyModifiers.Menu };
+        back.Invoked += (_, args) =>
         {
-            var shortcut = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
-            shortcut.Invoked += (_, args) =>
-            {
-                if (closing) return;
-                if (key == VirtualKey.Left && modifiers == VirtualKeyModifiers.Menu)
-                {
-                    if (SettingsPage.Visibility == Visibility.Visible) { CloseSettings(); args.Handled = true; }
-                    return;
-                }
-                if (!monitoring || !SourceHasMonitor || SettingsPage.Visibility == Visibility.Visible) return;
-                if (modifiers == VirtualKeyModifiers.None && key is VirtualKey.M or VirtualKey.Space or VirtualKey.Left or VirtualKey.Right &&
-                    XamlRoot is { } root && FocusManager.GetFocusedElement(root) is DependencyObject focused)
-                {
-                    for (DependencyObject? item = focused; item != null; item = VisualTreeHelper.GetParent(item))
-                        if (item is TextBox or NumberBox or ComboBox or Slider || key == VirtualKey.Space && item is Button) return;
-                }
-                args.Handled = execute();
-            };
-            KeyboardAccelerators.Add(shortcut);
-        }
+            if (closing || SettingsPage.Visibility != Visibility.Visible) return;
+            CloseSettings();
+            args.Handled = true;
+        };
+        KeyboardAccelerators.Add(back);
+        Studio.StudioShortcuts.Install(this, RunStudioShortcut);
+    }
 
-        Add(VirtualKey.Left, () => false, VirtualKeyModifiers.Menu);
-        foreach (var key in new[] { VirtualKey.F5, VirtualKey.F9, VirtualKey.Space, VirtualKey.Left, VirtualKey.Right, VirtualKey.O })
-            Add(key, () => rfSelected ? RfContent.RunShortcut(key) : MonitorContent.RunShortcut(key),
-                key == VirtualKey.O ? VirtualKeyModifiers.Control : VirtualKeyModifiers.None);
-        Add(VirtualKey.I, () => { ChangeInspector(InspectorAction.Toggle); return true; }, VirtualKeyModifiers.Control);
-        Add(VirtualKey.M, () =>
+    private bool RunStudioShortcut(StudioShortcut command)
+    {
+        if (closing) return false;
+        if (command == StudioShortcut.Escape)
         {
-            if (rfSelected && !RfContent.HasMonitorAudio) return false;
-            ToggleSpeaker();
+            if (fullscreen && RfContent.ToggleFullscreen is { } exit) exit();
+            else if (XamlRoot is { } root && VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(p => p.Child is not ToolTip)) return false;
+            else if (SettingsPage.Visibility == Visibility.Visible) CloseSettings();
+            else if (monitoring && inspector.Overlay) ChangeInspector(InspectorAction.Dismiss);
+            else return false;
             return true;
-        });
-        var layouts = new[] { WorkspaceLayoutMode.Focus, WorkspaceLayoutMode.Split, WorkspaceLayoutMode.Scopes,
-            WorkspaceLayoutMode.Spectrum, WorkspaceLayoutMode.Events };
-        for (int i = 0; i < layouts.Length; i++)
+        }
+        if (command == StudioShortcut.Inspector && !fullscreen)
         {
-            var layout = layouts[i];
-            Add(VirtualKey.Number1 + i, () =>
-            {
-                if (rfSelected && layout == WorkspaceLayoutMode.Events) return false;
-                if (rfSelected) RfContent.SelectLayout(layout); else MonitorContent.SelectLayout(layout);
+            if (SettingsPage.Visibility == Visibility.Visible) CloseSettings();
+            if (!monitoring) ShowWorkspace(true);
+            ChangeInspector(InspectorAction.Toggle);
+            return true;
+        }
+        if (!monitoring || !SourceHasMonitor || SettingsPage.Visibility == Visibility.Visible) return false;
+        if (command.Layout() is { } layout)
+        {
+            var caps = rfSelected ? RfContent.ShortcutCapabilities : CaptureRack.App.WorkspaceCapabilities.TestSignal;
+            if (!StudioShortcutPolicy.AllowsLayout(layout, monitoring, fullscreen, caps)) return false;
+            if (rfSelected) RfContent.SelectLayout(layout); else MonitorContent.SelectLayout(layout);
+            return true;
+        }
+        switch (command)
+        {
+            case StudioShortcut.Fullscreen when RfContent.ToggleFullscreen is { } toggle && (fullscreen ||
+                (rfSelected ? RfContent.CanEnterFullscreen : MonitorContent.CanEnterFullscreen)):
+                toggle();
                 return true;
-            }, VirtualKeyModifiers.Control);
+            case StudioShortcut.Mute:
+                if (rfSelected && !RfContent.HasMonitorAudio || Studio.StudioShortcuts.UsesFocusedInput(command, XamlRoot))
+                    return false;
+                ToggleSpeaker();
+                return true;
+            default:
+                if (command is StudioShortcut.PlayPause or StudioShortcut.PreviousField or StudioShortcut.NextField &&
+                    Studio.StudioShortcuts.UsesFocusedInput(command, XamlRoot)) return false;
+                return rfSelected ? RfContent.RunShortcut(command) : MonitorContent.RunShortcut(command);
         }
     }
 }

@@ -20,11 +20,6 @@
         <studio:StudioCapturePage.PictureDetail>
             <TextBlock x:Name="DecoderStatus" TextWrapping="Wrap" />
         </studio:StudioCapturePage.PictureDetail>
-        <studio:StudioCapturePage.RightRail>
-            <Grid x:Name="DecodedAudio" Margin="6,0,0,0" RowDefinitions="*,Auto" Visibility="Collapsed">
-                <instruments:BroadcastMeterControl x:Name="AudioMeter" />
-            </Grid>
-        </studio:StudioCapturePage.RightRail>
         <studio:StudioCapturePage.Inspector>
             <StackPanel Style="{StaticResource StudioInspectorCardsStyle}">
                 <studio:StudioRfInspector x:Name="RfPanel" />

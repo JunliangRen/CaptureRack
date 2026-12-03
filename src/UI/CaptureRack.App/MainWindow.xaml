@@ -8,24 +8,6 @@
     Title="CaptureRack">
     <studio:StudioShellView x:Name="RootShell" Background="Transparent" SizeChanged="Viewport_SizeChanged"
           KeyboardAcceleratorPlacementMode="Hidden">
-        <Grid.KeyboardAccelerators>
-            <KeyboardAccelerator Key="F11" Invoked="PreviewFullscreen_Invoked" />
-            <KeyboardAccelerator Key="Escape" Invoked="ExitPreviewFullscreen_Invoked" />
-            <KeyboardAccelerator Key="F5" Invoked="TogglePreview_Invoked" />
-            <KeyboardAccelerator Key="F9" Invoked="ToggleRecord_Invoked" />
-            <KeyboardAccelerator Key="Number1" Modifiers="Control" Invoked="LayoutFocus_Invoked" />
-            <KeyboardAccelerator Key="Number2" Modifiers="Control" Invoked="LayoutSplit_Invoked" />
-            <KeyboardAccelerator Key="Number3" Modifiers="Control" Invoked="LayoutScopes_Invoked" />
-            <KeyboardAccelerator Key="Number4" Modifiers="Control" Invoked="LayoutSpectrum_Invoked" />
-            <KeyboardAccelerator Key="Number5" Modifiers="Control" Invoked="LayoutEvents_Invoked" />
-            <KeyboardAccelerator Key="I" Modifiers="Control" Invoked="ToggleInspector_Invoked" />
-            <KeyboardAccelerator Key="M" Invoked="ToggleAudioMonitor_Invoked" />
-            <KeyboardAccelerator Key="Space" Invoked="RfPlayPause_Invoked" />
-            <KeyboardAccelerator Key="Left" Invoked="RfStepPrev_Invoked" />
-            <KeyboardAccelerator Key="Right" Invoked="RfStepNext_Invoked" />
-            <KeyboardAccelerator Key="O" Modifiers="Control" Invoked="RfOpenFile_Invoked" />
-        </Grid.KeyboardAccelerators>
-
         <!-- Custom Studio Title Bar -->
         <studio:StudioHeader x:Name="TitleBarGrid" />
 
@@ -39,9 +21,6 @@
             <studio:StudioCapturePage.Overlay>
                 <ContentPresenter x:Name="StageSlot" Visibility="Collapsed" />
             </studio:StudioCapturePage.Overlay>
-            <studio:StudioCapturePage.OuterMeter>
-                <controls:BroadcastMeterControl x:Name="StereoMeter" />
-            </studio:StudioCapturePage.OuterMeter>
             <studio:StudioCapturePage.Inspector>
                 <StackPanel Style="{StaticResource StudioInspectorCardsStyle}">
                     <Border x:Name="InspectorNotice" Visibility="Collapsed" CornerRadius="3"

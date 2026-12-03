@@ -45,4 +45,47 @@ public sealed class StudioShellLayoutTests
     public void InspectorCommandsPreserveNativeDockAndOverlayTransitions(bool dockable, bool pinned, bool overlay,
         InspectorAction action, bool expectedPin, bool expectedOverlay) =>
         Assert.Equal((expectedPin, expectedOverlay), StudioShellLayout.ChangeInspector(dockable, pinned, overlay, action));
+
+    [Theory]
+    [InlineData(1179, false)]
+    [InlineData(1180, true)]
+    [InlineData(1181, true)]
+    public void ResizingNormalizesTheOverlayAtTheDockBoundary(double width, bool canDock)
+    {
+        var state = new StudioInspectorState();
+        state.Change(1024, InspectorAction.Toggle);
+        var layout = state.Arrange(width);
+        Assert.Equal(new InspectorLayout(canDock, true, canDock, !canDock), layout);
+        Assert.True(layout.Open);
+        Assert.Equal(!canDock, state.Arrange(1024).Overlay);
+    }
+
+    [Fact]
+    public void ReadingInspectorVisibilityPreservesThePendingOverlayUntilLayoutRuns()
+    {
+        var state = new StudioInspectorState();
+        state.Change(1024, InspectorAction.Toggle);
+        Assert.True(state.IsOpen(1280));
+        Assert.True(state.IsOpen(1024));
+        Assert.True(state.Arrange(1280).Docked);
+        Assert.False(state.IsOpen(1024));
+    }
+
+    [Theory]
+    [InlineData(false, 1024, InspectorAction.Toggle)]
+    [InlineData(true, 1280, InspectorAction.Pin)]
+    [InlineData(false, 1280, InspectorAction.Toggle)]
+    [InlineData(true, 1280, InspectorAction.Close)]
+    public void FullscreenRestoresThePreviousInspector(bool pinned, double width, InspectorAction action)
+    {
+        var state = new StudioInspectorState(pinned);
+        state.Change(width, action);
+        var previous = state.Arrange(width);
+        var hidden = state.Arrange(width, fullscreen: true);
+        Assert.False(hidden.Open);
+        Assert.Equal(previous.Pinned, hidden.Pinned);
+        Assert.Equal(previous, state.Arrange(width));
+        state.Change(width, InspectorAction.Dismiss);
+        Assert.False(state.Arrange(width).Overlay);
+    }
 }

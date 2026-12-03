@@ -117,8 +117,7 @@ public sealed partial class RfFileWorkspace
     }
 
     private void UpdateAudioVisibility() =>
-        DecodedAudio.Visibility = !fullscreen && (selectedLayout is WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split) && selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }
-            ? Visibility.Visible : Visibility.Collapsed;
+        CapturePage.ShowMeter(RfPresentation, ActualWidth, HasDecodedAudio, fullscreen);
 
     private void DecoderChanged(bool trackChanged)
     {

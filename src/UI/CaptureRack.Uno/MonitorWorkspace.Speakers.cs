@@ -35,6 +35,12 @@ public sealed partial class MonitorWorkspace
         UpdateSpeakerStatus();
     }
 
+    internal void SetInspectorPinned(bool pinned)
+    {
+        SpeakerPreferences = SpeakerPreferences with { InspectorPinned = pinned };
+        SaveSpeakerPreferences();
+    }
+
     internal void SetAppearance(string theme, string language)
     {
         SpeakerPreferences = SpeakerPreferences with { Theme = theme, LanguageOverride = language };
