@@ -27,7 +27,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
     private Border Ntsc480BottomShade => PictureLayers.BottomBand;
 
 
-    private readonly DispatcherQueueTimer idleTimer;
+    private Studio.StudioFullscreenCommands Commands => MiniBar.Commands;
     private readonly ScalarTransition miniBarFade = new() { Duration = TimeSpan.FromMilliseconds(60) };
     private readonly Vector3Transition miniBarSlide = new() { Duration = TimeSpan.FromMilliseconds(60), Components = Vector3TransitionComponents.Y };
     private double aspectRatio = 4d / 3;
@@ -35,13 +35,9 @@ internal sealed partial class FullscreenPreviewWindow : Window
     private bool showNtsc480Guide;
     private PreviewRaster? cropGuide;
     private bool hasFrame;
-    private bool miniBarVisible;
-    private bool pointerOverMiniBar;
-    private bool focusInsideMiniBar;
     private bool closingProgrammatically;
     private bool exitQueued;
     private bool recAnimationActive;
-    private Point? lastPointerPosition;
 
     public Image PreviewImageControl => PreviewImage;
     public Microsoft.UI.DisplayId TargetDisplayId { get; private set; }
@@ -66,16 +62,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
         MiniBar.Translation = new Vector3(0f, 6f, 0f);
         TargetDisplayId = targetDisplay.DisplayId;
 
-        idleTimer = DispatcherQueue.CreateTimer();
-        idleTimer.Interval = TimeSpan.FromSeconds(2);
-        idleTimer.IsRepeating = false;
-        idleTimer.Tick += (_, _) =>
-        {
-            if (pointerOverMiniBar || focusInsideMiniBar)
-                return;
-            miniBarVisible = false;
-            UpdateMiniBarVisibility();
-        };
+        MiniBar.Attach(RootCanvas, UpdateMiniBarVisibility);
 
         ConfigureBorderlessFullscreen(targetDisplay.OuterBounds);
         AppWindow.Closing += OnAppWindowClosing;
@@ -86,7 +73,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
         PreviewSurface.Opacity = 1;
         Activate();
         UpdateSurfaceLayout();
-        WakeMiniBar();
+        MiniBar.SetActive(true);
     }
 
     public void MoveToDisplay(DisplayArea targetDisplay)
@@ -97,14 +84,14 @@ internal sealed partial class FullscreenPreviewWindow : Window
         AppWindow.MoveAndResize(targetDisplay.OuterBounds);
         AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
         UpdateSurfaceLayout();
-        WakeMiniBar();
+        MiniBar.SetActive(true);
     }
 
     public void CloseCleanly()
     {
         closingProgrammatically = true;
         AppWindow.Closing -= OnAppWindowClosing;
-        idleTimer.Stop();
+        MiniBar.SetActive(false);
         SetRecordingTally(active: false);
         PreviewImage.Source = null;
         try
@@ -302,16 +289,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
         }
     }
 
-    private void WakeMiniBar()
-    {
-        miniBarVisible = true;
-        UpdateMiniBarVisibility();
-        idleTimer.Stop();
-        if (!pointerOverMiniBar && !focusInsideMiniBar)
-            idleTimer.Start();
-    }
-
-    private void UpdateMiniBarVisibility()
+    private void UpdateMiniBarVisibility(bool miniBarVisible)
     {
         var opacity = miniBarVisible ? 1 : 0;
         var targetTranslation = miniBarVisible ? Vector3.Zero : new Vector3(0f, 6f, 0f);
@@ -323,99 +301,13 @@ internal sealed partial class FullscreenPreviewWindow : Window
             MiniBar.Opacity = opacity;
             MiniBar.Translation = targetTranslation;
         }
-        MiniBar.IsHitTestVisible = miniBarVisible;
     }
 
     private void RootCanvas_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateSurfaceLayout();
 
-    private void RootCanvas_PointerEntered(object sender, PointerRoutedEventArgs e)
-    {
-        if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse)
-            return;
-        lastPointerPosition = e.GetCurrentPoint(RootCanvas).Position;
-        WakeMiniBar();
-    }
-
-    private void RootCanvas_PointerMoved(object sender, PointerRoutedEventArgs e)
-    {
-        if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse)
-            return;
-        var pos = e.GetCurrentPoint(RootCanvas).Position;
-        if (lastPointerPosition is { } prev && Math.Abs(pos.X - prev.X) < 3 && Math.Abs(pos.Y - prev.Y) < 3)
-            return;
-        lastPointerPosition = pos;
-        WakeMiniBar();
-    }
-
-    private void RootCanvas_PointerPressed(object sender, PointerRoutedEventArgs e)
-    {
-        if (pointerOverMiniBar)
-            return;
-
-        focusInsideMiniBar = false;
-        if (miniBarVisible && e.Pointer.PointerDeviceType == PointerDeviceType.Mouse)
-            idleTimer.Start();
-    }
-
-    private void RootCanvas_Tapped(object sender, TappedRoutedEventArgs e)
-    {
-        if (e.PointerDeviceType == PointerDeviceType.Mouse)
-            return;
-        focusInsideMiniBar = false;
-        miniBarVisible = !miniBarVisible;
-        idleTimer.Stop();
-        UpdateMiniBarVisibility();
-    }
-
     private void RootCanvas_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
         PreviewFullscreenGesture.Complete(RootCanvas, e, () => ExitRequested?.Invoke(this, EventArgs.Empty));
-    }
-
-    private void MiniBar_PointerEntered(object sender, PointerRoutedEventArgs e)
-    {
-        pointerOverMiniBar = true;
-        idleTimer.Stop();
-    }
-
-    private void MiniBar_PointerExited(object sender, PointerRoutedEventArgs e)
-    {
-        pointerOverMiniBar = false;
-        if (miniBarVisible && !focusInsideMiniBar)
-            idleTimer.Start();
-    }
-
-    private void MiniBar_GotFocus(object sender, RoutedEventArgs e)
-    {
-        if (e.OriginalSource is not Control { FocusState: FocusState.Keyboard })
-            return;
-
-        focusInsideMiniBar = true;
-        WakeMiniBar();
-    }
-
-    private void MiniBar_LostFocus(object sender, RoutedEventArgs e)
-    {
-        focusInsideMiniBar = RootCanvas.XamlRoot is { } xamlRoot &&
-            FocusManager.GetFocusedElement(xamlRoot) is Control { FocusState: FocusState.Keyboard } focused &&
-            IsDescendantOf(focused, MiniBar);
-        if (!focusInsideMiniBar && miniBarVisible && !pointerOverMiniBar)
-            idleTimer.Start();
-    }
-
-    private void MiniBar_Tapped(object sender, TappedRoutedEventArgs e) => e.Handled = true;
-
-    private void MiniBar_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e) => e.Handled = true;
-
-    private static bool IsDescendantOf(DependencyObject? element, DependencyObject ancestor)
-    {
-        while (element is not null)
-        {
-            if (ReferenceEquals(element, ancestor))
-                return true;
-            element = VisualTreeHelper.GetParent(element);
-        }
-        return false;
     }
 
     private void RecordButton_Click(object sender, RoutedEventArgs e) => ToggleRecordRequested?.Invoke(this, EventArgs.Empty);

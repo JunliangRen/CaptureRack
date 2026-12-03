@@ -1967,4 +1967,13 @@
   <data name="StudioFilterError" xml:space="preserve"><value>BWDIF を使用できないため、インターレース映像を表示しています。{0}</value></data>
   <data name="StudioRfOutputFolder" xml:space="preserve"><value>RF 録画フォルダー</value></data>
   <data name="StudioIqOutputFolder" xml:space="preserve"><value>I/Q 録音フォルダー</value></data>
+  <data name="StudioNativeSource" xml:space="preserve"><value>Windows ネイティブ版のみ</value></data>
+  <data name="StudioQcCheckFailed" xml:space="preserve"><value>ファイルを検査できませんでした</value></data>
+  <data name="StudioRecordedClip" xml:space="preserve"><value>録画済みクリップ</value></data>
+  <data name="StudioQcNameCollision" xml:space="preserve"><value>QC レポート名は使用中です</value></data>
+  <data name="StudioQcCollisionHint" xml:space="preserve"><value>録画のログ名と FrameMD5 名が重複しています。録画の QC 完了後に再度開いてください。</value></data>
+  <data name="StudioQcPathFailure" xml:space="preserve"><value>録画パスを比較できませんでした</value></data>
+  <data name="StudioQcRetry" xml:space="preserve"><value>録画の QC 完了後に再度開いてください。</value></data>
+  <data name="StudioNativeSourceHint" xml:space="preserve"><value>この入力のプレビューと録画には Windows ネイティブ版 CaptureRack を使用してください。</value></data>
+  <data name="StudioReturnTestSignal" xml:space="preserve"><value>テスト信号に戻る</value></data>
 </root>

@@ -1,0 +1,10 @@
+<Grid x:Class="CaptureRack.Studio.StudioFullscreenBar"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:studio="using:CaptureRack.Studio"
+      HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,22" RequestedTheme="Dark">
+    <Border x:Name="Surface" Padding="10,6" CornerRadius="4" Background="#E810131A"
+            BorderBrush="#3AFFFFFF" BorderThickness="1">
+        <studio:StudioFullscreenCommands x:FieldModifier="internal" x:Name="Commands" />
+    </Border>
+</Grid>

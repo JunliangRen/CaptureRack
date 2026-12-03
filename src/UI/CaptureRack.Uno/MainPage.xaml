@@ -15,6 +15,10 @@
                 <InfoBar x:Name="Status" Grid.Row="0" IsOpen="False" IsClosable="True" />
                 <views:QcCenterView x:Name="Reports" Grid.Row="1" />
             </Grid>
+            <studio:StudioCaptureWorkbench x:Name="SourceInfoWorkbench" Grid.Row="1" Visibility="Collapsed">
+                <studio:StudioCaptureWorkbench.Stage><views:PlannedBackendStageView x:Name="SourceInfoStage" /></studio:StudioCaptureWorkbench.Stage>
+                <studio:StudioCaptureWorkbench.Inspector><views:PlannedBackendInspectorView x:Name="SourceInfoInspector" /></studio:StudioCaptureWorkbench.Inspector>
+            </studio:StudioCaptureWorkbench>
             <local:MonitorWorkspace x:Name="MonitorContent" Grid.Row="1" Visibility="Collapsed" />
             <local:RfFileWorkspace x:Name="RfContent" Grid.Row="1" Visibility="Collapsed" />
         </studio:StudioShellView>

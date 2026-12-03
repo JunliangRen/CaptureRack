@@ -1,17 +1,10 @@
-using Microsoft.UI.Xaml.Controls;
+using CaptureRack.Monitoring.Session;
 
 namespace CaptureRack.App.Views;
 
-public sealed partial class PlannedBackendInspectorView : UserControl
+public sealed partial class PlannedBackendInspectorView
 {
-    public PlannedBackendInspectorView() => InitializeComponent();
-
-    public void Bind(CaptureSourceDescriptor descriptor, Func<string, string> localize)
-    {
-        SectionHeading.Text = localize("RoutingHeading");
-        StatusText.Text = localize("SourceStatusPlanned");
-        BackendNameText.Text = localize(descriptor.DisplayNameKey);
-        BackendDescText.Text = localize(descriptor.SubtitleKey);
-        PlannedHintText.Text = localize("PlannedInspectorHint");
-    }
+    public void Bind(CaptureSourceDescriptor descriptor, Func<string, string> localize) =>
+        Bind(new StudioSource(descriptor.BackendId, descriptor.DisplayNameKey, descriptor.SubtitleKey, descriptor.IconGlyph, StudioSourceSupport.Planned),
+            localize, "SourceStatusPlanned", "PlannedInspectorHint");
 }

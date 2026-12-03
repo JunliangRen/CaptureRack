@@ -1,12 +1,27 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Shapes;
 
 namespace CaptureRack.Studio;
 
 public sealed partial class StudioStatusFooter : UserControl
 {
     public StudioStatusFooter() => InitializeComponent();
+
+    internal void SetDetails(string title, string message, string? path = null, bool showFileName = false)
+    {
+        SignalStatus.Title = title;
+        SignalStatus.Message = message;
+        StatusFileName.Text = Path.GetFileName(path) ?? "";
+        StatusFileName.Visibility = path != null && showFileName ? Visibility.Visible : Visibility.Collapsed;
+        ToolTipService.SetToolTip(StatusFileName, path);
+    }
+
+    internal void SetSummary(string title, string? hint)
+    {
+        StatusTitleText.Text = title;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StatusDetailsButton, title);
+        ToolTipService.SetToolTip(StatusDetailsButton, hint);
+    }
 
     internal event RoutedEventHandler? OpenInspectorFromFooterRequested;
     private void OpenInspectorFromFooter_Click(object sender, RoutedEventArgs e) => OpenInspectorFromFooterRequested?.Invoke(sender, e);

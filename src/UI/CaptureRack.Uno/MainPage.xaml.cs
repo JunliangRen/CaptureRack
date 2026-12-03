@@ -32,12 +32,9 @@ public sealed partial class MainPage : Page
 
     private Studio.StudioNavigation Navigation => StudioHeader.Navigation;
     private Button StudioSettingsButton => StudioHeader.OpenSettingsButton;
-    private static readonly (string Id, string Name, string Description, string Icon)[] Sources =
-    [
-        ("TestSignal", "BackendTestSignalName", "BackendTestSignalDesc", "\uE7F4"),
-        ("RF", "BackendRfName", "BackendRfDesc", "\uEC05")
-    ];
-    private bool rfSelected;
+    private StudioSource selectedSource = StudioSourceCatalog.TestSignal;
+    private bool rfSelected => selectedSource == StudioSourceCatalog.Rf;
+    private bool SourceHasMonitor => selectedSource.Support == StudioSourceSupport.Shared;
     private bool inspectorPinned = true;
     private bool inspectorOverlay;
 
@@ -46,11 +43,12 @@ public sealed partial class MainPage : Page
         InitializeComponent();
         StudioHeader.TitleBarRightInset.Width = new GridLength(0);
         StudioHeader.SourceSelected += SelectSource;
+        SourceInfoStage.SwitchToDeckLinkRequested += (_, _) => SelectSource(StudioSourceCatalog.TestSignal.Id);
         RfContent.ReceiverKindChanged += UpdateMonitorPresentation;
         StudioHeader.SourceRackFlyout.Opening += (_, _) => UpdateSourceHeader();
         StudioSettingsButton.Click += OpenSettings_Click;
         StudioHeader.ToggleInspectorButton.Click += (_, _) => ChangeInspector(InspectorAction.Toggle);
-        foreach (var workspace in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench })
+        foreach (var workspace in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench, SourceInfoWorkbench })
         {
             workspace.PinInspectorButton.Click += (_, _) => ChangeInspector(InspectorAction.Pin);
             workspace.CloseInspectorButton.Click += (_, _) => ChangeInspector(InspectorAction.Close);
@@ -71,6 +69,14 @@ public sealed partial class MainPage : Page
         }
         Navigation.Capture.Click += SelectWorkspace_Click;
         Navigation.QualityControl.Click += SelectWorkspace_Click;
+        void SaveSplit(double value)
+        {
+            RfContent.PreferredSplitRatio = value;
+            ChangeDisplay(p => p with { SplitPreviewRatio = Math.Round(value, 3) });
+        }
+        MonitorContent.SplitRatioCommitted += SaveSplit;
+        RfContent.SplitRatioCommitted += SaveSplit;
+        RfContent.PreferredSplitRatio = MonitorContent.SpeakerPreferences.SplitPreviewRatio;
         BindMonitorOptions(MonitorContent.Options);
         BindMonitorOptions(RfContent.Options);
         MonitorContent.ToggleSpeaker = RfContent.ToggleSpeaker = ToggleSpeaker;
@@ -103,18 +109,24 @@ public sealed partial class MainPage : Page
     internal void AttachWindow(Window window)
     {
         var appWindow = window.AppWindow;
+        var displayHost = new UnoFullscreenDisplays(appWindow);
+        bool fullDisplayAvailable = false;
         void RefreshPresenter()
         {
             bool full = appWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen;
             StudioHeader.Visibility = full ? Visibility.Collapsed : Visibility.Visible;
             fullscreen = full;
+            fullDisplayAvailable = full && displayHost.CanSwitch;
             RfContent.SetFullscreen(full && rfSelected);
-            MonitorContent.SetFullscreen(full && !rfSelected);
+            MonitorContent.SetFullscreen(full && selectedSource == StudioSourceCatalog.TestSignal);
             ArrangeInspector();
         }
-        MonitorContent.ToggleFullscreen = RfContent.ToggleFullscreen = () => appWindow.SetPresenter(
-            appWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen
-                ? Microsoft.UI.Windowing.AppWindowPresenterKind.Default : Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen);
+        MonitorContent.ToggleFullscreen = RfContent.ToggleFullscreen = displayHost.Toggle;
+        foreach (var commands in new[] { MonitorContent.FullscreenControls, RfContent.FullscreenControls })
+        {
+            commands.SwitchDisplayButton.Click += (_, _) => displayHost.Switch();
+            commands.CanSwitchDisplay = () => fullDisplayAvailable;
+        }
         appWindow.Changed += (_, args) => { if (args.DidPresenterChange) RefreshPresenter(); };
         var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
         escape.Invoked += (_, args) =>
@@ -127,7 +139,7 @@ public sealed partial class MainPage : Page
         var f11 = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.F11 };
         f11.Invoked += (_, args) =>
         {
-            if (!monitoring || SettingsPage.Visibility == Visibility.Visible) return;
+            if (!monitoring || !SourceHasMonitor || SettingsPage.Visibility == Visibility.Visible) return;
             RfContent.ToggleFullscreen();
             args.Handled = true;
         };
@@ -334,8 +346,10 @@ public sealed partial class MainPage : Page
 
     private void SelectSource(string id)
     {
-        if (id is not ("RF" or "TestSignal") || !StudioHeader.QuickSourceButton.IsEnabled) return;
-        rfSelected = id == "RF";
+        if (!CanSwitchSource) return;
+        var source = StudioSourceCatalog.All.FirstOrDefault(s => s.Id == id);
+        if (source == null) return;
+        selectedSource = source;
         ShowWorkspace(true);
         UpdateSourceHeader();
     }
@@ -344,29 +358,42 @@ public sealed partial class MainPage : Page
     {
         var header = StudioHeader;
         string Label(string key) => StudioLabels.Get(key);
-        var selected = Sources[rfSelected ? 1 : 0];
+        var selected = selectedSource;
+        if (!SourceHasMonitor)
+        {
+            bool planned = selected.Support == StudioSourceSupport.Planned;
+            string status = planned ? "SourceStatusPlanned" : "StudioNativeSource";
+            SourceInfoStage.Bind(selected, Label, status, planned ? WorkspaceCapabilities.PlannedAudio :
+                selected == StudioSourceCatalog.DeckLink ? WorkspaceCapabilities.DeckLink : WorkspaceCapabilities.DecodedMedia,
+                null, planned ? "PlannedBackendStageNotice" : "StudioNativeSourceHint", "StudioReturnTestSignal");
+            SourceInfoInspector.Bind(selected, Label, status, planned ? "PlannedInspectorHint" : "StudioNativeSourceHint");
+        }
         header.ConfigurationSummary.Text = Label(selected.Name);
         header.QuickSourceIcon.Glyph = selected.Icon;
         header.SourceRackHeading.Text = Label("SourceRackHeading");
-        header.SourceRackList.ItemsSource = Sources.Select(source =>
+        header.SourceRackList.ItemsSource = StudioSourceCatalog.All.Select(source =>
         {
             var active = source.Id == selected.Id;
-            Microsoft.UI.Xaml.Media.Brush Brush(string key) => CaptureRack.App.StudioBrushes.Resolve(header, key);
-            return new Studio.SourceRackRow(source.Id, source.Icon, Label(source.Name), Label(source.Description),
-                "", Visibility.Collapsed, Brush("StudioCardBrush"), Brush("StudioTextMutedBrush"), true,
-                Brush(active ? "StudioAccentSoftBrush" : "StudioPanelSecondaryBrush"),
-                Brush(active ? "StudioAccentBrush" : "StudioHairlineBrush"),
-                Brush(active ? "StudioAccentBrush" : "StudioTextSecondaryBrush"));
+            bool writing = active && (rfSelected ? RfContent.WritingClip : MonitorContent.WritingClip);
+            var badge = writing ? "RecordingClock" : source.Support switch
+            {
+                StudioSourceSupport.Native => "StudioNativeSource",
+                StudioSourceSupport.Planned => "SourceStatusPlanned",
+                _ => null
+            };
+            return header.SourceRow(source.Id, source.Icon, Label(source.Name), Label(source.Description),
+                badge == null ? null : Label(badge), writing, active, CanSwitchSource);
         }).ToArray();
         MonitorContent.ApplyLayoutLanguage();
         RfContent.ApplyLayoutLanguage();
-        foreach (var workbench in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench })
+        foreach (var workbench in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench, SourceInfoWorkbench })
             workbench.InputHeading.Text = Label("Capture");
     }
 
     private void UpdateMonitorPresentation()
     {
-        bool monitor = monitoring;
+        bool monitor = monitoring && SourceHasMonitor;
+        SourceInfoWorkbench.Visibility = VisibleWhen(monitoring && !SourceHasMonitor);
         bool rf = rfSelected;
         RfContent.UseReceiver(rf && RfContent.ReceiverKind > 0, rf && RfContent.ReceiverKind == 2);
         MonitorContent.Visibility = VisibleWhen(monitor && !rf);
@@ -376,8 +403,8 @@ public sealed partial class MainPage : Page
         UpdateSourceAvailability();
     }
 
-    private void UpdateSourceAvailability() => StudioHeader.QuickSourceButton.IsEnabled = rfSelected
-        ? RfContent.CanSwitchSource : MonitorContent.CanSwitchSource;
+    private bool CanSwitchSource => rfSelected ? RfContent.CanSwitchSource : MonitorContent.CanSwitchSource;
+    private void UpdateSourceAvailability() => StudioHeader.SetRackAvailability(CanSwitchSource, StudioLabels.Get("SourceRackLockedNotice"));
 
     private void ChangeInspector(InspectorAction action)
     {
@@ -391,7 +418,7 @@ public sealed partial class MainPage : Page
         bool canDock = StudioShellLayout.CanDockInspector(ActualWidth);
         bool dock = canDock && inspectorPinned;
         if (dock) inspectorOverlay = false;
-        foreach (var workspace in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench })
+        foreach (var workspace in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench, SourceInfoWorkbench })
         {
             workspace.ArrangeInspector(!fullscreen && dock, !fullscreen && inspectorOverlay);
             workspace.PinInspectorButton.Visibility = VisibleWhen(canDock);
@@ -456,7 +483,7 @@ public sealed partial class MainPage : Page
             InvalidOperationException or ArgumentException or Win32Exception or InvalidDataException or
             COMException or NotSupportedException or NotImplementedException)
         {
-            ShowStatus("Could not check file", ex.Message, InfoBarSeverity.Error);
+            ShowStatus(StudioLabels.Get("StudioQcCheckFailed"), ex.Message, InfoBarSeverity.Error);
         }
         finally
         {
@@ -477,7 +504,7 @@ public sealed partial class MainPage : Page
             InvalidOperationException or ArgumentException or Win32Exception or InvalidDataException or
             COMException or NotSupportedException or NotImplementedException)
         {
-            ShowStatus("Could not check file", ex.Message, InfoBarSeverity.Error);
+            ShowStatus(StudioLabels.Get("StudioQcCheckFailed"), ex.Message, InfoBarSeverity.Error);
         }
         finally
         {
@@ -559,16 +586,16 @@ public sealed partial class MainPage : Page
             if (match == QcRecordingPathMatch.PublishedMedia)
             {
                 var row = reports.Entries.FirstOrDefault(entry => entry.FilePath == saved);
-                ShowStatus("Recorded clip", StudioLabels.Get(row?.TitleKey ?? "ClipQcQueued"));
+                ShowStatus(StudioLabels.Get("StudioRecordedClip"), StudioLabels.Get(row?.TitleKey ?? "ClipQcQueued"));
                 return true;
             }
             if (!work.Check.IsCompleted && match != QcRecordingPathMatch.Independent)
                 pending = match;
         }
         if (pending == QcRecordingPathMatch.SharedReportNames)
-            ShowStatus("QC report names in use", "A recording with this filename stem uses the same capture log and FrameMD5 names. Open this file again after recording QC finishes.");
+            ShowStatus(StudioLabels.Get("StudioQcNameCollision"), StudioLabels.Get("StudioQcCollisionHint"));
         else if (pending == QcRecordingPathMatch.Unresolved)
-            ShowStatus("Could not compare recording paths", "Open this file again after recording QC finishes.");
+            ShowStatus(StudioLabels.Get("StudioQcPathFailure"), StudioLabels.Get("StudioQcRetry"));
         return pending != QcRecordingPathMatch.Independent || closing;
     }
 

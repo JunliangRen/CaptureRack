@@ -7,10 +7,6 @@
     <Grid x:Name="RootCanvas" Background="#000000" RequestedTheme="Dark"
           KeyboardAcceleratorPlacementMode="Hidden"
           SizeChanged="RootCanvas_SizeChanged"
-          PointerEntered="RootCanvas_PointerEntered"
-          PointerMoved="RootCanvas_PointerMoved"
-          PointerPressed="RootCanvas_PointerPressed"
-          Tapped="RootCanvas_Tapped"
           DoubleTapped="RootCanvas_DoubleTapped">
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Key="Escape" Invoked="ExitFullscreen_Invoked" />
@@ -48,17 +44,6 @@
             Margin="14" Visibility="Collapsed" />
 
         <!-- Auto-Hiding Bottom Mini Control Bar -->
-        <Border x:Name="MiniBar" HorizontalAlignment="Center" VerticalAlignment="Bottom"
-                Margin="0,0,0,22" Padding="10,6" CornerRadius="4"
-                Opacity="0" IsHitTestVisible="False"
-                Background="#E810131A" BorderBrush="#3AFFFFFF" BorderThickness="1"
-                PointerEntered="MiniBar_PointerEntered"
-                PointerExited="MiniBar_PointerExited"
-                Tapped="MiniBar_Tapped"
-                DoubleTapped="MiniBar_DoubleTapped"
-                GotFocus="MiniBar_GotFocus"
-                LostFocus="MiniBar_LostFocus">
-            <studio:StudioFullscreenCommands x:Name="Commands" />
-        </Border>
+        <studio:StudioFullscreenBar x:Name="MiniBar" Opacity="0" IsHitTestVisible="False" />
     </Grid>
 </Window>

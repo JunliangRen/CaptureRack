@@ -125,8 +125,21 @@ internal static class StudioWindowContract
         string? FooterStatus() => (FindVisible(root, "StatusTitleText") as TextBlock)?.Text;
         await WaitAsync(() => FooterStatus() == "有输入信号", "preview footer");
         if (FindVisible(root, "PreviewRecTally") != null) throw new InvalidDataException("Recording tally during preview");
+        await WaitAsync(() => FindVisible(root, "PreviewAudioDetail") is TextBlock audio &&
+            audio.Text.Contains("PCM") && audio.Text.Contains("48") && audio.Text.Contains("32"), "negotiated PCM format");
         await Picture("preview");
         press(ActionButton("LayoutSplitBtn"));
+        await WaitAsync(() => FindVisible(root, "SplitResizeHandle") != null, "split grip");
+        root.UpdateLayout();
+        if (FindVisible(root, "PictureSlot") is FrameworkElement picture &&
+            FindVisible(root, "InstrumentSlot") is FrameworkElement instruments)
+        {
+            var pictureTop = picture.TransformToVisual(root).TransformPoint(new Point()).Y;
+            var scopesTop = instruments.TransformToVisual(root).TransformPoint(new Point()).Y;
+            double fraction = picture.ActualHeight / (picture.ActualHeight + instruments.ActualHeight);
+            if (scopesTop < pictureTop + picture.ActualHeight || Math.Abs(fraction - .63) > .02)
+                throw new InvalidDataException($"Split geometry: picture {pictureTop}, instruments {scopesTop}, ratio {fraction}");
+        }
         foreach (var (button, body) in new[] { ("SplitSpectrumBtn", "SpectrumPlot"), ("SplitEventsBtn", "EventsBody"), ("SplitVectorBtn", "VectorPlot") })
         {
             await WaitAsync(() => FindVisible(root, button) != null, button);

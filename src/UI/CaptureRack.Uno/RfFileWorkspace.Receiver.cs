@@ -11,6 +11,7 @@ public sealed partial class RfFileWorkspace
 {
     private RfReceiverMonitor? receiver;
     private RfReceiverClip? recording;
+    internal bool WritingClip => recording != null && !transitioning;
     private bool receiverMode, discovering, transitioning, pickingFolder, supportsVga;
 
 
@@ -357,6 +358,7 @@ public sealed partial class RfFileWorkspace
     private void UpdateReceiverCommands()
     {
         ShowStageBadge();
+        MonitorViewport.MonitorPicture.ShowRecording(recording != null);
         ClipClock.Update(recording != null);
         bool idle = receiver == null && !transitioning && !discovering && !pickingFolder && recording == null;
         if (idle != CanSwitchSource) { CanSwitchSource = idle; SourceAvailabilityChanged?.Invoke(); }

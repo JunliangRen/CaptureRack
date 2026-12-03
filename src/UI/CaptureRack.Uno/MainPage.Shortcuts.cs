@@ -23,7 +23,7 @@ public sealed partial class MainPage
                     if (SettingsPage.Visibility == Visibility.Visible) { CloseSettings(); args.Handled = true; }
                     return;
                 }
-                if (!monitoring || SettingsPage.Visibility == Visibility.Visible) return;
+                if (!monitoring || !SourceHasMonitor || SettingsPage.Visibility == Visibility.Visible) return;
                 if (modifiers == VirtualKeyModifiers.None && key is VirtualKey.M or VirtualKey.Space or VirtualKey.Left or VirtualKey.Right &&
                     XamlRoot is { } root && FocusManager.GetFocusedElement(root) is DependencyObject focused)
                 {

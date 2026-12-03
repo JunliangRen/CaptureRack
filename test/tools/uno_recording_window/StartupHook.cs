@@ -15,6 +15,7 @@ public static partial class StartupHook
         owner.FindName(name) as FrameworkElement ??
         owner.GetType().GetProperty(name, Members)?.GetValue(owner) as FrameworkElement ??
         owner.GetType().GetField(name, Members)?.GetValue(owner) as FrameworkElement ??
+        Descendants(owner).OfType<FrameworkElement>().FirstOrDefault(e => e.Name == name) ??
         throw new InvalidOperationException($"Missing {owner.Name}.{name}");
 
     private static T RfPart<T>(UserControl workspace, string name) where T : FrameworkElement
@@ -121,14 +122,14 @@ public static partial class StartupHook
     private static async Task<Button> ChooseSourceAsync(FrameworkElement page, string id)
     {
         var header = Header(page);
-        string module = id == "TestSignal" ? id : "RF";
+        string module = id == "TestSignal" ? "builtin.test-signal" : "windows.signalcapture";
         var trigger = (Button)header.FindName("QuickSourceButton");
         trigger.Flyout.ShowAt(trigger);
         var list = (ItemsControl)header.FindName("SourceRackList");
         Button? Choice() => Descendants(list).OfType<Button>().FirstOrDefault(item => Equals(item.Tag, module));
         await Until(() => Choice() != null, $"open source rack for {id}");
         Press(Choice()!);
-        if (module == "RF")
+        if (module == "windows.signalcapture")
         {
             var rf = (FrameworkElement)page.FindName("RfContent");
             var selector = (ComboBox)Part(rf, "SourceKind");
@@ -169,7 +170,7 @@ public static partial class StartupHook
 
     private static async Task ExerciseReceiverAsync(FrameworkElement page)
     {
-        var source = await ChooseSourceAsync(page, "RtlSdr");
+        await ChooseSourceAsync(page, "RtlSdr");
         var workspace = (UserControl)page.FindName("RfContent");
         T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
         var preview = Control<Button>("ReceiverPreview");
@@ -200,7 +201,7 @@ public static partial class StartupHook
             if (i == 0 && Control<Microsoft.UI.Xaml.Shapes.Polyline>("TraceA").Points.Count < 4)
                 throw new InvalidOperationException("No live I/Q waveform.");
             if (i == 1 && live.ReadSpectrum(null) == null) throw new InvalidOperationException("No live I/Q spectrum.");
-            if (Receiver() != live || source.IsEnabled) throw new InvalidOperationException("Receiver identity changed.");
+            if (Receiver() != live || Control<ComboBox>("SourceKind").IsEnabled) throw new InvalidOperationException("Receiver identity changed.");
             Press(record);
             await clip.Completion;
             paths.Add(clip.Path);
@@ -233,7 +234,7 @@ public static partial class StartupHook
 
     private static async Task ExerciseDomesdayAsync(FrameworkElement page)
     {
-        var source = await ChooseSourceAsync(page, "Domesday");
+        await ChooseSourceAsync(page, "Domesday");
         var workspace = (UserControl)page.FindName("RfContent");
         T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
         T? Field<T>(string name) where T : class => workspace.GetType().GetField(name, Members)!.GetValue(workspace) as T;
@@ -286,7 +287,7 @@ public static partial class StartupHook
             && report.Summary.Contains("ramp verified")) == 2, "two independent QC history entries");
         if (!overlap) throw new InvalidOperationException("The second clip did not overlap first-clip verification.");
         Press(preview);
-        await Until(() => source.IsEnabled, "release receiver");
+        await Until(() => Control<ComboBox>("SourceKind").IsEnabled, "release receiver");
         File.WriteAllText(Path.Combine(Evidence, "ddd-window.json"), JsonSerializer.Serialize(new
         {
             paths = clips.Select(c => c.Path), afterStop, overlap
@@ -307,6 +308,21 @@ public static partial class StartupHook
                 await StudioWindowContract.CaptureWorkspaceAsync(window, page, Evidence, "rf-file", Press);
                 await ChooseSourceAsync(page, "Domesday");
                 await StudioWindowContract.CaptureWorkspaceAsync(window, page, Evidence, "rf-receiver", Press);
+                var header = Header(page);
+                var rack = (ItemsControl)header.FindName("SourceRackList");
+                var opener = (Button)header.FindName("QuickSourceButton");
+                foreach (var id in new[] { "blackmagic.decklink", "windows.directshow", "windows.firewire", "windows.audio" })
+                {
+                    opener.Flyout.ShowAt(opener);
+                    Button? Row() => Descendants(rack).OfType<Button>().FirstOrDefault(b => Equals(b.Tag, id));
+                    await Until(() => Row() != null, "source information " + id);
+                    Press(Row()!);
+                    await Until(() => StudioWindowContract.FindVisible(page, "BackendTitle") is TextBlock title &&
+                        title.Text == ((TextBlock)header.FindName("ConfigurationSummary")).Text, "shared source information");
+                    if (StudioWindowContract.FindVisible(page, "RecordButton") != null)
+                        throw new InvalidDataException("Unsupported source offered recording.");
+                    Press((Button)StudioWindowContract.FindVisible(page, "SwitchToDeckLinkButton")!);
+                }
                 return;
             }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RF_DECODE") == "1")
@@ -354,7 +370,7 @@ public static partial class StartupHook
             Button("PreviewButton");
             ChooseLayout(workspace, "Split");
             var record = Control<Button>("RecordButton");
-            int Frame() => int.TryParse(Control<TextBlock>("FrameNumber").Text.Split(' ')[^1], out int frame) ? frame : -1;
+            int Frame() => Convert.ToInt32(Field<CaptureRack.DeckLink.PreviewFrame>("frame")?.SourceTag ?? -1);
             await Until(() => record.IsEnabled && Frame() >= 0, "first multi-channel picture");
             var receiver = Field<TestSignalMonitorSession>("session")!;
             var slot = (SemaphoreSlim)page.GetType().GetField("clipQcSlot", Members)!.GetValue(page)!;

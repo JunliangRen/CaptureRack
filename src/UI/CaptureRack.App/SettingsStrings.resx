@@ -1967,4 +1967,13 @@
   <data name="StudioFilterError" xml:space="preserve"><value>BWDIF unavailable. Showing interlaced video. {0}</value></data>
   <data name="StudioRfOutputFolder" xml:space="preserve"><value>RF recording folder</value></data>
   <data name="StudioIqOutputFolder" xml:space="preserve"><value>I/Q recording folder</value></data>
+  <data name="StudioNativeSource" xml:space="preserve"><value>Windows app only</value></data>
+  <data name="StudioQcCheckFailed" xml:space="preserve"><value>Could not check file</value></data>
+  <data name="StudioRecordedClip" xml:space="preserve"><value>Recorded clip</value></data>
+  <data name="StudioQcNameCollision" xml:space="preserve"><value>QC report names in use</value></data>
+  <data name="StudioQcCollisionHint" xml:space="preserve"><value>A recording uses the same capture log and FrameMD5 names. Open this file again after recording QC finishes.</value></data>
+  <data name="StudioQcPathFailure" xml:space="preserve"><value>Could not compare recording paths</value></data>
+  <data name="StudioQcRetry" xml:space="preserve"><value>Open this file again after recording QC finishes.</value></data>
+  <data name="StudioNativeSourceHint" xml:space="preserve"><value>Open CaptureRack for Windows to preview or record from this source.</value></data>
+  <data name="StudioReturnTestSignal" xml:space="preserve"><value>Return to test signal</value></data>
 </root>

@@ -35,60 +35,38 @@
                             </StackPanel>
                         </studio:StudioStageToolbar.Options>
                     </studio:StudioStageToolbar>
-                    <Grid Grid.Row="1" ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <instruments:RfPeakMeter x:Name="MeterA" />
-                        <instruments:RfPeakMeter x:Name="MeterB" Grid.Column="1" Visibility="Collapsed" />
-                        <Border Grid.Column="2" CornerRadius="4" Background="{ThemeResource StudioPanelSecondaryBrush}"
-                            BorderThickness="1" BorderBrush="{ThemeResource StudioHairlineBrush}" Padding="8">
-                            <Grid RowSpacing="4">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition x:Name="SplitWidth" Width="0" /></Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                </Grid.RowDefinitions>
-                                <instruments:RfSpectrumPlot x:Name="SpectrumPlot" Grid.Row="1" ShowFrame="True"
-                                    IdleText="Waiting for RF samples" AutomationProperties.Name="RF FFT" />
-                                <Grid x:Name="DecodedPanel" Grid.Row="1" Visibility="Collapsed" RowDefinitions="*,Auto">
-                                    <Grid x:Name="PictureCanvas" DoubleTapped="Picture_DoubleTapped" Background="{ThemeResource StudioStageCanvasBrush}">
-                                        <Border CornerRadius="3" BorderThickness="2" BorderBrush="{ThemeResource StudioRecBrush}"
-                                            IsHitTestVisible="False" Visibility="{Binding Visibility, ElementName=ClipClock}" />
-                                        <Grid x:Name="PictureBounds" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <studio:StudioPreviewPicture x:Name="PictureLayers" />
-                                        </Grid>
-                                        <studio:StudioPreviewPlaceholder x:Name="IdlePreview" />
-                                        <studio:StudioPreviewHud x:Name="PictureHud" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                            Margin="8" IsHitTestVisible="False" Visibility="Collapsed" />
-                                        <studio:StudioRecordingTally x:Name="PreviewRecTally" HorizontalAlignment="Right" VerticalAlignment="Top"
-                                            Margin="8" Visibility="{Binding Visibility, ElementName=ClipClock}" />
-                                    </Grid>
-                                    <Grid x:Name="DecodedTools" Grid.Row="1" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                                        <ComboBox x:Name="SignalPlane" Width="148" Style="{StaticResource StudioRfScopeSelectorStyle}"
-                                            AutomationProperties.Name="Signal waveform" />
-                                        <Grid Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="4">
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock x:Name="ScopeScaleHigh" Text="+120" FontSize="10" />
-                                                <TextBlock Text="0" FontSize="10" />
-                                                <TextBlock x:Name="ScopeScaleLow" Text="−120" FontSize="10" />
-                                            </StackPanel>
-                                            <Viewbox x:Name="SignalPlot" Grid.Column="1" Height="42" Stretch="Fill">
-                                                <Canvas Width="256" Height="100"><Polyline x:Name="DecodedTrace" Stroke="{ThemeResource StudioSignalLockBrush}" StrokeThickness="1" /></Canvas>
-                                            </Viewbox>
-                                        </Grid>
-                                        <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                                            <TextBlock x:Name="ScopeReading" />
-                                            <TextBlock x:Name="DecoderStatus" Grid.Column="1" TextWrapping="Wrap" />
-                                        </Grid>
-                                    </Grid>
-                                    <Button x:Name="FullScreenButton" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Width="32" Height="32"
-                                        Padding="0" Content="&#x2922;" AutomationProperties.Name="Full screen" Click="FullScreen_Click" />
+                    <studio:StudioMonitorStage x:Name="MonitorViewport" Grid.Row="1">
+                        <studio:StudioMonitorStage.LeftRail>
+                            <StackPanel Orientation="Horizontal" Spacing="3" Margin="0,0,6,0">
+                                <instruments:RfPeakMeter x:Name="MeterA" />
+                                <instruments:RfPeakMeter x:Name="MeterB" Visibility="Collapsed" />
+                            </StackPanel>
+                        </studio:StudioMonitorStage.LeftRail>
+                        <studio:StudioMonitorStage.PictureDetail>
+                            <Grid x:Name="DecodedTools" Grid.Row="1" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                <ComboBox x:Name="SignalPlane" Width="148" Style="{StaticResource StudioRfScopeSelectorStyle}"
+                                    AutomationProperties.Name="Signal waveform" />
+                                <Grid Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="4">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="ScopeScaleHigh" Text="+120" FontSize="10" />
+                                        <TextBlock Text="0" FontSize="10" />
+                                        <TextBlock x:Name="ScopeScaleLow" Text="−120" FontSize="10" />
+                                    </StackPanel>
+                                    <Viewbox x:Name="SignalPlot" Grid.Column="1" Height="42" Stretch="Fill">
+                                        <Canvas Width="256" Height="100"><Polyline x:Name="DecodedTrace" Stroke="{ThemeResource StudioSignalLockBrush}" StrokeThickness="1" /></Canvas>
+                                    </Viewbox>
                                 </Grid>
-                                <Border x:Name="WaveformPanel" Grid.Row="1" Visibility="Collapsed"
+                                <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                    <TextBlock x:Name="ScopeReading" />
+                                    <TextBlock x:Name="DecoderStatus" Grid.Column="1" TextWrapping="Wrap" />
+                                </Grid>
+                            </Grid>
+                        </studio:StudioMonitorStage.PictureDetail>
+                        <studio:StudioMonitorStage.Instruments>
+                            <Grid>
+                                <instruments:RfSpectrumPlot x:Name="SpectrumPlot" ShowFrame="True"
+                                    IdleText="Waiting for RF samples" AutomationProperties.Name="RF FFT" />
+                                <Border x:Name="WaveformPanel" Visibility="Collapsed"
                                     Background="{ThemeResource StudioStageCanvasBrush}" BorderBrush="{ThemeResource StudioMonitorBezelBrush}"
                                     BorderThickness="1" CornerRadius="2" Padding="6,5">
                                     <Grid ColumnSpacing="6">
@@ -105,11 +83,13 @@
                                     </Grid>
                                 </Border>
                             </Grid>
-                        </Border>
-                        <Grid x:Name="DecodedAudio" Grid.Column="3" RowDefinitions="*,Auto" Visibility="Collapsed">
-                            <instruments:BroadcastMeterControl x:Name="AudioMeter" />
-                        </Grid>
-                    </Grid>
+                        </studio:StudioMonitorStage.Instruments>
+                        <studio:StudioMonitorStage.RightRail>
+                            <Grid x:Name="DecodedAudio" Margin="6,0,0,0" RowDefinitions="*,Auto" Visibility="Collapsed">
+                                <instruments:BroadcastMeterControl x:Name="AudioMeter" />
+                            </Grid>
+                        </studio:StudioMonitorStage.RightRail>
+                    </studio:StudioMonitorStage>
                     <Grid x:Name="FileTransport" Grid.Row="2" ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -161,10 +141,6 @@
                 <studio:StudioStatusFooter x:Name="StatusFooter" Grid.Column="2" HorizontalAlignment="Right" />
             </studio:StudioFooterGrid>
         </studio:StudioTransportFooter>
-        <Border x:Name="FullscreenBar" Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Bottom"
-            RequestedTheme="Dark" Margin="0,0,0,22" Padding="10,6" CornerRadius="4" Visibility="Collapsed"
-            Background="#E810131A" BorderBrush="#3AFFFFFF" BorderThickness="1">
-            <studio:StudioFullscreenCommands x:Name="FullCommands" />
-        </Border>
+        <studio:StudioFullscreenBar x:Name="FullscreenBar" Grid.RowSpan="2" Visibility="Collapsed" />
     </Grid>
 </UserControl>

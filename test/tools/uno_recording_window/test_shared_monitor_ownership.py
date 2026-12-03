@@ -1,0 +1,47 @@
+"""The WinUI reference and the two Uno workspaces must compile the same monitor tree."""
+import unittest
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+UI = Path(__file__).resolve().parents[3] / "src" / "UI"
+STUDIO = "{using:CaptureRack.Studio}"
+HOSTS = ("CaptureRack.App/MainWindow.xaml", "CaptureRack.Uno/MonitorWorkspace.xaml", "CaptureRack.Uno/RfFileWorkspace.xaml")
+
+
+class SharedMonitorOwnership(unittest.TestCase):
+    def test_framework_projects_import_the_same_xaml_and_code(self):
+        for host in ("CaptureRack.App", "CaptureRack.Uno"):
+            project = ET.parse(UI / host / (host + ".csproj"))
+            self.assertIn("../CaptureRack.Studio/Studio.projitems", [item.get("Project") for item in project.iter("Import")])
+        shared = ET.parse(UI / "CaptureRack.Studio/Studio.projitems")
+        self.assertTrue(any(item.get("Include", "").endswith("*.xaml") for item in shared.iter("Page")))
+        self.assertTrue(any(item.get("Include", "").endswith("*.xaml.cs") for item in shared.iter("Compile")))
+
+    def test_picture_composition_has_one_owner(self):
+        stage = ET.parse(UI / "CaptureRack.Studio/StudioMonitorStage.xaml")
+        self.assertEqual(len(list(stage.iter(STUDIO + "StudioMonitorPicture"))), 1)
+        picture = ET.parse(UI / "CaptureRack.Studio/StudioMonitorPicture.xaml")
+        layers = ["StudioPreviewPicture", "StudioPreviewHud", "StudioPreviewPlaceholder", "StudioRecordingTally"]
+        for name in layers:
+            self.assertEqual(len(list(picture.iter(STUDIO + name))), 1, name)
+        for host in HOSTS:
+            tree = ET.parse(UI / host)
+            self.assertEqual(len(list(tree.iter(STUDIO + "StudioMonitorStage"))), 1, host)
+            for name in layers:
+                self.assertFalse(any(True for _ in tree.iter(STUDIO + name)), (host, name))
+
+    def test_fullscreen_hosts_use_the_same_bar(self):
+        paths = ("CaptureRack.App/Views/FullscreenPreviewWindow.xaml", *HOSTS[1:])
+        for host in paths:
+            tree = ET.parse(UI / host)
+            self.assertEqual(len(list(tree.iter(STUDIO + "StudioFullscreenBar"))), 1, host)
+            self.assertFalse(any(True for _ in tree.iter(STUDIO + "StudioFullscreenCommands")), host)
+        bar = ET.parse(UI / "CaptureRack.Studio/StudioFullscreenBar.xaml")
+        self.assertEqual(len(list(bar.iter(STUDIO + "StudioFullscreenCommands"))), 1)
+
+
+    def test_source_information_pages_are_shared(self):
+        for name in ("PlannedBackendStageView", "PlannedBackendInspectorView"):
+            self.assertTrue((UI / "CaptureRack.Studio" / "Controls" / (name + ".xaml")).is_file())
+            self.assertFalse((UI / "CaptureRack.App" / "Views" / (name + ".xaml")).exists())
+            self.assertIsNotNone(ET.parse(UI / "CaptureRack.Uno/MainPage.xaml").find(".//{using:CaptureRack.App.Views}" + name))

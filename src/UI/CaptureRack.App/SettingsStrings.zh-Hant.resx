@@ -1967,4 +1967,13 @@
   <data name="StudioFilterError" xml:space="preserve"><value>BWDIF 無法使用，正在顯示交錯畫面。{0}</value></data>
   <data name="StudioRfOutputFolder" xml:space="preserve"><value>RF 錄製目錄</value></data>
   <data name="StudioIqOutputFolder" xml:space="preserve"><value>I/Q 錄製目錄</value></data>
+  <data name="StudioNativeSource" xml:space="preserve"><value>僅原生 Windows 版</value></data>
+  <data name="StudioQcCheckFailed" xml:space="preserve"><value>無法檢查檔案</value></data>
+  <data name="StudioRecordedClip" xml:space="preserve"><value>已錄製片段</value></data>
+  <data name="StudioQcNameCollision" xml:space="preserve"><value>品管報告名稱已被使用</value></data>
+  <data name="StudioQcCollisionHint" xml:space="preserve"><value>已有錄製使用同名擷取記錄和 FrameMD5 檔案。請在錄製品管完成後重新開啟此檔案。</value></data>
+  <data name="StudioQcPathFailure" xml:space="preserve"><value>無法比較錄製路徑</value></data>
+  <data name="StudioQcRetry" xml:space="preserve"><value>請在錄製品管完成後重新開啟此檔案。</value></data>
+  <data name="StudioNativeSourceHint" xml:space="preserve"><value>此擷取源可在原生 Windows 版 CaptureRack 中預覽和錄製。</value></data>
+  <data name="StudioReturnTestSignal" xml:space="preserve"><value>返回測試訊號</value></data>
 </root>

@@ -27,7 +27,7 @@ public sealed partial class MainWindow
         ScopeScaleCodeBtn.Content = L("ScopeScaleCode");
         ToolTipService.SetToolTip(ScopeLumaBtn, L("LumaHeading"));
         ToolTipService.SetToolTip(ScopeParadeBtn, L("RgbParadeHeading"));
-        ToolTipService.SetToolTip(SplitResizeHandle, L("SplitResizeTooltip"));
+        MonitorViewport.Localize(L("SplitResizeTooltip"));
 
         SplitRightSwitcher.ApplyLanguage(L);
         EventsToolbar.ApplyLanguage(L);
@@ -85,13 +85,8 @@ public sealed partial class MainWindow
 
     private void RenderStatus()
     {
-        SignalStatus.Title = L(statusTitle);
-        SignalStatus.Message = statusMessage?.Invoke() ?? L("SelectInputs");
-        StatusFileName.Text = Path.GetFileName(statusFilePath) ?? "";
-        StatusFileName.Visibility = statusFilePath is not null &&
-            QcPresentationHelper.ShouldShowStatusFileName(IsCaptureRecording, qcStop is not null, statusTitle)
-            ? Visibility.Visible : Visibility.Collapsed;
-        ToolTipService.SetToolTip(StatusFileName, statusFilePath);
+        FooterRightCluster.SetDetails(L(statusTitle), statusMessage?.Invoke() ?? L("SelectInputs"), statusFilePath,
+            QcPresentationHelper.ShouldShowStatusFileName(IsCaptureRecording, qcStop is not null, statusTitle));
         RenderCompactStatus();
     }
 
@@ -138,9 +133,8 @@ public sealed partial class MainWindow
         };
 
         StatusDot.Fill = dotBrush;
-        StatusTitleText.Text = recordingWithoutInput ? L("NoInputSignal") : SignalStatus.Title;
-        AutomationProperties.SetName(StatusDetailsButton, StatusTitleText.Text);
-        ToolTipService.SetToolTip(StatusDetailsButton, recordingWithoutInput ? L("RecordingNoInput") : SignalStatus.Message);
+        FooterRightCluster.SetSummary(recordingWithoutInput ? L("NoInputSignal") : SignalStatus.Title,
+            recordingWithoutInput ? L("RecordingNoInput") : SignalStatus.Message);
 
         if (IsRfActive)
         {
@@ -191,20 +185,7 @@ public sealed partial class MainWindow
         RenderPreviewAudioCaption();
     }
 
-    private void RenderPreviewAudioCaption()
-    {
-        PreviewAudioDetail.Visibility = previewAudio is null ? Visibility.Collapsed : Visibility.Visible;
-        if (previewAudio is not { } audio)
-            return;
-        var depth = audio.BitDepth is { } bits ? LocalFormat("PreviewAudioBitDepth", bits) : LocalFormat("PreviewAudioBitDepth", "—");
-        var rate = audio.SampleRateHz is { } hz ? LocalFormat("PreviewAudioSampleRate", (hz / 1000d).ToString("0.###", settingsCulture))
-            : LocalFormat("PreviewAudioSampleRate", "—");
-        var channels = LocalFormat("PreviewAudioChannels", audio.Channels?.ToString(settingsCulture) ?? "—");
-        var bitrate = audio.BitRate is { } bps ? (audio.BitRateEstimated ? "≈" : "") + (bps / 1000d).ToString("N0", settingsCulture)
-            : "—";
-        PreviewAudioDetail.Text = LocalFormat("PreviewAudioDetail", L("PreviewAudioHeading"), audio.Codec, depth, rate,
-            channels, LocalFormat("PreviewAudioBitRate", bitrate));
-    }
+    private void RenderPreviewAudioCaption() => PreviewHudPill.ShowAudio(previewAudio, L, settingsCulture);
 
     private void RenderCounts(CaptureStats? stats)
     {

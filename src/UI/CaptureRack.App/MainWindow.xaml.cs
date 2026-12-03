@@ -1,6 +1,7 @@
 using CaptureRack.Monitoring.Video;
 using CaptureRack.Monitoring.Rf;
 using CaptureRack.Audio;
+using CaptureRack.App.Controls;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -28,8 +29,16 @@ namespace CaptureRack.App;
 
 public sealed partial class MainWindow : Window
 {
+    private Border PreviewMonitorHousing => MonitorViewport.MonitorPicture.Housing;
+    private Border PreviewSurface => MonitorViewport.MonitorPicture.PreviewSurface;
+    private Border PreviewRecFrameGlow => MonitorViewport.MonitorPicture.PreviewRecFrameGlow;
+    private Studio.StudioPreviewPicture PictureLayers => MonitorViewport.MonitorPicture.PictureLayers;
+    private Studio.StudioPreviewPlaceholder PreviewPlaceholder => MonitorViewport.MonitorPicture.PreviewPlaceholder;
+    private Studio.StudioPreviewHud PreviewHudPill => MonitorViewport.MonitorPicture.PreviewHudPill;
+    private Studio.StudioRecordingTally PreviewRecTally => MonitorViewport.MonitorPicture.PreviewRecTally;
+    private Button PreviewFullscreenButton => MonitorViewport.MonitorPicture.PreviewFullscreenButton;
+    private FontIcon PreviewFullscreenIcon => MonitorViewport.MonitorPicture.PreviewFullscreenIcon;
     private TextBlock PreviewDetail => PreviewHudPill.PreviewDetail;
-    private TextBlock PreviewAudioDetail => PreviewHudPill.PreviewAudioDetail;
     private TextBlock PreviewTapeDetail => PreviewHudPill.PreviewTapeDetail;
     private TextBlock RecordingElapsed => RecordingClock.RecordingElapsed;
     private Grid RecordingReelRotor => RecordingClock.RecordingReelRotor;
@@ -41,7 +50,6 @@ public sealed partial class MainWindow : Window
     private TextBlock ConfigurationSummary => TitleBarGrid.ConfigurationSummary;
     private Flyout SourceRackFlyout => TitleBarGrid.SourceRackFlyout;
     private TextBlock SourceRackHeading => TitleBarGrid.SourceRackHeading;
-    private TextBlock SourceRackLockNotice => TitleBarGrid.SourceRackLockNotice;
     private ItemsControl SourceRackList => TitleBarGrid.SourceRackList;
     private Border TitleBarDragRegion => TitleBarGrid.TitleBarDragRegion;
     private StackPanel TitleBarActions => TitleBarGrid.TitleBarActions;
@@ -106,7 +114,6 @@ public sealed partial class MainWindow : Window
     private Microsoft.UI.Xaml.Shapes.Rectangle StatusDot => FooterRightCluster.StatusDot;
     private TextBlock StatusTitleText => FooterRightCluster.StatusTitleText;
     private InfoBar SignalStatus => FooterRightCluster.SignalStatus;
-    private TextBlock StatusFileName => FooterRightCluster.StatusFileName;
     private TextBlock LivePreviewStatus => FooterRightCluster.LivePreviewStatus;
     private TextBlock InspectorStorageStatus => OutputStorageCard.InspectorStorageStatus;
     private TextBlock OutputHelpText => OutputStorageCard.OutputHelpText;
@@ -210,14 +217,6 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         activeModule = moduleRegistry.DefaultModule;
-        previewHoverTimer = DispatcherQueue.CreateTimer();
-        previewHoverTimer.Interval = TimeSpan.FromMilliseconds(200);
-        previewHoverTimer.IsRepeating = false;
-        previewHoverTimer.Tick += (_, _) =>
-        {
-            previewHoverReady = true;
-            UpdatePreviewFullscreenButton();
-        };
 
         rfSeekDebounce = DispatcherQueue.CreateTimer();
         rfSeekDebounce.Interval = TimeSpan.FromMilliseconds(65);
@@ -225,6 +224,14 @@ public sealed partial class MainWindow : Window
         rfSeekDebounce.Tick += (_, _) => CommitDebouncedRfSeek();
 
         InitializeComponent();
+        PreviewMonitorHousing.AllowDrop = true;
+        PreviewMonitorHousing.DragOver += RfStage_DragOver;
+        PreviewMonitorHousing.DragLeave += RfStage_DragLeave;
+        PreviewMonitorHousing.Drop += RfStage_Drop;
+        PreviewMonitorHousing.SizeChanged += PreviewMonitorHousing_SizeChanged;
+        MonitorViewport.MonitorPicture.CompleteDoubleTap = PreviewFullscreenGesture.Complete;
+        MonitorViewport.MonitorPicture.FullscreenRequested += () => SetPreviewFullscreen(!previewFullscreen);
+        MonitorViewport.RatioCommitted += value => { splitPreviewRatio = value; SettingsChanged(); };
         Studio.StudioRfScopeChoices.Populate(RfScopeSource, false, L);
         SplitRightSwitcher.Selected += instrument => ApplySecondaryInstrument(splitSecondary = instrument);
         SpectrumBody.SpectrumPlot.SizeChanged += SpectrumPlot_SizeChanged;
@@ -554,7 +561,6 @@ public sealed partial class MainWindow : Window
         RefreshToolchainDiagnostics();
         StereoMeter.RefreshTheme();
         QcCenterPage.RefreshTheme();
-        SplitResizeGrip.Background = ThemeBrush("StudioHairlineBrush");
         UpdateRecordingIndicator(recordingClock.IsRunning);
     }
 
@@ -699,8 +705,7 @@ public sealed partial class MainWindow : Window
     private void RenderSourceRackList()
     {
         var canSwitch = CanSwitchWorkspaceSource;
-        SourceRackLockNotice.Text = L("SourceRackLockedNotice");
-        SourceRackLockNotice.Visibility = canSwitch ? Visibility.Collapsed : Visibility.Visible;
+        TitleBarGrid.SetRackAvailability(canSwitch, L("SourceRackLockedNotice"));
 
         rackShowsRecording = CapturingToFile;
         SourceRackList.ItemsSource = moduleRegistry.Modules.Select(module =>
@@ -708,19 +713,9 @@ public sealed partial class MainWindow : Window
             var source = module.Descriptor;
             var selected = source.BackendId == activeModule.Descriptor.BackendId;
             bool writing = selected && rackShowsRecording;
-            return new Studio.SourceRackRow(
-                source.BackendId,
-                source.IconGlyph,
-                L(source.DisplayNameKey),
-                L(source.SubtitleKey),
-                L(writing ? "RecordingClock" : "SourceStatusPlanned"),
-                writing || !source.IsImplementedInUi ? Visibility.Visible : Visibility.Collapsed,
-                ThemeBrush(writing ? "StudioRecSoftBrush" : "StudioCardBrush"),
-                ThemeBrush(writing ? "StudioRecTextBrush" : "StudioTextMutedBrush"),
-                canSwitch,
-                ThemeBrush(selected ? "StudioAccentSoftBrush" : "StudioPanelSecondaryBrush"),
-                ThemeBrush(selected ? "StudioAccentBrush" : "StudioHairlineBrush"),
-                ThemeBrush(selected ? "StudioAccentBrush" : "StudioTextSecondaryBrush"));
+            string? badge = writing ? L("RecordingClock") : source.IsImplementedInUi ? null : L("SourceStatusPlanned");
+            return TitleBarGrid.SourceRow(source.BackendId, source.IconGlyph, L(source.DisplayNameKey), L(source.SubtitleKey),
+                badge, writing, selected, canSwitch);
         }).ToArray();
     }
 
@@ -916,32 +911,13 @@ public sealed partial class MainWindow : Window
         var showInstruments = arrangement.ShowsInstruments;
 
         PreviewMonitorHousing.Visibility = showPreview ? Visibility.Visible : Visibility.Collapsed;
-        SplitResizeHandle.Visibility = arrangement.ShowsSplitDivider ? Visibility.Visible : Visibility.Collapsed;
         InstrumentsHost.Visibility = showInstruments ? Visibility.Visible : Visibility.Collapsed;
         SetRowHeight(VideoInstrumentsRow, showInstruments ? new GridLength(arrangement.RfWithoutPicture ? 1.2 : 2, GridUnitType.Star) : new GridLength(0));
         var deckSpacing = showRfOscilloscope && showInstruments ? 8 : 0;
         if (InstrumentsDeckContainer.RowSpacing != deckSpacing)
             InstrumentsDeckContainer.RowSpacing = deckSpacing;
 
-        if (!showInstruments)
-        {
-            SetRowHeight(PreviewStageRow, new GridLength(1, GridUnitType.Star));
-            SetRowHeight(SplitDividerRow, new GridLength(0));
-            SetRowHeight(InstrumentsStageRow, new GridLength(0));
-        }
-        else if (showPreview)
-        {
-            var ratio = Math.Clamp(splitPreviewRatio, 0.35, 0.82);
-            SetRowHeight(PreviewStageRow, new GridLength(ratio, GridUnitType.Star));
-            SetRowHeight(SplitDividerRow, GridLength.Auto);
-            SetRowHeight(InstrumentsStageRow, new GridLength(1.0 - ratio, GridUnitType.Star));
-        }
-        else
-        {
-            SetRowHeight(PreviewStageRow, new GridLength(0));
-            SetRowHeight(SplitDividerRow, new GridLength(0));
-            SetRowHeight(InstrumentsStageRow, new GridLength(1, GridUnitType.Star));
-        }
+        MonitorViewport.ArrangeContent(showPreview, showInstruments, splitPreviewRatio);
 
         if (showInstruments)
         {
@@ -961,41 +937,6 @@ public sealed partial class MainWindow : Window
         UpdateRfFileSpectrum();
         UpdateMonitorLayout();
     }
-
-    private void SplitResizeHandle_ManipulationDelta(object sender, ManipulationDeltaRoutedEventArgs e)
-    {
-        if (workspaceLayout != WorkspaceLayoutMode.Split)
-            return;
-
-        var totalHeight = MonitorViewport.ActualHeight - SplitResizeHandle.ActualHeight;
-        if (totalHeight <= 100)
-            return;
-
-        var currentPreviewHeight = splitPreviewRatio * totalHeight;
-        var updated = Math.Clamp((currentPreviewHeight + e.Delta.Translation.Y) / totalHeight, 0.35, 0.82);
-        if (Math.Abs(updated - splitPreviewRatio) < 0.002)
-            return;
-
-        splitPreviewRatio = updated;
-        PreviewStageRow.Height = new GridLength(splitPreviewRatio, GridUnitType.Star);
-        InstrumentsStageRow.Height = new GridLength(1.0 - splitPreviewRatio, GridUnitType.Star);
-    }
-
-    private void SplitResizeHandle_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e) =>
-        SettingsChanged();
-
-    private void SplitResizeHandle_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
-    {
-        splitPreviewRatio = 0.63;
-        ApplyWorkspaceLayout();
-        SettingsChanged();
-    }
-
-    private void SplitResizeHandle_PointerEntered(object sender, PointerRoutedEventArgs e) =>
-        SplitResizeGrip.Background = ThemeBrush("StudioAccentBrush");
-
-    private void SplitResizeHandle_PointerExited(object sender, PointerRoutedEventArgs e) =>
-        SplitResizeGrip.Background = ThemeBrush("StudioHairlineBrush");
 
     private void ApplySecondaryInstrument(SplitSecondaryInstrument instrument)
     {

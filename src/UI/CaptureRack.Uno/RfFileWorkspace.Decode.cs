@@ -142,7 +142,7 @@ public sealed partial class RfFileWorkspace
 
     private void Decoder_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (bindingDecoders || DecodedPanel == null || closed) return;
+        if (bindingDecoders || MonitorViewport == null || closed) return;
         BindDecoders();
         if (selectedMode != null && !Split) SelectLayout(WorkspaceLayoutMode.Focus);
         ReloadDecoder();

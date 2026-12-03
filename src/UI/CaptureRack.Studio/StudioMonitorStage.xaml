@@ -1,0 +1,30 @@
+<Grid
+    x:Class="CaptureRack.Studio.StudioMonitorStage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:studio="using:CaptureRack.Studio"
+    xmlns:controls="using:CaptureRack.App.Controls">
+    <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+    </Grid.ColumnDefinitions>
+    <Grid.RowDefinitions>
+        <RowDefinition x:Name="PictureRow" Height="*" />
+        <RowDefinition x:Name="DividerRow" Height="0" />
+        <RowDefinition x:Name="InstrumentRow" Height="0" />
+    </Grid.RowDefinitions>
+    <ContentPresenter x:Name="LeftSlot" Grid.RowSpan="3" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+    <Grid x:Name="PictureSlot" Grid.Column="1" RowDefinitions="*,Auto">
+        <studio:StudioMonitorPicture x:FieldModifier="internal" x:Name="MonitorPicture" />
+        <ContentPresenter x:Name="PictureDetailSlot" Grid.Row="1" HorizontalContentAlignment="Stretch" />
+    </Grid>
+    <controls:SplitResizeHandle x:Name="SplitResizeHandle" Grid.Column="1" Grid.Row="1" Height="10"
+        Visibility="Collapsed" Background="Transparent" ManipulationMode="None" PointerPressed="BeginDrag" PointerMoved="MoveDivider"
+        PointerReleased="FinishDrag" PointerCanceled="CancelDrag" PointerCaptureLost="CancelDrag" DoubleTapped="ResetDivider" PointerEntered="EnterDivider" PointerExited="LeaveDivider">
+        <Border x:Name="Grip" Width="44" Height="3" CornerRadius="1" HorizontalAlignment="Center"
+            VerticalAlignment="Center" Background="{ThemeResource StudioHairlineBrush}" />
+    </controls:SplitResizeHandle>
+    <ContentPresenter x:Name="InstrumentSlot" Grid.Column="1" Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+    <ContentPresenter x:Name="RightSlot" Grid.Column="2" Grid.RowSpan="3" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+</Grid>

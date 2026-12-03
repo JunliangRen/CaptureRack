@@ -17,7 +17,12 @@ public sealed record CaptureSourceDescriptor(
     bool IsImplementedInUi,
     WorkspaceCapabilities Capabilities,
     string IconGlyph = "\uE714",
-    string? CliCommandHint = null);
+    string? CliCommandHint = null)
+{
+    internal CaptureSourceDescriptor(StudioSource source, CaptureBackendCategory category, WorkspaceCapabilities capabilities, string? cli = null)
+        : this(source.Id, category, source.Name, source.Description, source.Support != StudioSourceSupport.Planned,
+            capabilities, source.Icon, cli) { }
+}
 
 public interface ICaptureWorkspaceModule
 {
@@ -31,13 +36,7 @@ public sealed class DeckLinkWorkspaceModule : ICaptureWorkspaceModule
     public static readonly WorkspaceCapabilities DeckLinkCapabilities = WorkspaceCapabilities.DeckLink;
 
     public CaptureSourceDescriptor Descriptor { get; } = new(
-        DeckLinkBackend.BackendId,
-        CaptureBackendCategory.Video,
-        "BackendDeckLinkName",
-        "BackendDeckLinkDesc",
-        IsImplementedInUi: true,
-        DeckLinkCapabilities,
-        IconGlyph: "\uE714");
+        StudioSourceCatalog.DeckLink, CaptureBackendCategory.Video, DeckLinkCapabilities);
 
     public IReadOnlyList<TelemetryMetric> BuildIdleTelemetry(Func<string, string> localize) => IdleMetrics(localize);
 
@@ -51,9 +50,7 @@ public sealed class DeckLinkWorkspaceModule : ICaptureWorkspaceModule
 public sealed class TestSignalWorkspaceModule : ICaptureWorkspaceModule
 {
     public CaptureSourceDescriptor Descriptor { get; } = new(
-        TestSignal.BackendId, CaptureBackendCategory.Video, "BackendTestSignalName", "BackendTestSignalDesc",
-        IsImplementedInUi: true, WorkspaceCapabilities.TestSignal,
-        IconGlyph: "\uE7F4");
+        StudioSourceCatalog.TestSignal, CaptureBackendCategory.Video, WorkspaceCapabilities.TestSignal);
 
     public IReadOnlyList<TelemetryMetric> BuildIdleTelemetry(Func<string, string> localize) =>
         DeckLinkWorkspaceModule.IdleMetrics(localize);
@@ -64,14 +61,8 @@ public sealed class DirectShowWorkspaceModule : ICaptureWorkspaceModule
     public const string BackendId = "windows.directshow";
 
     public CaptureSourceDescriptor Descriptor { get; } = new(
-        BackendId,
-        CaptureBackendCategory.Video,
-        "BackendDirectShowName",
-        "BackendDirectShowDesc",
-        IsImplementedInUi: true,
-        WorkspaceCapabilities.DecodedMedia,
-        IconGlyph: "\uE722",
-        CliCommandHint: "CaptureRack.Probe.exe directshow list");
+        StudioSourceCatalog.DirectShow, CaptureBackendCategory.Video, WorkspaceCapabilities.DecodedMedia,
+        "CaptureRack.Probe.exe directshow list");
 
     public IReadOnlyList<TelemetryMetric> BuildIdleTelemetry(Func<string, string> localize) => IdleMetrics(localize);
 
@@ -111,14 +102,8 @@ public sealed class FireWireWorkspaceModule : ICaptureWorkspaceModule
     public const string BackendId = "windows.firewire";
 
     public CaptureSourceDescriptor Descriptor { get; } = new(
-        BackendId,
-        CaptureBackendCategory.FireWire,
-        "BackendFireWireName",
-        "BackendFireWireDesc",
-        IsImplementedInUi: true,
-        WorkspaceCapabilities.DecodedMedia,
-        IconGlyph: "\uE88E",
-        CliCommandHint: "CaptureRack.Probe.exe firewire list");
+        StudioSourceCatalog.FireWire, CaptureBackendCategory.FireWire, WorkspaceCapabilities.DecodedMedia,
+        "CaptureRack.Probe.exe firewire list");
 
     public IReadOnlyList<TelemetryMetric> BuildIdleTelemetry(Func<string, string> localize) =>
         (TelemetryMetric[])[new("ts-packets", localize("TsMetricPackets"), "—"), new("ts-cc", localize("TsMetricContinuity"), "—")];
@@ -220,11 +205,8 @@ public sealed class WorkspaceModuleRegistry
             new DirectShowWorkspaceModule(),
             new FireWireWorkspaceModule(),
             new PlannedWorkspaceModule(
-                new("windows.signalcapture", CaptureBackendCategory.SignalCapture,
-                    "BackendRfName", "BackendRfDesc", IsImplementedInUi: true,
-                    WorkspaceCapabilities.Rf,
-                    IconGlyph: "\uE959",
-                    CliCommandHint: "CaptureRack.Probe.exe rf list"),
+                new(StudioSourceCatalog.Rf, CaptureBackendCategory.SignalCapture, WorkspaceCapabilities.Rf,
+        "CaptureRack.Probe.exe rf list"),
                 loc =>
                 [
                     new("rf-rate", loc("RfMetricSampleRate"), "—"),
@@ -232,10 +214,7 @@ public sealed class WorkspaceModuleRegistry
                     new("rf-clips", loc("RfMetricAdcClips"), "—")
                 ]),
             new PlannedWorkspaceModule(
-                new("windows.audio", CaptureBackendCategory.Audio,
-                    "BackendAudioName", "BackendAudioDesc", IsImplementedInUi: false,
-                    WorkspaceCapabilities.PlannedAudio,
-                    IconGlyph: "\uE720"),
+                new(StudioSourceCatalog.Audio, CaptureBackendCategory.Audio, WorkspaceCapabilities.PlannedAudio),
                 loc =>
                 [
                     new("aud-ch", loc("AudioMetricChannels"), "—"),

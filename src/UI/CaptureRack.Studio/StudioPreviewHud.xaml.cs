@@ -8,6 +8,12 @@ public sealed partial class StudioPreviewHud : UserControl
 {
     public StudioPreviewHud() => InitializeComponent();
 
+    internal void ShowAudio(CaptureRack.Core.CaptureAudioInfo? audio, Func<string, string> label, IFormatProvider culture)
+    {
+        PreviewAudioDetail.Visibility = audio == null ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+        PreviewAudioDetail.Text = audio == null ? "" : CaptureRack.Monitoring.Session.StudioAudioCaption.Format(audio, label, culture);
+    }
+
     internal void Show(bool noInput, int width, int height, string format, PreviewScanMode scan, long frames,
         Func<string, string> label, IFormatProvider culture, string? error)
     {

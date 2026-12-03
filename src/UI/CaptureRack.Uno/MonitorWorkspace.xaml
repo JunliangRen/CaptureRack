@@ -12,92 +12,66 @@
                 <Grid RowDefinitions="Auto,*" RowSpacing="8">
                     <studio:StudioStageToolbar x:Name="Toolbar" CanWrapOptions="True">
                         <studio:StudioStageToolbar.Options>
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <instruments:PreviewMonitorOptionsBar x:Name="MonitorOptions" />
-                                <TextBlock x:Name="FrameNumber" Grid.Column="1" FontSize="13" VerticalAlignment="Center" HorizontalAlignment="Right" />
-                            </StackPanel>
+                            <instruments:PreviewMonitorOptionsBar x:Name="MonitorOptions" />
                         </studio:StudioStageToolbar.Options>
                     </studio:StudioStageToolbar>
-                    <Grid Grid.Row="1">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="3*" />
-                            <ColumnDefinition x:Name="WaveColumn" Width="0" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="3*" />
-                            <RowDefinition x:Name="WaveRow" Height="0" />
-                        </Grid.RowDefinitions>
-                        <Border x:Name="PicturePanel" Style="{StaticResource StudioPreviewHousingStyle}">
-                            <Grid x:Name="PictureArea" DoubleTapped="Picture_DoubleTapped" SizeChanged="PictureArea_SizeChanged">
-                                <Border CornerRadius="3" BorderThickness="2" BorderBrush="{ThemeResource StudioRecBrush}"
-                                    IsHitTestVisible="False" Visibility="{Binding Visibility, ElementName=ClipClock}" />
-                                <studio:StudioPreviewPicture x:Name="PictureLayers"
-                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                <studio:StudioPreviewPlaceholder x:Name="IdlePreview" />
-                                <studio:StudioPreviewHud x:Name="PictureHud" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                    Margin="8" IsHitTestVisible="False" Visibility="Collapsed" />
-                                <studio:StudioRecordingTally x:Name="PreviewRecTally" HorizontalAlignment="Right" VerticalAlignment="Top"
-                                    Margin="8" Visibility="{Binding Visibility, ElementName=ClipClock}" />
-                                <Button x:Name="FullScreenButton" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Width="32" Height="32"
-                                    Padding="0" Content="&#x2922;" Click="FullScreen_Click" />
-                            </Grid>
-                        </Border>
-                        <Border x:Name="WavePanel" Grid.Column="1" Visibility="Collapsed" Padding="8" CornerRadius="4"
-                            Background="{ThemeResource StudioPanelSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
-                            <Grid RowSpacing="4" ColumnSpacing="4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition x:Name="VectorColumn" Width="0" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition x:Name="VectorRow" Height="*" />
-                                </Grid.RowDefinitions>
-                                <studio:StudioWaveformCard x:Name="LumaCard" />
-                                <Grid x:Name="VectorPanel" Grid.Row="1" RowSpacing="4">
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="*" />
-                                    </Grid.RowDefinitions>
-                                    <Grid>
-                                        <TextBlock x:Name="VectorHeading" VerticalAlignment="Center" FontWeight="SemiBold" />
-                                        <studio:StudioSplitInstrumentPicker x:Name="SplitRightSwitcher" HorizontalAlignment="Right" Visibility="Collapsed" />
-                                    </Grid>
-                                    <Grid Grid.Row="1">
-                                        <studio:StudioVectorscope x:Name="VectorBody" />
-                                        <Border x:Name="SpectrumPanel" Visibility="Collapsed" Padding="8" CornerRadius="4"
-                                            Background="{ThemeResource StudioPanelSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
-                                            <Grid RowSpacing="4">
-                                                <Grid.RowDefinitions>
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="*" />
-                                                </Grid.RowDefinitions>
-                                                <TextBlock x:Name="SpectrumHeading" Text="PCM spectrum" FontWeight="SemiBold" />
-                                                <studio:StudioSpectrumBody x:Name="PcmSpectrum" Grid.Row="1" />
-                                            </Grid>
-                                        </Border>
-                                        <Border x:Name="EventsPanel" Visibility="Collapsed" Padding="12" CornerRadius="4"
-                                            Background="{ThemeResource StudioPanelSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
-                                            <Grid RowSpacing="6">
-                                                <Grid.RowDefinitions>
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="Auto" />
-                                                    <RowDefinition Height="*" />
-                                                </Grid.RowDefinitions>
-                                                <Grid><TextBlock x:Name="EventHeading" Text="Signal events" FontWeight="SemiBold" /><studio:StudioEventFilters x:Name="EventFilters" HorizontalAlignment="Right" /></Grid>
-                                                <TextBlock x:Name="LockSummary" Grid.Row="1" TextWrapping="Wrap" />
-                                                <TextBlock x:Name="FrameSummary" Grid.Row="2" TextWrapping="Wrap" />
-                                                <studio:StudioEventList x:Name="EventRows" Grid.Row="3" />
-                                            </Grid>
-                                        </Border>
+                    <studio:StudioMonitorStage x:Name="MonitorViewport" Grid.Row="1">
+
+                        <studio:StudioMonitorStage.Instruments>
+                            <Border x:Name="WavePanel" Visibility="Collapsed" Padding="8" CornerRadius="4"
+                                Background="{ThemeResource StudioPanelSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
+                                <Grid x:Name="InstrumentGrid">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition x:Name="LumaColumn" Width="56*" />
+                                        <ColumnDefinition x:Name="VectorColumn" Width="0" />
+                                    </Grid.ColumnDefinitions>
+                                    <studio:StudioWaveformCard x:Name="LumaCard" />
+                                    <Grid x:Name="VectorPanel" Grid.Column="1" RowSpacing="4">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <Grid>
+                                            <TextBlock x:Name="VectorHeading" VerticalAlignment="Center" FontWeight="SemiBold" />
+                                            <studio:StudioSplitInstrumentPicker x:Name="SplitRightSwitcher" HorizontalAlignment="Right" Visibility="Collapsed" />
+                                        </Grid>
+                                        <Grid Grid.Row="1">
+                                            <studio:StudioVectorscope x:Name="VectorBody" />
+                                            <Border x:Name="SpectrumPanel" Visibility="Collapsed" Padding="8" CornerRadius="4"
+                                                Background="{ThemeResource StudioPanelSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
+                                                <Grid RowSpacing="4">
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="*" />
+                                                    </Grid.RowDefinitions>
+                                                    <TextBlock x:Name="SpectrumHeading" Text="PCM spectrum" FontWeight="SemiBold" />
+                                                    <studio:StudioSpectrumBody x:Name="PcmSpectrum" Grid.Row="1" />
+                                                </Grid>
+                                            </Border>
+                                            <Border x:Name="EventsPanel" Visibility="Collapsed" Padding="12" CornerRadius="4"
+                                                Background="{ThemeResource StudioPanelSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
+                                                <Grid RowSpacing="6">
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="*" />
+                                                    </Grid.RowDefinitions>
+                                                    <Grid><TextBlock x:Name="EventHeading" Text="Signal events" FontWeight="SemiBold" /><studio:StudioEventFilters x:Name="EventFilters" HorizontalAlignment="Right" /></Grid>
+                                                    <TextBlock x:Name="LockSummary" Grid.Row="1" TextWrapping="Wrap" />
+                                                    <TextBlock x:Name="FrameSummary" Grid.Row="2" TextWrapping="Wrap" />
+                                                    <studio:StudioEventList x:Name="EventRows" Grid.Row="3" />
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
                                     </Grid>
                                 </Grid>
-                            </Grid>
-                        </Border>
-                        <instruments:BroadcastMeterControl x:Name="AudioPanel" Grid.Column="2" Grid.RowSpan="2" Margin="6,0,0,0" />
-                    </Grid>
+                            </Border>
+                        </studio:StudioMonitorStage.Instruments>
+                        <studio:StudioMonitorStage.RightRail>
+                            <instruments:BroadcastMeterControl x:Name="AudioPanel" Margin="6,0,0,0" />
+                        </studio:StudioMonitorStage.RightRail>
+                    </studio:StudioMonitorStage>
                 </Grid>
             </studio:StudioCaptureWorkbench.Stage>
             <studio:StudioCaptureWorkbench.Inspector>
@@ -117,10 +91,6 @@
                 <studio:StudioStatusFooter x:Name="StatusFooter" Grid.Column="2" HorizontalAlignment="Right" />
             </studio:StudioFooterGrid>
         </studio:StudioTransportFooter>
-        <Border x:Name="FullscreenBar" Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Bottom"
-            RequestedTheme="Dark" Margin="0,0,0,22" Padding="10,6" CornerRadius="4" Visibility="Collapsed"
-            Background="#E810131A" BorderBrush="#3AFFFFFF" BorderThickness="1">
-            <studio:StudioFullscreenCommands x:Name="FullCommands" />
-        </Border>
+        <studio:StudioFullscreenBar x:Name="FullscreenBar" Grid.RowSpan="2" Visibility="Collapsed" />
     </Grid>
 </UserControl>

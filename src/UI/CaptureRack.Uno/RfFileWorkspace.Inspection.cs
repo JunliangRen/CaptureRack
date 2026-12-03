@@ -143,21 +143,17 @@ public sealed partial class RfFileWorkspace
     }
 
     internal Action? ToggleFullscreen { get; set; }
-    private void FullScreen_Click(object sender, RoutedEventArgs e) => ToggleFullscreen?.Invoke();
-    private void Picture_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
-    {
-        e.Handled = true;
-        ToggleFullscreen?.Invoke();
-    }
     private bool fullscreen;
     internal void SetFullscreen(bool enabled)
     {
+        if (fullscreen == enabled) return;
         fullscreen = enabled;
-        FullscreenBar.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        FullscreenBar.SetActive(enabled);
+        MonitorViewport.MonitorPicture.SetFullscreen(enabled);
         if (receiverMode) UpdateReceiverCommands(); else UpdateCommands();
         Toolbar.Visibility = TransportFooter.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
         FileTransport.Visibility = receiverMode || enabled ? Visibility.Collapsed : Visibility.Visible;
         UpdateInstrument();
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FullScreenButton, enabled ? "Exit full screen" : "Full screen");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FullScreenButton, StudioLabels.Get(enabled ? "ExitPreviewFullScreen" : "PreviewFullScreen"));
     }
 }

@@ -50,6 +50,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private bool closed;
     private string? notice;
 
+    internal event Action<double>? SplitRatioCommitted;
     internal void ApplyDecoderLanguage()
     {
         DecoderMenu.ApplyLanguage(StudioLabels.Get);
@@ -102,9 +103,23 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private readonly ComboBoxItem SwitchPlane;
 
+    private Studio.StudioPreviewHud PictureHud => MonitorViewport.MonitorPicture.PreviewHudPill;
+    private Studio.StudioPreviewPlaceholder IdlePreview => MonitorViewport.MonitorPicture.PreviewPlaceholder;
+    private Studio.StudioPreviewPicture PictureLayers => MonitorViewport.MonitorPicture.PictureLayers;
+    private Button FullScreenButton => MonitorViewport.MonitorPicture.PreviewFullscreenButton;
+    private Border PictureCanvas => MonitorViewport.MonitorPicture.Housing;
+    private Border PictureBounds => MonitorViewport.MonitorPicture.PreviewSurface;
+
+    internal Studio.StudioFullscreenCommands FullscreenControls => FullCommands;
+    private Studio.StudioFullscreenCommands FullCommands => FullscreenBar.Commands;
+
     public RfFileWorkspace()
     {
         InitializeComponent();
+        MonitorViewport.MonitorPicture.FullscreenRequested += () => ToggleFullscreen?.Invoke();
+
+        FullscreenBar.Attach(this);
+        MonitorViewport.RatioCommitted += value => SplitRatioCommitted?.Invoke(value);
         SwitchPlane = CaptureRack.Studio.StudioRfScopeChoices.Populate(SignalPlane, true, StudioLabels.Get);
         SwitchPlane.Visibility = Visibility.Collapsed;
         RfMeasurements.RfMeasureFlyout.Opened += (_, _) => UpdateMeasurementDetails();
@@ -285,6 +300,7 @@ public sealed partial class RfFileWorkspace : UserControl
 
     internal void ApplyLayoutLanguage()
     {
+        MonitorViewport.Localize(StudioLabels.Get("SplitResizeTooltip"));
         Tuning.ApplyLanguage(StudioLabels.Get);
         Telemetry.ApplyLanguage(StudioLabels.Get);
         SourceCard.SourceSectionHeading.Text = StudioLabels.Get("RfSourceHeading");
@@ -325,6 +341,7 @@ public sealed partial class RfFileWorkspace : UserControl
     }
 
     private WorkspaceLayoutMode DisplayedLayout => fullscreen ? WorkspaceLayoutMode.Focus : selectedLayout;
+    internal double PreferredSplitRatio { get; set; } = 0.63;
     private bool Split => DisplayedLayout == WorkspaceLayoutMode.Split;
     private bool ShowSpectrum => DisplayedLayout == WorkspaceLayoutMode.Spectrum || Split && SplitInstrument.SelectedIndex == 0;
     private bool ShowWaveform => DisplayedLayout == WorkspaceLayoutMode.Scopes || Split && SplitInstrument.SelectedIndex == 1;
@@ -336,16 +353,13 @@ public sealed partial class RfFileWorkspace : UserControl
         if (SpectrumPlot == null || WaveformPanel == null || SplitInstrument == null) return;
         Toolbar.LayoutSegmentTrack.SetActive(selectedLayout);
         UpdatePlaceholder();
-        SplitWidth.Width = Split ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        MonitorViewport.ArrangeContent(DisplayedLayout is WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split, ShowSpectrum || ShowWaveform, PreferredSplitRatio);
         SplitInstrument.Visibility = Split ? Visibility.Visible : Visibility.Collapsed;
-        Grid.SetColumn(SpectrumPlot, Split ? 1 : 0);
-        Grid.SetColumn(WaveformPanel, Split ? 1 : 0);
         SpectrumPlot.Visibility = ShowSpectrum ? Visibility.Visible : Visibility.Collapsed;
         TraceLegend.Visibility = WaveformPanel.Visibility = ShowWaveform ? Visibility.Visible : Visibility.Collapsed;
         UpdateAudioVisibility();
         MeterA.Visibility = !fullscreen ? Visibility.Visible : Visibility.Collapsed;
         MeterB.Visibility = !fullscreen && (receiverMode ? !domesdayMode : file?.IsIq == true) ? Visibility.Visible : Visibility.Collapsed;
-        DecodedPanel.Visibility = DisplayedLayout is WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split ? Visibility.Visible : Visibility.Collapsed;
         session?.RenderSpectrum = !receiverMode && presented && ShowSpectrum;
         RefreshNow();
     }
@@ -567,7 +581,8 @@ public sealed partial class RfFileWorkspace : UserControl
                 audioMuteTooltip: StudioLabels.Get(settings.AudioMonitorEnabled ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"),
             showPlaybackButton: !receiverMode, playbackPlaying: playing, playbackEnabled: PlayButton.IsEnabled,
             playbackLabel: PlayButton.Content?.ToString() ?? "", showFieldStep: !receiverMode && InspectionButtons.Visibility == Visibility.Visible,
-            fieldStepEnabled: NextField.IsEnabled, stepBackTooltip: StudioLabels.Get("RfStepPrevTooltip"), stepForwardTooltip: StudioLabels.Get("RfStepNextTooltip"));
+            fieldStepEnabled: NextField.IsEnabled, stepBackTooltip: StudioLabels.Get("RfStepPrevTooltip"), stepForwardTooltip: StudioLabels.Get("RfStepNextTooltip"),
+            switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));
     }
 
     private void RefreshNow()

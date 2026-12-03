@@ -17,11 +17,6 @@ public sealed partial class MainWindow
     private bool fullscreenCoversMainDisplay;
     private bool enteringFullscreen;
     private FullscreenPreviewWindow? fullscreenWindow;
-    private readonly DispatcherQueueTimer previewHoverTimer;
-    private readonly ScalarTransition previewFullscreenFade = new() { Duration = TimeSpan.FromMilliseconds(60) };
-    private bool previewHoverReady;
-    private bool previewTouchControlsVisible;
-
     private bool PauseMainWindowRendering =>
         FullscreenRenderPolicy.ShouldPauseMainWindowRendering(previewFullscreen, fullscreenCoversMainDisplay);
 
@@ -31,48 +26,6 @@ public sealed partial class MainWindow
             !enteringFullscreen && previewFullscreen && fullscreenCoversMainDisplay)
             SetPreviewFullscreen(false);
     }
-
-    private void PreviewSurface_PointerEntered(object sender, PointerRoutedEventArgs e)
-    {
-        if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse)
-            return;
-
-        previewHoverReady |= previewTouchControlsVisible;
-        previewTouchControlsVisible = false;
-        if (!previewHoverReady && !previewHoverTimer.IsRunning)
-            previewHoverTimer.Start();
-        UpdatePreviewFullscreenButton();
-    }
-
-    private void PreviewSurface_PointerExited(object sender, PointerRoutedEventArgs e)
-    {
-        if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse)
-            return;
-
-        previewHoverTimer.Stop();
-        previewHoverReady = false;
-        UpdatePreviewFullscreenButton();
-    }
-
-    private void PreviewSurface_Tapped(object sender, TappedRoutedEventArgs e)
-    {
-        if (e.PointerDeviceType == PointerDeviceType.Mouse)
-            return;
-
-        previewTouchControlsVisible = !previewTouchControlsVisible;
-        UpdatePreviewFullscreenButton();
-    }
-
-    private void PreviewSurface_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
-    {
-        PreviewFullscreenGesture.Complete(PreviewMonitorHousing, e, () => SetPreviewFullscreen(true));
-    }
-
-    private void PreviewFullscreen_Click(object sender, RoutedEventArgs e) =>
-        SetPreviewFullscreen(!previewFullscreen);
-
-    private void PreviewFullscreen_FocusChanged(object sender, RoutedEventArgs e) =>
-        UpdatePreviewFullscreenButton();
 
     private void PreviewFullscreen_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
@@ -116,19 +69,7 @@ public sealed partial class MainWindow
             args.Handled = true;
     }
 
-    private void UpdatePreviewFullscreenButton()
-    {
-        var visible = !previewFullscreen && (previewHoverReady || previewTouchControlsVisible ||
-            PreviewFullscreenButton.FocusState == FocusState.Keyboard);
-        var opacity = visible ? 1 : 0;
-        if (PreviewFullscreenButton.Opacity != opacity)
-        {
-            PreviewFullscreenButton.OpacityTransition = StudioFeedback.AnimationsEnabled
-                ? previewFullscreenFade : null;
-            PreviewFullscreenButton.Opacity = opacity;
-        }
-        PreviewFullscreenButton.IsHitTestVisible = visible;
-    }
+    private void UpdatePreviewFullscreenButton() => MonitorViewport.MonitorPicture.SetFullscreen(previewFullscreen);
 
     private void UpdatePreviewFullscreenIcon()
     {
@@ -178,7 +119,7 @@ public sealed partial class MainWindow
                 UpdateRfFrameClock();
 
                 SyncFullscreenPreviewWindow();
-                previewTouchControlsVisible = false;
+
                 UpdatePreviewFullscreenIcon();
                 UpdatePreviewFullscreenButton();
                 window.ShowWithFade();
@@ -227,7 +168,6 @@ public sealed partial class MainWindow
 
             window?.CloseCleanly();
 
-            previewTouchControlsVisible = false;
             if (restoreMainWindow)
             {
                 UpdatePreviewFullscreenIcon();
@@ -308,19 +248,9 @@ public sealed partial class MainWindow
             return;
 
         var displays = DisplayArea.FindAll();
-        if (displays.Count <= 1)
-            return;
-
-        var currentIdx = -1;
-        for (var i = 0; i < displays.Count; i++)
-        {
-            if (displays[i].DisplayId == window.TargetDisplayId)
-            {
-                currentIdx = i;
-                break;
-            }
-        }
-        var next = displays[(currentIdx + 1) % displays.Count];
+        int nextIndex = FullscreenDisplayOrder.NextIndex(displays, display => display.DisplayId == window.TargetDisplayId);
+        if (nextIndex < 0) return;
+        var next = displays[nextIndex];
         var mainDisplay = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
         fullscreenCoversMainDisplay = next.DisplayId == mainDisplay.DisplayId;
         enteringFullscreen = true;

@@ -46,6 +46,8 @@ The desktop monitor options, RF source and tuning cards, status footer, recordin
 
 ## Development and verification
 
+Native WinUI and Uno compile the monitor picture, split stage, fullscreen controls and source information panels from CaptureRack.Studio. Put changes to picture overlays, divider gestures and fullscreen control visibility in those shared controls. The host supplies the picture, instrument content, commands and platform window operations. The native regression compares recording profiles, two consecutive clips and four workspace widths against the preceding revision.
+
 Both studio hosts link the same settings page, capture command buttons and RF decoder options. Keep platform-specific audio endpoint enumeration and recording dispatch in the hosts. Background QC updates its own history entry by ID and preserves the selected report and foreground analysis. The studio window checks compare native settings, responsive controls, clip counts and RF field traces against a separate baseline checkout. The Windows settings comparison uses the same usable viewport on both hosts.
 
 Native WinUI and Uno use the same capture header, layout strip, stage toolbar, inspector dock and overlay, output settings card, standby control and transport grid from CaptureRack.Studio. Keep the host command bindings, supported source list and instrument contents explicit. For a visual comparison, capture the test-signal, RF file and RF receiver workspaces with CAPTURERACK_CAPTURE_LAYOUT=1, then run test/tools/winui_studio_window/compare_capture.py on the two evidence directories. The comparator checks the same client dimensions (1280 × 800 DIPs by default, 1024 × 640 on the hosted Mac with the inspector open and closed) and outputs paired whole-window images.

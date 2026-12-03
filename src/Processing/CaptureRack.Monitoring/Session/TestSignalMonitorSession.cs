@@ -30,6 +30,8 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
     private long audioPackets;
     private TimeSpan lastElapsed;
     private volatile bool stopped;
+    private CaptureRack.Core.CaptureAudioInfo? audioInfo;
+    public CaptureRack.Core.CaptureAudioInfo? AudioInfo => Volatile.Read(ref audioInfo);
 
     private TestSignalMonitorSession(TestSignalScenario scenario, bool renderScopes, SpeakerMonitor? speaker, AudioMonitorRoute route)
     {
@@ -243,7 +245,9 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
                 lock (gate)
                 {
                     lastElapsed = signal.Elapsed;
-                    audioPackets++;
+                    if (audioPackets++ == 0)
+                        Volatile.Write(ref audioInfo, new("PCM", 32, TestSignalGenerator.SampleRate, signal.Channels,
+                            32L * TestSignalGenerator.SampleRate * signal.Channels));
                     if (signal.HasVideo)
                     {
                         readableFrame = true;

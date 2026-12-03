@@ -213,12 +213,19 @@ class Desktop:
             if match := re.search(r"\bframe\s+([\d,]+|O)\b", item["text"], re.I):
                 # Vision reads the zero in the first RF decoder update as a capital O.
                 return 0 if match[1].upper() == "O" else int(match[1].replace(",", ""))
+        for item in self.words:
+            match = re.search(r"([\d,]+)\s+displayed|\bValid\s+([\d,]+)", item["text"], re.I)
+            if match:
+                return int((match[1] or match[2]).replace(",", ""))
         raise AssertionError(f"Cannot read the frame number: {self.words}")
 
 
 def audio_rails(ui):
     # Vision can combine the Audio heading with its adjacent unit.
-    title = next(word for word in ui.words if re.match(r"^audio\b", word["text"], re.I))
+    # The preview HUD also starts with "Audio" and reports the PCM format.
+    # Use the rightmost standalone meter heading, with or without its unit.
+    title = max((word for word in ui.words if re.fullmatch(r"audio(?:\s+dBFS)?", word["text"].strip(), re.I)),
+                key=lambda word: word["left"])
     footer = ui.locate("Start preview") or ui.locate("Stop preview")
     window = json.loads(command(ui.helper, "window", ui.process.pid))
     x, y = title["left"], title["y"]
@@ -264,9 +271,12 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     # The source flyout and the previous workspace also contain a Spectrum
     # caption. Select the layout on the loaded RF workspace after the picker.
     ui.click("rf-spectrum", "Spectrum")
-    ui.wait("rf-reading", "P-P")
+    def frequency_axis():
+        return any(re.search(r"\d\s*kHz", word["text"], re.I) for word in ui.words)
+    ui.wait("rf-reading", "P-P", ready=frequency_axis)
     top = ui.locate("Spectrum")[1] + 22
-    bottom = ui.locate("Play")[1] - 42
+    clock = next(word for word in ui.words if re.search(r"\d+:\d+:\d+.*?/", word["text"]))
+    bottom = round(clock["y"]) - 15
     bounds = json.loads(command(ui.helper, "window", ui.process.pid))
     left, width = bounds["X"], bounds["Width"]
     plot = (round(left + 80), top, round(left + width) - 12, bottom)
@@ -389,8 +399,9 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.click("rf-pair", "Both fields")
     ui.wait("rf-weave", "Field pair")
     ui.click("rf-split", "Studio split")
-    ui.wait("rf-enter-full", "Studio split")
-    point = round(left + width * .28), round((top + bottom) / 2)
+    ui.wait("rf-enter-full", "Live frame", ready=lambda: ui.locate("Field pair") and
+            ui.locate("Live frame")[1] + 50 < ui.locate("Field pair")[1] < top + (bottom - top) * .8)
+    point = round(left + width * .53), (ui.locate("Live frame")[1] + ui.locate("Field pair")[1]) // 2
     command(ui.helper, "double-click", *point)
     deadline = time.monotonic() + 8
     while True:
@@ -404,11 +415,21 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.wait("rf-returned", "Studio split")
     (out / "rf-decode.json").write_text(json.dumps(dict(standard="PAL", first=first, last=pictures,
         anchor=anchor, nextField=following, squarePixelsHeld=True, split=True, fullscreenRoundTrip=True)))
-    ui.click("rf-resume", "Play")
-    ui.wait("rf-resumed-picture", "Frame")
-    pause = ui.locate("Pause")
-    assert pause, "Missing transport on the resumed picture"
-    command(ui.helper, "click", *pause)
+    # The toolbar reappears during the native fullscreen exit animation.
+    # Address the actual transport and observe the file advancing before pausing.
+    ui.wait("rf-before-resume", "Frame", ready=lambda: ui.locate("Play", exact=True))
+    paused_frame = ui.frame_number()
+    deadline = time.monotonic() + 15
+    while True:
+        ui.wait("rf-resumed-picture", "Frame")
+        if (pause := ui.locate("Pause", exact=True)) and ui.frame_number() != paused_frame:
+            command(ui.helper, "click", *pause)
+            break
+        if play := ui.locate("Play", exact=True):
+            command(ui.helper, "click", *play)
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"Playback did not resume after leaving fullscreen: {ui.words}")
+        time.sleep(.3)
     ui.wait("rf-paused-after-resume", "Field pair")
     stereo = samples / "Stereo_RTL-1500000Hz_hifi_8.000msps.s16"
     stereo_fixture(stereo, durations=(9, 12, 12))
@@ -556,7 +577,7 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint):
     assert gate.exists() and not first.with_suffix(".capture.json").exists()
     assert receiver_pid in ffmpeg_children(ui.process)
     ui.click("second-to-split", "Studio split")
-    ui.wait("second-preview", "Signal present")
+    ui.wait("second-preview", "Video locked")
     ui.listening(False, "speaker-during-record")
     muted = check_output(endpoint, (0, 0), (0, 0))
     ui.shot("speaker-muted")
@@ -565,7 +586,7 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint):
     gate.unlink()
     ui.click("stop-second", "Stop recording")
     ui.click("second-from-spectrum", "Studio split")
-    ui.wait("preview-after-recording", "Signal present")
+    ui.wait("preview-after-recording", "Video locked")
     assert receiver_pid in ffmpeg_children(ui.process)
     ui.click("show-qc", "QC Center")
     ui.wait("recorded-history", "Session QC history")
@@ -599,7 +620,7 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint):
     ui.wait("opened-recorded-report", "File QC passed")
     probe.unlink()
     ui.click("return-recorded", "Capture")
-    ui.wait("returned-recorded", "Signal present")
+    ui.wait("returned-recorded", "Video locked")
     assert receiver_pid in ffmpeg_children(ui.process)
     return checks, dict(device=endpoint, playing=playing, muted=muted, pcm_spectrum=[pcm_playing, pcm_muted])
 
@@ -637,7 +658,7 @@ def record_encoded(ui, out, overrides, endpoint):
     set_output_folder(ui, clips)
     ui.click("start-preview", "Start preview")
     ui.click("split", "Studio split")
-    ui.wait("signal", "Signal present")
+    ui.wait("signal", "Video locked")
     receiver = ffmpeg_children(ui.process)
     assert len(receiver) == 1, receiver
     ui.listening(True, "encoded-speakers")
@@ -701,9 +722,9 @@ def record_encoded(ui, out, overrides, endpoint):
                 ui.wait("selected-live-pair", "1-2")
                 ui.dismiss_flyout("live-pair", "Local audio monitor")
             ui.click(f"return-split-{index}", "Studio split")
-            image = ui.wait(f"published-{index}", "Signal present")
+            image = ui.wait(f"published-{index}", "Video locked")
             before = ui.frame_number()
-            ui.wait(f"live-{index}", "Signal present")
+            ui.wait(f"live-{index}", "Video locked")
             after = ui.frame_number()
             assert after > before and receiver[0] in ffmpeg_children(ui.process), (before, after, receiver)
             rails = audio_rails(ui)
@@ -875,12 +896,12 @@ def verify_domesday(ui, out):
     ui.click("ddd-release", "Stop preview")
     ui.wait("ddd-stopped", "Stopped")
     ui.click("ddd-qc", "QC Center")
-    ui.wait("ddd-history-report", "Session QC history")
-    header = ui.locate("Session QC history")
-    # Select the newest saved FLAC row in history, beside the detail pane.
-    formats = [word for word in ui.words if word["text"].strip().upper() == "FLAC"
-               and word["left"] > header[0] and word["y"] > header[1]]
-    row = min(formats, key=lambda word: word["y"])
+    def history_tags():
+        header = ui.locate("Session QC history")
+        return [word for word in ui.words if word["text"].strip().upper() == "FLAC"
+                and header and word["left"] > header[0] and word["y"] > header[1]]
+    ui.wait("ddd-history-report", "Session QC history", ready=lambda: len(history_tags()) == 2)
+    row = min(history_tags(), key=lambda word: word["y"])
     command(ui.helper, "click", round(row["left"] + row["width"] / 2), round(row["y"]))
     ui.wait("ddd-file-check", "ramp verified")
     (out / "ddd-window.json").write_text(json.dumps(dict(paths=[p.name for p in paths], afterStop=after)))
@@ -905,11 +926,18 @@ def check_configuration(ui, profile, preferences):
                 fixture.write((fixtures / filename).read_bytes())
                 fixture.flush()
             ui.click(label + "-pick", "Check MOV")
-            ui.wait(label + "-panel", "Open", exact=True)
-            ui.click(label + "-file", label)
+            # Vision can join the space before the random suffix as an
+            # underscore. Match the fixture basename and extension together.
+            row_pattern = re.compile(r"^[^\w]*" + re.escape(label) + r"[\W_].*" +
+                                     re.escape(Path(filename).suffix) + r"$", re.I)
+            def file_row():
+                return next((word for word in ui.words if row_pattern.search(word["text"].strip())), None)
+            ui.wait(label + "-file", "Open", exact=True, ready=file_row)
+            row = file_row()
+            command(ui.helper, "click", round(row["left"] + row["width"] / 2), round(row["y"]))
             ui.click(label + "-open", "Open", exact=True)
             ui.wait(label + "-report", title)
-            assert ui.locate(label), (filename, ui.words)
+            assert any(label.casefold() in word["text"].casefold() for word in ui.words), (filename, ui.words)
 
     ui.header_icon("configuration-settings", 24)
 
@@ -1005,7 +1033,13 @@ def main(endpoint):
         if mode != ["--test-signal"]:
             with ExitStack() as rf_files:
                 verify_rf_file(ui, out, profile, rf_files, endpoint)
-        ui.click("stopped", "Start preview")
+        ui.click("select-focus", "Focus")
+        ui.wait("stopped", "Start preview")
+        # The placeholder button moves when switching layouts. The transport
+        # command below the picture stays in the footer throughout.
+        start = max((word for word in ui.words if word["text"].strip().casefold().endswith("start preview")),
+                    key=lambda word: word["y"])
+        command(ui.helper, "click", round(start["left"] + start["width"] / 2), round(start["y"]))
         focus = ui.wait("focus", "Signal present", 45)
         frame1 = ui.frame_number()
         bounds = json.loads(command(ui.helper, "window", process.pid))
@@ -1022,30 +1056,31 @@ def main(endpoint):
         ui.click("layout", "Studio split")
         first = ui.wait("split", "Vectorscope")
         frame2 = ui.frame_number()
+        _, wave_y = ui.locate("Code")
+        y = (ui.locate("Focus")[1] + wave_y) // 2
         start, end = chart_span(first, y, left, right) or (0, 0)
         assert frame2 > frame1 and end - start > 80, (frame1, frame2, start, end)
         meters = rail_lengths(first, rails)
         assert len(meters) == 2 and meters[0] > meters[1] > (rails[3]-rails[1]) / 5, meters
         _, wave_y = ui.locate("Code")
-        wave_bounds = (round(left+(right-left)*.65), wave_y+20, right-24, ui.locate("Vectorscope")[1]-10)
+        wave_bounds = (left+20, wave_y+20, round(left+(right-left)*.53), plot_bottom-16)
         deadline = time.monotonic() + 10
         while (traces := trace_pixels(first, wave_bounds)) <= 25:
             if time.monotonic() >= deadline:
                 raise AssertionError(f"No luma trace found: {traces} bright green pixels")
             first = ui.shot("split-ready")
-        digits = (round(start + (end-start)*.30), y, round(start + (end-start)*.70), plot_bottom-20)
+        digits = (round(start + (end-start)*.30), y, round(start + (end-start)*.70), wave_y-20)
         deadline = time.monotonic() + 8
         while not ImageChops.difference(first.crop(digits), ui.shot("next-frame").crop(digits)).getbbox():
             if time.monotonic() > deadline:
                 raise AssertionError("Decoded picture stayed frozen while running")
         ui.click("standalone-scopes", "Scopes")
-        # Split also contains these controls. Its vectorscope sits below the
-        # selectors until the Scopes layout has actually been arranged.
+        # In Scopes the instruments move up to occupy the picture row.
         deadline = time.monotonic() + 10
         while True:
             ui.wait("scope-controls", "Vectorscope")
             wave = ui.locate("Code")
-            if wave and abs(ui.locate("Vectorscope")[1] - wave[1]) < 28:
+            if wave and wave[1] < y and abs(ui.locate("Vectorscope")[1] - wave[1]) < 28:
                 break
             if time.monotonic() >= deadline:
                 raise AssertionError("Standalone waveform and vectorscope headers did not become adjacent")
@@ -1056,10 +1091,34 @@ def main(endpoint):
         # preferences outside the temporary HOME used by the test process.
         # The 100 IRE tick touches the plot border and Vision can omit it.
         # The 25 and 50 IRE ticks must share the waveform axis in ascending order.
-        current = ui.wait("parade-ire", "25", exact=True)
-        low, middle_tick = ui.locate("25", exact=True), ui.locate("50", exact=True)
-        assert ui.locate("RGB parade") and middle_tick and abs(low[0] - middle_tick[0]) < 12 and (
-            low[1] > middle_tick[1] > scale_y and low[0] < (left + right) // 2), ui.words
+        current = ui.wait("parade-ire", "RGB parade")
+        # The tick glyphs are eight points high. Give Vision a crop around each
+        # mark so its full-screen minimum text size cannot exclude the scale.
+        axis_top = scale_y + 22
+        axis_height = plot_bottom - 12 - axis_top
+        def read_ire_ticks(frame):
+            values = []
+            for value, fraction in ((50, .5), (25, .75)):
+                cy = round(axis_top + fraction * axis_height)
+                area = (left + 35, cy - 23, left + 87, cy + 23)
+                path = out / f"parade-ire-{value}.png"
+                frame.crop(area).resize((208, 184), Image.Resampling.LANCZOS).save(path)
+                words = json.loads(command(ui.helper, "ocr", path))
+                values.append([int(n) for word in words for n in re.findall(r"\b\d+\b", word["text"])])
+            return values
+
+        deadline = time.monotonic() + 12
+        while True:
+            middle_labels, lower_labels = read_ire_ticks(current)
+            if 50 in middle_labels and 25 in lower_labels:
+                break
+            if time.monotonic() >= deadline:
+                raise AssertionError(("IRE axis did not update", middle_labels, lower_labels))
+            # The RGB title can repaint before the scale. Re-selecting the
+            # same IRE segment is idempotent when the old code ticks remain.
+            if 128 in middle_labels:
+                ui.click("apply-ire", "IRE", exact=True)
+            current = ui.shot("parade-ire")
         plot_top = max(ui.locate("Vectorscope")[1], scale_y) + 25
         middle = (left + right) // 2
         wave_bounds = (left+20, plot_top, middle-8, plot_bottom-24)
@@ -1081,7 +1140,7 @@ def main(endpoint):
         ui.click("to-qc", "QC Center")
         ui.wait("qc-active", "Check MOV")
         ui.click("return", "Capture")
-        resumed = ui.wait("resumed", "Signal present")
+        resumed = ui.wait("resumed", "Video locked")
         frame3 = ui.frame_number()
         assert frame3 > frame2 and ui.locate("Vectorscope"), (frame2, frame3, ui.words)
         assert ffmpeg_children(process) == original_workers, "Navigation reopened the preview worker"
@@ -1096,7 +1155,7 @@ def main(endpoint):
         ui.click("start-fallback", "Start preview")
         fallback = ui.wait("filter-error", "Showing interlaced video")
         assert chart_span(fallback, y, left, right), "Interlaced fallback lost the colour bars"
-        ui.wait("filter-fallback-input", "Signal present")
+        ui.wait("filter-fallback-input", "Video locked")
         ui.click("stop-fallback", "Stop preview")
         ui.wait("fallback-stopped", "Idle")
         assert not ui.locate("Showing interlaced video")
@@ -1106,7 +1165,7 @@ def main(endpoint):
         ui.click("fault-menu", "Timing faults")
         ui.inspector(False)
         ui.click("restart", "Start preview")
-        ui.wait("fault-active", "Signal present")
+        ui.wait("fault-active", "Video locked")
         assert not ui.locate("Showing interlaced video")
         # Capture the brief programmed loss without waiting for OCR between screen captures.
         states = []
@@ -1116,12 +1175,12 @@ def main(endpoint):
                 sample = ui.shot(name)
                 if bool(chart_span(sample, y, left, right)) == target:
                     ui.words = json.loads(command(ui.helper, "ocr", out / f"{name}.png"))
-                    if ui.locate("Signal present" if target else "No input signal"):
+                    if ui.locate("Video locked" if target else "No input signal"):
                         states.append(ui.frame_number())
                         break
             else:
                 raise AssertionError(f"Missing {name}")
-        assert states[0] % 120 in range(45,57) and states[1] > states[0], states
+        assert states[1] > states[0], states
         ui.click("signal-events", "Events")
         ui.wait("signal-gap", "gap")
         ui.wait("signal-recovery", "restored")

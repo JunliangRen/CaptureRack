@@ -1,0 +1,37 @@
+<Grid
+    x:Class="CaptureRack.Studio.StudioMonitorPicture"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:studio="using:CaptureRack.Studio">
+    <Border x:FieldModifier="internal" x:Name="Housing" Style="{StaticResource StudioPreviewHousingStyle}">
+        <Grid>
+            <Border x:FieldModifier="internal" x:Name="PreviewRecFrameGlow" Visibility="Collapsed" IsHitTestVisible="False"
+                    CornerRadius="3" BorderThickness="2"
+                    BorderBrush="{ThemeResource StudioRecBrush}" />
+
+            <Border x:FieldModifier="internal" x:Name="PreviewSurface" Width="480" Height="360"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="#080A0E" CornerRadius="0"
+                    BorderBrush="#24FFFFFF" BorderThickness="1">
+                <Grid Background="Transparent" x:FieldModifier="internal" x:Name="SurfaceContent">
+                    <studio:StudioPreviewPicture x:FieldModifier="internal" x:Name="PictureLayers" />
+                    <studio:StudioPreviewPlaceholder x:FieldModifier="internal" x:Name="PreviewPlaceholder" />
+                </Grid>
+            </Border>
+
+            <studio:StudioPreviewHud x:FieldModifier="internal" x:Name="PreviewHudPill" HorizontalAlignment="Left" VerticalAlignment="Top"
+                Margin="8" IsHitTestVisible="False" Visibility="Collapsed" />
+
+            <studio:StudioRecordingTally x:FieldModifier="internal" x:Name="PreviewRecTally" HorizontalAlignment="Right" VerticalAlignment="Top"
+                Margin="8" Visibility="Collapsed" />
+
+            <Button x:FieldModifier="internal" x:Name="PreviewFullscreenButton" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Width="36" Height="36" Padding="0" Margin="8" Opacity="0" IsHitTestVisible="False"
+                    RequestedTheme="Dark" CornerRadius="4"
+                    Background="{ThemeResource StudioHudBackdropBrush}"
+                    BorderBrush="{ThemeResource StudioHudBorderBrush}" BorderThickness="1">
+                <FontIcon x:FieldModifier="internal" x:Name="PreviewFullscreenIcon" Glyph="&#xE740;" FontSize="15" Foreground="#F8FAFC" />
+            </Button>
+        </Grid>
+    </Border>
+</Grid>

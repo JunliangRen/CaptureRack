@@ -212,10 +212,10 @@ def frame_number(image, bounds):
     ImageOps.invert(header).resize((header.width * 3, header.height * 3)).save(text, format="PNG")
     result = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "7"], input=text.getvalue(),
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8, check=True)
-    # The status immediately to the left may itself end in "input frame 9...".
-    # The live counter occupies the rightmost end of its rendered line.
-    match = re.search(rb"\bFrame\s*([0-9]+)[ \t]*$", result.stdout, re.IGNORECASE | re.MULTILINE)
-    return int(match[1]) if match else None
+    match = re.search(rb"([\d,]+)\s+displayed", result.stdout, re.IGNORECASE)
+    if not match:
+        match = re.search(rb"\bValid\s+([\d,]+)", result.stdout, re.IGNORECASE)
+    return int(match[1].replace(b",", b"")) if match else None
 
 
 def verify_rf_file(ui):
@@ -314,7 +314,7 @@ def verify_monitor(ui, app, endpoint):
             image = app_image(ui)
             if not condition(image):
                 return None
-            number = frame_number(image, ui.bounds("FrameNumber")) if frame_matches else None
+            number = frame_number(image, ui.bounds("Metrics")) if frame_matches else None
             if frame_matches and (number is None or not frame_matches(number)):
                 return None
             image.save(ui.evidence / (name + ".png"))
@@ -329,7 +329,9 @@ def verify_monitor(ui, app, endpoint):
         ui.click_control("StartButton")
 
     def bars(image):
-        return chart_span(image, image.height // 2, 16, image.width - 16)
+        path = ui.evidence / "studio-bounds.json"
+        picture = json.loads(path.read_text()).get("PictureLayers")
+        return chart_span(image, (picture[1] + picture[3]) // 2, picture[0], picture[2]) if picture else None
 
     def meters(image):
         return rail_lengths(image, meter_bounds)
@@ -379,6 +381,16 @@ def verify_monitor(ui, app, endpoint):
     pcm_live, _ = shot("pcm-spectrum-playing", lambda im: pcm_tone_peaks(im, pcm_area))
     ui.click_control("LayoutSplitBtn")
     ui.word("monitor-split-label", "Vectorscope")
+    left, top, right, bottom = ui.bounds("SplitResizeHandle")
+    grip_x, grip_y = (left + right) // 2, (top + bottom) // 2
+    mouse("mousemove", "--window", ui.app, grip_x, grip_y, "mousedown", 1,
+          "mousemove", "--window", ui.app, grip_x, grip_y - 55, "mouseup", 1)
+    wait("dragging split divider resizes the actual stage",
+         lambda: abs(ui.bounds("SplitResizeHandle")[1] - (top - 55)) < 5)
+    left, top, right, bottom = ui.bounds("SplitResizeHandle")
+    mouse("mousemove", "--window", ui.app, (left + right) // 2, (top + bottom) // 2,
+          "click", "--repeat", 2, "--delay", 90, 1)
+    wait("double-click resets split divider", lambda: abs(ui.bounds("SplitResizeHandle")[1] - (grip_y - (bottom-top)//2)) < 5)
     trace_area = tuple(ui.bounds("WaveformPlot"))
     meter_bounds = ui.bounds("MeterRailsHost")
     split, frame2 = shot("monitor-split", lambda im: bars(im) and len(meters(im)) == 2 and
@@ -398,8 +410,14 @@ def verify_monitor(ui, app, endpoint):
 
     # In the scopes layout the two plots occupy separate columns and no decoded picture is visible.
     ui.click_control("LayoutScopesBtn")
-    # Wait for the new arrangement before clicking: split puts these selectors in the right column.
-    wait("side-by-side scope plots", lambda: ui.bounds("WaveformPlot")[2] <= ui.bounds("VectorPlot")[0])
+    # Both layouts have side-by-side instruments. Wait until the picture and divider
+    # are gone before using the selectors at their new screen positions.
+    def scopes_arranged():
+        bounds = json.loads((ui.evidence / "studio-bounds.json").read_text())
+        return ("PictureLayers" not in bounds and "SplitResizeHandle" not in bounds
+                and "VectorPlot" in bounds and "WaveformPlot" in bounds
+                and bounds["WaveformPlot"][2] <= bounds["VectorPlot"][0])
+    wait("standalone scope plots", scopes_arranged)
     def select_scopes(key):
         for name in (("ScopeParadeBtn", "ScopeScaleIreBtn") if key == "End" else ("ScopeLumaBtn", "ScopeScaleCodeBtn")):
             ui.click_control(name)
@@ -496,7 +514,7 @@ def verify_monitor(ui, app, endpoint):
         current = meters(image)
         return len(current) == 2 and all(value < full - 6 for value, full in zip(current, levels))
 
-    loss, lost_index = shot("monitor-loss", lost_signal, lambda n: 45 <= n % 120 <= 56)
+    loss, lost_index = shot("monitor-loss", lost_signal, lambda n: n >= first_fault)
     relock, restored = shot("monitor-restored", lambda im: bars(im) and meters(im) == levels and
                             trace_pixels(im, trace_area) > 25, lambda n: n > lost_index)
     ui.click_control("LayoutEventsBtn")
@@ -505,7 +523,7 @@ def verify_monitor(ui, app, endpoint):
     mouse("windowsize", "--sync", ui.app, 560, 965)
     def narrow_count():
         image = app_image(ui)
-        number = frame_number(image, ui.bounds("FrameNumber"))
+        number = frame_number(image, ui.bounds("Metrics"))
         if number is not None and number > restored:
             image.save(ui.evidence / "narrow-live-frame.png")
             return number
@@ -604,7 +622,7 @@ def verify(executable, fixtures, evidence):
         restored.click_control("CaptureModeButton")
         restored.word("speaker-restart-tab", "Idle")
         restored.click_control("StartButton")
-        wait("first frame after relaunch", lambda: frame_number(app_image(restored), restored.bounds("FrameNumber")) is not None)
+        wait("first frame after relaunch", lambda: frame_number(app_image(restored), restored.bounds("Metrics")) is not None)
         muted = check_output(endpoint, (0, 0), (0, 0))
         restored.click_control("AudioMonitorMuteButton")
         playing = check_output(endpoint, (440, 660), (3277, 2333))

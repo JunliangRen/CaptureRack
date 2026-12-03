@@ -76,7 +76,7 @@ public static partial class StartupHook
                 && (long)progress.Value == target && picture.Source != null, "latest paused seek");
             long anchor = FieldSample();
             var crop = Control<CheckBox>("Crop480");
-            var bounds = Control<Grid>("PictureBounds");
+            var bounds = Control<Border>("PictureBounds");
             var optionsButton = Control<Button>("OptionsButton");
             var heightBeforeOptions = workspace.ActualHeight;
             optionsButton.Flyout.ShowAt(optionsButton);
@@ -210,16 +210,26 @@ public static partial class StartupHook
             await Until(() => Control<Border>("WaveformPanel").ActualWidth > 0 && picture.ActualWidth > 0
                 && Control<Polyline>("TraceA").Points.Count > 0 && Control<Viewbox>("SignalPlot").ActualWidth >= 100,
                 "split picture, decoded signal plot and ADC waveform");
-            var fullScreen = Control<Button>("FullScreenButton");
+            var fullScreen = Control<Button>("PreviewFullscreenButton");
             var legend = Control<StackPanel>("TraceLegend");
-            double legendX = legend.TransformToVisual(workspace).TransformPoint(new Windows.Foundation.Point()).X;
-            double buttonX = fullScreen.TransformToVisual(workspace).TransformPoint(new Windows.Foundation.Point()).X;
-            if (legendX < buttonX + fullScreen.ActualWidth && legendX + legend.ActualWidth > buttonX)
+            var legendBounds = legend.TransformToVisual(workspace).TransformBounds(new Windows.Foundation.Rect(0, 0, legend.ActualWidth, legend.ActualHeight));
+            var buttonBounds = fullScreen.TransformToVisual(workspace).TransformBounds(new Windows.Foundation.Rect(0, 0, fullScreen.ActualWidth, fullScreen.ActualHeight));
+            if (legendBounds.Left < buttonBounds.Right && legendBounds.Right > buttonBounds.Left &&
+                legendBounds.Top < buttonBounds.Bottom && legendBounds.Bottom > buttonBounds.Top)
                 throw new InvalidOperationException("Waveform legend overlaps the full-screen button");
             Press(fullScreen);
-            await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("FullScreenButton")), "Exit full screen"), "enter full screen");
-            Press(Control<Button>("FullScreenButton"));
-            await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("FullScreenButton")), "Full screen"), "exit full screen");
+            await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PreviewFullscreenButton")), "Exit full screen"), "enter full screen");
+            var fullBar = Control<FrameworkElement>("FullscreenBar");
+            var exit = (Button)Part(Control<FrameworkElement>("FullCommands"), "ExitButton");
+            if (!fullScreen.Focus(FocusState.Programmatic))
+                throw new InvalidDataException("Cannot move focus from fullscreen controls to the picture");
+            await Until(() => fullBar.Opacity == 0 && !fullBar.IsHitTestVisible, "hide idle fullscreen controls");
+            if (!exit.Focus(FocusState.Keyboard)) throw new InvalidDataException("Cannot focus fullscreen controls");
+            await Until(() => fullBar.Opacity == 1 && fullBar.IsHitTestVisible, "keyboard reveals fullscreen controls");
+            await Task.Delay(2200);
+            if (fullBar.Opacity != 1) throw new InvalidDataException("Fullscreen commands disappeared during keyboard focus");
+            Press(exit);
+            await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PreviewFullscreenButton")), "Full screen preview"), "exit full screen");
             if (owner.GetValue(workspace) != session || (long)progress.Value != anchor)
                 throw new InvalidOperationException("Layout or fullscreen replaced the reader or moved its playhead");
             evidence.Add(new { standard, source = real == null ? "generated CVBS" : "recorded S-VHS",
@@ -236,7 +246,7 @@ public static partial class StartupHook
                 async Task CheckPopup(string name)
                 {
                     var box = Control<ComboBox>(name);
-                    var neighbor = Control<Button>("FullScreenButton");
+                    var neighbor = Control<Button>("PreviewFullscreenButton");
                     double NeighborX() => neighbor.TransformToVisual(workspace).TransformPoint(default).X;
                     workspace.UpdateLayout();
                     await Until(() => box.Visibility == Visibility.Visible && box.ActualWidth > 0, "arranged " + box.Name);
