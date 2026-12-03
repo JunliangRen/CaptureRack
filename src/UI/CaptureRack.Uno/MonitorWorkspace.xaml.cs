@@ -17,6 +17,15 @@ namespace CaptureRack.Uno;
 
 public sealed partial class MonitorWorkspace : UserControl
 {
+    private Studio.StudioWorkspaceStage StageGrid => CapturePage.StageGrid;
+    private Studio.StudioCaptureWorkbench Workbench => CapturePage.Workbench;
+    private Studio.StudioTransportFooter TransportFooter => CapturePage.CaptureFooter;
+    private Studio.StudioFooterGrid FooterLayout => CapturePage.FooterLayout;
+    private Studio.StudioCaptureCommands CaptureCommands => CapturePage.CaptureCommands;
+    private Studio.StudioRecordingClock ClipClock => CapturePage.RecordingClock;
+    private Studio.StudioTelemetryStrip Metrics => CapturePage.Metrics;
+    private Studio.StudioStatusFooter StatusFooter => CapturePage.StatusFooter;
+
     private Studio.StudioStageToolbar Toolbar => StageGrid.Toolbar;
     private Studio.StudioMonitorStage MonitorViewport => StageGrid.Viewport;
     private Studio.StudioInstrumentDeck InstrumentDeck => StageGrid.Deck;
@@ -132,7 +141,7 @@ public sealed partial class MonitorWorkspace : UserControl
         FullCommands.ExitButton.Click += (_, _) => ToggleFullscreen?.Invoke();
         FullCommands.RecordButton.Click += Record_Click;
         FullCommands.PlaybackButton.Click += Preview_Click;
-        FooterLayout.SizeChanged += (_, args) => FooterLayout.ArrangeTelemetry(Metrics,
+        FooterLayout.SizeChanged += (_, args) => FooterLayout.ArrangeTelemetry(CapturePage.FooterTelemetry,
             StudioShellLayout.Footer(args.NewSize.Width, false).Compact);
         AudioPanel.Loaded += (_, _) => AudioPanel.RefreshTheme();
         AudioPanel.ActualThemeChanged += (_, _) => AudioPanel.RefreshTheme();

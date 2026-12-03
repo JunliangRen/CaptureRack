@@ -4,8 +4,6 @@ namespace CaptureRack.App;
 
 internal sealed record RfDecoderMode(string Family, string Standard, string Profile, RealtimePreviewOptions Options)
 {
-    internal string ProfileChoice => Options.SourceFormat == PreviewSourceFormat.Betamax ? Options.BetamaxProfile.ToString() : Profile;
-
     public static IEnumerable<RfDecoderMode> Available(int rate, bool iq)
     {
         if (iq) yield break;

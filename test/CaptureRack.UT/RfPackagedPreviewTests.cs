@@ -12,7 +12,62 @@ namespace CaptureRack.UT;
 
 public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
 {
-    private static readonly string[] StandardOrder = ["NTSC", "PAL", "SECAM", "MESECAM"];
+    [Theory]
+    [InlineData(-1, 0, 0, 0, true, false, RfPreviewType.RfOnly)]
+    [InlineData(0, 0, 0, 0, true, false, RfPreviewType.RfOnly)]
+    [InlineData(1, 1, 0, 0, true, false, RfPreviewType.VideoOnly)]
+    [InlineData(1, 1, 0, 0, true, true, RfPreviewType.VhsHifi)]
+    [InlineData(2, 1, 0, 0, true, false, RfPreviewType.Betamax)]
+    [InlineData(2, 1, 0, 1, true, false, RfPreviewType.BetamaxHifi)]
+    [InlineData(2, 0, 0, 2, true, false, RfPreviewType.Betamax)]
+    [InlineData(2, 0, 0, 3, false, false, RfPreviewType.Betamax)]
+    [InlineData(2, 0, 0, 3, true, false, RfPreviewType.BetamaxHifi)]
+    [InlineData(2, 0, 0, 4, true, false, RfPreviewType.BetamaxHifi)]
+    [InlineData(3, 0, 0, 0, false, false, RfPreviewType.LaserDisc)]
+    [InlineData(4, 0, 0, 0, false, false, RfPreviewType.Vhs)]
+    [InlineData(4, 1, 1, 0, false, false, RfPreviewType.SVhs)]
+    [InlineData(4, 1, 2, 0, false, false, RfPreviewType.VhsHifi)]
+    [InlineData(4, 2, 1, 0, false, false, RfPreviewType.SecamVhs)]
+    [InlineData(4, 3, 2, 0, false, false, RfPreviewType.MesecamVhs)]
+    public void ToolbarDispatchMatchesNativeSelection(int family, int standard, int vhs, int beta, bool audio,
+        bool hifiFile, RfPreviewType expected)
+    {
+        var selection = new RfDecoderSelection(family, standard, vhs, beta, 0, audio, hifiFile);
+        Assert.Equal(expected, selection.Type);
+        if (expected == RfPreviewType.RfOnly) return;
+        Assert.Equal(RfDecoderOptions.Create(expected, 20_000_000, standard == 1, true, beta, 0, 3, 221),
+            selection.Options(selection.Type, 20_000_000, true, 3, 221));
+    }
+
+    [Theory]
+    [InlineData(0, PreviewAudioTrack.LaserDiscAnalog)]
+    [InlineData(1, PreviewAudioTrack.LaserDiscDigitalPcm)]
+    [InlineData(2, PreviewAudioTrack.LaserDiscDts)]
+    [InlineData(3, PreviewAudioTrack.LaserDiscAc3Rf)]
+    [InlineData(4, PreviewAudioTrack.None)]
+    public void LaserDiscSelectionFindsTheNegotiatedTrackAfterTuning(int track, PreviewAudioTrack expected)
+    {
+        var selection = new RfDecoderSelection(3, 0, 0, 0, track, false, false);
+        var options = selection.Options(selection.Type, 20_000_000, false, 2, 240);
+        Assert.Equal(expected, options.AudioTrack);
+        Assert.Equal(expected, new RfDecoderCatalog(20_000_000, false).Find(options)?.Options.AudioTrack);
+        Assert.Null(new RfDecoderCatalog(20_000_000, true).Find(options));
+    }
+
+    [Fact]
+    public void SwitchingInputsRetainsTheVideoFamilyAcrossRefreshIqAndHifiPlayback()
+    {
+        const int preferred = 4;
+        int family = RfDecoderSelection.ResolveFamily(4, preferred, 5, false, false, false);
+        Assert.Equal(4, family);
+        family = RfDecoderSelection.ResolveFamily(family, preferred, 5, true, false, false);
+        Assert.Equal(0, family);
+        Assert.Equal(0, RfDecoderSelection.ResolveFamily(family, preferred, 2, true, true, true));
+        Assert.Equal(1, RfDecoderSelection.ResolveFamily(1, preferred, 2, true, true, true));
+        Assert.Equal(4, RfDecoderSelection.ResolveFamily(family, preferred, 5, true, true, false));
+        Assert.Equal(-1, RfDecoderSelection.ResolveFamily(-1, preferred, 0, true, true, false));
+        Assert.Equal(0, RfDecoderSelection.ResolveFamily(0, 0, 5, true, true, false));
+    }
 
     [Theory]
     [InlineData(0, false)]
@@ -24,24 +79,10 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
     {
         var catalog = new RfDecoderCatalog(rate, iq);
         var modes = RfDecoderMode.Available(rate, iq).ToArray();
-        Assert.Equal(modes.Select(m => m.Family).Distinct(), catalog.Families);
-        Assert.Null(catalog.Select("RF", "PAL", "VHS"));
-        foreach (var family in catalog.Families)
-        {
-            var members = modes.Where(m => m.Family == family).ToArray();
-            Assert.Equal(StandardOrder.Where(s => members.Any(m => m.Standard == s)),
-                catalog.Standards(family));
-            foreach (var standard in catalog.Standards(family))
-            {
-                var profiles = members.Where(m => m.Standard == standard).ToArray();
-                Assert.Equal(profiles.Select(m => m.ProfileChoice).Distinct(), catalog.Profiles(family, standard));
-                foreach (var group in profiles.GroupBy(m => m.ProfileChoice))
-                {
-                    var expected = group.FirstOrDefault(m => m.Options.AudioTrack == PreviewAudioTrack.BetamaxHiFi) ?? group.First();
-                    Assert.Equal(expected, catalog.Select(family, standard, group.Key));
-                }
-            }
-        }
+        Assert.Equal(modes.Length > 0, catalog.HasModes);
+        Assert.Equal(modes.Length > 0 && modes.All(m => m.Options.AudioTrack == PreviewAudioTrack.VhsHiFi), catalog.AudioOnly);
+        foreach (var mode in modes)
+            Assert.Equal(mode, catalog.Find(mode.Options with { DecodeThreads = 2 }));
         foreach (bool pal in new[] { false, true })
         {
             foreach (var type in new[] { RfPreviewType.Betamax, RfPreviewType.LaserDisc })
@@ -53,9 +94,6 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
                 }
             }
         }
-        foreach (uint center in new[] { 1_500_000u, 1_600_000u })
-            Assert.Equal(modes.FirstOrDefault(m => m.Options.AudioTrack == PreviewAudioTrack.VhsHiFi &&
-                m.Standard == (center == 1_600_000 ? "PAL" : "NTSC")), catalog.PreferredHifi(center));
     }
 
     [Theory]

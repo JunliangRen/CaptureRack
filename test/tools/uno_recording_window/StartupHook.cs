@@ -29,10 +29,11 @@ public static partial class StartupHook
             "ReceiverPreview" => Scope("ReceiverCommands").FindName("StartButton"),
             "RecordIq" => Scope("ReceiverCommands").FindName("RecordButton"),
             "Family" => family,
+            "OptionsButton" => Part(Scope("DecoderToolbar"), "DecoderOptionsButton"),
             "Standard" => selectors.FindName(Equals(family.SelectedItem, "VHS") ? "VhsStandard" : "VideoStandard"),
             "Profile" => selectors.FindName((family.SelectedItem as string) switch
             {
-                "Betamax" => "BetaProfile", "LaserDisc" => "LdTrack", _ => "VhsProfile"
+                "Betamax" => "BetaProfile", "LD" => "LdTrack", _ => "VhsProfile"
             }),
             "Progress" => Scope("Timeline").FindName("RfSeek"),
             "PlaybackPath" => Scope("FilePicker").FindName("PlaybackFilePath"),
@@ -242,11 +243,16 @@ public static partial class StartupHook
         await Until(() => Control<TextBlock>("CapacityStatus").Text.Contains("GiB"), "recording capacity");
         Control<CheckBox>("DddRamp").IsChecked = true;
         Press(preview);
-        await Until(() => record.IsEnabled, "first ADC measurements");
+        await Until(() =>
+        {
+            if (Field<CaptureRack.SignalCapture.RfReceiverMonitor>("receiver") == null)
+                throw new InvalidOperationException("Domesday preview stopped: " + Control<TextBlock>("State").Text);
+            return record.IsEnabled;
+        }, "first ADC measurements");
         var receiver = Field<CaptureRack.SignalCapture.RfReceiverMonitor>("receiver")!;
         Control<ComboBox>("Family").SelectedItem = "VHS";
         Control<ComboBox>("Standard").SelectedItem = "PAL";
-        if (!Equals(Control<ComboBox>("Profile").SelectedItem, "VHS") || Field<object>("decoder") == null) throw new InvalidOperationException("Live RF decoder did not start.");
+        if (Control<ComboBox>("Profile").SelectedIndex != 0 || Field<object>("decoder") == null) throw new InvalidOperationException("Live RF decoder did not start.");
         var clips = new List<CaptureRack.SignalCapture.RfReceiverClip>();
         var afterStop = new List<long>();
         bool overlap = false;

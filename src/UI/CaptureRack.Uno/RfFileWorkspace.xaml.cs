@@ -15,13 +15,23 @@ namespace CaptureRack.Uno;
 
 public sealed partial class RfFileWorkspace : UserControl
 {
+    private Studio.StudioWorkspaceStage StageGrid => CapturePage.StageGrid;
+    private Studio.StudioCaptureWorkbench Workbench => CapturePage.Workbench;
+    private Studio.StudioTransportFooter TransportFooter => CapturePage.CaptureFooter;
+    private Studio.StudioFooterGrid FooterLayout => CapturePage.FooterLayout;
+    private Studio.StudioCaptureCommands ReceiverCommands => CapturePage.CaptureCommands;
+    private Studio.StudioRecordingClock ClipClock => CapturePage.RecordingClock;
+    private Studio.StudioTelemetryStrip Metrics => CapturePage.Metrics;
+    private Studio.StudioStatusFooter StatusFooter => CapturePage.StatusFooter;
+    private Studio.StudioRfMeasurements RfMeasurements => CapturePage.RfMeasurements;
+    private StackPanel MeterSummary => CapturePage.FooterTelemetry;
+
     private Studio.StudioRfPlaybackBar FileTransport => StageGrid.RfPlaybackBar;
     private Studio.StudioStageToolbar Toolbar => StageGrid.Toolbar;
     private Studio.StudioMonitorStage MonitorViewport => StageGrid.Viewport;
     private Studio.StudioInstrumentDeck InstrumentDeck => StageGrid.Deck;
 
     private Studio.StudioRfSelectors Selectors => DecoderToolbar.Selectors;
-    private Studio.StudioRfOptionsButton OptionsButton => DecoderToolbar.DecoderOptionsButton;
     private Studio.StudioRfDecoderMenu DecoderMenu => DecoderToolbar.DecoderMenu;
     private Studio.StudioRfSourceCard SourceCard => RfPanel.SourceCard;
     private Studio.StudioRfTuning Tuning => RfPanel.CaptureTuningCard;
@@ -91,7 +101,7 @@ public sealed partial class RfFileWorkspace : UserControl
         InstrumentDeck.LumaCard.ScopeScaleCodeBtn.Content = StudioLabels.Get("ScopeScaleCode");
         RefreshVideoScopeAxis();
         FileTransport.ApplyLanguage(StudioLabels.Get);
-        DecoderMenu.ApplyLanguage(StudioLabels.Get);
+        DecoderToolbar.Bind(StudioLabels.Get);
         CaptureRack.Studio.StudioRfScopeChoices.ApplyLanguage(SignalPlane, StudioLabels.Get);
         BindDecoders();
         AudioMeter.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
@@ -101,10 +111,6 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private int SelectedFieldMode => Math.Max(0, DecoderMenu.FieldViewPart.SelectedIndex);
     private ComboBox Raster => DecoderMenu.RegionPart;
-    private NumberBox Threads => DecoderMenu.ThreadBudgetPart;
-    private CheckBox BetaAudio => DecoderMenu.BetaMonitorAudioPart;
-    private CheckBox RestoreCvbs => DecoderMenu.CvbsRestorePart;
-    private NumberBox Ac3Delay => DecoderMenu.Ac3DelayPart;
 
     internal event Action? ReceiverKindChanged;
     private ComboBox SourceKind => SourceCard.DeviceBox;
@@ -152,6 +158,8 @@ public sealed partial class RfFileWorkspace : UserControl
     public RfFileWorkspace()
     {
         InitializeComponent();
+        RfMeasurements.Visibility = Visibility.Visible;
+        ReceiverCommands.Visibility = Visibility.Collapsed;
         PlayButton.Click += Play_Click;
         PreviousField.Click += Step_Click;
         NextField.Click += Step_Click;
@@ -240,22 +248,9 @@ public sealed partial class RfFileWorkspace : UserControl
         SampleRate.Maximum = RfPlaybackFile.MaximumRateMsps;
         ((DecimalFormatter)SampleRate.NumberFormatter).FractionDigits = 6;
         FileTransport.ApplyLanguage(StudioLabels.Get);
-        DecoderMenu.ApplyLanguage(StudioLabels.Get);
-        BetaAudio.Content = "Hi-Fi audio";
-        DecoderMenu.FieldViewPart.SelectionChanged += (_, _) =>
-        {
-            UpdateOptionsIndicator();
-            RepaintHeld(changeFieldView: true);
-        };
-        Threads.Value = Math.Min(4, Environment.ProcessorCount);
-        Threads.ValueChanged += (_, _) => DecodeSettingChanged();
-        Ac3Delay.ValueChanged += (_, _) => DecodeSettingChanged();
-        BetaAudio.Checked += (_, _) => DecodeSettingChanged();
-        BetaAudio.Unchecked += (_, _) => DecodeSettingChanged();
-        RestoreCvbs.Checked += (_, _) => DecodeSettingChanged();
-        RestoreCvbs.Unchecked += (_, _) => DecodeSettingChanged();
-        OptionsButton.Label = StudioLabels.Get("RfDecoderOptionsButton");
-        InitializeSelectors();
+        DecoderToolbar.Bind(StudioLabels.Get);
+        DecoderToolbar.DecoderChanged += DecoderChanged;
+        DecoderToolbar.DisplayChanged += RepaintHeld;
         BindDecoders();
         PictureCanvas.SizeChanged += (_, _) => FitDecodedPicture();
         SignalPlane.SelectionChanged += (_, _) =>
@@ -265,11 +260,6 @@ public sealed partial class RfFileWorkspace : UserControl
             ScopeReading.Text = "";
             decoder?.MeasureSwitch = !receiverMode || ScopeSignal == RfScopeSignal.HeadSwitch;
             UpdateInstrument();
-        };
-        Raster.SelectionChanged += (_, _) =>
-        {
-            UpdateOptionsIndicator();
-            RepaintHeld();
         };
         rfHistory.Changed += PresentClip;
         spaceClock.Tick += (_, _) => RefreshCapacity();
@@ -436,7 +426,7 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private void UpdateInstrument()
     {
-        if (StageGrid == null) return;
+        if (CapturePage == null) return;
         Toolbar.LayoutSegmentTrack.SetActive(selectedLayout);
         UpdatePlaceholder();
         var layout = new WorkspacePresentation(global::CaptureRack.App.WorkspaceCapabilities.Rf.WithDecodedTracks(

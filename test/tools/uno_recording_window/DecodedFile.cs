@@ -27,7 +27,7 @@ public static partial class StartupHook
             await (Task)workspace.GetType().GetMethod("SetFileAsync", Members)!.Invoke(workspace, [source, 0L])!;
             Control<ComboBox>("Family").SelectedItem = real == null ? "CVBS" : "VHS";
             Control<ComboBox>("Standard").SelectedItem = standard;
-            if (real != null) Control<ComboBox>("Profile").SelectedItem = "S-VHS";
+            if (real != null) Control<ComboBox>("Profile").SelectedIndex = 1;
             ChooseLayout(workspace, "Split");
             await Until(() => StudioWindowContract.FindVisible(workspace, "RfStage") != null, "arranged decoded scope");
             Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.Luma;
@@ -297,17 +297,17 @@ public static partial class StartupHook
                 await CheckPopup("Family");
                 Control<ComboBox>("Family").SelectedItem = "Betamax";
                 await CheckPopup("Standard");
-                Control<ComboBox>("Profile").SelectedItem = "SuperBetaHiFi";
+                Control<ComboBox>("Profile").SelectedIndex = 3;
                 await CheckPopup("Profile");
-                Control<ComboBox>("Family").SelectedItem = "LaserDisc";
+                Control<ComboBox>("Family").SelectedItem = "LD";
                 await CheckPopup("Profile");
-                Control<ComboBox>("Profile").SelectedItem = "AC-3 RF";
+                Control<ComboBox>("Profile").SelectedIndex = 3;
                 var delay = Control<NumberBox>("Ac3Delay");
                 delay.Value = 240;
                 if (delay.Visibility != Visibility.Visible || Settings().LaserDiscAc3PresentationDelay != TimeSpan.FromMilliseconds(240) ||
                     Settings().AudioTrack != PreviewAudioTrack.LaserDiscAc3Rf || owner.GetValue(workspace) != session || (long)progress.Value != paused)
                     throw new InvalidOperationException("Setting the LaserDisc AC-3 RF delay changed the file session or failed to reach the decoder.");
-                Control<ComboBox>("Profile").SelectedItem = "Digital PCM";
+                Control<ComboBox>("Profile").SelectedIndex = 1;
                 if (delay.Visibility != Visibility.Collapsed) throw new InvalidOperationException("AC-3 RF delay shown for PCM.");
             }
         }
@@ -318,7 +318,7 @@ public static partial class StartupHook
             Control<ComboBox>("Family").SelectedItem = "Betamax";
             Control<ComboBox>("Standard").SelectedItem = "NTSC";
             var profiles = Control<ComboBox>("Profile");
-            profiles.SelectedItem = "SuperBetaHiFi";
+            profiles.SelectedIndex = 3;
             var state = Control<TextBlock>("PreviewTrackStatus");
             var left = Control<TextBlock>("LeftLevel");
             var right = Control<TextBlock>("RightLevel");
@@ -338,9 +338,9 @@ public static partial class StartupHook
             if (HasPeak(left) || HasPeak(right) || workspace.GetType().GetField("decodedSpeaker", Members)!.GetValue(workspace) != null)
                 throw new InvalidOperationException("Paused field step reopened the speaker");
             Control<CheckBox>("BetaAudio").IsChecked = false;
-            if (Control<Grid>("DecodedAudio").Visibility != Visibility.Collapsed || !Equals(profiles.SelectedItem, "SuperBetaHiFi"))
+            if (Control<Grid>("DecodedAudio").Visibility != Visibility.Collapsed || profiles.SelectedIndex != 3)
                 throw new InvalidOperationException("Hi-Fi switch did not preserve the Betamax tape profile.");
-            profiles.SelectedItem = "SuperBeta";
+            profiles.SelectedIndex = 2;
             if (Control<Grid>("DecodedAudio").Visibility != Visibility.Collapsed || HasPeak(left) || HasPeak(right))
                 throw new InvalidOperationException("Stale stereo reading on a video-only track.");
             File.WriteAllText(Path.Combine(Evidence, "rf-audio-window.json"), JsonSerializer.Serialize(
@@ -350,9 +350,9 @@ public static partial class StartupHook
         {
             var source = RfPlaybackFile.Open(disc, null, CancellationToken.None) with { Rate = 20_000_000 };
             await (Task)workspace.GetType().GetMethod("SetFileAsync", Members)!.Invoke(workspace, [source, 0L])!;
-            Control<ComboBox>("Family").SelectedItem = "LaserDisc";
+            Control<ComboBox>("Family").SelectedItem = "LD";
             Control<ComboBox>("Standard").SelectedItem = "PAL";
-            Control<ComboBox>("Profile").SelectedItem = "Digital PCM";
+            Control<ComboBox>("Profile").SelectedIndex = 1;
             Press(Control<Button>("PlayButton"));
             await Until(() => Control<TextBlock>("PreviewTrackStatus").Text == "Digital PCM" &&
                 HasPeak(Control<TextBlock>("LeftLevel")) && HasPeak(Control<TextBlock>("RightLevel")) &&

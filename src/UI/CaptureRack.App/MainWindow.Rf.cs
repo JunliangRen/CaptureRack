@@ -373,12 +373,8 @@ public sealed partial class MainWindow
     }
 
 #if REALTIME_RF
-    private RealtimePreviewOptions GetRfDecodeOptions(RfPreviewType type, int rate)
-    {
-        var bar = rfInspector.PreviewOptions;
-        return RfDecoderOptions.Create(type, rate, bar.PalPreview, bar.RestoreCvbs, bar.BetaProfileIndex,
-            bar.LdAudioIndex, bar.Threads, bar.Ac3DelayMs);
-    }
+    private RealtimePreviewOptions GetRfDecodeOptions(RfPreviewType type, int rate) =>
+        rfInspector.PreviewOptions.Options(type, rate);
 
     private async Task RefreshRfInspectionAsync(RfInspectionRequests.Request request, RealtimePreviewOptions options, RfPreviewDecoder.FieldPair pair,
         int fieldMode, bool fullRaster, DeckLink.VideoScopeWaveformMode waveformMode, bool ireScale,
@@ -899,7 +895,7 @@ public sealed partial class MainWindow
 #if REALTIME_RF
         RfPreviewDecoder? decoder = null;
         Action<bool>? selectDecoder = null;
-        Action? onDecoderChanged = null;
+        Action<bool>? onDecoderChanged = null;
         int decoderSwitchVersion = 0;
         Task retiring = Task.CompletedTask;
         bool reachedEnd = false;
@@ -1034,7 +1030,7 @@ public sealed partial class MainWindow
                     decoderError = null;
                 }
                 selectDecoder = SelectDecoder;
-                onDecoderChanged = () =>
+                onDecoderChanged = trackChanged =>
                 {
                     // Defer decoder teardown/creation to the next UI turn so ComboBox popups close without stalling.
                     int version = ++decoderSwitchVersion;

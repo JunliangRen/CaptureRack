@@ -1,0 +1,28 @@
+<Grid x:Class="CaptureRack.Studio.StudioCapturePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:studio="using:CaptureRack.Studio">
+    <Grid.RowDefinitions>
+        <RowDefinition Height="*" />
+        <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <studio:StudioCaptureWorkbench x:Name="Workbench" x:FieldModifier="internal">
+        <studio:StudioCaptureWorkbench.Stage>
+            <studio:StudioWorkspaceStage x:Name="StageGrid" x:FieldModifier="internal" />
+        </studio:StudioCaptureWorkbench.Stage>
+    </studio:StudioCaptureWorkbench>
+    <studio:StudioTransportFooter x:Name="CaptureFooter" x:FieldModifier="internal" Grid.Row="1">
+        <studio:StudioFooterGrid x:Name="FooterLayout" x:FieldModifier="internal">
+            <StackPanel x:Name="Commands" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <studio:StudioCaptureCommands x:Name="CaptureCommands" x:FieldModifier="internal" />
+                <studio:StudioRecordingClock x:Name="RecordingClock" x:FieldModifier="internal" Visibility="Collapsed" />
+            </StackPanel>
+            <StackPanel x:Name="FooterTelemetry" x:FieldModifier="internal" Grid.Column="1" Orientation="Horizontal"
+                        Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <studio:StudioRfMeasurements x:Name="RfMeasurements" x:FieldModifier="internal" Visibility="Collapsed" />
+                <studio:StudioTelemetryStrip x:Name="Metrics" x:FieldModifier="internal" />
+            </StackPanel>
+            <studio:StudioStatusFooter x:Name="StatusFooter" x:FieldModifier="internal" Grid.Column="2" HorizontalAlignment="Right" />
+        </studio:StudioFooterGrid>
+    </studio:StudioTransportFooter>
+</Grid>

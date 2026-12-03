@@ -4,52 +4,33 @@
     xmlns:studio="using:CaptureRack.Studio"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:instruments="using:CaptureRack.App.Controls">
-    <Grid RowDefinitions="*,Auto">
-        <studio:StudioCaptureWorkbench x:Name="Workbench">
-            <studio:StudioCaptureWorkbench.Stage>
-                <studio:StudioWorkspaceStage x:Name="StageGrid" HasPlaybackRow="True">
-                    <studio:StudioWorkspaceStage.Options>
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <studio:StudioRfDecoderToolbar x:Name="DecoderToolbar" />
-                            <instruments:PreviewMonitorOptionsBar x:Name="MonitorOptions" />
-                        </StackPanel>
-                    </studio:StudioWorkspaceStage.Options>
-                    <studio:StudioWorkspaceStage.LeftRail>
-                        <StackPanel Orientation="Horizontal" Spacing="3" Margin="0,0,6,0">
-                            <instruments:RfPeakMeter x:Name="MeterA" />
-                            <instruments:RfPeakMeter x:Name="MeterB" Visibility="Collapsed" />
-                        </StackPanel>
-                    </studio:StudioWorkspaceStage.LeftRail>
-                    <studio:StudioWorkspaceStage.PictureDetail>
-                        <TextBlock x:Name="DecoderStatus" TextWrapping="Wrap" />
-                    </studio:StudioWorkspaceStage.PictureDetail>
-                    <studio:StudioWorkspaceStage.RightRail>
-                        <Grid x:Name="DecodedAudio" Margin="6,0,0,0" RowDefinitions="*,Auto" Visibility="Collapsed">
-                            <instruments:BroadcastMeterControl x:Name="AudioMeter" />
-                        </Grid>
-                    </studio:StudioWorkspaceStage.RightRail>
-                </studio:StudioWorkspaceStage>
-            </studio:StudioCaptureWorkbench.Stage>
-            <studio:StudioCaptureWorkbench.Inspector>
-                <StackPanel Padding="10" Spacing="8">
-                    <studio:StudioRfInspector x:Name="RfPanel" />
-                    <studio:StudioOutputCard x:Name="ReceiverOutput" Visibility="Collapsed" />
-                </StackPanel>
-            </studio:StudioCaptureWorkbench.Inspector>
-        </studio:StudioCaptureWorkbench>
-        <studio:StudioTransportFooter x:Name="TransportFooter" Grid.Row="1">
-            <studio:StudioFooterGrid x:Name="FooterLayout">
-                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <studio:StudioCaptureCommands x:Name="ReceiverCommands" Visibility="Collapsed" />
-                    <studio:StudioRecordingClock x:Name="ClipClock" Visibility="Collapsed" />
-                </StackPanel>
-                <StackPanel x:Name="MeterSummary" Grid.Column="1" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <studio:StudioRfMeasurements x:Name="RfMeasurements" />
-                    <studio:StudioTelemetryStrip x:Name="Metrics" />
-                </StackPanel>
-                <studio:StudioStatusFooter x:Name="StatusFooter" Grid.Column="2" HorizontalAlignment="Right" />
-            </studio:StudioFooterGrid>
-        </studio:StudioTransportFooter>
+    <studio:StudioCapturePage x:Name="CapturePage" HasPlaybackRow="True">
+        <studio:StudioCapturePage.Options>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <studio:StudioRfDecoderToolbar x:Name="DecoderToolbar" />
+                <instruments:PreviewMonitorOptionsBar x:Name="MonitorOptions" />
+            </StackPanel>
+        </studio:StudioCapturePage.Options>
+        <studio:StudioCapturePage.LeftRail>
+            <StackPanel Orientation="Horizontal" Spacing="3" Margin="0,0,6,0">
+                <instruments:RfPeakMeter x:Name="MeterA" />
+                <instruments:RfPeakMeter x:Name="MeterB" Visibility="Collapsed" />
+            </StackPanel>
+        </studio:StudioCapturePage.LeftRail>
+        <studio:StudioCapturePage.PictureDetail>
+            <TextBlock x:Name="DecoderStatus" TextWrapping="Wrap" />
+        </studio:StudioCapturePage.PictureDetail>
+        <studio:StudioCapturePage.RightRail>
+            <Grid x:Name="DecodedAudio" Margin="6,0,0,0" RowDefinitions="*,Auto" Visibility="Collapsed">
+                <instruments:BroadcastMeterControl x:Name="AudioMeter" />
+            </Grid>
+        </studio:StudioCapturePage.RightRail>
+        <studio:StudioCapturePage.Inspector>
+            <StackPanel Style="{StaticResource StudioInspectorCardsStyle}">
+                <studio:StudioRfInspector x:Name="RfPanel" />
+                <studio:StudioOutputCard x:Name="ReceiverOutput" Visibility="Collapsed" />
+            </StackPanel>
+        </studio:StudioCapturePage.Inspector>
         <studio:StudioFullscreenBar x:Name="FullscreenBar" Grid.RowSpan="2" Visibility="Collapsed" />
-    </Grid>
+    </studio:StudioCapturePage>
 </UserControl>

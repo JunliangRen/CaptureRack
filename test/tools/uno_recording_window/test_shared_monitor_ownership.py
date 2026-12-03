@@ -26,10 +26,31 @@ class SharedMonitorOwnership(unittest.TestCase):
             self.assertEqual(len(list(picture.iter(STUDIO + name))), 1, name)
         for host in HOSTS:
             tree = ET.parse(UI / host)
-            self.assertEqual(len(list(tree.iter(STUDIO + "StudioWorkspaceStage"))), 1, host)
+            self.assertEqual(len(list(tree.iter(STUDIO + "StudioCapturePage"))), 1, host)
             self.assertFalse(list(tree.iter(STUDIO + "StudioMonitorStage")), host)
             for name in layers:
                 self.assertFalse(any(True for _ in tree.iter(STUDIO + name)), (host, name))
+
+    def test_capture_page_owns_workbench_inspector_and_footer(self):
+        page = ET.parse(UI / "CaptureRack.Studio/StudioCapturePage.xaml")
+        controls = ("StudioCaptureWorkbench", "StudioWorkspaceStage", "StudioTransportFooter", "StudioFooterGrid",
+                    "StudioCaptureCommands", "StudioRecordingClock", "StudioRfMeasurements", "StudioTelemetryStrip", "StudioStatusFooter")
+        for name in controls:
+            self.assertEqual(len(list(page.iter(STUDIO + name))), 1, name)
+            for host in HOSTS:
+                self.assertFalse(list(ET.parse(UI / host).iter(STUDIO + name)), (host, name))
+        self.assertEqual([r.get("Height") for r in page.getroot()[0]], ["*", "Auto"])
+        self.assertEqual(page.find(".//" + STUDIO + "StudioTransportFooter").get("Grid.Row"), "1")
+        for host in HOSTS:
+            self.assertIsNotNone(ET.parse(UI / host).find(".//" + STUDIO + "StudioCapturePage.Inspector"))
+
+    def test_decoder_controls_and_events_have_one_owner(self):
+        tree = ET.parse(UI / "CaptureRack.Studio/StudioRfDecoderToolbar.xaml")
+        for name in ("StudioRfSelectors", "StudioRfOptionsButton", "StudioRfDecoderMenu"):
+            self.assertEqual(len(list(tree.iter(STUDIO + name))), 1, name)
+        self.assertEqual(len(list(ET.parse(UI / HOSTS[2]).iter(STUDIO + "StudioRfDecoderToolbar"))), 1)
+        inspector = (UI / "CaptureRack.App/Views/RfInspectorView.xaml.cs").read_text(encoding="utf8")
+        self.assertIn("Studio.StudioRfDecoderToolbar PreviewOptions", inspector)
 
     def test_instrument_composition_has_one_owner(self):
         deck = ET.parse(UI / "CaptureRack.Studio/StudioInstrumentDeck.xaml")
@@ -44,7 +65,7 @@ class SharedMonitorOwnership(unittest.TestCase):
             tree = ET.parse(UI / host)
             self.assertFalse(list(tree.iter(STUDIO + "StudioStageToolbar")), host)
             self.assertFalse(list(tree.iter(STUDIO + "StudioInstrumentDeck")), host)
-            workspace = tree.find(".//" + STUDIO + "StudioWorkspaceStage")
+            workspace = tree.find(".//" + STUDIO + "StudioCapturePage")
             self.assertEqual(workspace.get("HasPlaybackRow") == "True", host != HOSTS[1], host)
             self.assertFalse(list(tree.iter(STUDIO + "StudioRfPlaybackBar")), host)
             for part in parts[:-1]:
@@ -60,8 +81,6 @@ class SharedMonitorOwnership(unittest.TestCase):
         self.assertEqual(len(list(bar.iter(STUDIO + "StudioRfTimeline"))), 1)
         owners = {
 
-            "StudioRfDecoderToolbar": ("CaptureRack.App/Views/RfPreviewOptionsBar.xaml", HOSTS[2],
-                                       ("StudioRfSelectors", "StudioRfOptionsButton", "StudioRfDecoderMenu")),
             "StudioRfInspector": ("CaptureRack.App/Views/RfInspectorView.xaml", HOSTS[2],
                                   ("StudioRfSourceCard", "StudioRfTuning", "StudioRfTelemetry")),
         }

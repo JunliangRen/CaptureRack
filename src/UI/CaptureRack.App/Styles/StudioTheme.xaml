@@ -183,6 +183,11 @@
         <Setter Property="CornerRadius" Value="4" />
     </Style>
 
+    <Style x:Key="StudioInspectorCardsStyle" TargetType="StackPanel">
+        <Setter Property="Padding" Value="10" />
+        <Setter Property="Spacing" Value="8" />
+    </Style>
+
     <Style x:Key="StudioInspectorPanelStyle" TargetType="Border" BasedOn="{StaticResource StudioInstrumentCardStyle}">
         <Setter Property="Width" Value="314" />
         <Setter Property="Padding" Value="0" />

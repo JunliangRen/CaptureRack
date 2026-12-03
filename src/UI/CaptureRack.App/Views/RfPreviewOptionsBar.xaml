@@ -1,7 +1,0 @@
-<UserControl
-    x:Class="CaptureRack.App.Views.RfPreviewOptionsBar"
-    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:studio="using:CaptureRack.Studio"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <studio:StudioRfDecoderToolbar x:Name="DecoderToolbar" />
-</UserControl>

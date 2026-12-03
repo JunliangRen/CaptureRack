@@ -29,6 +29,17 @@ namespace CaptureRack.App;
 
 public sealed partial class MainWindow : Window
 {
+    private Studio.StudioWorkspaceStage StageGrid => CapturePage.StageGrid;
+    private Studio.StudioCaptureWorkbench WorkspacePage => CapturePage.Workbench;
+    private Studio.StudioTransportFooter CaptureFooter => CapturePage.CaptureFooter;
+    private Studio.StudioFooterGrid FooterLayout => CapturePage.FooterLayout;
+    private Studio.StudioCaptureCommands CaptureCommands => CapturePage.CaptureCommands;
+    private Studio.StudioRecordingClock RecordingClock => CapturePage.RecordingClock;
+    private Studio.StudioTelemetryStrip TelemetryStrip => CapturePage.Metrics;
+    private Studio.StudioStatusFooter FooterRightCluster => CapturePage.StatusFooter;
+    private Studio.StudioRfMeasurements RfMeasureButton => CapturePage.RfMeasurements;
+    private StackPanel FooterTelemetry => CapturePage.FooterTelemetry;
+
     private Studio.StudioRfPlaybackBar RfPlaybackBar => StageGrid.RfPlaybackBar;
     private Studio.StudioStageToolbar StageToolbar => StageGrid.Toolbar;
     private Studio.StudioMonitorStage MonitorViewport => StageGrid.Viewport;
@@ -322,8 +333,8 @@ public sealed partial class MainWindow : Window
         rfInspector.OpenPlaybackRequested += OpenRfPlaybackFile;
         rfInspector.PlaybackFileDropped += path => _ = OpenRfPlaybackPathAsync(path);
         rfInspector.PlaybackFileDropFailed += msg => SetStatus("PreviewFailed", () => msg, InfoBarSeverity.Error);
-        rfInspector.PreviewOptions.DisplayChanged += RefreshRfInspection;
-        rfInspector.PreviewOptions.DecoderChanged += () =>
+        rfInspector.PreviewOptions.DisplayChanged += _ => RefreshRfInspection();
+        rfInspector.PreviewOptions.DecoderChanged += trackChanged =>
         {
             if (settingsReady && !closing && IsRfActive)
             {

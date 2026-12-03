@@ -92,7 +92,7 @@ public static partial class StartupHook
             Func<Task<string?>> choose = () => Task.FromResult<string?>(path);
             await (Task)workspace.GetType().GetMethod("OpenAsync", Members)!.Invoke(workspace, [choose])!;
             if (Control<TextBlock>("PlaybackPath").Text != path) throw new InvalidOperationException("RF file did not open: " + path);
-            if (!Equals(Control<ComboBox>("Profile").SelectedItem, "Hi-Fi audio") ||
+            if (!Equals(Control<ComboBox>("Family").SelectedItem, "VHS Hi-Fi") ||
                 !Equals(Control<ComboBox>("Standard").SelectedItem, "NTSC") || Control<Grid>("PictureSlot").Visibility != Visibility.Visible)
                 throw new InvalidOperationException("Hi-Fi playback defaults");
         }

@@ -115,11 +115,27 @@ public sealed partial class MainWindow
                 }
                 File.WriteAllText(Path.Combine(evidence, system + ".json"), JsonSerializer.Serialize(new { anchor, rows }));
             }
+            // The generated PAL source is still paused on the calibrated field. Exercise the
+            // normal transport and both window transitions without needing a private tape.
+            await Until(() => RfPlayPauseButton.IsEnabled, "ready to resume held PAL frame");
+            Press(RfPlayPauseButton);
+            await Until(() => rfSession.PreviewActive && PreviewFullscreenButton.IsEnabled, "resumed PAL preview");
+            var fullscreenSession = rfFileMonitor;
+            Press(PreviewFullscreenButton);
+            await Until(() => previewFullscreen, "enter generated PAL fullscreen");
+            SetPreviewFullscreen(false);
+            await Until(() => !previewFullscreen, "exit generated PAL fullscreen");
+            if (fullscreenSession == null || !ReferenceEquals(rfFileMonitor, fullscreenSession))
+                throw new InvalidOperationException("Fullscreen replaced the RF file session.");
+            Press(RfPlayPauseButton);
+            await Until(() => !rfSession.PreviewActive, "pause after fullscreen");
+
             if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_TAPE") is { Length: > 0 } tape)
             {
                 await OpenRfPlaybackPathAsync(tape);
                 ((ComboBox)selectors.FindName("VhsStandard")).SelectedIndex = 1;
                 family.SelectedIndex = 4;
+                await Until(() => RfPlayPauseButton.IsEnabled, "ready to play selected tape");
                 Press(RfPlayPauseButton);
                 await Until(() => rfSession.PreviewActive && previewBitmap != null && heldPair != null, "decoded PAL tape");
                 var first = heldPair!.First;

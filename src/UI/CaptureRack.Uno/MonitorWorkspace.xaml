@@ -6,35 +6,19 @@
     xmlns:studio="using:CaptureRack.Studio"
     xmlns:instruments="using:CaptureRack.App.Controls"
     SizeChanged="Workspace_SizeChanged">
-    <Grid RowDefinitions="*,Auto">
-        <studio:StudioCaptureWorkbench x:Name="Workbench">
-            <studio:StudioCaptureWorkbench.Stage>
-                <studio:StudioWorkspaceStage x:Name="StageGrid">
-                    <studio:StudioWorkspaceStage.Options>
-                        <instruments:PreviewMonitorOptionsBar x:Name="MonitorOptions" />
-                    </studio:StudioWorkspaceStage.Options>
-                    <studio:StudioWorkspaceStage.RightRail>
-                        <instruments:BroadcastMeterControl x:Name="AudioPanel" Margin="6,0,0,0" />
-                    </studio:StudioWorkspaceStage.RightRail>
-                </studio:StudioWorkspaceStage>
-            </studio:StudioCaptureWorkbench.Stage>
-            <studio:StudioCaptureWorkbench.Inspector>
-                <StackPanel Padding="10" Spacing="8">
-                    <views:TestSignalInspectorView x:Name="TestInspector" />
-                    <studio:StudioOutputCard x:Name="OutputCard" />
-                </StackPanel>
-            </studio:StudioCaptureWorkbench.Inspector>
-        </studio:StudioCaptureWorkbench>
-        <studio:StudioTransportFooter x:Name="TransportFooter" Grid.Row="1">
-            <studio:StudioFooterGrid x:Name="FooterLayout">
-                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <studio:StudioCaptureCommands x:Name="CaptureCommands" />
-                    <studio:StudioRecordingClock x:Name="ClipClock" Visibility="Collapsed" />
-                </StackPanel>
-                <studio:StudioTelemetryStrip x:Name="Metrics" Grid.Column="1" HorizontalAlignment="Center" />
-                <studio:StudioStatusFooter x:Name="StatusFooter" Grid.Column="2" HorizontalAlignment="Right" />
-            </studio:StudioFooterGrid>
-        </studio:StudioTransportFooter>
+    <studio:StudioCapturePage x:Name="CapturePage">
+        <studio:StudioCapturePage.Options>
+            <instruments:PreviewMonitorOptionsBar x:Name="MonitorOptions" />
+        </studio:StudioCapturePage.Options>
+        <studio:StudioCapturePage.RightRail>
+            <instruments:BroadcastMeterControl x:Name="AudioPanel" Margin="6,0,0,0" />
+        </studio:StudioCapturePage.RightRail>
+        <studio:StudioCapturePage.Inspector>
+            <StackPanel Style="{StaticResource StudioInspectorCardsStyle}">
+                <views:TestSignalInspectorView x:Name="TestInspector" />
+                <studio:StudioOutputCard x:Name="OutputCard" />
+            </StackPanel>
+        </studio:StudioCapturePage.Inspector>
         <studio:StudioFullscreenBar x:Name="FullscreenBar" Grid.RowSpan="2" Visibility="Collapsed" />
-    </Grid>
+    </studio:StudioCapturePage>
 </UserControl>

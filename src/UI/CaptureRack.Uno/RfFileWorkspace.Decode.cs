@@ -12,26 +12,6 @@ namespace CaptureRack.Uno;
 
 public sealed partial class RfFileWorkspace
 {
-    private ComboBox Family => Selectors.PreviewTypeBoxPart;
-    private ComboBox Standard => Family.SelectedItem as string == "VHS" ? Selectors.VhsStandardPart : Selectors.VideoStandardPart;
-    private ComboBox Profile => (Family.SelectedItem as string) switch
-    {
-        "Betamax" => Selectors.BetaProfilePart,
-        "LaserDisc" => Selectors.LdTrackPart,
-        _ => Selectors.VhsProfilePart
-    };
-
-    private void InitializeSelectors()
-    {
-        // Uno binds the negotiated package catalog, which also includes audio-only files.
-        foreach (var box in new[] { Family, Selectors.VideoStandardPart, Selectors.VhsStandardPart,
-            Selectors.VhsProfilePart, Selectors.BetaProfilePart, Selectors.LdTrackPart })
-        {
-            box.Items.Clear();
-            box.SelectionChanged += Decoder_Changed;
-        }
-    }
-
     private RfDecoderMode? selectedMode;
     private bool bindingDecoders;
     private RfPreviewDecoder? decoder;
@@ -116,85 +96,39 @@ public sealed partial class RfFileWorkspace
         try
         {
             int rate = receiverMode ? receiver?.SampleRate ?? 0 : file?.Rate ?? 0;
-            var catalog = new RfDecoderCatalog(rate, receiverMode ? !domesdayMode : file?.IsIq == true);
-            var preferred = selectHifiFile && file is { IsHifiRecording: true } source
-                ? catalog.PreferredHifi(source.CenterFrequency) : null;
-            var families = catalog.Families.ToArray();
-            Select(Family, families.Prepend(StudioLabels.Get("RfOnly")), preferred?.Family);
-            var family = Family.SelectedItem as string;
-            var standards = catalog.Standards(family).ToArray();
-            Select(Standard, standards, preferred?.Standard);
-            var standard = Standard.SelectedItem as string;
-            Select(Profile, catalog.Profiles(family, standard), preferred?.ProfileChoice);
-            var choice = catalog.Select(family, standard, Profile.SelectedItem as string);
-            bool hasBetaAudio = choice?.Options.AudioTrack == PreviewAudioTrack.BetamaxHiFi;
-            selectedMode = choice == null ? null : choice with
-            {
-                Options = RfDecoderOptions.Configure(choice.Options, Threads.Value, Ac3Delay.Value,
-                    RestoreCvbs.IsChecked == true, BetaAudio.IsChecked == true)
-            };
-            BetaAudio.Visibility = hasBetaAudio ? Visibility.Visible : Visibility.Collapsed;
-            RestoreCvbs.Visibility = selectedMode?.Options.SourceFormat == PreviewSourceFormat.Cvbs ? Visibility.Visible : Visibility.Collapsed;
-            Ac3Delay.Visibility = selectedMode?.Options.AudioTrack == PreviewAudioTrack.LaserDiscAc3Rf ? Visibility.Visible : Visibility.Collapsed;
-            OptionsButton.IsEnabled = selectedMode != null;
-            Family.IsEnabled = families.Length > 0;
-            foreach (var box in new[] { Selectors.VideoStandardPart, Selectors.VhsStandardPart,
-                Selectors.VhsProfilePart, Selectors.BetaProfilePart, Selectors.LdTrackPart })
-                if (box != Standard && box != Profile) box.Visibility = Visibility.Collapsed;
-            Standard.Visibility = standards.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            Profile.Visibility = Profile.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-            bool video = selectedMode != null && selectedMode.Options.AudioTrack != PreviewAudioTrack.VhsHiFi;
-            DecoderMenu.FieldViewPanelPart.Visibility = DecoderMenu.RegionPanelPart.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
+            bool iq = receiverMode ? !domesdayMode : file?.IsIq == true;
+            var catalog = DecoderToolbar.Catalog(rate);
+            bool canDecode = !iq && catalog.HasModes;
+            bool hifi = !iq && catalog.AudioOnly;
+            DecoderToolbar.Update(canDecode, true, hifi, rate, selectHifiFile ? file : null);
+            selectedMode = DecoderToolbar.SelectedMode(rate);
+            bool video = selectedMode != null && DecoderToolbar.PreviewType.HasPicture();
             MonitorOptions.ApplyCapabilities(WorkspaceCapabilities.Rf.WithDecodedTracks(video, selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }), video, false, true);
-            Raster.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
             foreach (int index in new[] { 2, 3, 4 }) ((ComboBoxItem)SignalPlane.Items[index]).IsEnabled = video;
             if (!video && SignalPlane.SelectedIndex is >= 2 and <= 4) SignalPlane.SelectedIndex = 0;
             bool tape = video && selectedMode!.Options.SourceFormat is not (PreviewSourceFormat.Cvbs or PreviewSourceFormat.LaserDisc);
             SwitchPlane.IsEnabled = tape;
             if (!tape && ScopeSignal == RfScopeSignal.HeadSwitch) SignalPlane.SelectedIndex = 0;
-            if (preferred != null) SelectLayout(WorkspaceLayoutMode.Focus);
+            if (selectHifiFile && hifi && selectedMode != null) SelectLayout(WorkspaceLayoutMode.Focus);
             UpdateInstrument();
-            UpdateOptionsIndicator();
             UpdateAudioVisibility();
         }
         finally { bindingDecoders = false; }
-
-        static void Select(ComboBox box, IEnumerable<string> choices, string? preferred = null)
-        {
-            var items = choices.ToArray();
-            var previous = box.SelectedItem as string;
-            if (box.ItemsSource is not string[] current || !current.SequenceEqual(items)) box.ItemsSource = items;
-            else if (preferred == null) return;
-            box.SelectedIndex = items.Length == 0 ? -1 : Math.Max(0, Array.IndexOf(items, preferred ?? previous));
-        }
     }
-
-    private void UpdateOptionsIndicator() =>
-        OptionsButton.HasOverrides = selectedMode != null &&
-            (Raster.Visibility == Visibility.Visible && (Raster.SelectedIndex > 0 || SelectedFieldMode > 0) ||
-             RestoreCvbs.Visibility == Visibility.Visible && RestoreCvbs.IsChecked == true ||
-             BetaAudio.Visibility == Visibility.Visible && BetaAudio.IsChecked != true ||
-             Ac3Delay.Visibility == Visibility.Visible && RfDecoderOptions.Ac3DelayMilliseconds(Ac3Delay.Value) != 128 ||
-             RfDecoderOptions.ThreadCount(Threads.Value) != Math.Min(4, Environment.ProcessorCount));
 
     private void UpdateAudioVisibility() =>
         DecodedAudio.Visibility = !fullscreen && (selectedLayout is WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split) && selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }
             ? Visibility.Visible : Visibility.Collapsed;
 
-    private void Decoder_Changed(object sender, SelectionChangedEventArgs e)
+    private void DecoderChanged(bool trackChanged)
     {
-        if (bindingDecoders || StageGrid == null || closed) return;
+        if (bindingDecoders || closed) return;
+        var previous = selectedMode;
         BindDecoders();
-        if (selectedMode != null && DisplayedLayout != WorkspaceLayoutMode.Split) SelectLayout(WorkspaceLayoutMode.Focus);
+        if (selectedMode == previous) return;
+        if (trackChanged && selectedMode != null && DisplayedLayout != WorkspaceLayoutMode.Split)
+            SelectLayout(WorkspaceLayoutMode.Focus);
         ReloadDecoder();
-    }
-
-    private void DecodeSettingChanged()
-    {
-        if (bindingDecoders || selectedMode == null || closed) return;
-        var previous = selectedMode.Options;
-        BindDecoders();
-        if (selectedMode?.Options != previous) ReloadDecoder();
     }
 
     private void ReloadDecoder()

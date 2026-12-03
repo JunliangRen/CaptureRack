@@ -73,7 +73,7 @@ public sealed partial class RfInspectorView : UserControl
     private List<Func<string>> discoveryMessages = [];
     private Func<string, string> localize = key => key;
 
-    internal RfPreviewOptionsBar PreviewOptions { get; } = new();
+    internal Studio.StudioRfDecoderToolbar PreviewOptions { get; } = new();
     internal event Action? OpenPlaybackRequested;
     internal event Action<string>? PlaybackFileDropped;
     internal event Action<string>? PlaybackFileDropFailed;
@@ -120,7 +120,7 @@ public sealed partial class RfInspectorView : UserControl
             Update();
             NotifyPersist();
         };
-        PreviewOptions.DisplayChanged += NotifyPersist;
+        PreviewOptions.DisplayChanged += _ => NotifyPersist();
         DeviceBox.SelectionChanged += (_, _) =>
         {
             if (restoring) return;
@@ -246,8 +246,7 @@ public sealed partial class RfInspectorView : UserControl
         {
             restoring = false;
         }
-        Update();
-        if (file.SupportsHifi) PreviewOptions.SelectHifiFile(file.IsHifiRecording, file.CenterFrequency);
+        Update(file);
     }
 
     public Func<int?> VgaReader()
@@ -460,7 +459,7 @@ public sealed partial class RfInspectorView : UserControl
             NotifyPersist();
     }
 
-    private void Update()
+    private void Update(RfPlaybackFile? openedFile = null)
     {
         var choice = DeviceBox.SelectedItem as RfDeviceChoice;
         if (choice?.Ddd is null && Format.SelectedIndex == 2) Format.SelectedIndex = 0;
@@ -475,7 +474,7 @@ public sealed partial class RfInspectorView : UserControl
         bool hifi = false;
         bool canDecode = false;
 #endif
-        PreviewOptions.Update(canDecode, !refreshing, hifi, playback ? PlaybackFile?.Rate ?? 0 : Selection?.HardwareRate ?? 0);
+        PreviewOptions.Update(canDecode, !refreshing, hifi, playback ? PlaybackFile?.Rate ?? 0 : Selection?.HardwareRate ?? 0, openedFile);
 
         RefreshIcon.Visibility = refreshing ? Visibility.Collapsed : Visibility.Visible;
         RefreshRing.Visibility = refreshing ? Visibility.Visible : Visibility.Collapsed;
