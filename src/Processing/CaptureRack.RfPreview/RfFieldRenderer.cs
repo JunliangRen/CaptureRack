@@ -13,6 +13,18 @@ internal sealed class RfFieldRenderer
     public volatile bool FullRaster;
     public volatile int FieldMode;
 
+    internal void RenderInspection(RfFieldInspection cursor, bool fullRaster, PreviewDeinterlaceMode deinterlace,
+        bool renderScopes, VideoScopeWaveformMode waveform, bool ire)
+    {
+        FullRaster = fullRaster;
+        FieldMode = cursor.Mode;
+        ScopeFeed.DeinterlaceMode = deinterlace;
+        ScopeFeed.RenderScopes = renderScopes;
+        ScopeFeed.ScopeWaveformMode = waveform;
+        ScopeFeed.ScopeIreScale = ire;
+        RenderPair(cursor.Pair);
+    }
+
     public void RenderPair(RfPreviewDecoder.FieldPair pair, bool streaming = false)
     {
         lock (renderGate)

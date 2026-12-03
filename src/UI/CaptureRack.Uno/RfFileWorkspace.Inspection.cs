@@ -12,7 +12,8 @@ namespace CaptureRack.Uno;
 public sealed partial class RfFileWorkspace
 {
     private RfFieldInspection? held;
-    private CancellationTokenSource? inspectionRequest;
+    private readonly RfInspectionRequests inspections = new();
+    internal bool InspectionPending => inspections.IsPending;
     private bool stepping;
     private bool CanInspect => !receiverMode && !closed && session is { Snapshot.IsPlaying: false }
         && selectedMode is { Options.AudioTrack: not PreviewAudioTrack.VhsHiFi };
@@ -35,21 +36,22 @@ public sealed partial class RfFileWorkspace
         }
     }
 
-    private void RepaintHeld()
+    private void RepaintHeld(bool changeFieldView = false)
     {
         // An in-flight seek or step owns the destination. It will render with the latest display options.
-        if (CanInspect && held != null && inspectionRequest == null) _ = InspectAsync(held);
+        if (!CanInspect || InspectionPending || pendingSeek.HasValue) return;
+        if (changeFieldView) _ = InspectAsync(held is null ? null : held with { Mode = SelectedFieldMode });
+        else if (held != null) _ = InspectAsync(held);
     }
 
     private async Task InspectAsync(RfFieldInspection? selection = null, bool? forward = null, int? fieldMode = null)
     {
         if (!CanInspect || session is not { } active || selectedMode is not { Options: var options }) return;
-        inspectionRequest?.Cancel();
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        inspectionRequest = request;
+        using var request = inspections.Begin(lifetime.Token);
         var token = request.Token;
         long target = active.Snapshot.Position;
-        int view = fieldMode ?? SelectedFieldMode;
+        int fieldView = SelectedFieldMode;
+        int view = fieldMode ?? fieldView;
         bool full = Raster.SelectedIndex == 1;
         var filter = display.Deinterlace;
         bool renderScopes = instrumentLayout.ShowsLuma;
@@ -70,27 +72,28 @@ public sealed partial class RfFileWorkspace
                 VideoScopes? scopes = null;
                 if (cursor != null)
                 {
-                    var renderer = new RfFieldRenderer { FullRaster = full, FieldMode = cursor.Mode };
+                    var renderer = new RfFieldRenderer();
                     using var feed = renderer.ScopeFeed;
-                    feed.RenderScopes = renderScopes;
-                    feed.ScopeWaveformMode = mode;
-                    feed.ScopeIreScale = ire;
-                    feed.DeinterlaceMode = filter;
-                    renderer.RenderPair(cursor.Pair);
+                    renderer.RenderInspection(cursor, full, filter, renderScopes, mode, ire);
                     feed.TryTakeLatest(ref frame);
                     if (renderScopes) scopes = feed.Scopes;
                 }
                 return (cursor, frame, scopes);
             }, token);
-            if (token.IsCancellationRequested || active != session || !CanInspect) return;
+            if (!request.IsCurrent || active != session || !CanInspect) return;
             if (result is not ({ } next, { } picture, _))
             {
                 ClearInspection("No locked field at this position");
                 return;
             }
-            held = next;
             if (forward.HasValue) await active.SeekAsync(next.Position(active.File));
-            if (token.IsCancellationRequested || active != session || !CanInspect) return;
+            if (!request.IsCurrent || active != session || !CanInspect) return;
+            held = next;
+            if (fieldView != SelectedFieldMode)
+            {
+                await InspectAsync(next with { Mode = SelectedFieldMode });
+                return;
+            }
             if (full != (Raster.SelectedIndex == 1) || filter != display.Deinterlace ||
                 (instrumentLayout.ShowsLuma && (!renderScopes || mode != ScopeMode || ire != ScopeIre)))
             {
@@ -110,11 +113,10 @@ public sealed partial class RfFileWorkspace
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (!token.IsCancellationRequested) ClearInspection(ex.GetBaseException().Message);
+            if (request.IsCurrent) ClearInspection(ex.GetBaseException().Message);
         }
         finally
         {
-            if (inspectionRequest == request) inspectionRequest = null;
             if (!closed) UpdateCommands();
         }
     }

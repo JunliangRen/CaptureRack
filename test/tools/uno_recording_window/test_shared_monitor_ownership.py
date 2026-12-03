@@ -26,7 +26,8 @@ class SharedMonitorOwnership(unittest.TestCase):
             self.assertEqual(len(list(picture.iter(STUDIO + name))), 1, name)
         for host in HOSTS:
             tree = ET.parse(UI / host)
-            self.assertEqual(len(list(tree.iter(STUDIO + "StudioMonitorStage"))), 1, host)
+            self.assertEqual(len(list(tree.iter(STUDIO + "StudioWorkspaceStage"))), 1, host)
+            self.assertFalse(list(tree.iter(STUDIO + "StudioMonitorStage")), host)
             for name in layers:
                 self.assertFalse(any(True for _ in tree.iter(STUDIO + name)), (host, name))
 
@@ -35,10 +36,17 @@ class SharedMonitorOwnership(unittest.TestCase):
         parts = ("StudioWaveformCard", "StudioVectorscope", "StudioSpectrumBody", "StudioEventList", "StudioEventFilters", "StudioSplitInstrumentPicker", "StudioRfScopeCard")
         for part in parts:
             self.assertEqual(len(list(deck.iter(STUDIO + part))), 1, part)
+        stage = ET.parse(UI / "CaptureRack.Studio/StudioWorkspaceStage.xaml")
+        slot = stage.find(".//" + STUDIO + "StudioMonitorStage.Instruments")
+        self.assertEqual([child.tag for child in slot], [STUDIO + "StudioInstrumentDeck"])
+        self.assertEqual(len(list(stage.iter(STUDIO + "StudioStageToolbar"))), 1)
         for host in HOSTS:
             tree = ET.parse(UI / host)
-            slot = tree.find(".//" + STUDIO + "StudioMonitorStage.Instruments")
-            self.assertEqual([child.tag for child in slot], [STUDIO + "StudioInstrumentDeck"], host)
+            self.assertFalse(list(tree.iter(STUDIO + "StudioStageToolbar")), host)
+            self.assertFalse(list(tree.iter(STUDIO + "StudioInstrumentDeck")), host)
+            workspace = tree.find(".//" + STUDIO + "StudioWorkspaceStage")
+            self.assertEqual(workspace.get("HasPlaybackRow") == "True", host != HOSTS[1], host)
+            self.assertFalse(list(tree.iter(STUDIO + "StudioRfPlaybackBar")), host)
             for part in parts[:-1]:
                 self.assertEqual(len(list(tree.iter(STUDIO + part))), 0, (host, part))
         rf = ET.parse(UI / HOSTS[2])
@@ -46,8 +54,12 @@ class SharedMonitorOwnership(unittest.TestCase):
         self.assertFalse(any(element.tag.endswith("Polyline") for element in rf.iter()))
 
     def test_rf_controls_have_one_markup_owner(self):
+        stage = ET.parse(UI / "CaptureRack.Studio/StudioWorkspaceStage.xaml")
+        self.assertEqual(len(list(stage.iter(STUDIO + "StudioRfPlaybackBar"))), 1)
+        bar = ET.parse(UI / "CaptureRack.Studio/StudioRfPlaybackBar.xaml")
+        self.assertEqual(len(list(bar.iter(STUDIO + "StudioRfTimeline"))), 1)
         owners = {
-            "StudioRfPlaybackBar": (HOSTS[0], HOSTS[2], ("StudioRfTimeline",)),
+
             "StudioRfDecoderToolbar": ("CaptureRack.App/Views/RfPreviewOptionsBar.xaml", HOSTS[2],
                                        ("StudioRfSelectors", "StudioRfOptionsButton", "StudioRfDecoderMenu")),
             "StudioRfInspector": ("CaptureRack.App/Views/RfInspectorView.xaml", HOSTS[2],

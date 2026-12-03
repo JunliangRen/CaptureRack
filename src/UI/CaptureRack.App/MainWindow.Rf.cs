@@ -56,7 +56,7 @@ public sealed partial class MainWindow
     private long lastRfTracePaint;
     private long lastRfPositionPaint;
     private bool rfSeekPointerPressed;
-    private int rfInspectionRenderVersion;
+    private readonly RfInspectionRequests fieldRenders = new();
     private CancellationTokenSource? rfFileProbe;
     private Task probingRfFile = Task.CompletedTask;
     private string? rfFileFfmpeg;
@@ -288,18 +288,15 @@ public sealed partial class MainWindow
             UpdateControls();
             try
             {
-                fieldSearch?.Cancel();
-                using var search = new CancellationTokenSource();
-                fieldSearch = search;
+                using var search = fieldSearch.Begin();
                 try
                 {
                     var token = search.Token;
                     var ffmpeg = file.ContainerRate > 0 ? QcReports.FindTools().FfmpegPath : null;
                     next = await Task.Run(() => held.Step(file, options, forward, ffmpeg, token), token);
-                    if (search.IsCancellationRequested) return;
+                    if (!search.IsCurrent) return;
                 }
-                catch (OperationCanceledException) when (search.IsCancellationRequested) { return; }
-                finally { if (fieldSearch == search) fieldSearch = null; }
+                catch (Exception) when (!search.IsCurrent) { return; }
                 if (next == null || !ReferenceEquals(heldOptions, options) || heldPair != pair || rfSession.PreviewActive || closing) return;
             }
             catch (Exception ex) { SetStatus("PreviewFailed", () => RfErrorMessage(ex), InfoBarSeverity.Error); return; }
@@ -344,8 +341,8 @@ public sealed partial class MainWindow
             RetireRfFileMonitor();
             lastRfOnlyFile = null;
         }
-        fieldSearch?.Cancel();
-        rfInspectionRenderVersion++;
+        fieldSearch.Cancel();
+        fieldRenders.Cancel();
 #if REALTIME_RF
         bool hadPicture = heldPair is not null;
         heldPair = null;
@@ -363,13 +360,13 @@ public sealed partial class MainWindow
     {
 #if REALTIME_RF
         if (heldOptions is not { } options || heldPair is not { } pair || rfSession.PreviewActive) return;
-        int version = ++rfInspectionRenderVersion;
+        var render = fieldRenders.Begin();
         int fieldMode = rfInspector.PreviewOptions.FieldMode;
         bool fullRaster = rfInspector.PreviewOptions.FullRaster;
         var waveformMode = scopeWaveformMode;
         bool ireScale = scopeLumaScale == ScopeLumaScaleMode.Ire;
         var deinterlace = previewDeinterlace;
-        _ = RefreshRfInspectionAsync(version, options, pair, fieldMode, fullRaster, waveformMode, ireScale, deinterlace);
+        _ = RefreshRfInspectionAsync(render, options, pair, fieldMode, fullRaster, waveformMode, ireScale, deinterlace);
 #else
         UpdateFieldButtons();
 #endif
@@ -383,32 +380,26 @@ public sealed partial class MainWindow
             bar.LdAudioIndex, bar.Threads, bar.Ac3DelayMs);
     }
 
-    private async Task RefreshRfInspectionAsync(int version, RealtimePreviewOptions options, RfPreviewDecoder.FieldPair pair,
+    private async Task RefreshRfInspectionAsync(RfInspectionRequests.Request request, RealtimePreviewOptions options, RfPreviewDecoder.FieldPair pair,
         int fieldMode, bool fullRaster, DeckLink.VideoScopeWaveformMode waveformMode, bool ireScale,
         DeckLink.PreviewDeinterlaceMode deinterlace)
     {
+        using var render = request;
         var renderer = new RfFieldRenderer();
         using var inspectionFeed = renderer.ScopeFeed;
         try
         {
-            await Task.Run(() =>
-            {
-                renderer.FieldMode = fieldMode;
-                renderer.FullRaster = fullRaster;
-                renderer.ScopeFeed.ScopeWaveformMode = waveformMode;
-                renderer.ScopeFeed.ScopeIreScale = ireScale;
-                renderer.ScopeFeed.DeinterlaceMode = deinterlace;
-                renderer.ScopeFeed.RenderScopes = true;
-                renderer.RenderPair(pair);
-            });
+            await Task.Run(() => renderer.RenderInspection(new(pair, fieldMode), fullRaster,
+                deinterlace, true, waveformMode, ireScale), render.Token);
         }
+        catch (OperationCanceledException) when (!render.IsCurrent) { return; }
         catch (Exception ex) when (IsSessionError(ex))
         {
-            if (!closing && version == rfInspectionRenderVersion)
+            if (!closing && render.IsCurrent)
                 SetStatus("PreviewFailed", () => RfErrorMessage(ex), InfoBarSeverity.Error);
             return;
         }
-        if (closing || version != rfInspectionRenderVersion || rfSession.PreviewActive ||
+        if (closing || !render.IsCurrent || rfSession.PreviewActive ||
             !ReferenceEquals(heldOptions, options) || !ReferenceEquals(heldPair, pair))
             return;
         previewFrame = null;
@@ -771,7 +762,7 @@ public sealed partial class MainWindow
             RenderSpectrum = false
         };
 
-    private CancellationTokenSource? fieldSearch;
+    private readonly RfInspectionRequests fieldSearch = new();
 
     private async Task InspectPausedRfWindowAsync(RfPlaybackFile file)
     {
@@ -780,18 +771,17 @@ public sealed partial class MainWindow
         var bar = rfInspector.PreviewOptions;
         if (bar.PreviewType != RfPreviewType.RfOnly)
         {
-            fieldSearch?.Cancel();
+            fieldSearch.Cancel();
             if (closing || !IsRfActive || !rfInspector.IsPlayback || rfSession.PreviewActive || !RfHasVideoOutput || file.IsIq) return;
             var options = GetRfDecodeOptions(bar.PreviewType, file.Rate);
-            if (!RealtimePreviewCapabilities.IsSupported(options)) return;
-            using var search = new CancellationTokenSource();
-            fieldSearch = search;
+            if (!rfInspector.PreviewOptions.SupportsDecoder(options)) return;
+            using var search = fieldSearch.Begin();
             try
             {
                 var ffmpeg = file.ContainerRate > 0 ? QcReports.FindTools().FfmpegPath : null;
                 var token = search.Token;
                 var found = await Task.Run(() => RfFieldInspection.Locate(file, options, first, ffmpeg, token), token);
-                if (search.IsCancellationRequested || closing || !IsRfActive || !rfInspector.IsPlayback ||
+                if (!search.IsCurrent || closing || !IsRfActive || !rfInspector.IsPlayback ||
                     rfSession.PreviewActive || playbackPosition != first || !ReferenceEquals(file, rfInspector.PlaybackFile)) return;
                 if (found == null)
                 {
@@ -802,12 +792,11 @@ public sealed partial class MainWindow
                 heldOptions = options;
                 RefreshRfInspection();
             }
-            catch (OperationCanceledException) when (search.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (!search.IsCurrent) { }
             catch (Exception ex) when (IsSessionError(ex))
             {
-                if (!closing && !search.IsCancellationRequested) SetStatus("PreviewFailed", () => RfErrorMessage(ex), InfoBarSeverity.Error);
+                if (!closing && search.IsCurrent) SetStatus("PreviewFailed", () => RfErrorMessage(ex), InfoBarSeverity.Error);
             }
-            finally { if (fieldSearch == search) fieldSearch = null; }
             return;
         }
 #endif
@@ -1014,7 +1003,7 @@ public sealed partial class MainWindow
                     }
                     else
                     {
-                        rfInspectionRenderVersion++;
+                        fieldRenders.Cancel();
                         heldPair = null;
                         heldOptions = null;
                         lastField = Environment.TickCount64;
@@ -1028,7 +1017,7 @@ public sealed partial class MainWindow
                         retiring = retiring.IsCompletedSuccessfully ? old.StopAsync() : Task.WhenAll(retiring, old.StopAsync());
                     if (type == RfPreviewType.RfOnly) return;
                     var options = GetRfDecodeOptions(type, file?.Rate ?? request!.HardwareRate);
-                    if (!RealtimePreviewCapabilities.IsSupported(options))
+                    if (!rfInspector.PreviewOptions.SupportsDecoder(options))
                     {
                         if (keepVideoFrame)
                         {

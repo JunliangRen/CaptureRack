@@ -259,8 +259,15 @@ public static partial class StartupHook
             clips.Add(clip);
             ChooseLayout(workspace, "Split");
             Control<ComboBox>("SignalPlane").SelectedIndex = (int)(index == 0 ? RfScopeSignal.Input : RfScopeSignal.Spectrum);
-            Control<NumberBox>("Threads").Value = index + 1;
+            var beforeTuning = Field<object>("decoder")!;
+            var threads = Control<NumberBox>("Threads");
+            threads.Value = threads.Value == 1 ? 2 : 1;
+            var afterTuning = Field<object>("decoder");
+            if (afterTuning == null || ReferenceEquals(beforeTuning, afterTuning))
+                throw new InvalidOperationException("Changing the thread budget did not replace the live decoder.");
             Control<ComboBox>("Aspect").SelectedIndex = index + 1;
+            if (!ReferenceEquals(afterTuning, Field<object>("decoder")))
+                throw new InvalidOperationException("Changing the display aspect replaced the live decoder.");
             long start = receiver.Latest!.Frames;
             await Until(() => receiver.Latest.Frames > start + 40_000_000 && receiver.Latest.Fifo != null, "ADC and FIFO");
             await Until(() => index == 0 ? Control<Microsoft.UI.Xaml.Shapes.Polyline>("TraceA").Points.Count > 0 :

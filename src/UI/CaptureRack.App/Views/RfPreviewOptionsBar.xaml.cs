@@ -39,6 +39,15 @@ public sealed partial class RfPreviewOptionsBar : UserControl
     private NumberBox Ac3Delay => DecoderMenu.Ac3DelayPart;
     private CheckBox CvbsRestore => DecoderMenu.CvbsRestorePart;
 
+    private RfDecoderCatalog? decoderCatalog;
+
+    internal bool SupportsDecoder(VHSDecode.Preview.RealtimePreviewOptions options)
+    {
+        if (decoderCatalog?.SampleRate != options.InputSampleRateHz)
+            decoderCatalog = new RfDecoderCatalog(options.InputSampleRateHz, iq: false);
+        return decoderCatalog.Supports(options);
+    }
+
     private bool hifiFile;
     private bool binding;
     private int? pendingPreviewTypeIndex;
@@ -196,7 +205,8 @@ public sealed partial class RfPreviewOptionsBar : UserControl
         binding = true;
         try
         {
-            pendingPreviewTypeIndex = Math.Clamp(settings.PreviewTypeIndex, 0, 4);
+            var (family, standard, profile) = RfDecoderCatalog.RestoreVhs(settings.PreviewTypeIndex, settings.PalPreview, settings.VhsStandardIndex, settings.VhsProfileIndex);
+            pendingPreviewTypeIndex = family;
             preferredVideoPreviewTypeIndex = pendingPreviewTypeIndex.Value;
             if (PreviewTypeBox.Items.Count > 0)
             {
@@ -204,15 +214,8 @@ public sealed partial class RfPreviewOptionsBar : UserControl
                 pendingPreviewTypeIndex = null;
             }
             VideoStandard.SelectedIndex = settings.PalPreview ? 1 : 0;
-            VhsStandard.SelectedIndex = settings.PreviewTypeIndex switch
-            {
-                6 => 2, 7 => 3, _ => Math.Clamp(settings.VhsStandardIndex ?? (settings.PalPreview ? 1 : 0), 0, 3)
-            };
-            VhsProfile.SelectedIndex = settings.PreviewTypeIndex switch
-            {
-                5 => 1, 6 or 7 => 0,
-                _ => settings.VhsProfileIndex switch { 1 => 2, 2 => 1, _ => 0 }
-            };
+            VhsStandard.SelectedIndex = standard;
+            VhsProfile.SelectedIndex = profile;
             BetaProfile.SelectedIndex = Math.Clamp(settings.BetaProfileIndex, 0, 4);
             ThreadBudget.Value = Math.Clamp(settings.PreviewDecodeThreads, 1, 64);
             Ac3Delay.Value = settings.Ac3DelayMs;
@@ -236,7 +239,7 @@ public sealed partial class RfPreviewOptionsBar : UserControl
             : preferredVideoPreviewTypeIndex,
         PalPreview = VideoStandard.SelectedIndex == 1,
         VhsStandardIndex = VhsStandard.SelectedIndex,
-        VhsProfileIndex = VhsProfile.SelectedIndex switch { 1 => 2, 2 => 1, _ => 0 },
+        VhsProfileIndex = RfDecoderCatalog.VhsProfileIndex(VhsProfile.SelectedIndex),
         BetaProfileIndex = Math.Max(0, BetaProfile.SelectedIndex),
         PreviewDecodeThreads = Threads,
         Ac3DelayMs = Ac3DelayMs,
@@ -361,7 +364,7 @@ public sealed partial class RfPreviewOptionsBar : UserControl
             if (showVhsProfile && VhsStandard.SelectedIndex >= 2) VhsProfile.SelectedIndex = 0;
 #if REALTIME_RF
             bool Supports(RfPreviewType type, int profile, int track) =>
-                VHSDecode.Preview.RealtimePreviewCapabilities.IsSupported(
+                SupportsDecoder(
                     RfDecoderOptions.Create(type, rate, PalPreview, false, profile, track));
             if (beta && canDecode)
             {

@@ -35,43 +35,20 @@
             <!-- 1. Live Capture & Monitoring Workspace -->
             <studio:StudioCaptureWorkbench x:Name="WorkspacePage">
                 <studio:StudioCaptureWorkbench.Stage>
-                <!-- Left/Center Monitoring Stage -->
-                <Grid x:Name="StageGrid" RowSpacing="8" ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
-                    <studio:StudioRfPlaybackBar x:Name="RfPlaybackBar" Grid.Row="2" Visibility="Collapsed"
-                        AllowDrop="True" DragOver="RfPlaybackBar_DragOver" DragLeave="RfPlaybackBar_DragLeave" Drop="RfPlaybackBar_Drop" />
-                    <!-- De-cluttered Capability-Aware Stage Toolbar -->
-                    <studio:StudioStageToolbar x:Name="StageToolbar" />
-
-                    <!-- Stage Body: Video Monitor + Draggable Split Divider + Modular Instruments Deck -->
-                    <studio:StudioMonitorStage x:Name="MonitorViewport" Grid.Row="1" SizeChanged="MonitorViewport_SizeChanged">
-                        <studio:StudioMonitorStage.LeftRail>
+                    <studio:StudioWorkspaceStage x:Name="StageGrid" HasPlaybackRow="True">
+                        <studio:StudioWorkspaceStage.LeftRail>
                             <StackPanel x:Name="RfMeterRack" Orientation="Horizontal" Spacing="3" Margin="0,0,6,0" Visibility="Collapsed">
                                 <controls:RfPeakMeter x:Name="RfMeterA"/>
                                 <controls:RfPeakMeter x:Name="RfMeterB" Visibility="Collapsed"/>
                             </StackPanel>
-                        </studio:StudioMonitorStage.LeftRail>
-
-                        <studio:StudioMonitorStage.Instruments>
-                            <studio:StudioInstrumentDeck x:Name="InstrumentDeck" />
-                        </studio:StudioMonitorStage.Instruments>
-                    </studio:StudioMonitorStage>
-
-                    <!-- Pluggable Slot: Non-DeckLink / Planned Backend Stage -->
-                    <ContentPresenter x:Name="StageSlot" Grid.Row="1" Visibility="Collapsed" />
-                    <controls:BroadcastMeterControl x:Name="StereoMeter" Grid.Column="1" Grid.RowSpan="3" />
-                </Grid>
-
-                <!-- Overlay Scrim when Inspector is floating on narrow windows -->
+                        </studio:StudioWorkspaceStage.LeftRail>
+                        <studio:StudioWorkspaceStage.Overlay>
+                            <ContentPresenter x:Name="StageSlot" Visibility="Collapsed" />
+                        </studio:StudioWorkspaceStage.Overlay>
+                        <studio:StudioWorkspaceStage.OuterMeter>
+                            <controls:BroadcastMeterControl x:Name="StereoMeter" />
+                        </studio:StudioWorkspaceStage.OuterMeter>
+                    </studio:StudioWorkspaceStage>
                 </studio:StudioCaptureWorkbench.Stage>
                 <studio:StudioCaptureWorkbench.Inspector>
                             <StackPanel Padding="10" Spacing="8">

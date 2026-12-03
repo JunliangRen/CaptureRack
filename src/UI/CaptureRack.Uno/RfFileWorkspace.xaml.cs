@@ -15,6 +15,11 @@ namespace CaptureRack.Uno;
 
 public sealed partial class RfFileWorkspace : UserControl
 {
+    private Studio.StudioRfPlaybackBar FileTransport => StageGrid.RfPlaybackBar;
+    private Studio.StudioStageToolbar Toolbar => StageGrid.Toolbar;
+    private Studio.StudioMonitorStage MonitorViewport => StageGrid.Viewport;
+    private Studio.StudioInstrumentDeck InstrumentDeck => StageGrid.Deck;
+
     private Studio.StudioRfSelectors Selectors => DecoderToolbar.Selectors;
     private Studio.StudioRfOptionsButton OptionsButton => DecoderToolbar.DecoderOptionsButton;
     private Studio.StudioRfDecoderMenu DecoderMenu => DecoderToolbar.DecoderMenu;
@@ -240,7 +245,7 @@ public sealed partial class RfFileWorkspace : UserControl
         DecoderMenu.FieldViewPart.SelectionChanged += (_, _) =>
         {
             UpdateOptionsIndicator();
-            if (CanInspect) _ = InspectAsync(held is null ? null : held with { Mode = SelectedFieldMode });
+            RepaintHeld(changeFieldView: true);
         };
         Threads.Value = Math.Min(4, Environment.ProcessorCount);
         Threads.ValueChanged += (_, _) => DecodeSettingChanged();
@@ -431,7 +436,7 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private void UpdateInstrument()
     {
-        if (InstrumentDeck == null) return;
+        if (StageGrid == null) return;
         Toolbar.LayoutSegmentTrack.SetActive(selectedLayout);
         UpdatePlaceholder();
         var layout = new WorkspacePresentation(global::CaptureRack.App.WorkspaceCapabilities.Rf.WithDecodedTracks(
@@ -510,6 +515,7 @@ public sealed partial class RfFileWorkspace : UserControl
         var ffmpeg = source.ContainerRate == 0 ? null : FfmpegTools.FindTool("ffmpeg")
             ?? throw new IOException("FFmpeg is required to read RF FLAC files.");
         playGeneration++;
+        inspections.Cancel();
         if (session != null) await session.DisposeAsync();
         if (closed) return;
         RetireDecoder();
@@ -585,7 +591,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private void Seek_Changed(object sender, RangeBaseValueChangedEventArgs args)
     {
         if (updating || closed || working || file == null) return;
-        inspectionRequest?.Cancel();
+        inspections.Cancel();
         pendingSeek = Math.Clamp((long)Math.Round(args.NewValue), 0, file.Samples);
         ShowPosition(pendingSeek.Value);
         seekDebounce.Stop();

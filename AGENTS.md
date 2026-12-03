@@ -46,6 +46,8 @@ The desktop monitor options, RF source and tuning cards, status footer, recordin
 
 ## Development and verification
 
+StudioWorkspaceStage composes the toolbar, viewport, instrument deck and optional RF playback row for all three monitor workspaces. Keep device bindings in the hosts. RfDecoderCatalog projects the negotiated package modes and restores legacy VHS selector values. Paused field searches and renders use RfInspectionRequests on the workspace dispatcher. A worker may publish only while its request still owns the selection. The WinUI RF comparison exercises the enabled state and effective mode of every standard and profile at 20 MSPS, alongside the NTSC and PAL field traces.
+
 Native WinUI and Uno compile the monitor picture, split stage, fullscreen controls and source information panels from CaptureRack.Studio. Put changes to picture overlays, divider gestures and fullscreen control visibility in those shared controls. The host supplies the picture, instrument content, commands and platform window operations. The native regression compares recording profiles, two consecutive clips and four workspace widths against the preceding revision.
 
 Both studio hosts link the same settings page, capture command buttons and RF decoder options. Keep platform-specific audio endpoint enumeration and recording dispatch in the hosts. Background QC updates its own history entry by ID and preserves the selected report and foreground analysis. The studio window checks compare native settings, responsive controls, clip counts and RF field traces against a separate baseline checkout. The Windows settings comparison uses the same usable viewport on both hosts.

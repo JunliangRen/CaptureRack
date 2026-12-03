@@ -17,6 +17,10 @@ namespace CaptureRack.Uno;
 
 public sealed partial class MonitorWorkspace : UserControl
 {
+    private Studio.StudioStageToolbar Toolbar => StageGrid.Toolbar;
+    private Studio.StudioMonitorStage MonitorViewport => StageGrid.Viewport;
+    private Studio.StudioInstrumentDeck InstrumentDeck => StageGrid.Deck;
+
     private static readonly WorkspacePresentation Presentation = new(WorkspaceCapabilities.TestSignal, false, true);
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1d / 60) };
     private Image Picture => PictureLayers.Picture;

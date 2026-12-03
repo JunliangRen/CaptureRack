@@ -100,7 +100,7 @@ public sealed partial class MainWindow
                 if (!Bounds(decoderButton).SequenceEqual(decodeButtonBounds)) throw new InvalidOperationException("Decoder button moved.");
                 RfSeek.Value = (double)target / rfInspector.PlaybackFile!.Rate;
                 int height = pal ? 625 : 525;
-                await Until(() => fieldSearch == null && heldPair != null && previewFrame?.SourceTag is RfPreviewDecoder.FieldPair rendered &&
+                await Until(() => heldPair != null && previewFrame?.SourceTag is RfPreviewDecoder.FieldPair rendered &&
                     ReferenceEquals(rendered.First, heldPair.First) &&
                     previewBitmap?.PixelHeight == height, system + " paused full raster");
                 long anchor = new RfFieldInspection(heldPair!, 0).Position(rfInspector.PlaybackFile!);
@@ -134,7 +134,28 @@ public sealed partial class MainWindow
                 await Until(() => !rfSession.PreviewActive, "pause decoded tape");
             }
 
-            File.WriteAllText(Path.Combine(evidence, "rf-window.json"), JsonSerializer.Serialize(new { geometry, points, bin, peak, sample }));
+            // Drive the same production selectors on the baseline and candidate and compare their choices.
+            var decoderChoices = new List<object>();
+            ComboBox Box(string name) => (ComboBox)selectors.FindName(name);
+            foreach (int familyIndex in new[] { 1, 2, 3, 4 })
+            {
+                family.SelectedIndex = familyIndex;
+                var standard = Box(familyIndex == 4 ? "VhsStandard" : "VideoStandard");
+                for (int si = 0; si < standard.Items.Count; si++)
+                {
+                    standard.SelectedIndex = si;
+                    var profile = familyIndex switch { 2 => Box("BetaProfile"), 3 => Box("LdTrack"), 4 => Box("VhsProfile"), _ => null };
+                    options.Update(true, true, false, 20_000_000);
+                    for (int pi = 0; pi < (profile?.Items.Count ?? 1); pi++)
+                    {
+                        bool enabled = profile == null || ((ComboBoxItem)profile.Items[pi]).IsEnabled;
+                        if (enabled && profile != null) profile.SelectedIndex = pi;
+                        decoderChoices.Add(new { familyIndex, si, pi, enabled, type = enabled ? options.PreviewType.ToString() : null,
+                            audio = enabled && options.HasAudio, ntsc = enabled && options.HasNtscPicture });
+                    }
+                }
+            }
+            File.WriteAllText(Path.Combine(evidence, "rf-window.json"), JsonSerializer.Serialize(new { geometry, points, bin, peak, sample, decoderChoices }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }
         finally

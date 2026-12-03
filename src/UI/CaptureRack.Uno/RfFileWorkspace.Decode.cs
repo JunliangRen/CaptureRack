@@ -116,21 +116,18 @@ public sealed partial class RfFileWorkspace
         try
         {
             int rate = receiverMode ? receiver?.SampleRate ?? 0 : file?.Rate ?? 0;
-            var modes = RfDecoderMode.Available(rate, receiverMode ? !domesdayMode : file?.IsIq == true).ToArray();
+            var catalog = new RfDecoderCatalog(rate, receiverMode ? !domesdayMode : file?.IsIq == true);
             var preferred = selectHifiFile && file is { IsHifiRecording: true } source
-                ? modes.FirstOrDefault(m => m.Options.AudioTrack == PreviewAudioTrack.VhsHiFi &&
-                    m.Standard == (source.CenterFrequency == 1_600_000 ? "PAL" : "NTSC")) : null;
-            Select(Family, modes.Select(mode => mode.Family).Distinct().Prepend(StudioLabels.Get("RfOnly")), preferred?.Family);
-            var family = modes.Where(mode => mode.Family == Family.SelectedItem as string).ToArray();
-            Select(Standard, new[] { "NTSC", "PAL", "SECAM", "MESECAM" }.Where(s => family.Any(mode => mode.Standard == s)), preferred?.Standard);
-            var profiles = family.Where(mode => mode.Standard == Standard.SelectedItem as string).ToArray();
-            static string ProfileName(RfDecoderMode mode) => mode.Options.SourceFormat == PreviewSourceFormat.Betamax
-                ? mode.Options.BetamaxProfile.ToString() : mode.Profile;
-            Select(Profile, profiles.Select(ProfileName).Distinct(), preferred?.Profile);
-            var variants = profiles.Where(mode => ProfileName(mode) == Profile.SelectedItem as string).ToArray();
-            bool hasBetaAudio = variants.Any(mode => mode.Options.AudioTrack == PreviewAudioTrack.BetamaxHiFi);
-            var choice = variants.FirstOrDefault(mode => mode.Options.AudioTrack == PreviewAudioTrack.BetamaxHiFi)
-                ?? variants.FirstOrDefault();
+                ? catalog.PreferredHifi(source.CenterFrequency) : null;
+            var families = catalog.Families.ToArray();
+            Select(Family, families.Prepend(StudioLabels.Get("RfOnly")), preferred?.Family);
+            var family = Family.SelectedItem as string;
+            var standards = catalog.Standards(family).ToArray();
+            Select(Standard, standards, preferred?.Standard);
+            var standard = Standard.SelectedItem as string;
+            Select(Profile, catalog.Profiles(family, standard), preferred?.ProfileChoice);
+            var choice = catalog.Select(family, standard, Profile.SelectedItem as string);
+            bool hasBetaAudio = choice?.Options.AudioTrack == PreviewAudioTrack.BetamaxHiFi;
             selectedMode = choice == null ? null : choice with
             {
                 Options = RfDecoderOptions.Configure(choice.Options, Threads.Value, Ac3Delay.Value,
@@ -140,11 +137,11 @@ public sealed partial class RfFileWorkspace
             RestoreCvbs.Visibility = selectedMode?.Options.SourceFormat == PreviewSourceFormat.Cvbs ? Visibility.Visible : Visibility.Collapsed;
             Ac3Delay.Visibility = selectedMode?.Options.AudioTrack == PreviewAudioTrack.LaserDiscAc3Rf ? Visibility.Visible : Visibility.Collapsed;
             OptionsButton.IsEnabled = selectedMode != null;
-            Family.IsEnabled = modes.Length > 0;
+            Family.IsEnabled = families.Length > 0;
             foreach (var box in new[] { Selectors.VideoStandardPart, Selectors.VhsStandardPart,
                 Selectors.VhsProfilePart, Selectors.BetaProfilePart, Selectors.LdTrackPart })
                 if (box != Standard && box != Profile) box.Visibility = Visibility.Collapsed;
-            Standard.Visibility = family.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            Standard.Visibility = standards.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             Profile.Visibility = Profile.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             bool video = selectedMode != null && selectedMode.Options.AudioTrack != PreviewAudioTrack.VhsHiFi;
             DecoderMenu.FieldViewPanelPart.Visibility = DecoderMenu.RegionPanelPart.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
@@ -186,7 +183,7 @@ public sealed partial class RfFileWorkspace
 
     private void Decoder_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (bindingDecoders || MonitorViewport == null || closed) return;
+        if (bindingDecoders || StageGrid == null || closed) return;
         BindDecoders();
         if (selectedMode != null && DisplayedLayout != WorkspaceLayoutMode.Split) SelectLayout(WorkspaceLayoutMode.Focus);
         ReloadDecoder();
@@ -242,7 +239,7 @@ public sealed partial class RfFileWorkspace
 
     private void RetireDecoder(bool clearPicture = true)
     {
-        inspectionRequest?.Cancel();
+        inspections.Cancel();
         held = null;
         if (decodedSpeaker != null) decodedSpeaker.Enabled = false;
         if (Interlocked.Exchange(ref decoder, null) is { } old)

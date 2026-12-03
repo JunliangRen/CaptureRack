@@ -99,7 +99,7 @@ public static partial class StartupHook
             Control<NumberBox>("Threads").Value = pal ? 3 : 2;
             async Task WaitForSettings()
             {
-                await Until(() => play.IsEnabled && workspace.GetType().GetField("inspectionRequest", Members)!.GetValue(workspace) == null,
+                await Until(() => play.IsEnabled && workspace.GetType().GetProperty("InspectionPending", Members)!.GetValue(workspace) is false,
                     "paused decode after changing settings");
                 if ((long)progress.Value != target || owner.GetValue(workspace) != session)
                     throw new InvalidOperationException("Changing decoder settings replaced the file or moved its playhead.");
@@ -223,7 +223,7 @@ public static partial class StartupHook
             }
             async Task WaitForSettingsAtAnchor()
             {
-                await Until(() => workspace.GetType().GetField("inspectionRequest", Members)!.GetValue(workspace) == null,
+                await Until(() => workspace.GetType().GetProperty("InspectionPending", Members)!.GetValue(workspace) is false,
                     "repaint selected field view");
                 var selected = workspace.GetType().GetField("held", Members)!.GetValue(workspace)!;
                 if ((int)selected.GetType().GetProperty("Mode")!.GetValue(selected)! != fieldView.SelectedIndex ||

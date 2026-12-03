@@ -9,22 +9,14 @@
     <Grid RowDefinitions="*,Auto">
         <studio:StudioCaptureWorkbench x:Name="Workbench">
             <studio:StudioCaptureWorkbench.Stage>
-                <Grid RowDefinitions="Auto,*" RowSpacing="8">
-                    <studio:StudioStageToolbar x:Name="Toolbar" CanWrapOptions="True">
-                        <studio:StudioStageToolbar.Options>
-                            <instruments:PreviewMonitorOptionsBar x:Name="MonitorOptions" />
-                        </studio:StudioStageToolbar.Options>
-                    </studio:StudioStageToolbar>
-                    <studio:StudioMonitorStage x:Name="MonitorViewport" Grid.Row="1">
-
-                        <studio:StudioMonitorStage.Instruments>
-                            <studio:StudioInstrumentDeck x:Name="InstrumentDeck" />
-                        </studio:StudioMonitorStage.Instruments>
-                        <studio:StudioMonitorStage.RightRail>
-                            <instruments:BroadcastMeterControl x:Name="AudioPanel" Margin="6,0,0,0" />
-                        </studio:StudioMonitorStage.RightRail>
-                    </studio:StudioMonitorStage>
-                </Grid>
+                <studio:StudioWorkspaceStage x:Name="StageGrid">
+                    <studio:StudioWorkspaceStage.Options>
+                        <instruments:PreviewMonitorOptionsBar x:Name="MonitorOptions" />
+                    </studio:StudioWorkspaceStage.Options>
+                    <studio:StudioWorkspaceStage.RightRail>
+                        <instruments:BroadcastMeterControl x:Name="AudioPanel" Margin="6,0,0,0" />
+                    </studio:StudioWorkspaceStage.RightRail>
+                </studio:StudioWorkspaceStage>
             </studio:StudioCaptureWorkbench.Stage>
             <studio:StudioCaptureWorkbench.Inspector>
                 <StackPanel Padding="10" Spacing="8">

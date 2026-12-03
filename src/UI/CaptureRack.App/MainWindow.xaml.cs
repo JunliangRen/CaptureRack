@@ -29,6 +29,11 @@ namespace CaptureRack.App;
 
 public sealed partial class MainWindow : Window
 {
+    private Studio.StudioRfPlaybackBar RfPlaybackBar => StageGrid.RfPlaybackBar;
+    private Studio.StudioStageToolbar StageToolbar => StageGrid.Toolbar;
+    private Studio.StudioMonitorStage MonitorViewport => StageGrid.Viewport;
+    private Studio.StudioInstrumentDeck InstrumentDeck => StageGrid.Deck;
+
     private Border PreviewMonitorHousing => MonitorViewport.MonitorPicture.Housing;
     private Border PreviewSurface => MonitorViewport.MonitorPicture.PreviewSurface;
     private Border PreviewRecFrameGlow => MonitorViewport.MonitorPicture.PreviewRecFrameGlow;
@@ -245,6 +250,12 @@ public sealed partial class MainWindow : Window
         rfSeekDebounce.Tick += (_, _) => CommitDebouncedRfSeek();
 
         InitializeComponent();
+        RfPlaybackBar.Visibility = Visibility.Collapsed;
+        RfPlaybackBar.AllowDrop = true;
+        RfPlaybackBar.DragOver += RfPlaybackBar_DragOver;
+        RfPlaybackBar.DragLeave += RfPlaybackBar_DragLeave;
+        RfPlaybackBar.Drop += RfPlaybackBar_Drop;
+        MonitorViewport.SizeChanged += MonitorViewport_SizeChanged;
         RfPlayPauseButton.Click += StartButton_Click;
         RfStepBack.Click += RfFieldStep_Click;
         RfStepForward.Click += RfFieldStep_Click;
@@ -706,7 +717,6 @@ public sealed partial class MainWindow : Window
     {
         var presentation = ActivePresentation;
         var caps = presentation.Capabilities;
-        StageToolbar.CanWrapOptions = true;
         LayoutSegmentTrack.Visibility = presentation.ShowsLayoutSelector ? Visibility.Visible : Visibility.Collapsed;
         StageSignalBadge.Visibility = HasLiveCapture || IsRfActive ? Visibility.Visible : Visibility.Collapsed;
         LayoutFocusBtn.Visibility = presentation.OffersLayout(WorkspaceLayoutMode.Focus) ? Visibility.Visible : Visibility.Collapsed;
