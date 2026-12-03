@@ -1855,6 +1855,7 @@
   <data name="RfPlayback" xml:space="preserve"><value>文件回放</value></data>
   <data name="RfOpenFile" xml:space="preserve"><value>打开 RF 文件</value></data>
   <data name="RfPlay" xml:space="preserve"><value>播放</value></data>
+  <data name="RfReplay" xml:space="preserve"><value>重播</value></data>
   <data name="RfPause" xml:space="preserve"><value>暂停</value></data>
   <data name="RfSourceHeading" xml:space="preserve"><value>RF 信号源</value></data>
   <data name="RfCaptureHeading" xml:space="preserve"><value>采集与调谐</value></data>

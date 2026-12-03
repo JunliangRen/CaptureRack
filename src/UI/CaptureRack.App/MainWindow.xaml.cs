@@ -245,6 +245,10 @@ public sealed partial class MainWindow : Window
         rfSeekDebounce.Tick += (_, _) => CommitDebouncedRfSeek();
 
         InitializeComponent();
+        RfPlayPauseButton.Click += StartButton_Click;
+        RfStepBack.Click += RfFieldStep_Click;
+        RfStepForward.Click += RfFieldStep_Click;
+        RfFieldHoldButton.Click += RfFieldHoldReset_Click;
         PreviewMonitorHousing.AllowDrop = true;
         PreviewMonitorHousing.DragOver += RfStage_DragOver;
         PreviewMonitorHousing.DragLeave += RfStage_DragLeave;

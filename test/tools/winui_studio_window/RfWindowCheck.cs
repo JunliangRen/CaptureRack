@@ -40,6 +40,7 @@ public sealed partial class MainWindow
         try
         {
             await Until(() => settingsReady && CanOpenRfPlayback, "RF file source");
+            AppWindow.Move(new Windows.Graphics.PointInt32(80, 80));
             (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();
             var path = Path.Combine(evidence, "tone_20.000msps.s16");
             using (var output = new BinaryWriter(File.Create(path)))
@@ -57,9 +58,9 @@ public sealed partial class MainWindow
                 geometry[element.Name] = Bounds(element);
             var sample = monitor.Snapshot.Position;
             var options = rfInspector.PreviewOptions;
-            var selectors = options.FindName("Selectors") as FrameworkElement ?? options;
+            var selectors = StudioWindowContract.FindVisible(options, "Selectors") ?? options;
             var family = (ComboBox)selectors.FindName("PreviewTypeBox");
-            var decoderButton = (Button)options.FindName("DecoderOptionsButton");
+            var decoderButton = (Button)StudioWindowContract.FindVisible(options, "DecoderOptionsButton")!;
             geometry[decoderButton.Name] = Bounds(decoderButton);
             var before = Bounds(family);
             family.IsDropDownOpen = true;

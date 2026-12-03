@@ -1,3 +1,4 @@
+using CaptureRack.Monitoring.Session;
 using System.Globalization;
 using CaptureRack.SignalCapture;
 using CaptureRack.Recording;
@@ -42,12 +43,12 @@ public sealed partial class RfFileWorkspace
         ResetInstruments();
         var show = enabled ? Visibility.Visible : Visibility.Collapsed;
         var hide = enabled ? Visibility.Collapsed : Visibility.Visible;
-        Tuning.Visibility = ReceiverControls.Visibility = ReceiverOutput.Visibility = ReceiverCommands.Visibility = show;
-        SourceCard.PlaybackFilePanel.Visibility = SourceCard.FileRatePanel.Visibility = FileTransport.Visibility = hide;
-        DomesdayOptionsPanel.Visibility = domesday ? Visibility.Visible : Visibility.Collapsed;
+        RfPanel.ShowSource(new(!enabled ? RfSourceKind.File : domesday ? RfSourceKind.Domesday : RfSourceKind.Rtl, file != null));
+        ReceiverControls.Visibility = ReceiverOutput.Visibility = ReceiverCommands.Visibility = show;
+        FileTransport.Visibility = hide;
         Tuning.LdfFormat.Visibility = domesday ? Visibility.Visible : Visibility.Collapsed;
         if (!domesday && HifiFormat.SelectedIndex > 1) HifiFormat.SelectedIndex = 0;
-        RtlOptionsPanel.Visibility = VgaControl.Visibility = domesday ? Visibility.Collapsed : Visibility.Visible;
+        VgaControl.Visibility = domesday ? Visibility.Collapsed : Visibility.Visible;
         if (domesday && DddSwitches.Items.Count == 0)
         {
             DddSwitches.Items.Add(StudioLabels.Get("RfSwitchUnknown"));

@@ -48,6 +48,7 @@ public sealed partial class MainWindow
         try
         {
             await Until(() => settingsReady && IsTestSignalActive && RootShell.ActualWidth > 0, "configured test source");
+            AppWindow.Move(new Windows.Graphics.PointInt32(80, 80));
             await Task.Delay(300);
             if (Environment.GetEnvironmentVariable("CAPTURERACK_CAPTURE_LAYOUT") == "1")
             {

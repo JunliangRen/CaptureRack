@@ -57,7 +57,7 @@ public static partial class StartupHook
             var raster = (WriteableBitmap)picture.Source;
             long liveFrames = Frames();
             Press(Control<Button>("PlayButton"));
-            await Until(() => Equals(Control<Button>("PlayButton").Content, "Play") && Control<Button>("PlayButton").IsEnabled, "pause decoded preview");
+            await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PlayButton")), "Play") && Control<Button>("PlayButton").IsEnabled, "pause decoded preview");
             var progress = Control<Slider>("Progress");
             var status = Control<TextBlock>("DecoderStatus");
             var play = Control<Button>("PlayButton");
@@ -157,9 +157,17 @@ public static partial class StartupHook
             optionsButton.Flyout.Hide();
             if (Math.Abs(anchor - progress.Value) > source.Rate / 10 || trace.Points.Count < 100)
                 throw new InvalidOperationException($"Stale paused field {anchor} at {progress.Value} or waveform ({trace.Points.Count} points)");
+            var transportBounds = ScopeBounds(progress);
+            var deck = Control<FrameworkElement>("InstrumentDeck");
+            var lumaCard = Part(deck, "LumaCard");
             Press(Control<Button>("NextField"));
+            Press((Button)Part(lumaCard, "ScopeParadeBtn"));
             await Until(() => status.Text.Contains("field · sample ") && FieldSample() > anchor && play.IsEnabled, "next field");
             long next = FieldSample();
+            workspace.UpdateLayout();
+            var steppedBounds = ScopeBounds(progress);
+            if (Math.Abs(steppedBounds.X - transportBounds.X) > .1 || Math.Abs(steppedBounds.Width - transportBounds.Width) > .1)
+                throw new InvalidDataException("Field inspection moved or shortened the seek slider.");
             if ((long)progress.Value != next || HasPeak(Control<TextBlock>("LeftLevel")))
                 throw new InvalidOperationException("Field did not own its playhead or inspection produced audio");
             void VerifyFieldPixels(bool full)
@@ -224,16 +232,22 @@ public static partial class StartupHook
             }
             ChooseLayout(workspace, "Split");
             Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.ChromaV;
-            await Until(() => Control<FrameworkElement>("Waveform").ActualWidth > 0 && picture.ActualWidth > 0
-                && Control<Polyline>("TraceA").Points.Count > 0 && Control<FrameworkElement>("DecodedScope").ActualWidth >= 100,
-                "split picture, decoded signal plot and ADC waveform");
             var fullScreen = Control<Button>("PreviewFullscreenButton");
-            var legend = Control<StackPanel>("TraceLegend");
-            var legendBounds = legend.TransformToVisual(workspace).TransformBounds(new Windows.Foundation.Rect(0, 0, legend.ActualWidth, legend.ActualHeight));
-            var buttonBounds = fullScreen.TransformToVisual(workspace).TransformBounds(new Windows.Foundation.Rect(0, 0, fullScreen.ActualWidth, fullScreen.ActualHeight));
-            if (legendBounds.Left < buttonBounds.Right && legendBounds.Right > buttonBounds.Left &&
-                legendBounds.Top < buttonBounds.Bottom && legendBounds.Bottom > buttonBounds.Top)
-                throw new InvalidOperationException("Waveform legend overlaps the full-screen button");
+            var luma = (Image)Part(lumaCard, "WaveformPlot");
+            var vectors = (Image)Part(Part(deck, "VectorBody"), "VectorPlot");
+            await Until(() => picture.ActualWidth > 0 && luma.Source is WriteableBitmap && vectors.Source is WriteableBitmap &&
+                trace.Points.Count > 0, "split picture, signed signal, decoded waveform and vectorscope");
+            byte[] HashWaveform()
+            {
+                using var pixels = ((WriteableBitmap)luma.Source).PixelBuffer.AsStream();
+                return System.Security.Cryptography.SHA256.HashData(pixels);
+            }
+            var paradeHash = HashWaveform();
+            Press((Button)Part(lumaCard, "ScopeLumaBtn"));
+            await Until(() => luma.Source is WriteableBitmap && !HashWaveform().SequenceEqual(paradeHash),
+                "luma and RGB parade paint different pixels on the same field");
+            if (owner.GetValue(workspace) != session || (long)progress.Value != anchor)
+                throw new InvalidDataException("Changing the decoded scope moved its source sample.");
             Press(fullScreen);
             await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PreviewFullscreenButton")), "Exit full screen"), "enter full screen");
             var fullBar = Control<FrameworkElement>("FullscreenBar");
@@ -251,12 +265,12 @@ public static partial class StartupHook
                 throw new InvalidOperationException("Layout or fullscreen replaced the reader or moved its playhead");
             evidence.Add(new { standard, source = real == null ? "generated CVBS" : "recorded S-VHS",
                 active = active.PixelHeight, full = raster.PixelHeight, frames = liveFrames, waveform = trace.Points.Count,
-                target, anchor, next, returned = (long)progress.Value, splitWaveform = Control<Polyline>("TraceA").Points.Count,
+                target, anchor, next, returned = (long)progress.Value, decodedScopeWidth = ((WriteableBitmap)luma.Source).PixelWidth,
                 sessionPreserved = owner.GetValue(workspace) == session });
             Press(Control<Button>("PlayButton"));
             await Until(() => Frames() >= 2 && picture.Source != null, "decoded picture after seek");
             Press(Control<Button>("PlayButton"));
-            await Until(() => Equals(Control<Button>("PlayButton").Content, "Play") && Control<Button>("PlayButton").IsEnabled, "pause before file change");
+            await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PlayButton")), "Play") && Control<Button>("PlayButton").IsEnabled, "pause before file change");
             if (!pal)
             {
                 long paused = (long)progress.Value;
@@ -315,7 +329,7 @@ public static partial class StartupHook
                 "both meters clear during the RF gap");
             await Until(Locked, "stereo re-locks after the RF gap");
             Press(Control<Button>("PlayButton"));
-            await Until(() => Equals(Control<Button>("PlayButton").Content, "Play") && Control<Button>("PlayButton").IsEnabled &&
+            await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PlayButton")), "Play") && Control<Button>("PlayButton").IsEnabled &&
                 Control<TextBlock>("DecoderStatus").Text.StartsWith("Field pair", StringComparison.Ordinal) &&
                 !HasPeak(left) && !HasPeak(right) && Control<FrameworkElement>("WaitingStatusOverlay").Visibility == Visibility.Visible, "silent inspection on a locked Hi-Fi track");
             Press(Control<Button>("NextField"));

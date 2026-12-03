@@ -1855,6 +1855,7 @@
   <data name="RfPlayback" xml:space="preserve"><value>File playback</value></data>
   <data name="RfOpenFile" xml:space="preserve"><value>Open RF file</value></data>
   <data name="RfPlay" xml:space="preserve"><value>Play</value></data>
+  <data name="RfReplay" xml:space="preserve"><value>Replay</value></data>
   <data name="RfPause" xml:space="preserve"><value>Pause</value></data>
   <data name="RfSourceHeading" xml:space="preserve"><value>RF SOURCE</value></data>
   <data name="RfCaptureHeading" xml:space="preserve"><value>CAPTURE &amp; TUNING</value></data>

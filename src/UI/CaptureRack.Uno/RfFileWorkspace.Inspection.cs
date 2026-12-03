@@ -37,7 +37,8 @@ public sealed partial class RfFileWorkspace
 
     private void RepaintHeld()
     {
-        if (CanInspect && held != null) _ = InspectAsync(held);
+        // An in-flight seek or step owns the destination. It will render with the latest display options.
+        if (CanInspect && held != null && inspectionRequest == null) _ = InspectAsync(held);
     }
 
     private async Task InspectAsync(RfFieldInspection? selection = null, bool? forward = null, int? fieldMode = null)
@@ -51,6 +52,9 @@ public sealed partial class RfFileWorkspace
         int view = fieldMode ?? SelectedFieldMode;
         bool full = Raster.SelectedIndex == 1;
         var filter = display.Deinterlace;
+        bool renderScopes = instrumentLayout.ShowsLuma;
+        var mode = ScopeMode;
+        bool ire = ScopeIre;
         try
         {
             var result = await Task.Run(() =>
@@ -63,18 +67,23 @@ public sealed partial class RfFileWorkspace
                     cursor = cursor.Step(active.File, options, direction, ffmpeg, token) ?? cursor;
                 token.ThrowIfCancellationRequested();
                 PreviewFrame? frame = null;
+                VideoScopes? scopes = null;
                 if (cursor != null)
                 {
                     var renderer = new RfFieldRenderer { FullRaster = full, FieldMode = cursor.Mode };
                     using var feed = renderer.ScopeFeed;
+                    feed.RenderScopes = renderScopes;
+                    feed.ScopeWaveformMode = mode;
+                    feed.ScopeIreScale = ire;
                     feed.DeinterlaceMode = filter;
                     renderer.RenderPair(cursor.Pair);
                     feed.TryTakeLatest(ref frame);
+                    if (renderScopes) scopes = feed.Scopes;
                 }
-                return (cursor, frame);
+                return (cursor, frame, scopes);
             }, token);
             if (token.IsCancellationRequested || active != session || !CanInspect) return;
-            if (result is not ({ } next, { } picture))
+            if (result is not ({ } next, { } picture, _))
             {
                 ClearInspection("No locked field at this position");
                 return;
@@ -82,11 +91,13 @@ public sealed partial class RfFileWorkspace
             held = next;
             if (forward.HasValue) await active.SeekAsync(next.Position(active.File));
             if (token.IsCancellationRequested || active != session || !CanInspect) return;
-            if (full != (Raster.SelectedIndex == 1) || filter != display.Deinterlace)
+            if (full != (Raster.SelectedIndex == 1) || filter != display.Deinterlace ||
+                (instrumentLayout.ShowsLuma && (!renderScopes || mode != ScopeMode || ire != ScopeIre)))
             {
                 await InspectAsync(next);
                 return;
             }
+            if (result.scopes != null) PaintVideoScopes(result.scopes);
             decodedFrame = picture;
             IdlePreview.Visibility = Visibility.Collapsed;
             MonitorWorkspace.PaintPixels(DecodedPicture, picture.Pixels, picture.Width, picture.Height);
@@ -112,6 +123,7 @@ public sealed partial class RfFileWorkspace
     {
         held = null;
         decodedFrame = null;
+        ClearVideoScopes();
         UpdatePlaceholder();
         DecodedPicture.Source = null;
         if (ScopeSignal is not (RfScopeSignal.Input or RfScopeSignal.Spectrum)) DecodedTrace.Points.Clear();

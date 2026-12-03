@@ -14,7 +14,6 @@
             <ColumnDefinition x:FieldModifier="internal" x:Name="InstrumentCol1" Width="44*" />
         </Grid.ColumnDefinitions>
         <studio:StudioWaveformCard x:FieldModifier="internal" x:Name="LumaCard" Grid.Column="0" />
-        <ContentPresenter x:FieldModifier="internal" x:Name="PrimarySlot" Grid.Column="0" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
         <Border Grid.Column="1"
             Style="{StaticResource StudioInstrumentCardStyle}" Padding="10,8">
             <Grid RowSpacing="6">

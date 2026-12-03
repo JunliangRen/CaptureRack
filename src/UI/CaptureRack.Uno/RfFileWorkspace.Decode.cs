@@ -59,11 +59,55 @@ public sealed partial class RfFileWorkspace
     {
         var previous = display;
         display = StudioPreviewDisplay.From(preferences);
+        bool scopeChanged = settings.ScopeWaveformMode != preferences.ScopeWaveformMode || settings.ScopeLumaScale != preferences.ScopeLumaScale;
         settings = preferences;
+        if (scopeChanged) ClearVideoScopes();
         UpdateDecodedSpeaker();
         if (fullscreen) UpdateFullscreenControls();
-        if (previous.Deinterlace != display.Deinterlace) RepaintHeld();
+        if (previous.Deinterlace != display.Deinterlace || scopeChanged) RepaintHeld();
         FitDecodedPicture();
+    }
+
+    private VideoScopes? videoScopes;
+    private VideoScopeWaveformMode ScopeMode => settings.ScopeWaveformMode == "RgbParade" ? VideoScopeWaveformMode.RgbParade : VideoScopeWaveformMode.Luma;
+    private bool ScopeIre => settings.ScopeLumaScale == "Ire";
+    internal event Action<string>? ScopeOptionSelected;
+
+    private void ChangeScopeOption(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string tag }) ScopeOptionSelected?.Invoke(tag);
+    }
+
+    private void RefreshVideoScopeAxis()
+    {
+        var card = InstrumentDeck.LumaCard;
+        card.RenderAxis(new VideoScopeAxis(ScopeMode, ScopeIre, videoScopes?.LumaScaleBits), StudioLabels.Culture);
+        bool parade = ScopeMode == VideoScopeWaveformMode.RgbParade;
+        card.LumaHeading.Text = StudioLabels.Get(parade ? "RgbParadeHeading" : "LumaHeading");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(card.WaveformPlot, card.LumaHeading.Text);
+        card.LumaScaleDescription.Text = videoScopes == null ? "—" : $"{videoScopes.InputBits}-bit";
+        Studio.StudioNavigation.ApplySegmentState(this, card.ScopeLumaBtn, !parade);
+        Studio.StudioNavigation.ApplySegmentState(this, card.ScopeParadeBtn, parade);
+        Studio.StudioNavigation.ApplySegmentState(this, card.ScopeScaleIreBtn, ScopeIre);
+        Studio.StudioNavigation.ApplySegmentState(this, card.ScopeScaleCodeBtn, !ScopeIre);
+    }
+
+    private void PaintVideoScopes(VideoScopes scopes)
+    {
+        if (!instrumentLayout.ShowsLuma || scopes.WaveformMode != ScopeMode || scopes.IreScale != ScopeIre) return;
+        if (ReferenceEquals(scopes, videoScopes)) return;
+        bool updateAxis = videoScopes?.LumaScaleBits != scopes.LumaScaleBits || videoScopes.InputBits != scopes.InputBits;
+        videoScopes = scopes;
+        InstrumentDeck.PaintVideo(scopes);
+        if (updateAxis) RefreshVideoScopeAxis();
+    }
+
+    private void ClearVideoScopes()
+    {
+        videoScopes = null;
+        InstrumentDeck.LumaCard.WaveformPlot.Source = null;
+        InstrumentDeck.VectorBody.VectorPlot.Source = null;
+        RefreshVideoScopeAxis();
     }
 
     private void BindDecoders(bool selectHifiFile = false)
@@ -112,7 +156,6 @@ public sealed partial class RfFileWorkspace
             SwitchPlane.IsEnabled = tape;
             if (!tape && ScopeSignal == RfScopeSignal.HeadSwitch) SignalPlane.SelectedIndex = 0;
             if (preferred != null) SelectLayout(WorkspaceLayoutMode.Focus);
-            InspectionButtons.Visibility = video && !receiverMode ? Visibility.Visible : Visibility.Collapsed;
             UpdateInstrument();
             UpdateOptionsIndicator();
             UpdateAudioVisibility();
@@ -257,7 +300,19 @@ public sealed partial class RfFileWorkspace
         active.FieldMode = SelectedFieldMode;
         active.FullRaster = Raster.SelectedIndex == 1;
         active.ScopeFeed.DeinterlaceMode = display.Deinterlace;
+        var feed = active.ScopeFeed;
+        feed.RenderScopes = instrumentLayout.ShowsLuma;
+        if (feed.RenderScopes)
+        {
+            feed.ScopeWaveformMode = ScopeMode;
+            feed.ScopeIreScale = ScopeIre;
+            var plot = InstrumentDeck.LumaCard.WaveformPlot;
+            var vector = InstrumentDeck.VectorBody.VectorPlot;
+            feed.SetScopeDisplaySize(plot.ActualWidth, plot.ActualHeight,
+                Math.Min(vector.ActualWidth, vector.ActualHeight), XamlRoot?.RasterizationScale ?? 1);
+        }
         DrawDecodedFrame(active);
+        if (feed.RenderScopes) feed.VisitScopes(PaintVideoScopes);
         if (decodedAudio is { } audio)
         {
             var reading = audio.ReadForDisplay(ShowPcm);

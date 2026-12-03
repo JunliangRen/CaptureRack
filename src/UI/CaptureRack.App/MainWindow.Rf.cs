@@ -22,6 +22,14 @@ public sealed partial class MainWindow
     private Microsoft.UI.Xaml.Shapes.Polyline RfTraceA => RfScopeViewbox.First;
     private Microsoft.UI.Xaml.Shapes.Polyline RfTraceB => RfScopeViewbox.Second;
 
+    private Border RfPlayPauseButtonHost => RfPlaybackBar.RfPlayPauseButtonHost;
+    private Button RfPlayPauseButton => RfPlaybackBar.RfPlayPauseButton;
+    private Button RfStepBack => RfPlaybackBar.RfStepBack;
+    private Button RfStepForward => RfPlaybackBar.RfStepForward;
+    private Studio.StudioRfTimeline Timeline => RfPlaybackBar.Timeline;
+    private Button RfFieldHoldButton => RfPlaybackBar.RfFieldHoldButton;
+    private TextBlock RfPlaybackTime => RfPlaybackBar.RfPlaybackTime;
+
     private readonly Views.RfInspectorView rfInspector = new();
     private bool rfFileSound = true;
     private bool IsRfHifiFile => IsRfActive && rfInspector.PreviewOptions.PreviewType == RfPreviewType.VhsHifi;
@@ -130,13 +138,7 @@ public sealed partial class MainWindow
         RfMeterB.ApplyLanguage(L, settingsCulture);
         ScopeFft.IdleText = L("ScopeWaiting");
         SpectrumBody.InstrumentFft.IdleText = L("ScopeWaiting");
-        ToolTipService.SetToolTip(RfStepBack, L("RfStepPrevTooltip"));
-        ToolTipService.SetToolTip(RfStepForward, L("RfStepNextTooltip"));
-        ToolTipService.SetToolTip(RfFieldBusyRing, L("RfSearchingField"));
-        ToolTipService.SetToolTip(RfFieldHoldButton, L("RfFieldHoldResetTooltip"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RfStepBack, L("RfStepPrevTooltip"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RfStepForward, L("RfStepNextTooltip"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RfFieldHoldButton, L("RfFieldHoldResetTooltip"));
+        RfPlaybackBar.ApplyLanguage(L);
         if (IsRfActive)
             UpdateRfPlaybackBar(rfInspector.IsPlayback);
     }
@@ -330,14 +332,9 @@ public sealed partial class MainWindow
 
     private void UpdateFieldButtons()
     {
-        bool canStep = CanStepRfField;
-        RfStepBack.IsEnabled = RfStepForward.IsEnabled = canStep || CanPauseAndStepRfField;
-        RfFieldBusyRing.IsActive = inspectingField;
-        RfFieldBusyRing.Visibility = inspectingField ? Visibility.Visible : Visibility.Collapsed;
-        bool showFieldHold = rfInspector.PreviewOptions.IsTemporaryFieldHold && !rfSession.PreviewActive && rfInspector.IsPlayback && canStep;
-        RfFieldHoldButton.Visibility = showFieldHold ? Visibility.Visible : Visibility.Collapsed;
-        if (showFieldHold)
-            RfFieldHoldLabel.Text = L(rfInspector.PreviewOptions.FieldMode == 2 ? "RfFieldTop" : "RfFieldBottom");
+        var state = new RfPlaybackControls(rfSession.PreviewActive, false, openingPlayback, inspectingField,
+            rfInspector.IsPlayback && rfInspector.PreviewOptions.IsTemporaryFieldHold, CanStepRfField, CanPauseAndStepRfField);
+        RfPlaybackBar.SetInspection(state, L(rfInspector.PreviewOptions.FieldMode == 2 ? "RfFieldTop" : "RfFieldBottom"));
     }
 
     private void DiscardRfInspection()
@@ -493,10 +490,7 @@ public sealed partial class MainWindow
         rfInspector.UpdatePlaybackPicker(openingPlayback, CanOpenRfPlayback);
 
         var playing = rfSession.PreviewActive;
-        RfPlayPauseIcon.Glyph = playing ? "\uE769" : "\uE768";
-        RfPlayPauseButton.IsEnabled = workspaceCommands.PreviewOrPlayback.Enabled;
-        RfPlayPauseLabel.Text = L(playing ? "RfPause" : "RfPlay");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RfPlayPauseButton, RfPlayPauseLabel.Text);
+        RfPlaybackBar.SetPlayback(playing, workspaceCommands.PreviewOrPlayback.Enabled, L(playing ? "RfPause" : "RfPlay"));
 
         RfSeek.IsEnabled = file is not null && !openingPlayback && !inspectingField;
         UpdateFieldButtons();
@@ -593,21 +587,21 @@ public sealed partial class MainWindow
         e.AcceptedOperation = accept ? Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy : Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
         if (accept)
         {
-            RfPlaybackBar.BorderBrush = ThemeBrush("StudioAccentBrush");
-            RfPlaybackBar.Background = ThemeBrush("StudioAccentSoftBrush");
+            RfPlaybackBar.Frame.BorderBrush = ThemeBrush("StudioAccentBrush");
+            RfPlaybackBar.Frame.Background = ThemeBrush("StudioAccentSoftBrush");
         }
     }
 
     private void RfPlaybackBar_DragLeave(object sender, DragEventArgs e)
     {
-        RfPlaybackBar.ClearValue(Border.BorderBrushProperty);
-        RfPlaybackBar.ClearValue(Border.BackgroundProperty);
+        RfPlaybackBar.Frame.ClearValue(Border.BorderBrushProperty);
+        RfPlaybackBar.Frame.ClearValue(Border.BackgroundProperty);
     }
 
     private async void RfPlaybackBar_Drop(object sender, DragEventArgs e)
     {
-        RfPlaybackBar.ClearValue(Border.BorderBrushProperty);
-        RfPlaybackBar.ClearValue(Border.BackgroundProperty);
+        RfPlaybackBar.Frame.ClearValue(Border.BorderBrushProperty);
+        RfPlaybackBar.Frame.ClearValue(Border.BackgroundProperty);
         if (!CanOpenRfPlayback || !e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
             return;
         await HandleRfStorageDropAsync(e);

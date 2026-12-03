@@ -13,7 +13,7 @@ public static partial class StartupHook
         var watch = new HashSet<string>
         {
             "CaptureModeButton", "QcModeButton", "QcHistoryList", "QuickSourceButton", "DeviceBox", "ToggleInspectorButton", "CloseInspectorButton", "InspectorPanel", "PictureSlot", "InstrumentFft", "QcCancelButton", "CheckFileButton", "QcToggleInlineLogButton", "QcInlineLogText", "SaveTsJsonButton",
-            "ScenarioPicker", "FileRate", "RfOpenFile", "PlayButton", "RfSeek", "BrowseButton", "BackButton", "AudioOutputPicker", "StartButton", "RecordButton", "PreviewDetail", "Metrics", "SplitResizeHandle",
+            "ScenarioPicker", "FileRate", "RfOpenFile", "RfPlayPauseButton", "RfPlayPauseLabel", "RfSeek", "BrowseButton", "BackButton", "AudioOutputPicker", "StartButton", "RecordButton", "PreviewDetail", "Metrics", "SplitResizeHandle",
             "OpenSettingsButton", "LayoutEventsBtn", "LayoutFocusBtn", "LayoutSplitBtn", "LayoutScopesBtn",
             "AudioMonitorMuteButton", "AudioMonitorVolumeButton", "MonitorOptionsButton", "LayoutSpectrumBtn", "PictureLayers", "ScopeLumaBtn", "ScopeParadeBtn", "ScopeScaleIreBtn", "ScopeScaleCodeBtn", "RfScopeViewbox", "WaveformPlot", "VectorPlot", "SpectrumPlot", "MeterRailsHost"
         };
@@ -32,6 +32,8 @@ public static partial class StartupHook
                         var rect = e.TransformToVisual(page).TransformBounds(new Rect(0, 0, e.ActualWidth, e.ActualHeight));
                         double scale = root.RasterizationScale;
                         boxes[e.Name] = [Px(rect.Left), Px(rect.Top), Px(rect.Right), Px(rect.Bottom)];
+                        if (e is Microsoft.UI.Xaml.Controls.TextBlock { Name: "RfPlayPauseLabel" } action)
+                            boxes["RfAction." + action.Text] = boxes[e.Name];
                         int Px(double dip) => (int)Math.Round(dip * scale);
                     }
                 }

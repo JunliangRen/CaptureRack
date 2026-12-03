@@ -3,14 +3,5 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:studio="using:CaptureRack.Studio"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <StackPanel Spacing="8">
-        <!-- Card 1: RF Device Source -->
-        <studio:StudioRfSourceCard x:Name="SourceCard" />
-
-        <!-- Card 2: Capture & Tuning Parameters (Collapsed during file playback) -->
-        <studio:StudioRfTuning x:Name="CaptureTuningCard" />
-
-        <!-- Card 3: Live Transport Telemetry (FPGA FIFO & Legacy Sequence) -->
-        <studio:StudioRfTelemetry x:Name="Telemetry" />
-    </StackPanel>
+    <studio:StudioRfInspector x:Name="RfPanel" />
 </UserControl>

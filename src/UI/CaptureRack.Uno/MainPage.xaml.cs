@@ -75,6 +75,11 @@ public sealed partial class MainPage : Page
             ChangeDisplay(p => p with { SplitPreviewRatio = Math.Round(value, 3) });
         }
         MonitorContent.SplitRatioCommitted += SaveSplit;
+        RfContent.ScopeOptionSelected += tag => ChangeDisplay(p => tag switch
+        {
+            "Luma" or "RgbParade" => p with { ScopeWaveformMode = tag },
+            _ => p with { ScopeLumaScale = tag == "Ire" ? "Ire" : "Code" }
+        });
         RfContent.SplitRatioCommitted += SaveSplit;
         RfContent.PreferredSplitRatio = MonitorContent.SpeakerPreferences.SplitPreviewRatio;
         BindMonitorOptions(MonitorContent.Options);

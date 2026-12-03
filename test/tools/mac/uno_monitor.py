@@ -133,8 +133,12 @@ class Desktop:
         # Ignore footer commands and allow the override dot and chevron that
         # Vision sometimes includes on either side of the toolbar caption.
         def toolbar_label():
-            return next(((word, match.end()) for word in sorted(self.words, key=lambda w: w["y"])
-                         if (match := re.match(r"^[^\w]*preview\b", word["text"], re.I))), None)
+            header = self.locate("QC Center")
+            if not header:
+                return None
+            return next(((word, match.end()) for word in self.words
+                         if header[1] + 15 < word["y"] < header[1] + 110 and
+                         (match := re.search(r"\bpreview\b", word["text"], re.I))), None)
 
         self.wait(name, "Preview", ready=toolbar_label)
         label, end = toolbar_label()
@@ -359,7 +363,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.click("rf-std", "NTSC")
     ui.click("rf-pal", "PAL", exact=True)
     ui.wait("rf-decoder-prepared", "Field pair")
-    ui.click("rf-decoded-play", "Play", exact=True)
+    ui.click("rf-decoded-play", "Play")
     ui.wait("rf-decoded-first", "Frame")
     first = ui.frame_number()
     deadline = time.monotonic() + 15
@@ -389,7 +393,13 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     while (anchor := field_sample("rf-paused-seek", "Field pair")) == paused:
         if time.monotonic() >= deadline:
             raise AssertionError("Paused slider left the old picture selected")
-    ui.click("rf-step-next", "Next")
+    def step_field(forward):
+        # The seek slider owns the arrow keys while focused. Click the field button beside Play.
+        ui.wait("rf-field-controls", "Play")
+        play_x, play_y = ui.locate("Play")
+        command(ui.helper, "click", play_x + (97 if forward else 61), play_y)
+
+    step_field(True)
     following = field_sample("rf-stepped", "(?:Top|Bottom) field")
     assert abs(following - anchor - 400_000) < 2000, (anchor, following)
     ui.click("rf-options", "Decoder")
@@ -407,12 +417,12 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.wait("rf-square-held", "Square pixels")
     ui.dismiss_flyout("rf-close-options", "Display aspect")
     assert field_sample("rf-aspect-sample", "(?:Top|Bottom) field") == following
-    ui.click("rf-step-prev", "Previous")
+    step_field(False)
     deadline = time.monotonic() + 12
     while field_sample("rf-inverse-sample", "(?:Top|Bottom) field") != anchor:
         if time.monotonic() >= deadline:
             raise AssertionError("Previous field did not return to the original sample")
-    ui.click("rf-pair", "Both fields")
+    ui.click("rf-pair", "Field 1" if ui.locate("Field 1") else "Field 2")
     ui.wait("rf-weave", "Field pair")
     ui.click("rf-split", "Studio split")
     ui.wait("rf-enter-full", "Live frame", ready=lambda: ui.locate("Field pair") and
@@ -433,15 +443,15 @@ def verify_rf_file(ui, out, profile, files, endpoint):
         anchor=anchor, nextField=following, squarePixelsHeld=True, split=True, fullscreenRoundTrip=True)))
     # The toolbar reappears during the native fullscreen exit animation.
     # Address the actual transport and observe the file advancing before pausing.
-    ui.wait("rf-before-resume", "Frame", ready=lambda: ui.locate("Play", exact=True))
+    ui.wait("rf-before-resume", "Frame", ready=lambda: ui.locate("Play"))
     paused_frame = ui.frame_number()
     deadline = time.monotonic() + 15
     while True:
         ui.wait("rf-resumed-picture", "Frame")
-        if (pause := ui.locate("Pause", exact=True)) and ui.frame_number() != paused_frame:
+        if (pause := ui.locate("Pause")) and ui.frame_number() != paused_frame:
             command(ui.helper, "click", *pause)
             break
-        if play := ui.locate("Play", exact=True):
+        if play := ui.locate("Play"):
             command(ui.helper, "click", *play)
         if time.monotonic() >= deadline:
             raise AssertionError(f"Playback did not resume after leaving fullscreen: {ui.words}")

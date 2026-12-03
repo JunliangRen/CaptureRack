@@ -649,17 +649,8 @@ public sealed partial class MonitorWorkspace : UserControl
         FilterWarning.Visibility = error is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    internal static void PaintPixels(Image target, byte[] pixels, int width, int height)
-    {
-        if (target.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != width || bitmap.PixelHeight != height)
-        {
-            bitmap = new WriteableBitmap(width, height);
-            target.Source = bitmap;
-        }
-        using var stream = bitmap.PixelBuffer.AsStream();
-        stream.Write(pixels, 0, checked(width * height * 4));
-        bitmap.Invalidate();
-    }
+    internal static void PaintPixels(Image target, byte[] pixels, int width, int height) =>
+        CaptureRack.Studio.StudioInstrumentDeck.PaintPixels(target, pixels, width, height);
 
     internal void Close()
     {

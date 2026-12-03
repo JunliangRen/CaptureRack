@@ -52,9 +52,7 @@ public sealed partial class MonitorWorkspace
     {
         if (ReferenceEquals(visibleScopes, scopes) || scopes.WaveformMode != SelectedScopeMode || scopes.IreScale != IreScale)
             return;
-        var (width, height, vectorSize) = scopes.Raster;
-        PaintPixels(Waveform, scopes.LumaWaveform, width, height);
-        PaintPixels(VectorPlot, scopes.Vectorscope, vectorSize, vectorSize);
+        InstrumentDeck.PaintVideo(scopes);
         var updateAxis = visibleScopes?.LumaScaleBits != scopes.LumaScaleBits;
         visibleScopes = scopes;
         if (updateAxis)

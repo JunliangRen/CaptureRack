@@ -1,0 +1,60 @@
+using CaptureRack.Monitoring.Session;
+using Xunit;
+
+namespace CaptureRack.Monitoring.UT;
+
+public sealed class RfStudioPresentationTests
+{
+    [Theory]
+    [InlineData(false, false, false, false, false, false, false, "RfPlay", false, false)]
+    [InlineData(true, false, false, false, false, false, true, "RfPause", true, false)]
+    [InlineData(false, true, false, false, false, true, false, "RfReplay", true, false)]
+    [InlineData(false, false, false, false, true, true, false, "RfPlay", true, true)]
+    [InlineData(false, false, true, false, true, true, false, "RfPlay", false, false)]
+    [InlineData(false, false, false, true, true, true, false, "RfPlay", false, false)]
+    [InlineData(true, false, false, false, true, true, true, "RfPause", true, false)]
+    public void TransportKeepsHeldAndLiveCommandsDistinct(bool playing, bool ended, bool opening,
+        bool inspecting, bool held, bool step, bool pauseStep, string label, bool enabled, bool showHold)
+    {
+        var controls = new RfPlaybackControls(playing, ended, opening, inspecting, held, step, pauseStep);
+        Assert.Equal((label, enabled, showHold), (controls.ActionLabel, controls.StepEnabled, controls.ShowHold));
+    }
+
+    [Theory]
+    [InlineData(RfSourceKind.None, false, false, false, false)]
+    [InlineData(RfSourceKind.File, false, true, false, false)]
+    [InlineData(RfSourceKind.File, true, true, true, false)]
+    [InlineData(RfSourceKind.Domesday, false, false, false, true)]
+    [InlineData(RfSourceKind.Rtl, true, false, false, true)]
+    public void InspectorFollowsSourceEvenWhenPreviousFileIsRetained(RfSourceKind kind,
+        bool loaded, bool picker, bool rate, bool tuning)
+    {
+        var view = new RfInspectorPresentation(kind, loaded);
+        Assert.Equal((picker, rate, tuning), (view.FilePicker, view.FileRate, view.CaptureTuning));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void LayoutAndSavedInstrumentFollowNegotiatedTracks(bool picture, bool audio)
+    {
+        var capabilities = CaptureRack.App.WorkspaceCapabilities.Rf.WithDecodedTracks(picture, audio);
+        var presentation = new WorkspacePresentation(capabilities, true, false);
+        foreach (var mode in Enum.GetValues<WorkspaceLayoutMode>())
+        {
+            foreach (var requested in new[] { SplitSecondaryInstrument.Vector, SplitSecondaryInstrument.Spectrum })
+            {
+                var layout = presentation.Arrange(mode, requested);
+                bool split = mode is WorkspaceLayoutMode.Split or WorkspaceLayoutMode.Events;
+                Assert.Equal(picture && (split || mode == WorkspaceLayoutMode.Scopes), layout.ShowsLuma);
+                Assert.Equal(picture && split, layout.ShowsInstrumentSwitcher);
+                if (layout.ShowsInstruments)
+                    Assert.Equal(!picture || mode == WorkspaceLayoutMode.Spectrum ? SplitSecondaryInstrument.Spectrum :
+                        split ? requested : SplitSecondaryInstrument.Vector, layout.PanelInstrument);
+                Assert.Equal(audio, presentation.ShowsAudioMeter(1000, audio));
+            }
+        }
+    }
+}

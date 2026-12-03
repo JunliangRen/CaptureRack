@@ -42,8 +42,26 @@ class SharedMonitorOwnership(unittest.TestCase):
             for part in parts[:-1]:
                 self.assertEqual(len(list(tree.iter(STUDIO + part))), 0, (host, part))
         rf = ET.parse(UI / HOSTS[2])
-        self.assertIsNotNone(rf.find(".//" + STUDIO + "StudioInstrumentDeck.ReferenceInput/" + STUDIO + "StudioRfScopeCard"))
+        self.assertIsNone(rf.find(".//" + STUDIO + "StudioRfScopeCard"))
         self.assertFalse(any(element.tag.endswith("Polyline") for element in rf.iter()))
+
+    def test_rf_controls_have_one_markup_owner(self):
+        owners = {
+            "StudioRfPlaybackBar": (HOSTS[0], HOSTS[2], ("StudioRfTimeline",)),
+            "StudioRfDecoderToolbar": ("CaptureRack.App/Views/RfPreviewOptionsBar.xaml", HOSTS[2],
+                                       ("StudioRfSelectors", "StudioRfOptionsButton", "StudioRfDecoderMenu")),
+            "StudioRfInspector": ("CaptureRack.App/Views/RfInspectorView.xaml", HOSTS[2],
+                                  ("StudioRfSourceCard", "StudioRfTuning", "StudioRfTelemetry")),
+        }
+        for control, (native, uno, children) in owners.items():
+            shared = ET.parse(UI / "CaptureRack.Studio" / (control + ".xaml"))
+            for child in children:
+                self.assertEqual(len(list(shared.iter(STUDIO + child))), 1, child)
+            for host in (native, uno):
+                tree = ET.parse(UI / host)
+                self.assertEqual(len(list(tree.iter(STUDIO + control))), 1, host)
+                for child in children:
+                    self.assertEqual(len(list(tree.iter(STUDIO + child))), 0, (host, child))
 
     def test_fullscreen_hosts_use_the_same_bar(self):
         paths = ("CaptureRack.App/Views/FullscreenPreviewWindow.xaml", *HOSTS[1:])

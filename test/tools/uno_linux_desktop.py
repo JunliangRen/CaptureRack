@@ -240,8 +240,8 @@ def verify_rf_file(ui):
         return require_carrier(lambda: screenshot(name), plot, expected)
 
     initial = carrier("rf-first-carrier", .25)
-    ui.click_word("rf-play", "Play")
-    ui.click_word("rf-pause", "Pause")
+    ui.click_control("RfAction.Play")
+    ui.click_control("RfAction.Pause")
     ui.word("rf-paused", "Paused")
     # Click in the second half of the real slider, then jump to EOF by key.
     slider_left, slider_top, slider_right, slider_bottom = ui.bounds("RfSeek")
@@ -249,9 +249,9 @@ def verify_rf_file(ui):
           (slider_top + slider_bottom) // 2, "click", 1)
     moved = carrier("rf-second-carrier", .5)
     mouse("key", "End")
-    ui.click_word("rf-end", "Replay")
+    ui.click_control("RfAction.Replay")
     replay = carrier("rf-replayed", .25)
-    ui.click_control("PlayButton")
+    ui.click_control("RfPlayPauseButton")
     ui.word("rf-return-paused", "Paused")
     ui.click_control("RfOpenFile")
     ui.submit_path(create_iq_steps(ui.evidence))

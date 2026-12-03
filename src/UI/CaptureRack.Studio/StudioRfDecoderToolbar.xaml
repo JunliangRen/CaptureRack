@@ -1,0 +1,21 @@
+<UserControl x:Class="CaptureRack.Studio.StudioRfDecoderToolbar"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:studio="using:CaptureRack.Studio"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid ColumnSpacing="6" VerticalAlignment="Center">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <studio:StudioRfSelectors x:FieldModifier="internal" x:Name="Selectors" />
+
+        <!-- Secondary RF Decoder Options Popover (Prevents toolbar overflow) -->
+        <studio:StudioRfOptionsButton x:FieldModifier="internal" x:Name="DecoderOptionsButton" Grid.Column="1" IsEnabled="False">
+            <studio:StudioRfOptionsButton.Flyout>
+                <Flyout Placement="BottomEdgeAlignedRight">
+                    <studio:StudioRfDecoderMenu x:FieldModifier="internal" x:Name="DecoderMenu" />
+                </Flyout>
+            </studio:StudioRfOptionsButton.Flyout>
+        </studio:StudioRfOptionsButton>
+    </Grid>
+</UserControl>

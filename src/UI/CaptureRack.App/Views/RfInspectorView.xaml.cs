@@ -1,3 +1,4 @@
+using CaptureRack.Monitoring.Session;
 using System.Runtime.InteropServices;
 using CaptureRack.App.Controls;
 using CaptureRack.SignalCapture;
@@ -11,6 +12,10 @@ namespace CaptureRack.App.Views;
 
 public sealed partial class RfInspectorView : UserControl
 {
+    private Studio.StudioRfSourceCard SourceCard => RfPanel.SourceCard;
+    private Studio.StudioRfTuning CaptureTuningCard => RfPanel.CaptureTuningCard;
+    private Studio.StudioRfTelemetry Telemetry => RfPanel.Telemetry;
+
     private TextBlock SourceSectionHeading => SourceCard.SourceSectionHeading;
     private Button CopyDiagnosticsButton => SourceCard.CopyDiagnosticsButton;
     private FontIcon CopyDiagnosticsIcon => SourceCard.CopyDiagnosticsIcon;
@@ -22,7 +27,6 @@ public sealed partial class RfInspectorView : UserControl
     private ComboBox DeviceBox => SourceCard.DeviceBox;
     private Border PlaybackFilePanel => SourceCard.PlaybackFilePanel;
     private Studio.StudioRfFilePicker FilePicker => SourceCard.FilePicker;
-    private StackPanel FileRatePanel => SourceCard.FileRatePanel;
     private TextBlock FileRateLabel => SourceCard.FileRateLabel;
     private NumberBox FileRate => SourceCard.FileRate;
     private Border DiagnosticsBanner => SourceCard.DiagnosticsBanner;
@@ -30,11 +34,9 @@ public sealed partial class RfInspectorView : UserControl
     private StackPanel FormatPanel => CaptureTuningCard.FormatPanel;
     private ComboBox Format => CaptureTuningCard.Format;
     private ComboBoxItem LdfFormat => CaptureTuningCard.LdfFormat;
-    private StackPanel DddOptions => CaptureTuningCard.DddOptions;
     private ComboBox DddRate => CaptureTuningCard.DddRate;
     private ComboBox Sw401 => CaptureTuningCard.Sw401;
     private CheckBox TestRamp => CaptureTuningCard.TestRamp;
-    private StackPanel RtlOptions => CaptureTuningCard.RtlOptions;
     private ComboBox RtlMode => CaptureTuningCard.RtlMode;
     private ComboBox FrequencyPreset => CaptureTuningCard.FrequencyPreset;
     private NumberBox Frequency => CaptureTuningCard.Frequency;
@@ -483,17 +485,12 @@ public sealed partial class RfInspectorView : UserControl
         DeviceBox.IsEnabled = Format.IsEnabled = RefreshButton.IsEnabled = RtlMode.IsEnabled =
             FrequencyPreset.IsEnabled = RatePreset.IsEnabled = Frequency.IsEnabled = CustomRate.IsEnabled = edit;
         RefreshButton.Visibility = playback ? Visibility.Collapsed : Visibility.Visible;
-        PlaybackFilePanel.Visibility = playback ? Visibility.Visible : Visibility.Collapsed;
-        FileRatePanel.Visibility = playback && PlaybackFile is not null ? Visibility.Visible : Visibility.Collapsed;
+        var source = playback ? RfSourceKind.File : choice?.Rtl != null ? RfSourceKind.Rtl :
+            choice?.Ddd != null ? RfSourceKind.Domesday : RfSourceKind.None;
+        RfPanel.ShowSource(new(source, PlaybackFile != null));
         FileRate.IsEnabled = edit;
-
-        // Collapse capture/tuning controls cleanly during file playback instead of leaving disabled boxes.
-        var showTuning = !playback && choice is not null;
-        CaptureTuningCard.Visibility = showTuning ? Visibility.Visible : Visibility.Collapsed;
         FormatPanel.Visibility = playback ? Visibility.Collapsed : Visibility.Visible;
         Format.IsEnabled = edit && !playback;
-        RtlOptions.Visibility = choice?.Rtl is null ? Visibility.Collapsed : Visibility.Visible;
-        DddOptions.Visibility = choice?.Ddd is null ? Visibility.Collapsed : Visibility.Visible;
         Sw401.IsEnabled = TestRamp.IsEnabled = DddRate.IsEnabled = edit;
         bool supportsHalf = choice?.Ddd?.VendorId == 0x1209;
         if (halfSupported != supportsHalf) BindRates(supportsHalf);

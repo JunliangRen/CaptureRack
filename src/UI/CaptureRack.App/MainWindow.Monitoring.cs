@@ -3,13 +3,11 @@ using CaptureRack.Monitoring.Session;
 using CaptureRack.Monitoring.Video;
 using System.Diagnostics;
 using System.Numerics;
-using System.Runtime.InteropServices.WindowsRuntime;
 using CaptureRack.DeckLink;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 
@@ -290,10 +288,7 @@ public sealed partial class MainWindow
 
         visibleScopes = scopes;
         RenderLumaRange(scopes);
-        var (width, height, vectorSize) = scopes.Raster;
-        PaintPlot(WaveformPlot, scopes.LumaWaveform, width, height);
-        if (VectorBody.Visibility == Visibility.Visible)
-            PaintPlot(VectorPlot, scopes.Vectorscope, vectorSize, vectorSize);
+        InstrumentDeck.PaintVideo(scopes);
     }
 
     private TextBlock LumaHeading => LumaCard.LumaHeading;
@@ -376,16 +371,4 @@ public sealed partial class MainWindow
     private void PaintSpectrumScale(double? floor) => SpectrumBody.PaintScale(floor, settingsCulture);
     private void PaintSpectrum(IReadOnlyList<float> bins, double floor, bool force = false) =>
         SpectrumBody.Paint(bins, floor, force);
-
-    private static void PaintPlot(Image target, byte[] pixels, int width, int height)
-    {
-        if (target.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != width || bitmap.PixelHeight != height)
-        {
-            bitmap = new WriteableBitmap(width, height);
-            target.Source = bitmap;
-        }
-        using var stream = bitmap.PixelBuffer.AsStream();
-        stream.Write(pixels);
-        bitmap.Invalidate();
-    }
 }

@@ -11,16 +11,7 @@
                     <studio:StudioStageToolbar x:Name="Toolbar" CanWrapOptions="True">
                         <studio:StudioStageToolbar.Options>
                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                <studio:StudioRfSelectors x:Name="Selectors" />
-                                <studio:StudioRfOptionsButton x:Name="OptionsButton" IsEnabled="False">
-                                    <studio:StudioRfOptionsButton.Flyout>
-                                        <Flyout Placement="BottomEdgeAlignedRight">
-                                            <StackPanel Width="250" Spacing="10">
-                                                <studio:StudioRfDecoderMenu x:Name="DecoderMenu" />
-                                            </StackPanel>
-                                        </Flyout>
-                                    </studio:StudioRfOptionsButton.Flyout>
-                                </studio:StudioRfOptionsButton>
+                                <studio:StudioRfDecoderToolbar x:Name="DecoderToolbar" />
                                 <instruments:PreviewMonitorOptionsBar x:Name="MonitorOptions" />
                             </StackPanel>
                         </studio:StudioStageToolbar.Options>
@@ -36,11 +27,7 @@
                             <TextBlock x:Name="DecoderStatus" TextWrapping="Wrap" />
                         </studio:StudioMonitorStage.PictureDetail>
                         <studio:StudioMonitorStage.Instruments>
-                            <studio:StudioInstrumentDeck x:Name="InstrumentDeck">
-                                <studio:StudioInstrumentDeck.ReferenceInput>
-                                    <studio:StudioRfScopeCard x:Name="ReferenceInput" />
-                                </studio:StudioInstrumentDeck.ReferenceInput>
-                            </studio:StudioInstrumentDeck>
+                            <studio:StudioInstrumentDeck x:Name="InstrumentDeck" />
                         </studio:StudioMonitorStage.Instruments>
                         <studio:StudioMonitorStage.RightRail>
                             <Grid x:Name="DecodedAudio" Margin="6,0,0,0" RowDefinitions="*,Auto" Visibility="Collapsed">
@@ -48,40 +35,12 @@
                             </Grid>
                         </studio:StudioMonitorStage.RightRail>
                     </studio:StudioMonitorStage>
-                    <Grid x:Name="FileTransport" Grid.Row="2" ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Orientation="Horizontal" Spacing="4">
-                            <Button x:Name="PlayButton" Width="84" Content="Play" Click="Play_Click" IsEnabled="False"
-                                VerticalAlignment="Center" />
-                            <StackPanel x:Name="InspectionButtons" Orientation="Horizontal" Spacing="4" Visibility="Collapsed">
-                                <Button x:Name="PreviousField" Content="Previous" AutomationProperties.Name="Previous field" Click="Step_Click" />
-                                <Button x:Name="NextField" Content="Next" AutomationProperties.Name="Next field" Click="Step_Click" />
-                                <Button x:Name="WholeFrame" Content="Both fields" Click="WholeFrame_Click" />
-                            </StackPanel>
-                        </StackPanel>
-                        <studio:StudioRfTimeline x:Name="Timeline" Grid.Column="1" />
-                        <TextBlock x:Name="Time" Grid.Column="2" MinWidth="125" TextAlignment="Right" VerticalAlignment="Center"
-                            FontFamily="monospace" FontSize="12">
-                            <ToolTipService.ToolTip>
-                                <ToolTip x:Name="SampleNumbers" Opened="SampleNumbers_Opened" />
-                            </ToolTipService.ToolTip>
-                        </TextBlock>
-                    </Grid>
+                    <studio:StudioRfPlaybackBar x:Name="FileTransport" Grid.Row="2" />
                 </Grid>
             </studio:StudioCaptureWorkbench.Stage>
             <studio:StudioCaptureWorkbench.Inspector>
                 <StackPanel Padding="10" Spacing="8">
-                    <studio:StudioRfSourceCard x:Name="SourceCard" />
-                    <StackPanel x:Name="ReceiverControls" Visibility="Collapsed">
-                        <TextBlock x:Name="TuningWarning" Visibility="Collapsed" TextWrapping="Wrap" />
-                        <TextBlock x:Name="ClipStatus" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <studio:StudioRfTuning x:Name="Tuning" Visibility="Collapsed" />
-                    <studio:StudioRfTelemetry x:Name="Telemetry" />
+                    <studio:StudioRfInspector x:Name="RfPanel" />
                     <studio:StudioOutputCard x:Name="ReceiverOutput" Visibility="Collapsed" />
                 </StackPanel>
             </studio:StudioCaptureWorkbench.Inspector>

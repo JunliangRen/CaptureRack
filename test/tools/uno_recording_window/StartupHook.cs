@@ -22,8 +22,7 @@ public static partial class StartupHook
     {
         FrameworkElement Scope(string id) => Part(workspace, id);
         var selectors = Scope("Selectors");
-        FrameworkElement Options() => (FrameworkElement)((Flyout)((Button)Scope("OptionsButton")).Flyout).Content;
-        FrameworkElement Decoder() => (FrameworkElement)Options().FindName("DecoderMenu");
+        FrameworkElement Decoder() => Scope("DecoderMenu");
         var family = (ComboBox)selectors.FindName("PreviewTypeBox");
         object? element = name switch
         {
@@ -259,7 +258,7 @@ public static partial class StartupHook
             if (index == 1) overlap = !clips[0].Completion.IsCompleted;
             clips.Add(clip);
             ChooseLayout(workspace, "Split");
-            Control<ComboBox>("SignalPlane").SelectedIndex = (int)(index == 0 ? RfScopeSignal.HeadSwitch : RfScopeSignal.Spectrum);
+            Control<ComboBox>("SignalPlane").SelectedIndex = (int)(index == 0 ? RfScopeSignal.Input : RfScopeSignal.Spectrum);
             Control<NumberBox>("Threads").Value = index + 1;
             Control<ComboBox>("Aspect").SelectedIndex = index + 1;
             long start = receiver.Latest!.Frames;

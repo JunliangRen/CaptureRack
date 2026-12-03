@@ -1,0 +1,19 @@
+<UserControl x:Class="CaptureRack.Studio.StudioRfInspector"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:studio="using:CaptureRack.Studio"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel Spacing="8">
+        <!-- Card 1: RF Device Source -->
+        <studio:StudioRfSourceCard x:FieldModifier="internal" x:Name="SourceCard" />
+
+        <StackPanel x:FieldModifier="internal" x:Name="ReceiverNotices" Visibility="Collapsed">
+            <TextBlock x:FieldModifier="internal" x:Name="TuningWarning" Visibility="Collapsed" TextWrapping="Wrap" />
+            <TextBlock x:FieldModifier="internal" x:Name="ClipStatus" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+        </StackPanel>
+        <!-- Card 2: Capture & Tuning Parameters (Collapsed during file playback) -->
+        <studio:StudioRfTuning x:FieldModifier="internal" x:Name="CaptureTuningCard" />
+
+        <!-- Card 3: Live Transport Telemetry (FPGA FIFO & Legacy Sequence) -->
+        <studio:StudioRfTelemetry x:FieldModifier="internal" x:Name="Telemetry" />
+    </StackPanel>
+</UserControl>

@@ -1,3 +1,5 @@
+using Microsoft.UI.Xaml.Media.Imaging;
+using System.Runtime.InteropServices.WindowsRuntime;
 using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -8,13 +10,7 @@ public sealed partial class StudioInstrumentDeck : Grid
 {
     public StudioInstrumentDeck() => InitializeComponent();
 
-    public StudioRfScopeCard? ReferenceInput
-    {
-        get => PrimarySlot.Content as StudioRfScopeCard;
-        set => PrimarySlot.Content = value;
-    }
-
-    internal void Apply(WorkspaceLayout layout, SplitSecondaryInstrument? panel = null)
+    internal void Apply(WorkspaceLayout layout)
     {
         var grid = StudioInstrumentLayout.For(layout);
         RfAdcRow.Height = Weight(grid.InputRow);
@@ -22,14 +18,33 @@ public sealed partial class StudioInstrumentDeck : Grid
         RowSpacing = grid.RowSpacing;
         RfStage.Visibility = Visible(grid.ShowInput);
         InstrumentsHost.Visibility = Visible(grid.ShowPanels);
-        PrimarySlot.Visibility = Visible(layout.ShowsLuma && ReferenceInput != null);
         if (!grid.ShowPanels) return;
         InstrumentCol0.Width = Weight(grid.PrimaryColumn);
         InstrumentCol1.Width = Weight(grid.SecondaryColumn);
         InstrumentsHost.ColumnSpacing = grid.ColumnSpacing;
-        LumaCard.Visibility = Visible(layout.ShowsLuma && ReferenceInput == null);
-        SplitRightSwitcher.Visibility = Visible(layout.ShowsInstrumentSwitcher && ReferenceInput == null);
-        SelectPanel(panel ?? layout.PanelInstrument, layout.Mode);
+        LumaCard.Visibility = Visible(layout.ShowsLuma);
+        SplitRightSwitcher.Visibility = Visible(layout.ShowsInstrumentSwitcher);
+        SelectPanel(layout.PanelInstrument, layout.Mode);
+    }
+
+    internal void PaintVideo(CaptureRack.DeckLink.VideoScopes scopes)
+    {
+        var (width, height, vectorSize) = scopes.Raster;
+        PaintPixels(LumaCard.WaveformPlot, scopes.LumaWaveform, width, height);
+        if (VectorBody.Visibility == Visibility.Visible)
+            PaintPixels(VectorBody.VectorPlot, scopes.Vectorscope, vectorSize, vectorSize);
+    }
+
+    internal static void PaintPixels(Image target, byte[] pixels, int width, int height)
+    {
+        if (target.Source is not WriteableBitmap bitmap || bitmap.PixelWidth != width || bitmap.PixelHeight != height)
+        {
+            bitmap = new WriteableBitmap(width, height);
+            target.Source = bitmap;
+        }
+        using var stream = bitmap.PixelBuffer.AsStream();
+        stream.Write(pixels, 0, checked(width * height * 4));
+        bitmap.Invalidate();
     }
 
     internal void SelectPanel(SplitSecondaryInstrument instrument, WorkspaceLayoutMode mode)

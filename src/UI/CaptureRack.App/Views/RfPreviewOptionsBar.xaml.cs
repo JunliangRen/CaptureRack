@@ -7,6 +7,10 @@ namespace CaptureRack.App.Views;
 
 public sealed partial class RfPreviewOptionsBar : UserControl
 {
+    private Studio.StudioRfSelectors Selectors => DecoderToolbar.Selectors;
+    private Studio.StudioRfOptionsButton DecoderOptionsButton => DecoderToolbar.DecoderOptionsButton;
+    private Studio.StudioRfDecoderMenu DecoderMenu => DecoderToolbar.DecoderMenu;
+
     private ComboBox PreviewTypeBox => Selectors.PreviewTypeBoxPart;
     private ComboBox VideoStandard => Selectors.VideoStandardPart;
     private ComboBox VhsStandard => Selectors.VhsStandardPart;

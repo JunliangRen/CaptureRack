@@ -49,14 +49,16 @@ def main():
         hook = scratch / "hook"
         subprocess.run(["dotnet", "build", Path(__file__).resolve().parents[1] / "uno_recording_window/WindowCheck.csproj",
                         "-c", "Release", "-o", hook, f"-p:UnoRuntimeDirectory={app.parent}"], check=True)
-        env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook / "WindowCheck.dll"),
+        preferences = scratch / "preferences.json"
+        preferences.write_text(json.dumps({"LanguageOverride": "en"}), encoding="utf-8")
+        env = dict(os.environ, CAPTURERACK_UNO_PREFERENCES=str(preferences), DOTNET_STARTUP_HOOKS=str(hook / "WindowCheck.dll"),
                    CAPTURERACK_WINDOW_CHECK=str(out), CAPTURERACK_WINDOW_DDD="1")
         if args.fixture:
             env["CAPTURERACK_DOMESDAY_LIBUSB"] = str(build_fixture(scratch))
         with (out / "window.log").open("wb") as log:
             subprocess.run([app], env=env, stdout=log, stderr=log, check=True, timeout=180)
     if (out / "error.txt").exists():
-        raise AssertionError((out / "error.txt").read_text())
+        raise AssertionError((out / "error.txt").read_text(encoding="utf-8-sig"))
     result = json.loads((out / "ddd-window.json").read_bytes())
     assert result["overlap"] and min(result["afterStop"]) > 0
     check_files([Path(p) for p in result["paths"]])
