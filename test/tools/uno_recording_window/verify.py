@@ -132,7 +132,7 @@ def main(app, evidence):
             raise
     error = evidence / "error.txt"
     if error.exists():
-        raise AssertionError(error.read_text())
+        raise AssertionError(error.read_text(encoding="utf-8-sig"))
     if os.environ.get("CAPTURERACK_SETTINGS_CHECK") == "1":
         assert (evidence / "settings-window.json").is_file() and (evidence / "configuration.json").is_file()
         return

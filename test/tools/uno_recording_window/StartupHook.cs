@@ -43,8 +43,6 @@ public static partial class StartupHook
             "CropBands" => Scope("PictureLayers").FindName("Ntsc480GuideOverlay"),
             "CropTop" => Scope("PictureLayers").FindName("Ntsc480TopShade"),
             "CropBottom" => Scope("PictureLayers").FindName("Ntsc480BottomShade"),
-            "TraceA" => Scope("Waveform").FindName("RfTraceA"),
-            "TraceB" => Scope("Waveform").FindName("RfTraceB"),
             "LeftLevel" or "RightLevel" or "WaitingStatusOverlay" or "PreviewTrackStatus" => Scope("AudioMeter").FindName(name),
             "FieldView" => Decoder().FindName(name),
             "Raster" => Decoder().FindName("Region"),
@@ -261,8 +259,7 @@ public static partial class StartupHook
             if (index == 1) overlap = !clips[0].Completion.IsCompleted;
             clips.Add(clip);
             ChooseLayout(workspace, "Split");
-            Control<ComboBox>("SplitInstrument").SelectedIndex = index == 0 ? 1 : 0;
-            Control<ComboBox>("SignalPlane").SelectedIndex = index == 0 ? 3 : 0;
+            Control<ComboBox>("SignalPlane").SelectedIndex = (int)(index == 0 ? RfScopeSignal.HeadSwitch : RfScopeSignal.Spectrum);
             Control<NumberBox>("Threads").Value = index + 1;
             Control<ComboBox>("Aspect").SelectedIndex = index + 1;
             long start = receiver.Latest!.Frames;

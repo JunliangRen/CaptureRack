@@ -114,7 +114,7 @@ public sealed partial class RfFileWorkspace
         decodedFrame = null;
         UpdatePlaceholder();
         DecodedPicture.Source = null;
-        DecodedTrace.Points.Clear();
+        if (ScopeSignal is not (RfScopeSignal.Input or RfScopeSignal.Spectrum)) DecodedTrace.Points.Clear();
         ScopeReading.Text = "";
         MonitorOptions.SetNtscGuideAvailable(false);
         CropBands.Visibility = ActiveBounds.Visibility = Visibility.Collapsed;

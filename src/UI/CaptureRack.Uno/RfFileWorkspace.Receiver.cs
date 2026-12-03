@@ -55,8 +55,7 @@ public sealed partial class RfFileWorkspace
             DddSwitches.SelectedIndex = 0;
         }
         bool iq = enabled ? !domesday : file?.IsIq == true;
-        TraceALabel.Text = iq ? "I" : "ADC";
-        TraceBLabel.Visibility = MeterB.Visibility = iq ? Visibility.Visible : Visibility.Collapsed;
+        ShowInputChannels(iq);
         if (enabled)
         {
             BindCapabilities();
@@ -358,6 +357,7 @@ public sealed partial class RfFileWorkspace
     private void UpdateReceiverCommands()
     {
         ShowStageBadge();
+        StatusFooter.SetRecordingTransition(transitioning);
         MonitorViewport.MonitorPicture.ShowRecording(recording != null);
         ClipClock.Update(recording != null);
         bool idle = receiver == null && !transitioning && !discovering && !pickingFolder && recording == null;
@@ -388,11 +388,7 @@ public sealed partial class RfFileWorkspace
             string channel = q == null ? "ADC" : "I";
             MeterA.Show(channel, reading.A, reading.FullScale, false);
             if (q != null) MeterB.Show("Q", q, reading.FullScale, false);
-            if (ShowWaveform)
-            {
-                TraceA.Points = CaptureRack.Studio.StudioRfWaveform.Project(reading.A, reading.FullScale);
-                if (q != null) TraceB.Points = CaptureRack.Studio.StudioRfWaveform.Project(q, reading.FullScale);
-            }
+            if (ShowWaveform) PaintInput(reading);
             long now = Environment.TickCount64;
             if (now >= nextTextUpdate)
             {
@@ -414,7 +410,7 @@ public sealed partial class RfFileWorkspace
         MeterB.StepBallistics();
         if (ShowSpectrum && active.ReadSpectrum(reading) is { } frame && frame != displayedSpectrum)
         {
-            SpectrumPlot.Show(frame.Levels, frame.StartHz, frame.EndHz);
+            PaintSpectrumFrame(frame);
             displayedSpectrum = frame;
         }
     }

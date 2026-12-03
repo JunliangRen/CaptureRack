@@ -67,10 +67,9 @@ public sealed partial class MonitorWorkspace : UserControl
         LumaCard.ScopeScaleCodeBtn.Content = StudioLabels.Get("ScopeScaleCode");
         AudioPanel.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
         SplitRightSwitcher.ApplyLanguage(StudioLabels.Get);
-        VectorHeading.Text = StudioLabels.Get("VectorHeading");
+        UpdateInstrumentHeader(Presentation.Arrange(requestedLayout, splitInstrument).PanelInstrument);
         VectorBody.VectorAxes.Text = StudioLabels.Get("VectorAxes");
         EventFilters.ApplyLanguage(StudioLabels.Get);
-        EventHeading.Text = StudioLabels.Get("EventsTab");
         EventRows.Show(displayedEvents?.Events, StudioLabels.Get, StudioLabels.Culture);
         if (session is null)
         {
@@ -98,6 +97,15 @@ public sealed partial class MonitorWorkspace : UserControl
 
     internal Studio.StudioFullscreenCommands FullscreenControls => FullCommands;
     private Studio.StudioFullscreenCommands FullCommands => FullscreenBar.Commands;
+
+    private Studio.StudioWaveformCard LumaCard => InstrumentDeck.LumaCard;
+    private Studio.StudioVectorscope VectorBody => InstrumentDeck.VectorBody;
+    private Studio.StudioSplitInstrumentPicker SplitRightSwitcher => InstrumentDeck.SplitRightSwitcher;
+    private Studio.StudioSpectrumBody PcmSpectrum => InstrumentDeck.SpectrumBody;
+    private Studio.StudioEventFilters EventFilters => InstrumentDeck.EventsToolbar;
+    private Studio.StudioEventList EventRows => InstrumentDeck.EventsBody;
+    private TextBlock LockSummary => InstrumentDeck.LockSummary;
+    private TextBlock FrameSummary => InstrumentDeck.FrameSummary;
 
     public MonitorWorkspace()
     {
@@ -348,14 +356,21 @@ public sealed partial class MonitorWorkspace : UserControl
     private void ShowClipStatus(string text, string? message = null, string? path = null)
     {
         StatusFooter.SetDetails(text, message ?? "", path, showFileName: path != null);
-        StatusFooter.SetSummary(text, message ?? path ?? text);
+        summaryHint = message ?? path ?? text;
+        RefreshFooterSignal();
     }
+
+    private string? summaryHint;
+
+    private void RefreshFooterSignal() =>
+        StatusFooter.ShowSignalSummary(recording != null, frame?.NoInput == true, summaryHint, StudioLabels.Get);
 
     internal Action? ToggleSpeaker { get; set; }
 
     private void UpdateCommands()
     {
         if (CaptureCommands is null || OutputDirectory is null || !encodingControlsReady) return;
+        StatusFooter.SetRecordingTransition(recordingTransition);
         MonitorViewport.MonitorPicture.ShowRecording(recording != null);
         ClipClock.Update(recording != null);
         IdlePreview.Visibility = session == null ? Visibility.Visible : Visibility.Collapsed;
@@ -451,19 +466,11 @@ public sealed partial class MonitorWorkspace : UserControl
         var layout = Presentation.Arrange(fullscreen ? WorkspaceLayoutMode.Focus : requestedLayout, splitInstrument);
         LayoutStrip.SetActive(layout.Mode);
         var spectrum = layout.ShowsInstruments && layout.PanelInstrument == SplitSecondaryInstrument.Spectrum;
-        var vector = layout.PanelInstrument == SplitSecondaryInstrument.Vector;
-        SplitRightSwitcher.SetActive(layout.PanelInstrument);
-        SplitRightSwitcher.Visibility = layout.ShowsInstrumentSwitcher ? Visibility.Visible : Visibility.Collapsed;
-        VectorHeading.Visibility = VectorBody.Visibility = vector ? Visibility.Visible : Visibility.Collapsed;
-        SpectrumPanel.Visibility = spectrum ? Visibility.Visible : Visibility.Collapsed;
-        EventsPanel.Visibility = layout.ShowsInstruments && layout.PanelInstrument == SplitSecondaryInstrument.Events ? Visibility.Visible : Visibility.Collapsed;
+        InstrumentDeck.Apply(layout);
+        UpdateInstrumentHeader(layout.PanelInstrument);
+        InstrumentDeck.EventDetails.Visibility = InstrumentDeck.EventsBody.Visibility;
         MonitorViewport.ArrangeContent(layout.ShowsPreview, layout.ShowsInstruments, SpeakerPreferences.SplitPreviewRatio);
         PicturePanel.Visibility = layout.ShowsPreview ? Visibility.Visible : Visibility.Collapsed;
-        LumaCard.Visibility = layout.ShowsLuma ? Visibility.Visible : Visibility.Collapsed;
-        WavePanel.Visibility = layout.ShowsInstruments ? Visibility.Visible : Visibility.Collapsed;
-        LumaColumn.Width = new GridLength(layout.ShowsLuma ? 56 : 0, GridUnitType.Star);
-        VectorColumn.Width = new GridLength(layout.ShowsLuma ? 44 : 1, GridUnitType.Star);
-        InstrumentGrid.ColumnSpacing = layout.ShowsLuma ? 8 : 0;
         AudioPanel.Visibility = !fullscreen && Presentation.ShowsAudioMeter(ActualWidth, false) ? Visibility.Visible : Visibility.Collapsed;
         if (session is { } active)
         {
@@ -564,6 +571,8 @@ public sealed partial class MonitorWorkspace : UserControl
             {
                 ShowClipStatus(inputState, StudioLabels.Get(frame.NoInput ? "TestSignalSimulatedNoInput" : "ReceivingVideo"));
             }
+            else if (previousNoInput != frame.NoInput)
+                RefreshFooterSignal();
             Toolbar.StageSignalText.Text = StudioLabels.Get(frame.NoInput ? "VideoUnlocked" : "VideoLocked");
             Toolbar.StageSignalDot.Fill = global::CaptureRack.App.StudioBrushes.Resolve(this, frame.NoInput ? "StudioCautionBrush" : "StudioSignalLockBrush");
             Toolbar.StageSignalBadge.Background = global::CaptureRack.App.StudioBrushes.Resolve(this, frame.NoInput ? "StudioCautionSoftBrush" : "StudioSignalLockSoftBrush");
@@ -573,7 +582,7 @@ public sealed partial class MonitorWorkspace : UserControl
             active.VisitScopes(PaintScope);
         if (active.RenderSpectrum)
             PaintSpectrum(active.AudioSpectrum);
-        if (EventsPanel.Visibility == Visibility.Visible)
+        if (InstrumentDeck.InstrumentsHost.Visibility == Visibility.Visible && EventRows.Visibility == Visibility.Visible)
             PaintEvents(active.ReadEvents());
         if (AudioPanel.Visibility == Visibility.Visible && active.AudioLevels is { } levels)
         {
@@ -582,11 +591,19 @@ public sealed partial class MonitorWorkspace : UserControl
         }
     }
 
+    private void UpdateInstrumentHeader(SplitSecondaryInstrument panel, StereoLevels? levels = null)
+    {
+        InstrumentDeck.SetPanelTitle(panel, StudioLabels.Get, pcm: true);
+        levels ??= displayedSpectrum;
+        InstrumentDeck.SecondaryInstrumentSubtitle.Text = panel == SplitSecondaryInstrument.Spectrum && levels != null
+            ? $"{levels.SampleRate / 1000d:G} kHz · 0–{levels.SampleRate / 2000d:G} kHz" : "";
+    }
+
     private void ClearSpectrum()
     {
         displayedSpectrum = null;
         PcmSpectrum.Clear();
-        SpectrumHeading.Text = StudioLabels.Get("StudioPcmSpectrum");
+        UpdateInstrumentHeader(Presentation.Arrange(requestedLayout, splitInstrument).PanelInstrument);
     }
 
     private void PaintSpectrum(StereoLevels? levels)
@@ -602,7 +619,7 @@ public sealed partial class MonitorWorkspace : UserControl
         if (displayedSpectrum?.SampleRate != levels.SampleRate || displayedSpectrum.SpectrumFloorDbfs != levels.SpectrumFloorDbfs || displayedSpectrum.MonitorRoute != levels.MonitorRoute)
         {
             PcmSpectrum.SetScale(levels.SampleRate, levels.SpectrumFloorDbfs, StudioLabels.Culture);
-            SpectrumHeading.Text = $"{StudioLabels.Get("StudioPcmSpectrum")} · {levels.SampleRate / 1000d:G} kHz · 0–{levels.SampleRate / 2000d:G} kHz";
+            UpdateInstrumentHeader(SplitSecondaryInstrument.Spectrum, levels);
         }
         PcmSpectrum.Paint(bins, levels.SpectrumFloorDbfs);
         displayedSpectrum = levels;

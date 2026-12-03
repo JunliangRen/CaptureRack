@@ -30,6 +30,21 @@ class SharedMonitorOwnership(unittest.TestCase):
             for name in layers:
                 self.assertFalse(any(True for _ in tree.iter(STUDIO + name)), (host, name))
 
+    def test_instrument_composition_has_one_owner(self):
+        deck = ET.parse(UI / "CaptureRack.Studio/StudioInstrumentDeck.xaml")
+        parts = ("StudioWaveformCard", "StudioVectorscope", "StudioSpectrumBody", "StudioEventList", "StudioEventFilters", "StudioSplitInstrumentPicker", "StudioRfScopeCard")
+        for part in parts:
+            self.assertEqual(len(list(deck.iter(STUDIO + part))), 1, part)
+        for host in HOSTS:
+            tree = ET.parse(UI / host)
+            slot = tree.find(".//" + STUDIO + "StudioMonitorStage.Instruments")
+            self.assertEqual([child.tag for child in slot], [STUDIO + "StudioInstrumentDeck"], host)
+            for part in parts[:-1]:
+                self.assertEqual(len(list(tree.iter(STUDIO + part))), 0, (host, part))
+        rf = ET.parse(UI / HOSTS[2])
+        self.assertIsNotNone(rf.find(".//" + STUDIO + "StudioInstrumentDeck.ReferenceInput/" + STUDIO + "StudioRfScopeCard"))
+        self.assertFalse(any(element.tag.endswith("Polyline") for element in rf.iter()))
+
     def test_fullscreen_hosts_use_the_same_bar(self):
         paths = ("CaptureRack.App/Views/FullscreenPreviewWindow.xaml", *HOSTS[1:])
         for host in paths:

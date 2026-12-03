@@ -40,6 +40,24 @@ def iq_trace_heights(image, bounds):
     return result
 
 
+def iq_canvas(image, left, right, heading, bottom):
+    """Locate the first dark plot below its title, including thin grid lines."""
+    xs = range(left, right, max(1, (right - left) // 10))
+    first = last = None
+    for y in range(heading + 8, bottom):
+        if sum(max(image.getpixel((x, y))[:3]) <= 26 for x in xs) > len(xs) // 2:
+            if first is None:
+                first = y
+            last = y
+        elif last is not None and y - last > 6:
+            if last - first > 50:
+                break
+            first = last = None
+    if first is None or last - first <= 50:
+        raise AssertionError("I/Q plot surface absent below its title")
+    return left, first, right, last + 1
+
+
 def require_iq_window(screenshot, bounds, *, stepped):
     expected = ([.8675, .6225, .3775, .1325], [.2244, .4081, .5919, .7756]) if stepped else ([.255], [.745])
     deadline = time.monotonic() + 12

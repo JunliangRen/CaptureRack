@@ -1,0 +1,60 @@
+using CaptureRack.Monitoring.Session;
+using Xunit;
+using static CaptureRack.Monitoring.Session.WorkspaceLayoutMode;
+
+namespace CaptureRack.Monitoring.UT;
+
+public sealed class StudioInstrumentLayoutTests
+{
+    [Theory]
+    [InlineData(Focus, false, false, 0, 0, 0, 0)]
+    [InlineData(Split, false, false, 0, 2, 56, 44)]
+    [InlineData(Scopes, false, false, 0, 2, 56, 44)]
+    [InlineData(Events, false, false, 0, 2, 0, 1)]
+    [InlineData(Spectrum, false, false, 0, 2, 0, 1)]
+    [InlineData(Split, true, false, 1, 2, 56, 44)]
+    [InlineData(Scopes, true, false, 1, 2, 56, 44)]
+    [InlineData(Spectrum, true, false, 1, 2, 0, 1)]
+    [InlineData(Split, true, true, 1, 1.2, 0, 1)]
+    [InlineData(Scopes, true, true, 1, 1.2, 0, 1)]
+    [InlineData(Spectrum, true, true, 1, 1.2, 0, 1)]
+    public void NativeInstrumentDimensions(WorkspaceLayoutMode mode, bool rf, bool audioOnly,
+        double input, double panels, double primary, double secondary)
+    {
+        var grid = StudioInstrumentLayout.For(new(mode, SplitSecondaryInstrument.Vector, rf, audioOnly));
+        Assert.Equal(new(input, panels, primary, secondary), grid);
+        Assert.Equal(input > 0 && panels > 0 ? 8 : 0, grid.RowSpacing);
+        Assert.Equal(primary > 0 ? 8 : 0, grid.ColumnSpacing);
+    }
+
+    [Theory]
+    [InlineData(RfScopeSignal.Input, "FS")]
+    [InlineData(RfScopeSignal.HeadSwitch, "FS")]
+    [InlineData(RfScopeSignal.Luma, "120")]
+    [InlineData(RfScopeSignal.ChromaU, "1")]
+    [InlineData(RfScopeSignal.ChromaV, "1")]
+    public void SignedTraceLimits(RfScopeSignal signal, string magnitude) =>
+        Assert.Equal(magnitude, RfScopePresentation.AxisLimit(signal));
+
+    [Theory]
+    [InlineData(false, false, null, null)]
+    [InlineData(false, true, null, null)]
+    [InlineData(true, false, null, null)]
+    [InlineData(true, true, "NoInputSignal", "RecordingNoInput")]
+    public void LossOverridesTheCompactRecordingStatus(bool recording, bool loss, string? title, string? hint)
+    {
+        var signal = StudioFooterPresentation.Signal(recording, loss);
+        Assert.Equal(title != null, signal.WarnRecordingLoss);
+        Assert.Equal(title, signal.TitleKey);
+        Assert.Equal(hint, signal.HintKey);
+    }
+
+    [Theory]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, true, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, true, true, false)]
+    public void CompletedResultVisibility(bool active, bool result, bool transition, bool visible) =>
+        Assert.Equal(visible, StudioFooterPresentation.ShowResult(active, result, transition));
+}

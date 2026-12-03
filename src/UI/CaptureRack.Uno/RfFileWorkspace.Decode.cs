@@ -6,9 +6,7 @@ using CaptureRack.Monitoring.Rf;
 using CaptureRack.Monitoring.Video;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using VHSDecode.Preview;
-using Windows.Foundation;
 
 namespace CaptureRack.Uno;
 
@@ -48,6 +46,7 @@ public sealed partial class RfFileWorkspace
     private void ClearAudioMeter()
     {
         meterGeneration = -1;
+        InstrumentDeck.SpectrumBody.Clear();
         AudioMeter.Reset();
         AudioMeter.SetPreviewTrackStatus(StudioLabels.Get("RfWaitingAudio"), waiting: true);
     }
@@ -106,10 +105,12 @@ public sealed partial class RfFileWorkspace
             bool video = selectedMode != null && selectedMode.Options.AudioTrack != PreviewAudioTrack.VhsHiFi;
             DecoderMenu.FieldViewPanelPart.Visibility = DecoderMenu.RegionPanelPart.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
             MonitorOptions.ApplyCapabilities(WorkspaceCapabilities.Rf.WithDecodedTracks(video, selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }), video, false, true);
-            Raster.Visibility = SignalPlane.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
+            Raster.Visibility = video ? Visibility.Visible : Visibility.Collapsed;
+            foreach (int index in new[] { 2, 3, 4 }) ((ComboBoxItem)SignalPlane.Items[index]).IsEnabled = video;
+            if (!video && SignalPlane.SelectedIndex is >= 2 and <= 4) SignalPlane.SelectedIndex = 0;
             bool tape = video && selectedMode!.Options.SourceFormat is not (PreviewSourceFormat.Cvbs or PreviewSourceFormat.LaserDisc);
-            SwitchPlane.Visibility = tape ? Visibility.Visible : Visibility.Collapsed;
-            if (!tape && SignalPlane.SelectedIndex == 3) SignalPlane.SelectedIndex = 0;
+            SwitchPlane.IsEnabled = tape;
+            if (!tape && ScopeSignal == RfScopeSignal.HeadSwitch) SignalPlane.SelectedIndex = 0;
             if (preferred != null) SelectLayout(WorkspaceLayoutMode.Focus);
             InspectionButtons.Visibility = video && !receiverMode ? Visibility.Visible : Visibility.Collapsed;
             UpdateInstrument();
@@ -144,7 +145,7 @@ public sealed partial class RfFileWorkspace
     {
         if (bindingDecoders || MonitorViewport == null || closed) return;
         BindDecoders();
-        if (selectedMode != null && !Split) SelectLayout(WorkspaceLayoutMode.Focus);
+        if (selectedMode != null && DisplayedLayout != WorkspaceLayoutMode.Split) SelectLayout(WorkspaceLayoutMode.Focus);
         ReloadDecoder();
     }
 
@@ -180,7 +181,7 @@ public sealed partial class RfFileWorkspace
         }
         var next = new RfPreviewDecoder(options, decodedAudio, selectedMode.Profile, decodedSpeaker)
         {
-            MeasureSwitch = !receiverMode || SignalPlane.SelectedIndex == 3,
+            MeasureSwitch = !receiverMode || ScopeSignal == RfScopeSignal.HeadSwitch,
             FieldMode = SelectedFieldMode,
             FullRaster = Raster.SelectedIndex == 1
         };
@@ -256,19 +257,25 @@ public sealed partial class RfFileWorkspace
         active.FieldMode = SelectedFieldMode;
         active.FullRaster = Raster.SelectedIndex == 1;
         active.ScopeFeed.DeinterlaceMode = display.Deinterlace;
-        if (DisplayedLayout is not (WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split)) return;
         DrawDecodedFrame(active);
         if (decodedAudio is { } audio)
         {
-            var reading = audio.ReadForDisplay();
+            var reading = audio.ReadForDisplay(ShowPcm);
             if (reading.Generation != meterGeneration)
             {
                 AudioMeter.Reset();
+                InstrumentDeck.SpectrumBody.Clear();
                 meterGeneration = reading.Generation;
             }
             AudioMeter.SetPreviewTrackStatus(reading.MeterStatus(StudioLabels.Get("RfWaitingAudio")), waiting: !reading.Locked);
             if (reading.Locked && reading.Levels is { } levels)
                 AudioMeter.UpdateLevels(levels, System.Globalization.CultureInfo.CurrentCulture);
+            if (ShowPcm && reading is { Locked: true, Levels: { Spectrum: { } bins } pcm })
+            {
+                if (InstrumentDeck.SpectrumBody.SpectrumLevelAxis.Children.Count == 0)
+                    InstrumentDeck.SpectrumBody.SetScale(pcm.SampleRate, pcm.SpectrumFloorDbfs, StudioLabels.Culture);
+                InstrumentDeck.SpectrumBody.Paint(bins, pcm.SpectrumFloorDbfs);
+            }
             AudioMeter.StepBallistics();
         }
     }
@@ -289,7 +296,7 @@ public sealed partial class RfFileWorkspace
         if (DecoderStatus.Text != status) DecoderStatus.Text = status;
         static string? Flag(string label, bool? value) => value.HasValue ? $"{label} {(value.Value ? "✓" : "–")}" : null;
         if (decodedFrame is not { } frame) return;
-        if (!fresh && SignalPlane.SelectedIndex == 3 && Environment.TickCount64 - lastDecodedAt > 1000)
+        if (!fresh && ScopeSignal == RfScopeSignal.HeadSwitch && Environment.TickCount64 - lastDecodedAt > 1000)
         {
             if (DecodedTrace.Points.Count != 0) DecodedTrace.Points.Clear();
             string noEdge = StudioLabels.Get("RfHeadSwitchNone");
@@ -300,7 +307,7 @@ public sealed partial class RfFileWorkspace
             PictureHud.Visibility = Visibility.Visible;
             PictureHud.Show(frame.NoInput, frame.SignalWidth, frame.SignalHeight, frame.SignalFormat ?? "—", frame.SignalScanMode,
                 decodedPictures, StudioLabels.Get, StudioLabels.Culture, frame.FilterError);
-            MonitorWorkspace.PaintPixels(DecodedPicture, frame.Pixels, frame.Width, frame.Height);
+            if (instrumentLayout.ShowsPreview) MonitorWorkspace.PaintPixels(DecodedPicture, frame.Pixels, frame.Width, frame.Height);
             lastDecodedAt = Environment.TickCount64;
             displayFirstField = display.Deinterlace == PreviewDeinterlaceMode.BobWeave2x && !ReferenceEquals(previous, frame.SourceTag);
             DrawSignalLine();
@@ -313,22 +320,11 @@ public sealed partial class RfFileWorkspace
 
     private void DrawSignalLine()
     {
-        if (decodedFrame?.SourceTag is not RfPreviewDecoder.FieldPair pair) return;
-        var trace = new PointCollection();
-        void PointAt(double x, double y) => trace.Add(new Point(x, y));
-        if (SignalPlane.SelectedIndex == 3)
-        {
-            ScopeReading.Text = StudioLabels.Get(RfSignalLine.PlotSwitch(pair.SwitchTrace, PointAt) ? "RfHeadSwitchLocked" : "RfHeadSwitchNone");
-        }
-        else
-        {
-            int component = Math.Clamp(SignalPlane.SelectedIndex, 0, 2);
-            var field = held is { Mode: 2 or 3 } inspection ? inspection.Field :
-                held == null && displayFirstField ? pair.First : pair.Second;
-            var range = RfSignalLine.Plot(RfSignalLine.CenterRow(field, pair.FullRaster), component, PointAt);
-            ScopeReading.Text = RfSignalLine.RangeText(range, component);
-        }
-        DecodedTrace.Points = trace;
+        if (!instrumentLayout.ShowsRfOscilloscope || ScopeSignal is RfScopeSignal.Input or RfScopeSignal.Spectrum ||
+            decodedFrame?.SourceTag is not RfPreviewDecoder.FieldPair pair) return;
+        var field = held is { Mode: 2 or 3 } inspection ? inspection.Field :
+            held == null && displayFirstField ? pair.First : pair.Second;
+        DecodedScope.DrawDecoded(ScopeSignal, field, pair.FullRaster, pair.SwitchTrace, StudioLabels.Get);
     }
 
     private void FitDecodedPicture()

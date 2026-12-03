@@ -1,3 +1,5 @@
+using CaptureRack.App;
+using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -16,7 +18,44 @@ public sealed partial class StudioStatusFooter : UserControl
         ToolTipService.SetToolTip(StatusFileName, path);
     }
 
-    internal void SetSummary(string title, string? hint)
+    internal void ShowSignalSummary(bool recording, bool noInput, string? hint, Func<string, string> label)
+    {
+        var summary = StudioFooterPresentation.Signal(recording, noInput);
+        var severity = summary.WarnRecordingLoss ? InfoBarSeverity.Warning : SignalStatus.Severity;
+        StatusDot.Fill = StudioBrushes.Resolve(this, severity switch
+        {
+            InfoBarSeverity.Error => "StudioDangerBrush",
+            InfoBarSeverity.Warning => "StudioCautionBrush",
+            InfoBarSeverity.Success => "StudioSignalLockBrush",
+            _ => "StudioInfoBrush"
+        });
+        SetSummary(summary.TitleKey is { } key ? label(key) : SignalStatus.Title,
+            summary.HintKey is { } detail ? label(detail) : hint);
+    }
+
+    private bool hasQcResult;
+    private bool changingRecording;
+
+    internal void SetRecordingTransition(bool changing)
+    {
+        changingRecording = changing;
+        RefreshResultButton();
+    }
+
+    internal void ShowQc(bool active, bool canCancel, bool hasResult)
+    {
+        FooterQcActivePill.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        FooterQcActiveSpinner.IsActive = active;
+        CancelQcButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;
+        hasQcResult = hasResult;
+        RefreshResultButton();
+    }
+
+    private void RefreshResultButton() =>
+        QcResultsButton.Visibility = StudioFooterPresentation.ShowResult(FooterQcActiveSpinner.IsActive, hasQcResult, changingRecording)
+            ? Visibility.Visible : Visibility.Collapsed;
+
+    private void SetSummary(string title, string? hint)
     {
         StatusTitleText.Text = title;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StatusDetailsButton, title);

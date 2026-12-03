@@ -204,14 +204,13 @@ public sealed partial class MainWindow
 
     private void UpdateSecondaryInstrumentHeader(SplitSecondaryInstrument instrument)
     {
+        InstrumentDeck.SetPanelTitle(instrument, L);
         switch (instrument)
         {
             case SplitSecondaryInstrument.Vector:
-                SecondaryInstrumentTitle.Text = L("VectorHeading");
                 SecondaryInstrumentSubtitle.Text = L("VectorAxes");
                 break;
             case SplitSecondaryInstrument.Spectrum:
-                SecondaryInstrumentTitle.Text = L("SpectrumTitle");
                 if (visibleAudio is { } audio)
                 {
                     var route = audioMonitorRoute.ClampForChannels(audio.ChannelCount);
@@ -228,7 +227,6 @@ public sealed partial class MainWindow
                 }
                 break;
             case SplitSecondaryInstrument.Events:
-                SecondaryInstrumentTitle.Text = L("EventsTab");
                 SecondaryInstrumentSubtitle.Text = visibleSignalLossCount > 0 || visibleSignalLossDuration > TimeSpan.Zero
                     ? LocalFormat("VideoLockSummary", visibleSignalLossCount, visibleSignalLossDuration.TotalSeconds)
                     : visibleEvents is { Count: > 0 } ? LocalFormat("EventsCountBadge", visibleEvents.Count) : "";

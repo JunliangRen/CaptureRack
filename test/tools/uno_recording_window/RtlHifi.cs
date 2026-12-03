@@ -123,8 +123,13 @@ public static partial class StartupHook
         bool Audible() { lock (peaks) return peaks.All(peak => peak > 10); }
         loopback?.StartRecording();
 #endif
+        ChooseLayout(workspace, "Spectrum");
+        var switcher = Control<Button>("RfSpectrumPcmBtn");
+        await Until(() => StudioWindowContract.FindVisible(workspace, "RfSpectrumPcmBtn") == switcher, "RF/PCM switcher");
+        Press(switcher);
+        var pcmTrace = Control<Microsoft.UI.Xaml.Shapes.Polyline>("SpectrumTrace");
         Press(play);
-        await Until(Locked, "Hi-Fi file stereo lock");
+        await Until(() => Locked() && pcmTrace.Points.Count > 0, "Hi-Fi stereo lock and PCM spectrum");
         if (Field<SpeakerMonitor>("decodedSpeaker")?.Enabled != true) Press(listen);
         await Until(() => Field<SpeakerMonitor>("decodedSpeaker")?.Enabled == true, "Hi-Fi speaker enabled");
 #if WINDOW_LOOPBACK
@@ -138,7 +143,7 @@ public static partial class StartupHook
             return false;
         }, "WASAPI process loopback received both Hi-Fi channels");
 #endif
-        await Until(() => Control<FrameworkElement>("WaitingStatusOverlay").Visibility == Visibility.Visible && !HasPeak(left) && !HasPeak(right), "Hi-Fi RF gap");
+        await Until(() => Control<FrameworkElement>("WaitingStatusOverlay").Visibility == Visibility.Visible && !HasPeak(left) && !HasPeak(right) && pcmTrace.Points.Count == 0, "Hi-Fi RF gap and cleared PCM spectrum");
 #if WINDOW_LOOPBACK
         await Task.Delay(250);
         lock (peaks) Array.Clear(peaks);
@@ -146,7 +151,7 @@ public static partial class StartupHook
         lock (peaks)
             if (peaks.Any(peak => peak > 2)) throw new InvalidDataException("Audible PCM during carrier loss.");
 #endif
-        await Until(Locked, "Hi-Fi stereo reacquired");
+        await Until(() => Locked() && pcmTrace.Points.Count > 0, "Hi-Fi stereo and PCM spectrum reacquired");
 #if WINDOW_LOOPBACK
         if (hasOutput) await Until(Audible, "WASAPI process loopback recovered");
         File.WriteAllText(Path.Combine(Evidence, "rtl-speaker.json"), JsonSerializer.Serialize(new { available = hasOutput, peaks, silentGap = hasOutput ? true : (bool?)null }));

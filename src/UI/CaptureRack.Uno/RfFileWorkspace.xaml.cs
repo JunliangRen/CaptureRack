@@ -15,13 +15,24 @@ namespace CaptureRack.Uno;
 
 public sealed partial class RfFileWorkspace : UserControl
 {
+    private Studio.StudioRfScopeCard DecodedScope => InstrumentDeck.RfStage;
+    private Studio.StudioRfWaveform Waveform => ReferenceInput.RfScopeViewbox;
+    private global::CaptureRack.App.Controls.RfSpectrumPlot SpectrumPlot => InstrumentDeck.SpectrumBody.InstrumentFft;
+    private StackPanel TraceLegend => ReferenceInput.RfLegendPanel;
+    private ComboBox SignalPlane => DecodedScope.RfScopeSource;
+    private RfScopeSignal ScopeSignal => (RfScopeSignal)SignalPlane.SelectedIndex;
+    private TextBlock ScopeReading => DecodedScope.RfScopeValue;
+    private TextBlock ScopeScaleHigh => DecodedScope.RfScaleHigh;
+    private Microsoft.UI.Xaml.Shapes.Polyline DecodedTrace => DecodedScope.RfScopeViewbox.First;
+    private bool pcmSpectrum;
+
     private Slider Progress => Timeline.Seek;
 
     private Button OpenButton => FilePicker.Open;
     private TextBlock PlaybackPath => FilePicker.PathLabel;
 
-    private Microsoft.UI.Xaml.Shapes.Polyline TraceA => Waveform.First;
-    private Microsoft.UI.Xaml.Shapes.Polyline TraceB => Waveform.Second;
+    private Microsoft.UI.Xaml.Shapes.Polyline TraceA => instrumentLayout.ShowsLuma ? Waveform.First : DecodedScope.RfScopeViewbox.First;
+    private Microsoft.UI.Xaml.Shapes.Polyline TraceB => instrumentLayout.ShowsLuma ? Waveform.Second : DecodedScope.RfScopeViewbox.Second;
 
     private Image DecodedPicture => PictureLayers.Picture;
     private Grid ActiveBounds => PictureLayers.Guides;
@@ -53,6 +64,7 @@ public sealed partial class RfFileWorkspace : UserControl
     internal event Action<double>? SplitRatioCommitted;
     internal void ApplyDecoderLanguage()
     {
+        SpectrumPlot.IdleText = StudioLabels.Get("ScopeWaiting");
         DecoderMenu.ApplyLanguage(StudioLabels.Get);
         CaptureRack.Studio.StudioRfScopeChoices.ApplyLanguage(SignalPlane, StudioLabels.Get);
         BindDecoders();
@@ -120,8 +132,15 @@ public sealed partial class RfFileWorkspace : UserControl
 
         FullscreenBar.Attach(this);
         MonitorViewport.RatioCommitted += value => SplitRatioCommitted?.Invoke(value);
-        SwitchPlane = CaptureRack.Studio.StudioRfScopeChoices.Populate(SignalPlane, true, StudioLabels.Get);
-        SwitchPlane.Visibility = Visibility.Collapsed;
+        ReferenceInput.RfScopeSource.Visibility = Visibility.Collapsed;
+        SpectrumPlot.IdleText = StudioLabels.Get("ScopeWaiting");
+        SwitchPlane = CaptureRack.Studio.StudioRfScopeChoices.Populate(SignalPlane, StudioLabels.Get);
+        InstrumentDeck.RfSpectrumRfBtn.Click += SpectrumSourceChanged;
+        InstrumentDeck.RfSpectrumPcmBtn.Click += SpectrumSourceChanged;
+        InstrumentDeck.SpectrumBody.SpectrumPlot.SizeChanged += (_, _) =>
+        {
+            if (ShowPcm) InstrumentDeck.SpectrumBody.Clear();
+        };
         RfMeasurements.RfMeasureFlyout.Opened += (_, _) => UpdateMeasurementDetails();
         ShowRfMetrics(null);
         FullCommands.AudioMuteButton.Click += (_, _) => ToggleSpeaker?.Invoke();
@@ -203,11 +222,11 @@ public sealed partial class RfFileWorkspace : UserControl
         PictureCanvas.SizeChanged += (_, _) => FitDecodedPicture();
         SignalPlane.SelectionChanged += (_, _) =>
         {
-            var scale = SignalPlane.SelectedIndex switch { 0 => "120", 3 => "FS", _ => "1" };
-            ScopeScaleHigh.Text = "+" + scale;
-            ScopeScaleLow.Text = "−" + scale;
-            decoder?.MeasureSwitch = !receiverMode || SignalPlane.SelectedIndex == 3;
-            DrawSignalLine();
+            DecodedTrace.Points.Clear();
+            DecodedScope.RfScopeViewbox.Second.Points.Clear();
+            ScopeReading.Text = "";
+            decoder?.MeasureSwitch = !receiverMode || ScopeSignal == RfScopeSignal.HeadSwitch;
+            UpdateInstrument();
         };
         Raster.SelectionChanged += (_, _) =>
         {
@@ -337,26 +356,73 @@ public sealed partial class RfFileWorkspace : UserControl
         IdlePreview.PlaceholderStartButton.Visibility = (receiverMode ? receiver != null : session?.Snapshot.IsPlaying == true) ? Visibility.Collapsed : Visibility.Visible;
         IdlePreview.PlaceholderStartButton.IsEnabled = needsFile ? CanOpenFile :
             receiverMode ? ReceiverCommands.StartButtonPart.IsEnabled : PlayButton.IsEnabled;
-        DecodedTools.Visibility = fullscreen || noVideo ? Visibility.Collapsed : Visibility.Visible;
+        DecoderStatus.Visibility = fullscreen || noVideo ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private WorkspaceLayoutMode DisplayedLayout => fullscreen ? WorkspaceLayoutMode.Focus : selectedLayout;
     internal double PreferredSplitRatio { get; set; } = 0.63;
-    private bool Split => DisplayedLayout == WorkspaceLayoutMode.Split;
-    private bool ShowSpectrum => DisplayedLayout == WorkspaceLayoutMode.Spectrum || Split && SplitInstrument.SelectedIndex == 0;
-    private bool ShowWaveform => DisplayedLayout == WorkspaceLayoutMode.Scopes || Split && SplitInstrument.SelectedIndex == 1;
+    private bool HasDecodedVideo => selectedMode is { Options.AudioTrack: not VHSDecode.Preview.PreviewAudioTrack.VhsHiFi };
+    private bool HasDecodedAudio => selectedMode is { Options.AudioTrack: not VHSDecode.Preview.PreviewAudioTrack.None };
+    private WorkspaceLayout instrumentLayout;
+    private bool ShowPcm => HasDecodedAudio && pcmSpectrum && instrumentLayout.ShowsInstruments;
+    private bool ShowSpectrum => instrumentLayout.ShowsInstruments && (!ShowPcm || ScopeSignal == RfScopeSignal.Spectrum);
+    private bool ShowWaveform => instrumentLayout.ShowsLuma ||
+        instrumentLayout.ShowsRfOscilloscope && ScopeSignal == RfScopeSignal.Input;
 
-    private void Instrument_Changed(object sender, SelectionChangedEventArgs e) => UpdateInstrument();
+    private void ShowInputChannels(bool iq)
+    {
+        foreach (var card in new[] { DecodedScope, ReferenceInput })
+        {
+            card.RfLegendALabel.Text = iq ? "I" : "ADC";
+            card.RfLegendBPanel.Visibility = iq ? Visibility.Visible : Visibility.Collapsed;
+        }
+        MeterB.Visibility = iq && !fullscreen ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void PaintInput(RfMeasurement measurement)
+    {
+        if (instrumentLayout.ShowsLuma) Waveform.Show(measurement);
+        if (ScopeSignal == RfScopeSignal.Input) DecodedScope.RfScopeViewbox.Show(measurement);
+    }
+
+    private void PaintSpectrumFrame(RfFftFrame spectrum)
+    {
+        if (!ShowPcm) SpectrumPlot.Show(spectrum.Levels, spectrum.StartHz, spectrum.EndHz);
+        if (ScopeSignal == RfScopeSignal.Spectrum)
+            DecodedScope.ScopeFft.Show(spectrum.Levels, spectrum.StartHz, spectrum.EndHz);
+    }
+
+    private void SpectrumSourceChanged(object sender, RoutedEventArgs e)
+    {
+        pcmSpectrum = sender == InstrumentDeck.RfSpectrumPcmBtn;
+        InstrumentDeck.SpectrumBody.Clear();
+        UpdateInstrument();
+    }
 
     private void UpdateInstrument()
     {
-        if (SpectrumPlot == null || WaveformPanel == null || SplitInstrument == null) return;
+        if (InstrumentDeck == null || ReferenceInput == null) return;
         Toolbar.LayoutSegmentTrack.SetActive(selectedLayout);
         UpdatePlaceholder();
-        MonitorViewport.ArrangeContent(DisplayedLayout is WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split, ShowSpectrum || ShowWaveform, PreferredSplitRatio);
-        SplitInstrument.Visibility = Split ? Visibility.Visible : Visibility.Collapsed;
-        SpectrumPlot.Visibility = ShowSpectrum ? Visibility.Visible : Visibility.Collapsed;
-        TraceLegend.Visibility = WaveformPanel.Visibility = ShowWaveform ? Visibility.Visible : Visibility.Collapsed;
+        var layout = new WorkspacePresentation(global::CaptureRack.App.WorkspaceCapabilities.Rf.WithDecodedTracks(
+            HasDecodedVideo, HasDecodedAudio), true, false).Arrange(DisplayedLayout, SplitSecondaryInstrument.Spectrum);
+        if (!instrumentLayout.ShowsPreview && layout.ShowsPreview && decodedFrame is { } frame)
+            MonitorWorkspace.PaintPixels(DecodedPicture, frame.Pixels, frame.Width, frame.Height);
+        instrumentLayout = layout;
+        if (!HasDecodedAudio) pcmSpectrum = false;
+        InstrumentDeck.Apply(layout, SplitSecondaryInstrument.Spectrum);
+        InstrumentDeck.SetPanelTitle(SplitSecondaryInstrument.Spectrum, StudioLabels.Get, ShowPcm);
+        InstrumentDeck.RfSpectrumSwitcher.Visibility = HasDecodedAudio ? Visibility.Visible : Visibility.Collapsed;
+        Studio.StudioNavigation.ApplySegmentState(this, InstrumentDeck.RfSpectrumRfBtn, !ShowPcm);
+        Studio.StudioNavigation.ApplySegmentState(this, InstrumentDeck.RfSpectrumPcmBtn, ShowPcm);
+        SpectrumPlot.Visibility = ShowPcm ? Visibility.Collapsed : Visibility.Visible;
+        MonitorViewport.ArrangeContent(layout.ShowsPreview, layout.ShowsInstruments, PreferredSplitRatio);
+        bool iq = receiverMode ? !domesdayMode : file?.IsIq == true;
+        DecodedScope.ShowSignal(ScopeSignal, iq, StudioLabels.Get);
+        ReferenceInput.ShowSignal(RfScopeSignal.Input, true, StudioLabels.Get);
+        displayedWaveform = null;
+        displayedSpectrum = null;
+        if (layout.ShowsRfOscilloscope) DrawSignalLine();
         UpdateAudioVisibility();
         MeterA.Visibility = !fullscreen ? Visibility.Visible : Visibility.Collapsed;
         MeterB.Visibility = !fullscreen && (receiverMode ? !domesdayMode : file?.IsIq == true) ? Visibility.Visible : Visibility.Collapsed;
@@ -420,8 +486,7 @@ public sealed partial class RfFileWorkspace : UserControl
         PlaybackPath.Text = source.Path;
         Timeline.FileName.Text = System.IO.Path.GetFileName(source.Path);
         ToolTipService.SetToolTip(PlaybackPath, source.Path);
-        TraceALabel.Text = source.IsIq ? "I" : "ADC";
-        TraceBLabel.Visibility = MeterB.Visibility = source.IsIq ? Visibility.Visible : Visibility.Collapsed;
+        ShowInputChannels(source.IsIq);
         updating = true;
         try
         {
@@ -626,15 +691,14 @@ public sealed partial class RfFileWorkspace : UserControl
         var (spectrum, spectrumPending) = active.ReadSpectrum();
         if (spectrum != null && spectrum != displayedSpectrum)
         {
-            SpectrumPlot.Show(spectrum.Levels, spectrum.StartHz, spectrum.EndHz);
+            PaintSpectrumFrame(spectrum);
             displayedSpectrum = spectrum;
         }
         long now = Environment.TickCount64;
         if (ShowWaveform && state.Measurement is { } measurement &&
             !ReferenceEquals(measurement, displayedWaveform) && (!state.IsPlaying || now >= nextWaveformUpdate))
         {
-            TraceA.Points = CaptureRack.Studio.StudioRfWaveform.Project(measurement.A, measurement.FullScale);
-            if (measurement.B is { } q) TraceB.Points = CaptureRack.Studio.StudioRfWaveform.Project(q, measurement.FullScale);
+            PaintInput(measurement);
             displayedWaveform = measurement;
             nextWaveformUpdate = now + 33;
         }
@@ -707,11 +771,14 @@ public sealed partial class RfFileWorkspace : UserControl
         MeterA.Reset();
         MeterB.Reset();
         SpectrumPlot.Clear();
+        DecodedScope.ScopeFft.Clear();
+        if (ScopeSignal == RfScopeSignal.Input) DecodedScope.RfScopeViewbox.First.Points.Clear();
+        DecodedScope.RfScopeViewbox.Second.Points.Clear();
         displayedSpectrum = null;
         displayedWaveform = null;
         nextWaveformUpdate = 0;
-        TraceA.Points.Clear();
-        TraceB.Points.Clear();
+        Waveform.First.Points.Clear();
+        Waveform.Second.Points.Clear();
         ShowRfMetrics(null);
     }
 

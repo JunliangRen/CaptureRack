@@ -271,12 +271,9 @@ public sealed partial class MainPage : Page
         Navigation.ShowQualityBadge(checking, latest?.Severity);
         foreach (var footer in new[] { MonitorContent.Footer, RfContent.Footer })
         {
-            footer.FooterQcActivePill.Visibility = VisibleWhen(checking);
-            footer.FooterQcActiveSpinner.IsActive = checking;
-            footer.CancelQcButton.Visibility = VisibleWhen(runningQc != null);
+            footer.ShowQc(checking, runningQc != null, latest != null);
             footer.FooterQcStageText.Text = runningQc != null ? StudioLabels.Get("QcChecking")
                 : string.Format(StudioLabels.Culture, StudioLabels.Get("ClipQcQueueRunning"), pending);
-            footer.QcResultsButton.Visibility = VisibleWhen(latest != null && !checking);
             if (latest != null) footer.QcResultsLabel.Text = StudioLabels.Get(latest.TitleKey);
         }
     }

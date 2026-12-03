@@ -14,7 +14,14 @@ public sealed partial class StudioRfWaveform : Grid
     internal Polyline First => RfTraceA;
     internal Polyline Second => RfTraceB;
 
-    internal static PointCollection Project(RfLevels levels, int fullScale)
+    internal void Show(RfMeasurement measurement)
+    {
+        First.Points = Project(measurement.A, measurement.FullScale);
+        if (measurement.B is { } q) Second.Points = Project(q, measurement.FullScale);
+        else Second.Points.Clear();
+    }
+
+    private static PointCollection Project(RfLevels levels, int fullScale)
     {
         var points = new PointCollection();
         foreach (var (x, y) in RfWaveform.Project(levels, fullScale))

@@ -18,55 +18,7 @@
                     <studio:StudioMonitorStage x:Name="MonitorViewport" Grid.Row="1">
 
                         <studio:StudioMonitorStage.Instruments>
-                            <Border x:Name="WavePanel" Visibility="Collapsed" Padding="8" CornerRadius="4"
-                                Background="{ThemeResource StudioPanelSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
-                                <Grid x:Name="InstrumentGrid">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition x:Name="LumaColumn" Width="56*" />
-                                        <ColumnDefinition x:Name="VectorColumn" Width="0" />
-                                    </Grid.ColumnDefinitions>
-                                    <studio:StudioWaveformCard x:Name="LumaCard" />
-                                    <Grid x:Name="VectorPanel" Grid.Column="1" RowSpacing="4">
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="*" />
-                                        </Grid.RowDefinitions>
-                                        <Grid>
-                                            <TextBlock x:Name="VectorHeading" VerticalAlignment="Center" FontWeight="SemiBold" />
-                                            <studio:StudioSplitInstrumentPicker x:Name="SplitRightSwitcher" HorizontalAlignment="Right" Visibility="Collapsed" />
-                                        </Grid>
-                                        <Grid Grid.Row="1">
-                                            <studio:StudioVectorscope x:Name="VectorBody" />
-                                            <Border x:Name="SpectrumPanel" Visibility="Collapsed" Padding="8" CornerRadius="4"
-                                                Background="{ThemeResource StudioPanelSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
-                                                <Grid RowSpacing="4">
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="*" />
-                                                    </Grid.RowDefinitions>
-                                                    <TextBlock x:Name="SpectrumHeading" Text="PCM spectrum" FontWeight="SemiBold" />
-                                                    <studio:StudioSpectrumBody x:Name="PcmSpectrum" Grid.Row="1" />
-                                                </Grid>
-                                            </Border>
-                                            <Border x:Name="EventsPanel" Visibility="Collapsed" Padding="12" CornerRadius="4"
-                                                Background="{ThemeResource StudioPanelSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
-                                                <Grid RowSpacing="6">
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="*" />
-                                                    </Grid.RowDefinitions>
-                                                    <Grid><TextBlock x:Name="EventHeading" Text="Signal events" FontWeight="SemiBold" /><studio:StudioEventFilters x:Name="EventFilters" HorizontalAlignment="Right" /></Grid>
-                                                    <TextBlock x:Name="LockSummary" Grid.Row="1" TextWrapping="Wrap" />
-                                                    <TextBlock x:Name="FrameSummary" Grid.Row="2" TextWrapping="Wrap" />
-                                                    <studio:StudioEventList x:Name="EventRows" Grid.Row="3" />
-                                                </Grid>
-                                            </Border>
-                                        </Grid>
-                                    </Grid>
-                                </Grid>
-                            </Border>
+                            <studio:StudioInstrumentDeck x:Name="InstrumentDeck" />
                         </studio:StudioMonitorStage.Instruments>
                         <studio:StudioMonitorStage.RightRail>
                             <instruments:BroadcastMeterControl x:Name="AudioPanel" Margin="6,0,0,0" />

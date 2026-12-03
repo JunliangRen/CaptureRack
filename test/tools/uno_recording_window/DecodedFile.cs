@@ -1,3 +1,4 @@
+using CaptureRack.Monitoring.Session;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using VHSDecode.Preview;
@@ -27,7 +28,9 @@ public static partial class StartupHook
             Control<ComboBox>("Family").SelectedItem = real == null ? "CVBS" : "VHS";
             Control<ComboBox>("Standard").SelectedItem = standard;
             if (real != null) Control<ComboBox>("Profile").SelectedItem = "S-VHS";
-            ChooseLayout(workspace, "Focus");
+            ChooseLayout(workspace, "Split");
+            await Until(() => StudioWindowContract.FindVisible(workspace, "RfStage") != null, "arranged decoded scope");
+            Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.Luma;
             var safe = Control<CheckBox>("Safe");
             if (safe.IsChecked != true) Press(safe);
             Control<ComboBox>("Filter").SelectedIndex = 0;
@@ -40,11 +43,11 @@ public static partial class StartupHook
                 standard + " decoded picture and Y waveform");
             var active = (WriteableBitmap)picture.Source;
             Control<ComboBox>("Raster").SelectedIndex = 1;
-            Control<ComboBox>("SignalPlane").SelectedIndex = 1;
+            Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.ChromaU;
             long first = Frames();
             await Until(() => Frames() > first && picture.Source is WriteableBitmap full &&
                 full.PixelHeight > active.PixelHeight && trace.Points.Count > 100, standard + " full raster and U");
-            Control<ComboBox>("SignalPlane").SelectedIndex = 2;
+            Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.ChromaV;
             Control<ComboBox>("Filter").SelectedIndex = 1;
             first = Frames();
             await Until(() => Frames() > first + 2 && trace.Points.Count > 100, standard + " advancing V and BWDIF");
@@ -127,16 +130,30 @@ public static partial class StartupHook
                     throw new InvalidOperationException("Crop bands do not match the retained source rows.");
             }
             Control<ComboBox>("Aspect").SelectedIndex = 0;
+            var selector = Control<ComboBox>("SignalPlane");
+            Windows.Foundation.Rect ScopeBounds(FrameworkElement element) =>
+                element.TransformToVisual(workspace).TransformBounds(new(0, 0, element.ActualWidth, element.ActualHeight));
+            workspace.UpdateLayout();
+            var selectorBounds = ScopeBounds(selector);
+            var card = Control<FrameworkElement>("DecodedScope");
+            var cardBounds = ScopeBounds(card);
+            var plotBounds = ScopeBounds((FrameworkElement)Part(card, "RfScopeViewbox"));
             var rows = new List<object>();
             foreach (int index in real == null ? new[] { 0, 1, 2 } : new[] { 0, 1, 2, 3 })
             {
-                Control<ComboBox>("SignalPlane").SelectedIndex = index;
+                Control<ComboBox>("SignalPlane").SelectedIndex = index == 3 ? (int)RfScopeSignal.HeadSwitch : index + (int)RfScopeSignal.Luma;
+                workspace.UpdateLayout();
+                // The native selector fits its label and anchors to the right side of the card.
+                var arranged = ScopeBounds(selector);
+                if (Math.Abs(arranged.Right - selectorBounds.Right) > .01 || Math.Abs(arranged.Top - selectorBounds.Top) > .01 ||
+                    !ScopeBounds(card).Equals(cardBounds) || !ScopeBounds((FrameworkElement)Part(card, "RfScopeViewbox")).Equals(plotBounds))
+                    throw new InvalidDataException($"Plane {index} moved its scope plot or selector anchor.");
                 rows.Add(new { label = Control<TextBlock>("ScopeReading").Text,
                     scale = Control<TextBlock>("ScopeScaleHigh").Text,
                     points = trace.Points.Select(p => new[] { p.X, p.Y }).ToArray() });
             }
             File.WriteAllText(Path.Combine(Evidence, standard.ToLowerInvariant() + ".json"), JsonSerializer.Serialize(new { anchor, rows }));
-            Control<ComboBox>("SignalPlane").SelectedIndex = 2;
+            Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.ChromaV;
             optionsButton.Flyout.Hide();
             if (Math.Abs(anchor - progress.Value) > source.Rate / 10 || trace.Points.Count < 100)
                 throw new InvalidOperationException($"Stale paused field {anchor} at {progress.Value} or waveform ({trace.Points.Count} points)");
@@ -154,7 +171,7 @@ public static partial class StartupHook
                 using var stream = bitmap.PixelBuffer.AsStream();
                 var row = new byte[rect.Width * 4];
                 if (bitmap.PixelWidth != rect.Width || bitmap.PixelHeight != rect.Height || trace.Points.Count != rect.Width)
-                    throw new InvalidOperationException("Picture or signal line has the wrong crop");
+                    throw new InvalidOperationException($"Expected {rect.Width}×{rect.Height} and {rect.Width} trace points, got {bitmap.PixelWidth}×{bitmap.PixelHeight} and {trace.Points.Count} points.");
                 for (int y = 0; y < rect.Height; y++)
                 {
                     stream.ReadExactly(row);
@@ -206,9 +223,9 @@ public static partial class StartupHook
                     throw new InvalidDataException("Field view changed the file or playhead.");
             }
             ChooseLayout(workspace, "Split");
-            Control<ComboBox>("SplitInstrument").SelectedIndex = 1;
-            await Until(() => Control<Border>("WaveformPanel").ActualWidth > 0 && picture.ActualWidth > 0
-                && Control<Polyline>("TraceA").Points.Count > 0 && Control<Viewbox>("SignalPlot").ActualWidth >= 100,
+            Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.ChromaV;
+            await Until(() => Control<FrameworkElement>("Waveform").ActualWidth > 0 && picture.ActualWidth > 0
+                && Control<Polyline>("TraceA").Points.Count > 0 && Control<FrameworkElement>("DecodedScope").ActualWidth >= 100,
                 "split picture, decoded signal plot and ADC waveform");
             var fullScreen = Control<Button>("PreviewFullscreenButton");
             var legend = Control<StackPanel>("TraceLegend");

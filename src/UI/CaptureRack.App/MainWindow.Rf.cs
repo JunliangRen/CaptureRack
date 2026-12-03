@@ -11,7 +11,6 @@ using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Windows.Foundation;
 
 namespace CaptureRack.App;
 
@@ -432,29 +431,19 @@ public sealed partial class MainWindow
         RfTraceA.Points.Clear();
         RfTraceB.Points.Clear();
         RfScopeValue.Text = "";
-        RfLegendPanel.Visibility = mode == 0 && RfMeterB.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
         bool fft = mode == 5;
-        RfHeading.Text = fft ? "RF FFT" : L("RfWaveform");
-        ScopeFft.Visibility = fft ? Visibility.Visible : Visibility.Collapsed;
-        RfScopeAxisGrid.Visibility = fft ? Visibility.Collapsed : Visibility.Visible;
-        RfScopeViewbox.Visibility = fft ? Visibility.Collapsed : Visibility.Visible;
+        RfStage.ShowSignal((RfScopeSignal)mode, RfMeterB.Visibility == Visibility.Visible, L);
         UpdateRfFileSpectrum();
         if (fft)
         {
             if (displayedRfMeasurement is { } reading) PaintRfSpectrum(reading, force: true);
             return;
         }
-        RfScaleMiddle.Text = "0";
-        RfScaleHigh.Text = mode switch { 2 => "+120", 3 or 4 => "+1", _ => "+FS" };
-        RfScaleLow.Text = mode switch { 2 => "−120", 3 or 4 => "−1", _ => "−FS" };
 #if REALTIME_RF
         if (heldPair is { } pair) PaintSignalScope(pair, force: true);
 #endif
         if (mode == 0 && displayedRfMeasurement is { } measurement)
-        {
-            RfTraceA.Points = CaptureRack.Studio.StudioRfWaveform.Project(measurement.A, measurement.FullScale);
-            if (measurement.B is { } b) RfTraceB.Points = CaptureRack.Studio.StudioRfWaveform.Project(b, measurement.FullScale);
-        }
+            RfScopeViewbox.Show(measurement);
     }
 
 #if REALTIME_RF
@@ -463,22 +452,8 @@ public sealed partial class MainWindow
     {
         int mode = RfScopeSource.SelectedIndex;
         if (mode is <= 0 or > 4 || !force && RfStage.Visibility != Visibility.Visible) return;
-        var points = new PointCollection();
-        if (mode is >= 2 and <= 4)
-        {
-            int component = mode - 2;
-            var field = rfInspector.PreviewOptions.FieldMode switch { 2 => pair.Top, 3 => pair.Bottom, _ => firstField ? pair.First : pair.Second };
-            var row = RfSignalLine.CenterRow(field, rfInspector.PreviewOptions.FullRaster);
-            var range = RfSignalLine.Plot(row, component, (x, y) => points.Add(new Point(x, y)));
-            RfScopeValue.Text = RfSignalLine.RangeText(range, component);
-            RfScopeValue.Foreground = ThemeBrush("StudioTextSecondaryBrush");
-            RfTraceA.Points = points;
-            return;
-        }
-        bool triggered = RfSignalLine.PlotSwitch(pair.SwitchTrace, (x, y) => points.Add(new Point(x, y)));
-        RfScopeValue.Text = L(triggered ? "RfHeadSwitchLocked" : "RfHeadSwitchNone");
-        RfScopeValue.Foreground = ThemeBrush(triggered ? "StudioSignalLockBrush" : "StudioTextMutedBrush");
-        RfTraceA.Points = points;
+        var field = rfInspector.PreviewOptions.FieldMode switch { 2 => pair.Top, 3 => pair.Bottom, _ => firstField ? pair.First : pair.Second };
+        RfStage.DrawDecoded((RfScopeSignal)mode, field, rfInspector.PreviewOptions.FullRaster, pair.SwitchTrace, L);
     }
 #endif
 
@@ -1502,8 +1477,7 @@ public sealed partial class MainWindow
             if (lastRfTracePaint == 0 || now - lastRfTracePaint >= 33)
             {
                 lastRfTracePaint = now;
-                RfTraceA.Points = CaptureRack.Studio.StudioRfWaveform.Project(m.A, m.FullScale);
-                if (m.B is not null) RfTraceB.Points = CaptureRack.Studio.StudioRfWaveform.Project(m.B, m.FullScale);
+                RfScopeViewbox.Show(m);
             }
         }
     }

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Session;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
@@ -138,10 +139,32 @@ public sealed partial class MainWindow
             Press("StartButton");
             await Until(() => previewFrame != null && RecordButton.IsEnabled, "live picture");
             var receiver = captureTask;
-            Press("LayoutSplitBtn");
-            await Until(() => workspaceLayout == WorkspaceLayoutMode.Split, "split layout");
-            Press("LayoutFocusBtn");
-            await Until(() => workspaceLayout == WorkspaceLayoutMode.Focus, "focus layout");
+            var instruments = new Dictionary<string, Dictionary<string, double[]>>();
+            foreach (var (button, mode, expected) in new[]
+            {
+                ("LayoutSplitBtn", WorkspaceLayoutMode.Split, "VectorPlot"),
+                ("LayoutScopesBtn", WorkspaceLayoutMode.Scopes, "WaveformPlot"),
+                ("LayoutSpectrumBtn", WorkspaceLayoutMode.Spectrum, "SpectrumPlot"),
+                ("LayoutEventsBtn", WorkspaceLayoutMode.Events, "EventsToolbar"),
+                ("LayoutFocusBtn", WorkspaceLayoutMode.Focus, "PictureSlot")
+            })
+            {
+                Press(button);
+                await Until(() => workspaceLayout == mode && StudioWindowContract.FindVisible(RootShell, expected) != null,
+                    "arrange " + mode);
+                RootShell.UpdateLayout();
+                var parts = new Dictionary<string, double[]>();
+                foreach (var id in new[] { "PictureSlot", "SplitResizeHandle", "InstrumentsHost", "LumaCard",
+                    "SplitRightSwitcher", "VectorPlot", "SpectrumPlot", "EventsBody", "EventsToolbar" })
+                {
+                    if (StudioWindowContract.FindVisible(RootShell, id) is not { } part) continue;
+                    var xy = part.TransformToVisual(RootShell).TransformPoint(new Point());
+                    parts.Add(id, [xy.X, xy.Y, part.ActualWidth, part.ActualHeight]);
+                }
+                instruments.Add(mode.ToString(), parts);
+                if (!ReferenceEquals(receiver, captureTask)) throw new InvalidDataException("Layout reopened test signal");
+            }
+            File.WriteAllText(Path.Combine(evidence, "instruments.json"), JsonSerializer.Serialize(instruments));
 
             // Hold the candidate's QC worker until recording two is receiving samples.
             // The baseline has synchronous post-recording QC and runs the same controls without the hold.
@@ -157,7 +180,31 @@ public sealed partial class MainWindow
                 if (i == 1 && Environment.GetEnvironmentVariable("CAPTURERACK_EXPECT_BACKGROUND") == "1" &&
                     File.Exists(Path.ChangeExtension(clips[0], ".capture.json")))
                     throw new InvalidOperationException("Second recording failed to overlap first QC.");
-                if (i == 1) hold.TrySetResult();
+                if (i == 1 && Environment.GetEnvironmentVariable("CAPTURERACK_EXPECT_BACKGROUND") == "1")
+                {
+                    // Inject only the displayed input state, while both the clip and QC worker are live.
+                    var observed = liveSignal;
+                    var originalTitle = SignalStatus.Title;
+                    try
+                    {
+                        foreach (var signal in new[] { VideoSignal.NoInput, VideoSignal.Present })
+                        {
+                            liveSignal = signal;
+                            RenderCompactStatus();
+                            var expectedTitle = signal == VideoSignal.NoInput ? L("NoInputSignal") : originalTitle;
+                            if (((TextBlock)Find(RootShell, "StatusTitleText")!).Text != expectedTitle ||
+                                SignalStatus.Title != originalTitle || !recordingSession ||
+                                StudioWindowContract.FindVisible(RootShell, "FooterQcActivePill") == null)
+                                throw new InvalidDataException("Input warning displaced the recording or background QC");
+                        }
+                    }
+                    finally
+                    {
+                        liveSignal = observed;
+                        RenderCompactStatus();
+                        hold.TrySetResult();
+                    }
+                }
                 StudioWindowContract.CheckCaptureActions(RootShell, true);
                 if (Button("QcModeButton").IsEnabled) throw new InvalidOperationException("QC navigation unlocked during recording.");
                 await Task.Delay(i == 0 ? 1700 : 600);

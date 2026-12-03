@@ -226,15 +226,13 @@ def verify_rf_file(ui):
     ui.click_control("RfOpenFile")
     ui.submit_path(create_carriers(ui.evidence))
     ui.word("rf-opened", "Paused")
-    geometry = dict(line.split("=", 1) for line in mouse("getwindowgeometry", "--shell", ui.app).splitlines())
-    def screen_bounds(name):
-        x, y, right, bottom = ui.bounds(name)
-        return (x + int(geometry["X"]), y + int(geometry["Y"]), right + int(geometry["X"]), bottom + int(geometry["Y"]))
-    plot = screen_bounds("SpectrumPlot")
+    # The hook reports client-pixel coordinates. Capture the same X11 drawable;
+    # translating through the reparenting window manager also counts its title bar.
+    plot = ui.bounds("InstrumentFft")
 
     def screenshot(name):
         path = ui.evidence / (name + ".png")
-        command("import", "-window", "root", path)
+        command("import", "-window", ui.app, path)
         with Image.open(path) as image:
             return image.convert("RGB")
 
@@ -259,7 +257,7 @@ def verify_rf_file(ui):
     ui.submit_path(create_iq_steps(ui.evidence))
     ui.word("rf-iq-ready", "Paused")
     ui.click_control("LayoutScopesBtn")
-    scope_bounds = screen_bounds("Waveform")
+    scope_bounds = ui.bounds("RfScopeViewbox")
     iq_initial = require_iq_window(lambda: screenshot("rf-iq-first"), scope_bounds, stepped=True)
     mouse("mousemove", "--window", ui.app, round(slider_left + .68 * (slider_right - slider_left)),
           (slider_top + slider_bottom) // 2, "click", 1)

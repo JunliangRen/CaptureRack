@@ -122,19 +122,7 @@ public sealed partial class MainWindow
 
     private void RenderCompactStatus()
     {
-        var recordingWithoutInput = recordingClock.IsRunning && liveSignal == VideoSignal.NoInput;
-        var severity = recordingWithoutInput ? InfoBarSeverity.Warning : SignalStatus.Severity;
-        var dotBrush = severity switch
-        {
-            InfoBarSeverity.Error => ThemeBrush("StudioDangerBrush"),
-            InfoBarSeverity.Warning => ThemeBrush("StudioCautionBrush"),
-            InfoBarSeverity.Success => ThemeBrush("StudioSignalLockBrush"),
-            _ => ThemeBrush("StudioInfoBrush")
-        };
-
-        StatusDot.Fill = dotBrush;
-        FooterRightCluster.SetSummary(recordingWithoutInput ? L("NoInputSignal") : SignalStatus.Title,
-            recordingWithoutInput ? L("RecordingNoInput") : SignalStatus.Message);
+        FooterRightCluster.ShowSignalSummary(recordingClock.IsRunning, liveSignal == VideoSignal.NoInput, SignalStatus.Message, L);
 
         if (IsRfActive)
         {

@@ -154,6 +154,10 @@ internal static class StudioWindowContract
         await WaitAsync(() => FindVisible(root, "RecordingElapsed") != null && FindVisible(root, "PreviewRecTally") != null && record.IsEnabled, "recording");
         CheckCaptureActions(root, true);
         await Picture("recording");
+        // Tally visibility precedes packet delivery. Give the generator a full
+        // second of clip time before exercising stop and the published QC report.
+        await WaitAsync(() => FindVisible(root, "RecordingElapsed") is TextBlock clock &&
+            TimeSpan.TryParse(clock.Text, out var elapsed) && elapsed >= TimeSpan.FromSeconds(1), "recording clock");
         press(record);
         await WaitAsync(() => FindVisible(root, "RecordingElapsed") == null && FindVisible(root, "PreviewRecTally") == null && record.IsEnabled &&
             Directory.EnumerateFiles(directory, "*.capture.json").Any() && FindVisible(root, "QcNavBadgeDot") != null &&

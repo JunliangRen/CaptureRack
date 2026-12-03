@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from create_uno_qc_fixtures import create_fixtures
 from uno_monitor_pixels import chart_span, chroma_points, rail_lengths, parade_traces, pcm_tone_peaks, trace_pixels
 from speaker.verify_loopback import check_output, read_pcm, test_outputs
-from uno_rf_playback import create_carriers, create_iq_steps, require_carrier, require_iq_window
+from uno_rf_playback import create_carriers, create_iq_steps, iq_canvas, require_carrier, require_iq_window
 from uno_recording_window.verify import check_clip
 from uno_recording_window.hifi_fixture import stereo_fixture
 
@@ -169,6 +169,20 @@ class Desktop:
         button = choices[0]
         command(self.helper, "click", round(button["left"] + button["width"] / 2), round(button["y"]))
 
+    def open_rf_fixture(self, label, extension):
+        self.open_rf()
+        def file_row():
+            return next((word for word in self.words if
+                         word["text"].casefold().startswith(label.casefold()) and
+                         word["text"].casefold().endswith("." + extension)), None)
+        # Match the filename in the open panel. The workspace underneath can
+        # also contain "Stereo" in an instrument title.
+        self.wait("picker-" + label, "Cancel", ready=file_row)
+        row = file_row()
+        command(self.helper, "double-click", round(row["left"] + row["width"] / 2), round(row["y"]))
+        self.wait("loaded-" + label, label, ready=lambda: not self.locate("Cancel", exact=True))
+        command(self.helper, "front", self.process.pid)
+
     def dismiss_flyout(self, name, marker):
         # Use the empty part of the studio header outside its action controls.
         # A keyboard Escape can leave the flyout open or consume the next toolbar click on macOS.
@@ -263,23 +277,31 @@ def verify_rf_file(ui, out, profile, files, endpoint):
             with path.open("rb") as source:
                 shutil.copyfileobj(source, fixture)
             fixture.flush()
-    ui.open_rf()
-    ui.click("rf-file-row", "Carrier")
-    ui.click("confirm-rf-file-row", "Open", exact=True)
+    ui.open_rf_fixture("Carrier", "s16")
     ui.inspector(False)
     ui.wait("rf-opened", "Paused")
     # The source flyout and the previous workspace also contain a Spectrum
     # caption. Select the layout on the loaded RF workspace after the picker.
-    ui.click("rf-spectrum", "Spectrum")
     def frequency_axis():
         return any(re.search(r"\d\s*kHz", word["text"], re.I) for word in ui.words)
-    ui.wait("rf-reading", "P-P", ready=frequency_axis)
+    # When returning from the system sheet, the first click can just activate
+    # the window. Verify the rendered frequency scale before measuring it.
+    for attempt in range(2):
+        ui.click("rf-spectrum", "Spectrum")
+        try:
+            ui.wait("rf-reading", "P-P", seconds=12, ready=frequency_axis)
+            break
+        except AssertionError:
+            if attempt or not ui.locate("RF / Audio monitoring active"):
+                raise
     top = ui.locate("Spectrum")[1] + 22
     clock = next(word for word in ui.words if re.search(r"\d+:\d+:\d+.*?/", word["text"]))
     bottom = round(clock["y"]) - 15
     bounds = json.loads(command(ui.helper, "window", ui.process.pid))
     left, width = bounds["X"], bounds["Width"]
-    plot = (round(left + 80), top, round(left + width) - 12, bottom)
+    # RF-only uses one row for the input scope and 1.2 rows for the FFT.
+    # Exclude the input trace when measuring the frequency of the painted carrier.
+    plot = (round(left + 80), round(top + (bottom - top) / 2.2), round(left + width) - 12, bottom)
 
     def carrier(name, expected):
         return require_carrier(lambda: ui.shot(name), plot, expected)
@@ -298,18 +320,14 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     replay = carrier("rf-replayed", .25)
     ui.click("rf-stop", "Pause")
     ui.wait("rf-return-paused", "Paused")
-    ui.open_rf()
-    ui.click("rf-iq-finder", "Quadrature")
-    ui.click("confirm-rf-iq-finder", "Open", exact=True)
+    ui.open_rf_fixture("Quadrature", "cu8")
     ui.inspector(False)
     ui.wait("rf-iq-ready", "Paused")
     ui.click("rf-select-oscilloscope", "Scopes")
     ui.wait("rf-iq-reading", "P-P")
-    ui.wait("iq-scope-axes", "FS")
-    ticks = sorted(word["y"] for word in ui.words if "FS" in word["text"].upper())
-    assert len(ticks) >= 2 and ticks[-1] - ticks[0] > 80, ui.words
-    scope_bounds = (round(left + width * .23), round(ticks[0]) - 5,
-                    round(left + width) - 24, round(ticks[-1]) + 6)
+    shot = ui.wait("iq-scope-axes", "Oscilloscope")
+    scope_bounds = iq_canvas(shot, round(left + width * .23), round(left + width) - 24,
+                             ui.locate("Oscilloscope")[1], bottom)
     iq_initial = require_iq_window(lambda: ui.shot("rf-iq-first"), scope_bounds, stepped=True)
     ui.click_seek(.68)
     iq_seek = require_iq_window(lambda: ui.shot("rf-iq-seek"), scope_bounds, stepped=False)
@@ -331,9 +349,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
         for _ in range(1200):  # Leave time for Vision before pausing a running file.
             fixture.write(block)
         fixture.flush()
-    ui.open_rf()
-    ui.click("rf-find-cvbs", "Composite")
-    ui.click("confirm-rf-find-cvbs", "Open", exact=True)
+    ui.open_rf_fixture("Composite", "s16")
     ui.wait("rf-composite-path", "Composite")
     ui.inspector(False)
     ui.click("rf-focus", "Focus")
@@ -439,9 +455,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
         with stereo.open("rb") as stream:
             shutil.copyfileobj(stream, alias)
         alias.flush()
-    ui.open_rf()
-    ui.click("hifi-file", "Stereo")
-    ui.click("hifi-confirm", "Open", exact=True)
+    ui.open_rf_fixture("Stereo", "s16")
     ui.inspector(False)
     ui.wait("hifi-loaded", "Waiting")
     assert ui.locate("NTSC"), "Hi-Fi playback standard absent"

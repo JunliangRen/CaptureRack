@@ -104,14 +104,11 @@ public sealed partial class MainWindow : Window
     private TextBlock StorageStatus => FooterRightCluster.StorageStatus;
     private ProgressBar FooterStorageBar => FooterRightCluster.FooterStorageBar;
     private Border FooterQcActivePill => FooterRightCluster.FooterQcActivePill;
-    private ProgressRing FooterQcActiveSpinner => FooterRightCluster.FooterQcActiveSpinner;
     private TextBlock FooterQcStageText => FooterRightCluster.FooterQcStageText;
     private Button CancelQcButton => FooterRightCluster.CancelQcButton;
     private Button QcResultsButton => FooterRightCluster.QcResultsButton;
     private Microsoft.UI.Xaml.Shapes.Rectangle QcResultsDot => FooterRightCluster.QcResultsDot;
     private TextBlock QcResultsLabel => FooterRightCluster.QcResultsLabel;
-    private Button StatusDetailsButton => FooterRightCluster.StatusDetailsButton;
-    private Microsoft.UI.Xaml.Shapes.Rectangle StatusDot => FooterRightCluster.StatusDot;
     private TextBlock StatusTitleText => FooterRightCluster.StatusTitleText;
     private InfoBar SignalStatus => FooterRightCluster.SignalStatus;
     private TextBlock LivePreviewStatus => FooterRightCluster.LivePreviewStatus;
@@ -214,6 +211,30 @@ public sealed partial class MainWindow : Window
     private Button RecordButton => CaptureCommands.RecordButtonPart;
     private TextBlock RecordActionLabel => CaptureCommands.RecordActionLabelPart;
 
+    private Studio.StudioRfScopeCard RfStage => InstrumentDeck.RfStage;
+    private Grid InstrumentsHost => InstrumentDeck.InstrumentsHost;
+    private Studio.StudioWaveformCard LumaCard => InstrumentDeck.LumaCard;
+    private TextBlock SecondaryInstrumentTitle => InstrumentDeck.SecondaryInstrumentTitle;
+    private Border RfSpectrumSwitcher => InstrumentDeck.RfSpectrumSwitcher;
+    private Button RfSpectrumRfBtn => InstrumentDeck.RfSpectrumRfBtn;
+    private Button RfSpectrumPcmBtn => InstrumentDeck.RfSpectrumPcmBtn;
+    private TextBlock SecondaryInstrumentSubtitle => InstrumentDeck.SecondaryInstrumentSubtitle;
+    private Studio.StudioSplitInstrumentPicker SplitRightSwitcher => InstrumentDeck.SplitRightSwitcher;
+    private Studio.StudioEventFilters EventsToolbar => InstrumentDeck.EventsToolbar;
+    private Studio.StudioVectorscope VectorBody => InstrumentDeck.VectorBody;
+    private Studio.StudioSpectrumBody SpectrumBody => InstrumentDeck.SpectrumBody;
+    private Studio.StudioEventList EventsBody => InstrumentDeck.EventsBody;
+    private TextBlock RfHeading => InstrumentDeck.RfStage.RfHeading;
+    private TextBlock RfScopeValue => InstrumentDeck.RfStage.RfScopeValue;
+    private StackPanel RfLegendPanel => InstrumentDeck.RfStage.RfLegendPanel;
+    private TextBlock RfLegendALabel => InstrumentDeck.RfStage.RfLegendALabel;
+    private StackPanel RfLegendBPanel => InstrumentDeck.RfStage.RfLegendBPanel;
+    private ComboBox RfScopeSource => InstrumentDeck.RfStage.RfScopeSource;
+    private TextBlock RfScaleHigh => InstrumentDeck.RfStage.RfScaleHigh;
+    private TextBlock RfScaleLow => InstrumentDeck.RfStage.RfScaleLow;
+    private Studio.StudioRfWaveform RfScopeViewbox => InstrumentDeck.RfStage.RfScopeViewbox;
+    private Controls.RfSpectrumPlot ScopeFft => InstrumentDeck.RfStage.ScopeFft;
+
     public MainWindow()
     {
         activeModule = moduleRegistry.DefaultModule;
@@ -232,7 +253,10 @@ public sealed partial class MainWindow : Window
         MonitorViewport.MonitorPicture.CompleteDoubleTap = PreviewFullscreenGesture.Complete;
         MonitorViewport.MonitorPicture.FullscreenRequested += () => SetPreviewFullscreen(!previewFullscreen);
         MonitorViewport.RatioCommitted += value => { splitPreviewRatio = value; SettingsChanged(); };
-        Studio.StudioRfScopeChoices.Populate(RfScopeSource, false, L);
+        RfScopeSource.SelectionChanged += RfScope_Changed;
+        InstrumentDeck.RfSpectrumRfBtn.Click += RfSpectrumSource_Click;
+        InstrumentDeck.RfSpectrumPcmBtn.Click += RfSpectrumSource_Click;
+        Studio.StudioRfScopeChoices.Populate(RfScopeSource, L);
         SplitRightSwitcher.Selected += instrument => ApplySecondaryInstrument(splitSecondary = instrument);
         SpectrumBody.SpectrumPlot.SizeChanged += SpectrumPlot_SizeChanged;
         EventsToolbar.Bind(EventsBody);
@@ -879,18 +903,6 @@ public sealed partial class MainWindow : Window
             SettingsChanged();
     }
 
-    private static void SetRowHeight(RowDefinition row, GridLength height)
-    {
-        if (row.Height != height)
-            row.Height = height;
-    }
-
-    private static void SetColumnWidth(ColumnDefinition col, GridLength width)
-    {
-        if (col.Width != width)
-            col.Width = width;
-    }
-
     private void ApplyWorkspaceLayout()
     {
         var arrangement = ActivePresentation.Arrange(workspaceLayout, splitSecondary);
@@ -902,37 +914,12 @@ public sealed partial class MainWindow : Window
         ApplySegmentState(LayoutEventsBtn, layout == WorkspaceLayoutMode.Events);
 
         RfMeterRack.Visibility = IsRfActive ? Visibility.Visible : Visibility.Collapsed;
-        var showRfOscilloscope = arrangement.ShowsRfOscilloscope;
-        SetRowHeight(RfAdcRow, showRfOscilloscope ? new GridLength(1, GridUnitType.Star) : new GridLength(0));
-        bool revealScope = showRfOscilloscope && RfStage.Visibility != Visibility.Visible;
-        RfStage.Visibility = showRfOscilloscope ? Visibility.Visible : Visibility.Collapsed;
+        bool revealScope = arrangement.ShowsRfOscilloscope && RfStage.Visibility != Visibility.Visible;
+        InstrumentDeck.Apply(arrangement);
         if (revealScope) RefreshSignalScope();
-        var showPreview = arrangement.ShowsPreview;
-        var showInstruments = arrangement.ShowsInstruments;
-
-        PreviewMonitorHousing.Visibility = showPreview ? Visibility.Visible : Visibility.Collapsed;
-        InstrumentsHost.Visibility = showInstruments ? Visibility.Visible : Visibility.Collapsed;
-        SetRowHeight(VideoInstrumentsRow, showInstruments ? new GridLength(arrangement.RfWithoutPicture ? 1.2 : 2, GridUnitType.Star) : new GridLength(0));
-        var deckSpacing = showRfOscilloscope && showInstruments ? 8 : 0;
-        if (InstrumentsDeckContainer.RowSpacing != deckSpacing)
-            InstrumentsDeckContainer.RowSpacing = deckSpacing;
-
-        MonitorViewport.ArrangeContent(showPreview, showInstruments, splitPreviewRatio);
-
-        if (showInstruments)
-        {
-            var twoColumns = arrangement.ShowsLuma;
-            LumaCard.Visibility = twoColumns ? Visibility.Visible : Visibility.Collapsed;
-            SetColumnWidth(InstrumentCol0, twoColumns ? new GridLength(56, GridUnitType.Star) : new GridLength(0));
-            SetColumnWidth(InstrumentCol1, twoColumns ? new GridLength(44, GridUnitType.Star) : new GridLength(1, GridUnitType.Star));
-            var hostSpacing = twoColumns ? 8 : 0;
-            if (InstrumentsHost.ColumnSpacing != hostSpacing)
-                InstrumentsHost.ColumnSpacing = hostSpacing;
-
-            SplitRightSwitcher.Visibility = arrangement.ShowsInstrumentSwitcher
-                ? Visibility.Visible : Visibility.Collapsed;
-            ApplySecondaryInstrument(arrangement.PanelInstrument);
-        }
+        PreviewMonitorHousing.Visibility = arrangement.ShowsPreview ? Visibility.Visible : Visibility.Collapsed;
+        MonitorViewport.ArrangeContent(arrangement.ShowsPreview, arrangement.ShowsInstruments, splitPreviewRatio);
+        if (arrangement.ShowsInstruments) RefreshSecondaryInstrument(arrangement.PanelInstrument);
 
         UpdateRfFileSpectrum();
         UpdateMonitorLayout();
@@ -940,17 +927,15 @@ public sealed partial class MainWindow : Window
 
     private void ApplySecondaryInstrument(SplitSecondaryInstrument instrument)
     {
-        SplitRightSwitcher.SetActive(instrument);
+        InstrumentDeck.SelectPanel(instrument, EffectiveWorkspaceLayout);
+        RefreshSecondaryInstrument(instrument);
+    }
 
-        VectorBody.Visibility = instrument == SplitSecondaryInstrument.Vector ? Visibility.Visible : Visibility.Collapsed;
-        SpectrumBody.Visibility = instrument == SplitSecondaryInstrument.Spectrum ? Visibility.Visible : Visibility.Collapsed;
+    private void RefreshSecondaryInstrument(SplitSecondaryInstrument instrument)
+    {
         UpdateRfSpectrumSource();
         if (IsRfActive && instrument == SplitSecondaryInstrument.Spectrum && !ShowRfPcmSpectrum && displayedRfMeasurement is { } reading)
             PaintRfSpectrum(reading, force: true);
-        EventsBody.Visibility = instrument == SplitSecondaryInstrument.Events ? Visibility.Visible : Visibility.Collapsed;
-        EventsToolbar.Visibility = instrument == SplitSecondaryInstrument.Events && EffectiveWorkspaceLayout == WorkspaceLayoutMode.Events
-            ? Visibility.Visible : Visibility.Collapsed;
-
         UpdateSecondaryInstrumentHeader(instrument);
     }
 
@@ -2582,16 +2567,13 @@ public sealed partial class MainWindow : Window
         ToolTipService.SetToolTip(RfPlayPauseButtonHost, previewTip);
         ToolTipService.SetToolTip(RecordButtonHost, LocalizedReason(workspaceCommands.Recording));
         CancelQcButton.IsEnabled = QcCenterPage.IsCancelEnabled = workspaceCommands.CanCancelQc;
-        CancelQcButton.Visibility = workspaceCommands.ShowCancelQc ? Visibility.Visible : Visibility.Collapsed;
         var anyQcActive = workspaceCommands.ShowQcActivity;
-        FooterQcActiveSpinner.IsActive = anyQcActive;
-        FooterQcActivePill.Visibility = anyQcActive ? Visibility.Visible : Visibility.Collapsed;
+        FooterRightCluster.SetRecordingTransition(changingRecording);
+        FooterRightCluster.ShowQc(anyQcActive, workspaceCommands.ShowCancelQc, latestQcEntry != null);
         if (qcStop is null && BackgroundQcPendingCount > 0)
             FooterQcStageText.Text = BackgroundQcLabel;
         QcCenterPage.IsCancelVisible = workspaceCommands.ShowCancelQc;
         RecordingClock.Visibility = recordingClock.IsRunning ? Visibility.Visible : Visibility.Collapsed;
-        QcResultsButton.Visibility = !changingRecording && !anyQcActive && latestQcEntry is not null
-            ? Visibility.Visible : Visibility.Collapsed;
         UpdateNavigationStyles();
         UpdateQcNavBadge();
         UpdateCaptureFooter();
