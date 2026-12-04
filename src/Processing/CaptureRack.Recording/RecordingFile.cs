@@ -8,7 +8,10 @@ internal static partial class RecordingFile
 {
     // A Windows reader without delete sharing can briefly prevent atomic journal replacement.
     // Only an existing checkpoint owned by this recording may be overwritten.
-    internal static void ReplaceCheckpoint(string source, string destination)
+    internal static void ReplaceCheckpoint(string source, string destination) =>
+        ReplaceCheckpoint(source, destination, Thread.Sleep);
+
+    internal static void ReplaceCheckpoint(string source, string destination, Action<int> waitBeforeRetry)
     {
         for (int delay = 10; ; delay *= 2)
         {
@@ -20,7 +23,7 @@ internal static partial class RecordingFile
             catch (Exception error) when (OperatingSystem.IsWindows() && delay <= 160 &&
                 (error is IOException or UnauthorizedAccessException) && (error.HResult & 0xffff) is 5 or 32 or 33)
             {
-                Thread.Sleep(delay);
+                waitBeforeRetry(delay);
             }
         }
     }
