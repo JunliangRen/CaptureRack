@@ -640,8 +640,7 @@ public sealed partial class MainPage : Page
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
             InvalidOperationException or ArgumentException or Win32Exception)
         {
-            Display(new(Guid.NewGuid(), path, Path.GetFileName(path), entryKind, DateTimeOffset.UtcNow,
-                QcOutcome.FailureTitle(check.Kind), ex.Message, TelemetrySeverity.Danger, [], LastStage: latest));
+            Display(QcSessionHistoryEntry.FromFailure(path, check.Kind, ex, null, latest, StudioLabels.Get, StudioLabels.Culture));
         }
         finally
         {

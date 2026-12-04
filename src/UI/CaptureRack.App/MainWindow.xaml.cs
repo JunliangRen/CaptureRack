@@ -1910,12 +1910,9 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex) when (IsSessionError(ex) || (!media && ex is InvalidDataException))
         {
-            var title = QcOutcome.FailureTitle(check.Kind);
-            var entry = new QcSessionHistoryEntry(
-                Guid.NewGuid(), path, Path.GetFileName(path), kind, DateTimeOffset.UtcNow, title, ex.Message,
-                TelemetrySeverity.Danger, media ? BuildMovWarnings(log, null) : [], LastStage: activeQcStage, CaptureLog: log);
+            var entry = QcSessionHistoryEntry.FromFailure(path, check.Kind, ex, log, activeQcStage, L, settingsCulture);
             RecordAndDisplayQcEntry(entry);
-            SetStatus(title, () => QcDetail(ex.Message), InfoBarSeverity.Error);
+            SetStatus(entry.TitleKey, () => QcDetail(ex.Message), InfoBarSeverity.Error);
             return false;
         }
         finally
@@ -1935,9 +1932,6 @@ public sealed partial class MainWindow : Window
         QcCenterPage.RenderHistory(qcHistory.Entries, entry.Id);
         RenderQcSummaryBadge();
     }
-
-    private IReadOnlyList<string> BuildMovWarnings(QcCaptureLog? capture, QcResult? result) =>
-        QcWarningFormatter.BuildMovWarnings(capture, result, L, settingsCulture);
 
     private async Task OpenQcArtifactAsync(string artifact)
     {

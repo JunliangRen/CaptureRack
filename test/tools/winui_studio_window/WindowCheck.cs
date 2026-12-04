@@ -284,7 +284,7 @@ public sealed partial class MainWindow
                 settings.Add(new { theme, language });
             }
             var reports = new List<object>();
-            foreach (var file in new[] { "clean.mov", "continuity.ts", "truncated.dv" })
+            foreach (var file in new[] { "clean.mov", "continuity.ts", "truncated.dv", "missing.ts", "missing.dv" })
             {
                 var path = Path.Combine(evidence, "fixtures", file);
                 await RunMediaQcFileAsync(path);
@@ -296,7 +296,12 @@ public sealed partial class MainWindow
                     fill = ((SolidColorBrush)footer.QcResultsDot.Fill).Color.ToString(),
                     background = ((SolidColorBrush)badge.Background).Color.ToString(),
                     border = ((SolidColorBrush)badge.BorderBrush).Color.ToString() };
-                reports.Add(new { file, qcBadge, entry.TitleKey, entry.Summary, entry.Severity, entry.Warnings, entry.Kind,
+                if (file.StartsWith("missing.", StringComparison.Ordinal) &&
+                    (entry.Severity != TelemetrySeverity.Danger || entry.TitleKey != (file == "missing.ts" ? "TsCheckFailed" : "DvCheckFailed") ||
+                     string.IsNullOrWhiteSpace(entry.Summary) || entry.TsReport != null || entry.DvReport != null))
+                    throw new InvalidOperationException("Missing file did not produce a failed QC entry: " + file);
+                reports.Add(new { file, qcBadge, entry.TitleKey, Summary = entry.Summary.Replace(path, file, StringComparison.Ordinal),
+                    entry.Severity, entry.Warnings, entry.Kind,
                     frames = entry.MovResult?.DecodedVideoFrames, samples = entry.MovResult?.DecodedAudioSampleFrames,
                     ts = entry.TsReport?.Analysis, dv = entry.DvReport?.Analysis,
                     canCheck = QcCenterPage.CanCheckFile, cancel = QcCenterPage.IsCancelVisible });

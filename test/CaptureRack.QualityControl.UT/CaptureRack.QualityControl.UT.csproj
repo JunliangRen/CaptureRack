@@ -14,6 +14,11 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Processing/CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
-    <Compile Include="../../src/UI/CaptureRack.Uno/UnoQcBanner.cs" Link="Uno/UnoQcBanner.cs" />
+    <ProjectReference Include="../../src/Capture/CaptureRack.SignalCapture/CaptureRack.SignalCapture.csproj" />
+    <Compile Include="../../src/UI/CaptureRack.Studio/DesktopQc.cs" Link="Studio/DesktopQc.cs" />
+    <EmbeddedResource Include="../../src/UI/CaptureRack.App/SettingsStrings.resx" LogicalName="CaptureRack.Studio.Labels.resources" />
+    <EmbeddedResource Include="../../src/UI/CaptureRack.App/SettingsStrings.zh-Hans.resx" LogicalName="CaptureRack.Studio.Labels.zh-Hans.resources" />
+    <EmbeddedResource Include="../../src/UI/CaptureRack.App/SettingsStrings.zh-Hant.resx" LogicalName="CaptureRack.Studio.Labels.zh-Hant.resources" />
+    <EmbeddedResource Include="../../src/UI/CaptureRack.App/SettingsStrings.ja.resx" LogicalName="CaptureRack.Studio.Labels.ja.resources" />
   </ItemGroup>
 </Project>

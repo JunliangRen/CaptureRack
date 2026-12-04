@@ -53,6 +53,13 @@ public sealed record QcSessionHistoryEntry(
         };
     }
 
+    internal static QcSessionHistoryEntry FromFailure(string path, OfflineFileKind kind, Exception failure,
+        QcCaptureLog? capture, QcStage? stage, Func<string, string> localize, IFormatProvider culture) =>
+        new(Guid.NewGuid(), path, Path.GetFileName(path), KindFor(kind), DateTimeOffset.UtcNow,
+            QcOutcome.FailureTitle(kind), failure.Message, TelemetrySeverity.Danger,
+            kind == OfflineFileKind.Media ? QcWarningFormatter.BuildMovWarnings(capture, null, localize, culture) : [],
+            LastStage: stage, CaptureLog: capture);
+
     internal static QcSessionHistoryEntry FromResult(string path, QcEntryKind kind, OfflineQcResult result,
         QcCaptureLog? capture, QcStage? stage, Func<string, string> localize, IFormatProvider culture, QcOutcome? outcome = null)
         => new QcSessionHistoryEntry(Guid.NewGuid(), path, Path.GetFileName(path), kind, DateTimeOffset.UtcNow,
