@@ -1,0 +1,23 @@
+<Project Sdk="Uno.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-desktop</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>annotations</Nullable>
+    <ToolkitSource>../../../third_party/communitytoolkit-settings</ToolkitSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.ComponentModel" />
+    <Using Include="Windows.Foundation.Collections" />
+    <Using Include="Microsoft.UI.Xaml.Markup" />
+    <Using Include="Microsoft.UI.Xaml" />
+    <Using Include="Microsoft.UI.Xaml.Automation" />
+    <Using Include="Microsoft.UI.Xaml.Automation.Peers" />
+    <Using Include="Microsoft.UI.Xaml.Controls" />
+    <Using Include="Microsoft.UI.Xaml.Controls.Primitives" />
+    <Using Include="Microsoft.UI.Xaml.Input" />
+    <Compile Include="$(ToolkitSource)/*.cs" Link="%(Filename)%(Extension)" />
+    <Page Include="$(ToolkitSource)/SettingsCard.xaml" Link="Themes/Generic.xaml" />
+    <EmbeddedResource Include="$(ToolkitSource)/License.md" LogicalName="CommunityToolkit.SettingsControls.License.txt" />
+    <None Include="$(ToolkitSource)/License.md" Link="notices/CommunityToolkit.SettingsControls.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

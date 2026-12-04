@@ -6,6 +6,8 @@ on:
     paths:
       - 'src/UI/CaptureRack.Uno/**'
       - 'src/UI/CaptureRack.Studio/**'
+      - 'src/UI/CaptureRack.Toolkit.Uno/**'
+      - 'third_party/communitytoolkit-settings/**'
       - 'src/Capture/CaptureRack.Audio/**'
       - 'test/tools/speaker/**'
       - 'src/Capture/CaptureRack.Core/**'

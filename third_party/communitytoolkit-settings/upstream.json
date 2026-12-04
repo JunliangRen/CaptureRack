@@ -1,0 +1,19 @@
+{
+  "repository": "https://github.com/CommunityToolkit/Windows",
+  "commit": "a6b4dc451c0e54dd29f58743894a956100e7f713",
+  "packageVersion": "8.2.251219",
+  "blobs": {
+    "components/SettingsControls/src/Helpers/ControlHelper.cs": "5690bcb380a2514a27aebb9e1a14629eb3bb843e",
+    "components/Triggers/src/ControlSizeTrigger.cs": "9309a53c9f3b2e8db8899d945958adf9048a005b",
+    "components/Triggers/src/IsEqualStateTrigger.cs": "04b6bbd1a29fc99df02dac2ea85876ae26b121fc",
+    "components/Triggers/src/IsNullOrEmptyStateTrigger.cs": "6fe934c5148cd4c1fb984b2efb381405a4d6c0e9",
+    "License.md": "5aefa46c69bc08edf566449260feb5c025d7a39b",
+    "components/SettingsControls/src/Helpers/ResourceDictionaryExtensions.cs": "f18aa1c662ad0d9efa27610d4d4c45488f9e0662",
+    "components/SettingsControls/src/SettingsCard/SettingsCard.cs": "ef1d4a09ed45c32ef920b86f4f84b5ed3284d9e3",
+    "components/SettingsControls/src/SettingsCard/SettingsCard.Properties.cs": "559cc775aa6b0b37887596fffee05ea52b7c93a9",
+    "components/SettingsControls/src/SettingsCard/SettingsCard.xaml": "280caf7b456ce7d881c0b6fc4998a7649d3c78ed",
+    "components/SettingsControls/src/SettingsCard/SettingsCardAutomationPeer.cs": "25a59ea02dcd9134b7598a769a2a58ba4650b511",
+    "components/SettingsControls/src/Helpers/StyleExtensions.cs": "b34b9fe9278bf2f31391f303e6ac94c79ef487ba",
+    "components/Helpers/src/WeakEventListener.cs": "d6f219d644f7bbcffc4016ff405dde25eb6b0a69"
+  }
+}

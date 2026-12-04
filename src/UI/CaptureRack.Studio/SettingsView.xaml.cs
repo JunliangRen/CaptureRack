@@ -67,13 +67,6 @@ public sealed partial class SettingsView : UserControl
             AudioOutputChanged?.Invoke(this, device);
     }
 
-    internal void ConfigurePortableSettings()
-    {
-        RefreshOutputsButton.Visibility = Visibility.Visible;
-    }
-
-    private void RefreshOutputs_Click(object sender, RoutedEventArgs e) => AudioOutputsRequested?.Invoke(this, EventArgs.Empty);
-
     internal string? OutputBackendDescription { get; set; }
 
     public void FocusBack() => BackButton.Focus(FocusState.Programmatic);
@@ -107,7 +100,6 @@ public sealed partial class SettingsView : UserControl
     public void ApplyLanguage(Func<string, string> localize, string theme, string language, string layout,
         string deinterlace, bool deinterlaceLocked, string aspect, string matrix)
     {
-        RefreshOutputsButton.Content = localize("Refresh");
         SettingsHeading.Text = localize("Settings");
         AutomationProperties.SetName(BackButton, localize("Back"));
         ToolTipService.SetToolTip(BackButton, localize("Back"));

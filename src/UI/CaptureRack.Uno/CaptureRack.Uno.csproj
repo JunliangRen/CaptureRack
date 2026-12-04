@@ -1,4 +1,4 @@
-<Project Sdk="Uno.Sdk/7.0.22">
+<Project Sdk="Uno.Sdk">
   <PropertyGroup>
     <TargetFramework>net11.0-desktop</TargetFramework>
     <OutputType>Exe</OutputType>
@@ -23,6 +23,7 @@
     <Page Include="../CaptureRack.App/Views/FireWireCaptureView.xaml" Link="Views/FireWireCaptureView.xaml" />
     <Compile Include="../CaptureRack.App/Views/FireWireCaptureView.*.cs" Link="Views/%(Filename)%(Extension)" />
     <Compile Include="../CaptureRack.App/Architecture/ILiveMediaInspector.cs" Link="Views/ILiveMediaInspector.cs" />
+    <ProjectReference Include="../CaptureRack.Toolkit.Uno/CaptureRack.Toolkit.Uno.csproj" />
     <UnoIcon Include="Assets/qc_icon.png" />
     <ProjectReference Include="../../Capture/CaptureRack.Camera/CaptureRack.Camera.csproj" />
     <ProjectReference Include="../../Capture/CaptureCards/CaptureRack.DeckLink/CaptureRack.DeckLink.csproj" />

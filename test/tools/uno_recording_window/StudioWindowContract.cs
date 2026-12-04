@@ -392,11 +392,13 @@ internal static class StudioWindowContract
 
     internal static async Task CheckSettingsAsync(Window window, FrameworkElement panel, string folder)
     {
+        await CheckSettingsCardAsync(panel);
         if (!OperatingSystem.IsWindows())
         {
             await Task.Delay(250);
             panel.UpdateLayout();
             WriteSettings(panel, folder, "settings-window");
+            await CheckOutputRefreshAsync(panel);
             return;
         }
         var original = window.AppWindow.Size;
@@ -440,16 +442,81 @@ internal static class StudioWindowContract
         await Task.Delay(250);
         panel.UpdateLayout();
         WriteSettings(panel, folder, "settings-window");
+        await CheckOutputRefreshAsync(panel);
+    }
+
+    private static async Task CheckOutputRefreshAsync(FrameworkElement panel)
+    {
+        var picker = (ComboBox)panel.FindName("AudioOutputPicker");
+        var refresh = panel.GetType().GetEvent("AudioOutputsRequested")!;
+        int requests = 0;
+        EventHandler count = (_, _) => requests++;
+        refresh.AddEventHandler(panel, count);
+        try
+        {
+            picker.IsDropDownOpen = true;
+            await Task.Delay(80);
+            if (!picker.IsDropDownOpen || requests != 1)
+                throw new InvalidDataException($"Opening the output selector requested {requests} device lists");
+        }
+        finally
+        {
+            picker.IsDropDownOpen = false;
+            refresh.RemoveEventHandler(panel, count);
+            ((Control)panel.FindName("BackButton")).Focus(FocusState.Programmatic);
+        }
+    }
+
+    private static async Task CheckSettingsCardAsync(FrameworkElement panel)
+    {
+        var card = (Control)panel.FindName("ThemeCard");
+        var picker = (ComboBox)panel.FindName("ThemePicker");
+        var originalWidth = card.Width;
+        try
+        {
+            foreach (double width in new[] { 540d, 440d, 260d, 540d })
+            {
+                card.Width = width;
+                panel.UpdateLayout();
+                await Task.Delay(80);
+                panel.UpdateLayout();
+                var header = FindVisible(card, "HeaderPanel") ?? throw new InvalidDataException("Missing settings header");
+                var origin = header.TransformToVisual(card).TransformPoint(new Point());
+                var editor = picker.TransformToVisual(card).TransformPoint(new Point());
+                bool wrapped = editor.Y >= origin.Y + header.ActualHeight - 1;
+                bool icon = FindVisible(card, "PART_HeaderIconPresenterHolder") != null;
+                if (Math.Abs(card.ActualWidth - width) > 1 || wrapped != (width < 476) || icon != (width >= 286) ||
+                    editor.X < 0 || editor.X + picker.ActualWidth > width + 1 || card.IsTabStop || !picker.IsTabStop ||
+                    (!wrapped && editor.X < origin.X + header.ActualWidth - 1))
+                    throw new InvalidDataException($"Settings row at {width}: header={origin}, editor={editor}, icon={icon}");
+            }
+            if (!picker.Focus(FocusState.Keyboard) || !ReferenceEquals(FocusManager.GetFocusedElement(panel.XamlRoot!), picker))
+                throw new InvalidDataException("Settings selector did not receive keyboard focus");
+            var selected = picker.SelectedIndex;
+            picker.IsDropDownOpen = true;
+            await Task.Delay(80);
+            if (!picker.IsDropDownOpen) throw new InvalidDataException("Could not open the focused settings selector");
+            picker.IsDropDownOpen = false;
+            if (selected != picker.SelectedIndex) throw new InvalidDataException("Opening the selector changed the preference");
+        }
+        finally
+        {
+            card.Width = originalWidth;
+            ((Control)panel.FindName("BackButton")).Focus(FocusState.Programmatic);
+            panel.UpdateLayout();
+        }
     }
 
     private static void WriteSettings(FrameworkElement panel, string folder, string file)
     {
-        var names = new[] { "ThemePicker", "LanguagePicker", "AudioOutputPicker" };
+        var names = new[] { "ThemePicker", "LanguagePicker", "AudioOutputPicker", "SettingsDeinterlacePicker" };
         var rows = names.Select(name =>
         {
             var control = FindVisible(panel, name) as ComboBox ?? throw new InvalidDataException(name);
             var position = control.TransformToVisual(panel).TransformPoint(new Point());
-            return new { name, position.X, position.Y, width = control.ActualWidth, height = control.ActualHeight,
+            // TransformToVisual uses float matrices. Elide sub-millidip noise from equivalent transform chains.
+            return new { name, X = Math.Round(position.X, 3), Y = Math.Round(position.Y, 3), width = control.ActualWidth, height = control.ActualHeight,
+                automationName = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(control), control.IsTabStop,
                 tags = control.Items.OfType<ComboBoxItem>().Select(item => item.Tag?.ToString()).ToArray() };
         }).ToArray();
         var back = (Button)FindVisible(panel, "BackButton")!;

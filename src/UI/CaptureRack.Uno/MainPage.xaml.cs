@@ -98,7 +98,6 @@ public sealed partial class MainPage : Page
         BindMonitorOptions(MonitorContent.Options);
         BindMonitorOptions(RfContent.Options);
         MonitorContent.ToggleSpeaker = RfContent.ToggleSpeaker = ToggleSpeaker;
-        SettingsPage.ConfigurePortableSettings();
         SettingsPage.RefreshToolsRequested += (_, _) => RefreshToolchain();
         SettingsPage.OpenSettingsFolderRequested += (_, _) => OpenPreferencesFolder();
         SettingsPage.ShowAboutDescription(typeof(MainPage).Assembly.GetName().Version?.ToString() ?? "");
