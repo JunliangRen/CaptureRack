@@ -53,6 +53,8 @@ public:
 };
 
 std::atomic<int> sessions{0}, deliveredPairs{0}, videoRoute{1}, signalPresent{1};
+std::atomic<int> audioRoute{bmdAudioConnectionEmbedded}, analogFlags{8}, consumerLevel{1};
+std::atomic<double> leftGain{2.5}, rightGain{-1.5};
 std::atomic<bool> switchMode{false}, failRead{false}, failVideoOpen{false};
 
 class Attributes final : public Object<IDeckLinkProfileAttributes> {
@@ -60,8 +62,9 @@ public:
     HRESULT GetInt(uint32_t key, int64_t* out) override {
         switch (key) {
         case BMDDeckLinkPersistentID: *out = 42; break;
-        case BMDDeckLinkVideoInputConnections: *out = 3; break;
-        case BMDDeckLinkAudioInputConnections: *out = 1; break;
+        case BMDDeckLinkVideoInputConnections: *out = bmdVideoConnectionSDI | bmdVideoConnectionHDMI |
+            bmdVideoConnectionComponent | bmdVideoConnectionComposite | bmdVideoConnectionSVideo; break;
+        case BMDDeckLinkAudioInputConnections: *out = bmdAudioConnectionEmbedded | bmdAudioConnectionAnalogRCA; break;
         case BMDDeckLinkMaximumAudioChannels: *out = 2; break;
         default: return E_NOTIMPL;
         }
@@ -180,7 +183,8 @@ public:
         if (key >= bmdDeckLinkConfigVANCSourceLine1Mapping && key <= bmdDeckLinkConfigVANCSourceLine3Mapping) {
             mappings[key - bmdDeckLinkConfigVANCSourceLine1Mapping] = static_cast<int>(value); return S_OK;
         }
-        if (key == bmdDeckLinkConfigAudioInputConnection && value == 1) return S_OK;
+        if (key == bmdDeckLinkConfigAudioInputConnection) { audioRoute = static_cast<int>(value); return S_OK; }
+        if (key == bmdDeckLinkConfigAnalogVideoInputFlags) { analogFlags = static_cast<int>(value); return S_OK; }
         if (key != bmdDeckLinkConfigVideoInputConnection) return E_NOTIMPL;
         videoRoute = static_cast<int>(value); return S_OK;
     }
@@ -188,7 +192,8 @@ public:
         if (key >= bmdDeckLinkConfigVANCSourceLine1Mapping && key <= bmdDeckLinkConfigVANCSourceLine3Mapping)
             *out = mappings[key - bmdDeckLinkConfigVANCSourceLine1Mapping].load();
         else if (key == bmdDeckLinkConfigVideoInputConnection) *out = videoRoute.load();
-        else if (key == bmdDeckLinkConfigAudioInputConnection) *out = 1;
+        else if (key == bmdDeckLinkConfigAudioInputConnection) *out = audioRoute;
+        else if (key == bmdDeckLinkConfigAnalogVideoInputFlags) *out = analogFlags;
         else return E_NOTIMPL;
         return S_OK;
     }
@@ -200,10 +205,26 @@ public:
     HRESULT PauseStreams() override { return E_NOTIMPL; }
     HRESULT FlushStreams() override { return E_NOTIMPL; }
     HRESULT GetHardwareReferenceClock(BMDTimeScale, BMDTimeValue*, BMDTimeValue*, BMDTimeValue*) override { return E_NOTIMPL; }
-    HRESULT SetFlag(uint32_t, bool) override { return E_NOTIMPL; }
-    HRESULT GetFlag(uint32_t, bool*) override { return E_NOTIMPL; }
-    HRESULT SetFloat(uint32_t, double) override { return E_NOTIMPL; }
-    HRESULT GetFloat(uint32_t, double*) override { return E_NOTIMPL; }
+    HRESULT SetFlag(uint32_t key, bool value) override {
+        if (key != bmdDeckLinkConfigAnalogAudioConsumerLevels) return E_NOTIMPL;
+        consumerLevel = value; return S_OK;
+    }
+    HRESULT GetFlag(uint32_t key, bool* out) override {
+        if (key != bmdDeckLinkConfigAnalogAudioConsumerLevels) return E_NOTIMPL;
+        *out = consumerLevel != 0; return S_OK;
+    }
+    HRESULT SetFloat(uint32_t key, double value) override {
+        if (key == bmdDeckLinkConfigAnalogAudioInputScaleChannel1) leftGain = value;
+        else if (key == bmdDeckLinkConfigAnalogAudioInputScaleChannel2) rightGain = value;
+        else return E_NOTIMPL;
+        return S_OK;
+    }
+    HRESULT GetFloat(uint32_t key, double* out) override {
+        if (key == bmdDeckLinkConfigAnalogAudioInputScaleChannel1) *out = leftGain;
+        else if (key == bmdDeckLinkConfigAnalogAudioInputScaleChannel2) *out = rightGain;
+        else return E_NOTIMPL;
+        return S_OK;
+    }
     HRESULT SetString(uint32_t, Text) override { return E_NOTIMPL; }
     HRESULT GetString(uint32_t, Text*) override { return E_NOTIMPL; }
     HRESULT SetFlagWithParam(uint32_t, uint64_t, bool) override { return E_NOTIMPL; }
@@ -242,6 +263,10 @@ extern "C" IDeckLinkIterator* CreateDeckLinkIteratorInstance() { return new Devi
 extern "C" IDeckLinkAPIInformation* CreateDeckLinkAPIInformationInstance() { return new Api(); }
 extern "C" int fixture_delivered_pairs() { return deliveredPairs.load(); }
 extern "C" int fixture_sessions() { return sessions.load(); }
+extern "C" void fixture_analog(int* video, int* audio, int* flags, int* consumer, double* left, double* right) {
+    *video = videoRoute; *audio = audioRoute; *flags = analogFlags; *consumer = consumerLevel;
+    *left = leftGain; *right = rightGain;
+}
 extern "C" int fixture_route() { return videoRoute.load(); }
 extern "C" void fixture_signal(int value) { signalPresent = value; }
 extern "C" void fixture_idle_mode(int mode) { idleMode = mode; }

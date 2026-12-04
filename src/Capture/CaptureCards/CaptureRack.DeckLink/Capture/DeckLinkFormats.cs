@@ -125,6 +125,10 @@ public sealed record AudioInputSource(uint Id, string Name);
 
 public sealed record CaptureRouting(uint Video, uint Audio)
 {
+    public static bool UsesCompositeSetup(uint video) => video is 16 or 32;
+    public static bool UsesComponentLevels(uint video) => video == 8;
+    public static bool UsesAnalogAudio(uint audio) => audio is 4 or 8 or 16;
+
     public VancInputOptions? VancInput { get; init; }
 }
 

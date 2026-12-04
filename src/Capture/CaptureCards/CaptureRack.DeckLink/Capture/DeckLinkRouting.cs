@@ -108,6 +108,7 @@ public static partial class DeckLinkCapture
         private bool consumerAudioChanged;
         private bool gainLeftChanged;
         private bool gainRightChanged;
+        private bool disposed;
 
         public InputRoutingScope(IInputConfiguration configuration, CaptureRouting routing, AnalogInputOptions? analog)
         {
@@ -130,101 +131,101 @@ public static partial class DeckLinkCapture
                     vancMappings.Apply(vanc.Enabled ? [vanc.Line1, vanc.Line2, vanc.Line3] : [0, 0, 0]);
                 }
             }
-            catch
+            catch (Exception setupError)
             {
-                Dispose();
+                RestoreAfterFailure(setupError);
                 throw;
+            }
+        }
+
+        internal T Run<T>(Func<T> operation)
+        {
+            T result;
+            try { result = operation(); }
+            catch (Exception error)
+            {
+                RestoreAfterFailure(error);
+                throw;
+            }
+            Dispose();
+            return result;
+        }
+
+        private void RestoreAfterFailure(Exception primary)
+        {
+            try { Dispose(); }
+            catch (Exception restoreError)
+            {
+                throw new AggregateException("DeckLink operation and input restoration failed.", primary, restoreError);
             }
         }
 
         private void ApplyAnalogOptions(CaptureRouting routing, AnalogInputOptions analog)
         {
-            // Analog video flags (IRE 7.5 setup for Composite/S-Video, Betacam levels for Component).
-            var isCompositeOrSVideo = routing.Video is 16 or 32;
-            var isComponent = routing.Video == 8;
-            if (((isCompositeOrSVideo && analog.NtscIre != AnalogNtscIreMode.Driver) ||
-                (isComponent && analog.ComponentLevel != AnalogComponentLevelMode.Driver)) &&
-                configuration.GetInt(AnalogVideoInputFlags, out originalAnalogFlags) == 0)
-            {
-                var updated = originalAnalogFlags;
-                if (isCompositeOrSVideo && analog.NtscIre != AnalogNtscIreMode.Driver)
-                {
-                    updated = analog.NtscIre == AnalogNtscIreMode.Ire75
-                        ? updated | AnalogFlagCompositeSetup75
-                        : updated & ~AnalogFlagCompositeSetup75;
-                }
-                if (isComponent && analog.ComponentLevel != AnalogComponentLevelMode.Driver)
-                {
-                    updated = analog.ComponentLevel == AnalogComponentLevelMode.Betacam
-                        ? updated | AnalogFlagComponentBetacamLevels
-                        : updated & ~AnalogFlagComponentBetacamLevels;
-                }
-                if (updated != originalAnalogFlags && configuration.SetInt(AnalogVideoInputFlags, updated) == 0)
-                    analogFlagsChanged = true;
-            }
-
-            // Analog audio consumer/pro level & per-channel hardware gain (Analog / XLR / RCA).
-            var isAnalogAudio = routing.Audio is 4 or 8 or 16;
-            if (!isAnalogAudio)
+            if (CaptureRouting.UsesCompositeSetup(routing.Video) && analog.NtscIre != AnalogNtscIreMode.Driver)
+                ApplyVideoFlag(AnalogFlagCompositeSetup75, analog.NtscIre == AnalogNtscIreMode.Ire75);
+            if (CaptureRouting.UsesComponentLevels(routing.Video) && analog.ComponentLevel != AnalogComponentLevelMode.Driver)
+                ApplyVideoFlag(AnalogFlagComponentBetacamLevels, analog.ComponentLevel == AnalogComponentLevelMode.Betacam);
+            if (!CaptureRouting.UsesAnalogAudio(routing.Audio))
                 return;
 
             if (analog.AudioLevel != AnalogAudioLevelMode.Driver &&
                 configuration.GetFlag(AnalogAudioConsumerLevels, out originalConsumerAudio) == 0)
             {
                 var consumerFlag = analog.AudioLevel == AnalogAudioLevelMode.Consumer ? 1 : 0;
-                if (consumerFlag != originalConsumerAudio &&
-                    configuration.SetFlag(AnalogAudioConsumerLevels, consumerFlag) == 0)
+                if (consumerFlag != originalConsumerAudio)
+                {
+                    Check(configuration.SetFlag(AnalogAudioConsumerLevels, consumerFlag), "Set analog audio reference level");
                     consumerAudioChanged = true;
+                }
             }
 
-            // Hardware gain scaling applies when consumer max-gain mode is not forced.
-            if (analog.AudioLevel != AnalogAudioLevelMode.Consumer)
-            {
-                if (analog.GainLeftDb is { } leftDb &&
-                    configuration.GetFloat(AnalogAudioInputScaleChannel1, out originalGainLeft) == 0)
-                {
-                    var clamped = Math.Clamp(leftDb, -12.0, 12.0);
-                    if (configuration.SetFloat(AnalogAudioInputScaleChannel1, clamped) == 0)
-                        gainLeftChanged = true;
-                }
-                if (analog.GainRightDb is { } rightDb &&
-                    configuration.GetFloat(AnalogAudioInputScaleChannel2, out originalGainRight) == 0)
-                {
-                    var clamped = Math.Clamp(rightDb, -12.0, 12.0);
-                    if (configuration.SetFloat(AnalogAudioInputScaleChannel2, clamped) == 0)
-                        gainRightChanged = true;
-                }
-            }
+            if (analog.AudioLevel == AnalogAudioLevelMode.Consumer) return;
+            gainLeftChanged = ApplyGain(AnalogAudioInputScaleChannel1, analog.GainLeftDb, out originalGainLeft);
+            gainRightChanged = ApplyGain(AnalogAudioInputScaleChannel2, analog.GainRightDb, out originalGainRight);
+        }
+
+        private void ApplyVideoFlag(long flag, bool enabled)
+        {
+            if (configuration.GetInt(AnalogVideoInputFlags, out originalAnalogFlags) != 0) return;
+            var updated = enabled ? originalAnalogFlags | flag : originalAnalogFlags & ~flag;
+            if (updated == originalAnalogFlags) return;
+            Check(configuration.SetInt(AnalogVideoInputFlags, updated), "Set analog video level");
+            analogFlagsChanged = true;
+        }
+
+        private bool ApplyGain(uint channel, double? requested, out double original)
+        {
+            original = 0;
+            if (requested == null || configuration.GetFloat(channel, out original) != 0) return false;
+            var db = Math.Clamp(requested.Value, -12, 12);
+            if (original == db) return false;
+            Check(configuration.SetFloat(channel, db), "Set analog audio gain");
+            return true;
         }
 
         public void Dispose()
         {
-            try
+            if (disposed) return;
+            disposed = true;
+            // Try every restoration even when another register rejects its write.
+            List<Exception>? failures = null;
+            void Restore(Action action)
             {
-                vancMappings?.Dispose();
+                try { action(); }
+                catch (Exception error) { (failures ??= []).Add(error); }
             }
-            finally
-            {
-                try
-                {
-                    if (gainLeftChanged)
-                        configuration.SetFloat(AnalogAudioInputScaleChannel1, originalGainLeft);
-                    if (gainRightChanged)
-                        configuration.SetFloat(AnalogAudioInputScaleChannel2, originalGainRight);
-                    if (consumerAudioChanged)
-                        configuration.SetFlag(AnalogAudioConsumerLevels, originalConsumerAudio);
-                    if (analogFlagsChanged)
-                        configuration.SetInt(AnalogVideoInputFlags, originalAnalogFlags);
-                    // Video routing can affect the audio routing. Restore it first.
-                    if (videoChanged)
-                        Check(configuration.SetInt(VideoInputConnection, originalVideo), "Restore previous video input");
-                }
-                finally
-                {
-                    if (videoChanged || audioChanged)
-                        Check(configuration.SetInt(AudioInputConnection, originalAudio), "Restore previous audio input");
-                }
-            }
+            if (vancMappings != null) Restore(vancMappings.Dispose);
+            if (gainLeftChanged) Restore(() => Check(configuration.SetFloat(AnalogAudioInputScaleChannel1, originalGainLeft), "Restore left analog gain"));
+            if (gainRightChanged) Restore(() => Check(configuration.SetFloat(AnalogAudioInputScaleChannel2, originalGainRight), "Restore right analog gain"));
+            if (consumerAudioChanged) Restore(() => Check(configuration.SetFlag(AnalogAudioConsumerLevels, originalConsumerAudio), "Restore analog audio reference level"));
+            if (analogFlagsChanged) Restore(() => Check(configuration.SetInt(AnalogVideoInputFlags, originalAnalogFlags), "Restore analog video level"));
+            // Changing video routing can also change the selected audio input.
+            if (videoChanged) Restore(() => Check(configuration.SetInt(VideoInputConnection, originalVideo), "Restore previous video input"));
+            if (videoChanged || audioChanged) Restore(() => Check(configuration.SetInt(AudioInputConnection, originalAudio), "Restore previous audio input"));
+
+            if (failures?.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failures[0]);
+            if (failures != null) throw new AggregateException("DeckLink input restoration failed.", failures);
         }
     }
 }

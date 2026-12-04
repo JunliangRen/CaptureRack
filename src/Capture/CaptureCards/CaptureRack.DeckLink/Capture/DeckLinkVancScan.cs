@@ -30,10 +30,13 @@ public static partial class DeckLinkCapture
             if (status is not null && status.GetInt(DeviceBusyStatus, out var busy) == 0 && busy != 0)
                 throw new InvalidOperationException("The DeckLink is already in use. Stop capture or playback before scanning.");
 
-            using var route = new InputRoutingScope(new ComConfiguration(configuration), routing with { VancInput = null }, analogOptions);
-            var modes = ReadModes(input, routing.Video, CapturePixelFormat.V210);
-            result = ScanVancInput(new ComInput(input, status), new ComConfiguration(configuration), routing.Video,
-                modes, requestedMode, status != null, progress, stop);
+            var config = new ComConfiguration(configuration);
+            result = new InputRoutingScope(config, routing with { VancInput = null }, analogOptions).Run(() =>
+            {
+                var modes = ReadModes(input, routing.Video, CapturePixelFormat.V210);
+                return ScanVancInput(new ComInput(input, status), config, routing.Video,
+                    modes, requestedMode, status != null, progress, stop);
+            });
             return false;
         });
         return result ?? throw new InvalidOperationException("The selected DeckLink device is no longer available.");

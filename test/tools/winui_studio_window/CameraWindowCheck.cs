@@ -125,6 +125,29 @@ public sealed partial class DeckLinkInspectorView
         if (DevicePicker.IsEnabled || ModePicker.IsEnabled || SelectedVideoSource?.Id != 2)
             throw new InvalidOperationException("DeckLink changed routing during preview.");
         Snapshot();
+        var analogDevice = device with
+        {
+            AnalogCapabilities = new(true, true, true),
+            VideoSources = new VideoInputSource[] { new(16, "Composite", new[] { sd }, new[] { sd }), new(8, "Component", new[] { sd }, new[] { sd }) }
+        };
+        SetDevices(new[] { analogDevice }, 42, null, 16, 16, true, sd.Id);
+        UpdateEnabledState(true, false, null);
+        RestoreAnalogSettings("Ire75", "Betacam", "Pro", true, 3.5, -4.5, false);
+        void AnalogSnapshot() => result.Add(new { analog = BuildAnalogInputOptions(), video = SelectedVideoSource?.Id,
+            ire = AnalogIreGroup.Visibility, component = AnalogComponentGroup.Visibility, gain = AnalogGainSlidersPanel.Visibility,
+            note = AnalogGainConsumerNote.Visibility, editable = AnalogGainLeftSlider.IsEnabled, linked = AnalogAudioGainLinked });
+        AnalogSnapshot();
+        AnalogGainLink_Click(AnalogGainLinkButton, new RoutedEventArgs());
+        AnalogGainLeftSlider.Value = 6.5;
+        if (AnalogAudioGainRightDb != 6.5 || !AnalogAudioGainLinked) throw new InvalidOperationException("Linked gain mismatch.");
+        AnalogSnapshot();
+        AnalogGainReset_Click(AnalogGainResetButton, new RoutedEventArgs());
+        AnalogSnapshot();
+        VideoInputPicker.SelectedIndex = 1;
+        AnalogAudioLevelPicker.SelectedItem = AnalogAudioConsumerItem;
+        AnalogSnapshot();
+        UpdateEnabledState(false, false, null);
+        AnalogSnapshot();
         SetDevices(Array.Empty<CaptureDevice>(), null, null, null, null, false, null);
         UpdateEnabledState(true, false, null);
         if (DevicePicker.IsEnabled || HasCompleteSelection) throw new InvalidOperationException("Empty DeckLink catalog.");

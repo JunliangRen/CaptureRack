@@ -138,6 +138,12 @@ def check_decklink_window(app, evidence, env, folder):
         assert packed[n * 1024:(n + 1) * 1024] == bytes([(first + n) & 255]) * 1024
         value = (((first + n) * 257 & 65535) << 16) | 123
         assert pcm32[n * 15360:(n + 1) * 15360] == value.to_bytes(4, "little") * 3840
+    analog_path = Path(json.loads((case / "decklink-analog.json").read_bytes()))
+    report = json.loads(analog_path.with_suffix(".capture.json").read_bytes())
+    capture, qc = report["capture"], report["qc"]
+    assert capture["videoSource"] == "Composite" and "RCA" in capture["audioSource"], capture
+    assert qc["status"] == "Passed" and capture["validVideoFrames"] == qc["decoded"]["videoFrames"] >= 5, report
+    assert capture["expected"]["audioSampleFrames"] == qc["decoded"]["audioSampleFrames"] == 1920 * capture["validVideoFrames"], report
     stops = json.loads((case / "decklink-stops.json").read_bytes())
     assert len(set(paths + list(stops.values()))) == 5
     for reason, name in stops.items():

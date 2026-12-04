@@ -22,10 +22,12 @@ public static class UnixDeckLinkCapture
         using var input = new UnixDeckLinkInput(device);
         if (input.IsBusy == true)
             throw new InvalidOperationException("The DeckLink is already in use. Stop capture or playback before scanning.");
-        using var route = new DeckLinkCapture.InputRoutingScope(input, routing with { VancInput = null }, analog);
-        var modes = device.VideoSources.FirstOrDefault(source => source.Id == routing.Video)?.TenBitModes
-            ?? throw new InvalidOperationException("The selected DeckLink video input is unavailable.");
-        return DeckLinkCapture.ScanVancInput(input, input, routing.Video, modes, requestedMode, input.HasStatus, progress, stop);
+        return new DeckLinkCapture.InputRoutingScope(input, routing with { VancInput = null }, analog).Run(() =>
+        {
+            var modes = device.VideoSources.FirstOrDefault(source => source.Id == routing.Video)?.TenBitModes
+                ?? throw new InvalidOperationException("The selected DeckLink video input is unavailable.");
+            return DeckLinkCapture.ScanVancInput(input, input, routing.Video, modes, requestedMode, input.HasStatus, progress, stop);
+        });
     }
 
     public static CaptureStats Run(CaptureDevice device, CaptureRouting routing, uint? requestedMode,
@@ -41,10 +43,10 @@ public static class UnixDeckLinkCapture
             ?? throw new InvalidOperationException("The selected DeckLink video input is unavailable.");
         stop.ThrowIfCancellationRequested();
         using var input = new UnixDeckLinkInput(device);
-        using var route = new DeckLinkCapture.InputRoutingScope(input, routing, analog);
         var channels = CaptureAudio.NormalizeChannels(audioChannels, device.MaxAudioChannels, routing.Audio);
-        return DeckLinkCapture.RunCapture(input, device with { Modes = modes }, requestedMode, null, progress,
-            preview, pixelFormat, null, audioFormat, recorder, speaker, channels, stop);
+        return new DeckLinkCapture.InputRoutingScope(input, routing, analog).Run(() =>
+            DeckLinkCapture.RunCapture(input, device with { Modes = modes }, requestedMode, null, progress,
+                preview, pixelFormat, null, audioFormat, recorder, speaker, channels, stop));
     }
 }
 

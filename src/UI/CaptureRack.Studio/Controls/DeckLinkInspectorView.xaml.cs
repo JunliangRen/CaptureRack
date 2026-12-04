@@ -432,11 +432,10 @@ public sealed partial class DeckLinkInspectorView : UserControl
         var audioId = SelectedAudioSource?.Id ?? 0;
         var caps = device?.AnalogCapabilities ?? new AnalogInputCapabilities(false, false, false);
 
-        var showIre = videoId is 16 or 32;
-        var showComponent = videoId == 8;
-        var isAnalogAudio = audioId is 4 or 8 or 16;
-        var showAudioLevel = isAnalogAudio;
-        var showGain = isAnalogAudio && (caps.SupportsAnalogAudioGain || device is null || AnalogAudioGainOverride);
+        var showIre = CaptureRouting.UsesCompositeSetup(videoId);
+        var showComponent = CaptureRouting.UsesComponentLevels(videoId);
+        var showAudioLevel = CaptureRouting.UsesAnalogAudio(audioId);
+        var showGain = showAudioLevel && (caps.SupportsAnalogAudioGain || device is null || AnalogAudioGainOverride);
         var consumerLocked = AnalogAudioLevel == "Consumer";
 
         AnalogIreGroup.Visibility = showIre ? Visibility.Visible : Visibility.Collapsed;

@@ -72,13 +72,19 @@ public static partial class DeckLinkCapture
             if (device is not IDeckLinkInput input)
                 throw new InvalidOperationException($"Device {index} has no video input.");
 
-            using var route = routing is { } selected ? new InputRoutingScope(ComConfiguration.For(device), selected, analogOptions) : null;
-            var info = ReadDevice(index, device, input, includeSources: false, pixelFormat);
-            var activeAudioInput = routing?.Audio ?? info.ActiveAudioInputId;
-            var effectiveChannels = CaptureAudio.NormalizeChannels(
-                audioChannels, info.MaxAudioChannels, activeAudioInput);
-            result = RunCapture(new ComInput(input, device as IDeckLinkStatus), info, requestedMode, duration, progress, preview,
-                pixelFormat, recordingPath, audioFormat, previewRecorder, localAudioMonitor?.Monitor, effectiveChannels, cancellation);
+            CaptureStats Capture()
+            {
+                var info = ReadDevice(index, device, input, includeSources: false, pixelFormat);
+                var activeAudioInput = routing?.Audio ?? info.ActiveAudioInputId;
+                var effectiveChannels = CaptureAudio.NormalizeChannels(
+                    audioChannels, info.MaxAudioChannels, activeAudioInput);
+                return RunCapture(new ComInput(input, device as IDeckLinkStatus), info, requestedMode, duration, progress, preview,
+                    pixelFormat, recordingPath, audioFormat, previewRecorder, localAudioMonitor?.Monitor, effectiveChannels, cancellation);
+            }
+
+            result = routing is { } selected
+                ? new InputRoutingScope(ComConfiguration.For(device), selected, analogOptions).Run(Capture)
+                : Capture();
             return false;
         });
         return result ?? throw new InvalidOperationException($"DeckLink device {index} was not found.");

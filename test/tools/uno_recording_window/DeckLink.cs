@@ -7,6 +7,9 @@ using Microsoft.UI.Xaml.Controls;
 
 public static partial class StartupHook
 {
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void ReadAnalog(out int video, out int audio, out int flags, out int consumer, out double left, out double right);
+
     private static async Task ExerciseDeckLinkAsync(FrameworkElement page, string library)
     {
         var handle = NativeLibrary.Load(library);
@@ -224,6 +227,64 @@ public static partial class StartupHook
         await Until(() => ObservedId() == null && bitrateBadge.Visibility == Visibility.Collapsed, "different physical connector");
         if (sessions() != snapshotSessions || route() != 2 || !preview.IsEnabled)
             throw new InvalidDataException("Idle status polling opened streams or changed routing.");
+        setMode(-1);
+        var analog = Marshal.GetDelegateForFunctionPointer<ReadAnalog>(NativeLibrary.GetExport(handle, "fixture_analog"));
+        (int Video, int Audio, int Flags, int Consumer, double Left, double Right) DriverSettings()
+        {
+            analog(out int v, out int a, out int f, out int c, out double l, out double r);
+            return (v, a, f, c, l, r);
+        }
+        static void SelectId(ComboBox picker, uint id) => picker.SelectedItem =
+            picker.Items.Cast<object>().Single(item => Equals(item.GetType().GetProperty("Id")!.GetValue(item), id));
+        var audio = (ComboBox)Part(card, "AudioInputPicker");
+        SelectId(video, 16);
+        SelectId(audio, 16);
+        SelectId(modes, 0x70616c70);
+        var ire = (ComboBox)Part(card, "AnalogIrePicker");
+        var component = (ComboBox)Part(card, "AnalogComponentPicker");
+        var level = (ComboBox)Part(card, "AnalogAudioLevelPicker");
+        var gain = (CheckBox)Part(card, "AnalogGainOverrideCheckBox");
+        var left = (Slider)Part(card, "AnalogGainLeftSlider");
+        var right = (Slider)Part(card, "AnalogGainRightSlider");
+        ire.SelectedIndex = 2;
+        level.SelectedIndex = 1;
+        Press(gain);
+        left.Value = 4.5;
+        if (right.Value != 4.5) throw new InvalidDataException("Linked input gains diverged.");
+        Press((Button)Part(card, "AnalogGainLinkButton"));
+        right.Value = -3.5;
+        var original = DriverSettings();
+        if (original != (2, 1, 8, 1, 2.5, -1.5)) throw new InvalidDataException("Editing idle settings changed the driver.");
+        Press(preview);
+        await Until(() => input.CanRecord && record.IsEnabled, "analog preview started");
+        if (DriverSettings() != (16, 16, 9, 0, 4.5, -3.5) || ire.IsEnabled || left.IsEnabled)
+            throw new InvalidDataException("Analog preview did not apply or lock the selected controls.");
+        await StartClip();
+        Press(record);
+        await Until(() => !input.IsRecording && !input.IsFinalizing && File.Exists(input.SavedPath), "published analog clip");
+        string analogPath = input.SavedPath!;
+        if (DriverSettings() != (16, 16, 9, 0, 4.5, -3.5))
+            throw new InvalidDataException("Detaching a clip changed the active input settings.");
+        Press(preview);
+        await Until(() => !input.IsCapturing && devices.IsEnabled, "analog preview closed");
+        if (DriverSettings() != original) throw new InvalidDataException("Analog input settings were not restored.");
+        SelectId(video, 8);
+        SelectId(modes, 0x70616c70);
+        component.SelectedIndex = 2;
+        level.SelectedIndex = 2;
+        Press(preview);
+        await Until(() => input.CanRecord, "component consumer input");
+        if (DriverSettings() != (8, 16, 10, 1, 2.5, -1.5))
+            throw new InvalidDataException("Consumer mode applied a manual gain or used the wrong component level.");
+        Press(preview);
+        await Until(() => !input.IsCapturing && devices.IsEnabled, "component input closed");
+        if (DriverSettings() != original) throw new InvalidDataException("Component input settings were not restored.");
+        Marshal.GetDelegateForFunctionPointer<FinishRequest>(NativeLibrary.GetExport(handle, "fixture_fail_open"))();
+        Press(preview);
+        await Until(() => input.PreviewFailure != null && !input.IsCapturing && devices.IsEnabled, "analog setup rolled back");
+        if (DriverSettings() != original) throw new InvalidDataException("Failed preview retained analog settings.");
+        await Until(() => File.Exists(Path.ChangeExtension(analogPath, ".capture.json")), "analog clip QC completed");
+        File.WriteAllText(Path.Combine(Evidence, "decklink-analog.json"), JsonSerializer.Serialize(analogPath));
         await ChooseSourceAsync(page, "TestSignal");
         File.WriteAllText(Path.Combine(Evidence, "decklink-window.json"), JsonSerializer.Serialize(clips));
     }
