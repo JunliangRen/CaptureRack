@@ -2,7 +2,6 @@
     x:Class="CaptureRack.App.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:CaptureRack.App.Controls"
     xmlns:studio="using:CaptureRack.Studio"
     xmlns:views="using:CaptureRack.App.Views"
     Title="CaptureRack">
@@ -13,10 +12,7 @@
 
         <studio:StudioCapturePage x:Name="CapturePage" Grid.Row="1" Grid.RowSpan="2" HasPlaybackRow="True">
             <studio:StudioCapturePage.LeftRail>
-                <StackPanel x:Name="RfMeterRack" Orientation="Horizontal" Spacing="3" Margin="0,0,6,0" Visibility="Collapsed">
-                    <controls:RfPeakMeter x:Name="RfMeterA"/>
-                    <controls:RfPeakMeter x:Name="RfMeterB" Visibility="Collapsed"/>
-                </StackPanel>
+                <studio:StudioRfMeterRack x:Name="RfMeterRack" Visibility="Collapsed" />
             </studio:StudioCapturePage.LeftRail>
             <studio:StudioCapturePage.Overlay>
                 <ContentPresenter x:Name="StageSlot" Visibility="Collapsed" />

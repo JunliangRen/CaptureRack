@@ -20,9 +20,14 @@ public static partial class StartupHook
         var placeholder = Part(workspace, "IdlePreview");
         StudioWindowContract.CheckPlaceholder(placeholder, true, false, "Open RF file",
             "Drop an RF file here or on the preview area, or press Ctrl+O to open", "Open RF file", openFile: true);
-        var tone = StudioWindowContract.WriteRfSpectrumFixture(Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_TEMP") ?? Evidence);
-        Func<Task<string?>> chooseTone = () => Task.FromResult<string?>(tone);
-        await (Task)workspace.GetType().GetMethod("OpenAsync", Members)!.Invoke(workspace, [chooseTone])!;
+        var folder = Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_TEMP") ?? Evidence;
+        Task Open(string path)
+        {
+            Func<Task<string?>> choose = () => Task.FromResult<string?>(path);
+            return (Task)workspace.GetType().GetMethod("OpenAsync", Members)!.Invoke(workspace, [choose])!;
+        }
+        await StudioWindowContract.CheckRfMeterFilesAsync(workspace, folder, Open, Press, Until);
+        await Open(StudioWindowContract.WriteRfSpectrumFixture(folder));
         StudioWindowContract.CheckPlaceholder(placeholder, true, false, "RF / Audio monitoring active",
             "Select a video decoder (CVBS, VHS, Betamax, or LD) in the toolbar to view decoded video.", "Play");
         ChooseLayout(workspace, "Spectrum");

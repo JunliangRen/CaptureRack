@@ -31,6 +31,57 @@ internal static class StudioWindowContract
             throw new InvalidDataException($"Unexpected placeholder '{Text("PreviewPlaceholderText")}' / '{Text("PreviewPlaceholderHint")}' / '{Text("PlaceholderStartLabel")}' ({button.Visibility}, {button.IsEnabled}).");
     }
 
+    internal static async Task CheckRfMeterFilesAsync(FrameworkElement root, string folder, Func<string, Task> open,
+        Action<Button> press, Func<Func<bool>, string, Task> until)
+    {
+        var iqPath = Path.Combine(folder, "rails_1.024msps.cu8");
+        var adcPath = Path.Combine(folder, "rails_20msps.s16");
+        using (var iq = new BinaryWriter(File.Create(iqPath)))
+        using (var adc = new BinaryWriter(File.Create(adcPath)))
+        {
+            for (int i = 0; i < 2048; i++)
+            {
+                iq.Write((byte)255); iq.Write((byte)144);
+                iq.Write((byte)96); iq.Write((byte)0);
+                adc.Write((short)8192); adc.Write((short)-16384);
+            }
+        }
+        bool Matches(string name, string channel, double high, double low, bool highClip, bool lowClip)
+        {
+            if (FindVisible(root, name) is not UserControl meter ||
+                ((TextBlock)meter.FindName("Channel")).Text != channel) return false;
+            var canvas = (Canvas)((Viewbox)meter.FindName("MeterViewbox")).Child;
+            double FillAt(double y) => canvas.Children.OfType<Microsoft.UI.Xaml.Shapes.Rectangle>()
+                .Single(bar => Canvas.GetTop(bar) == y && bar.Clip != null).Clip.Rect.Height;
+            var heldHigh = (FrameworkElement)meter.FindName("HoldHigh");
+            var heldLow = (FrameworkElement)meter.FindName("HoldLow");
+            bool Badge(string part, bool clipped, string idle)
+            {
+                var label = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName((Button)meter.FindName(part));
+                return clipped ? string.Concat(label.Where(char.IsDigit)) == "2048" : label == idle;
+            }
+            return Math.Abs(FillAt(0) - high) < .02 && Math.Abs(FillAt(100) - low) < .02 &&
+                Math.Abs(Canvas.GetTop(heldHigh) - (100 - high)) < .02 &&
+                Math.Abs(Canvas.GetTop(heldLow) + heldLow.Height - (100 + low)) < .02 &&
+                Badge("High", highClip, "Positive CLIP") && Badge("Low", lowClip, "Negative CLIP");
+        }
+        async Task CheckIqAsync()
+        {
+            await open(iqPath);
+            await until(() => Matches("RfMeterA", "I", 100, 25, true, false) &&
+                Matches("RfMeterB", "Q", 1600d / 127, 100, false, true), "independent I/Q fills, peak holds and clip badges");
+        }
+        await CheckIqAsync();
+        var iMeter = (UserControl)FindVisible(root, "RfMeterA")!;
+        press((Button)iMeter.FindName("High"));
+        await until(() => Matches("RfMeterA", "I", 100, 25, false, false) &&
+            Matches("RfMeterB", "Q", 1600d / 127, 100, false, true), "clearing the I clip preserves the Q clip and levels");
+        await open(adcPath);
+        await until(() => FindVisible(root, "RfMeterB") == null &&
+            Matches("RfMeterA", "ADC", 12800d / 511, 50, false, false), "mono rail after resetting I/Q peaks and clips");
+        await CheckIqAsync();
+    }
+
     internal static string WriteRfSpectrumFixture(string directory)
     {
         var path = Path.Combine(directory, "tone_20.000msps.s16");

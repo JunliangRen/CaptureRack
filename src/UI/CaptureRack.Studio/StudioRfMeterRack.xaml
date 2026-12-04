@@ -1,0 +1,9 @@
+<StackPanel
+    x:Class="CaptureRack.Studio.StudioRfMeterRack"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CaptureRack.App.Controls"
+    Orientation="Horizontal" Spacing="3" Margin="0,0,6,0">
+    <controls:RfPeakMeter x:Name="RfMeterA" />
+    <controls:RfPeakMeter x:Name="RfMeterB" Visibility="Collapsed" />
+</StackPanel>

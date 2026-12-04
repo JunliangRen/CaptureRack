@@ -122,8 +122,7 @@ public sealed partial class RfFileWorkspace
             displayedPosition = null;
             if (session?.Snapshot.Measurement is { } saved)
             {
-                MeterA.Show(iq ? "I" : "ADC", saved.A, saved.FullScale);
-                if (saved.B is { } q) MeterB.Show("Q", q, saved.FullScale);
+                RfMeterRack.Show(saved);
             }
             RefreshNow();
             _ = InspectAsync();
@@ -442,10 +441,7 @@ public sealed partial class RfFileWorkspace
         var reading = active.TakeMeasurement();
         if (reading != null)
         {
-            var q = reading.B;
-            string channel = q == null ? "ADC" : "I";
-            MeterA.Show(channel, reading.A, reading.FullScale, false);
-            if (q != null) MeterB.Show("Q", q, reading.FullScale, false);
+            RfMeterRack.Show(reading, applyTransforms: false);
             if (ShowWaveform) PaintInput(reading);
             long now = Environment.TickCount64;
             if (now >= nextTextUpdate)
@@ -464,8 +460,7 @@ public sealed partial class RfFileWorkspace
                 nextTextUpdate = now + 150;
             }
         }
-        MeterA.StepBallistics();
-        MeterB.StepBallistics();
+        RfMeterRack.StepBallistics();
         if (InstrumentDeck.ShowsRfSpectrum && active.ReadDisplaySpectrum() is { } frame)
             InstrumentDeck.PaintRfSpectrum(frame);
     }

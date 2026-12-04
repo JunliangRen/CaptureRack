@@ -96,8 +96,7 @@ public sealed partial class MainWindow
         ResetRfSpectrum(clearScope: true);
         RfTraceA.Points.Clear();
         RfTraceB.Points.Clear();
-        RfMeterA.Reset();
-        RfMeterB.Reset();
+        RfMeterRack.Reset();
     }
 
     private void PaintPendingRfInstruments(bool deferMeterPaint = false)
@@ -129,8 +128,7 @@ public sealed partial class MainWindow
             RfScopeSource.SelectedIndex = -1;
             RfScopeSource.SelectedIndex = scopeIdx;
         }
-        RfMeterA.ApplyLanguage(L, settingsCulture);
-        RfMeterB.ApplyLanguage(L, settingsCulture);
+        RfMeterRack.ApplyLanguage(L, settingsCulture);
         ScopeFft.IdleText = L("ScopeWaiting");
         SpectrumBody.InstrumentFft.IdleText = L("ScopeWaiting");
         RfPlaybackBar.ApplyLanguage(L);
@@ -170,8 +168,7 @@ public sealed partial class MainWindow
     {
         if (!MonitorFrameDue(ref nextRfFrame)) return;
         PaintPendingRfInstruments(deferMeterPaint: true);
-        RfMeterA.StepBallistics();
-        if (RfMeterB.Visibility == Visibility.Visible) RfMeterB.StepBallistics();
+        RfMeterRack.StepBallistics();
         if (rfSession.PreviewActive && rfAudio is not null) RenderRfAudio();
     }
 
@@ -392,7 +389,7 @@ public sealed partial class MainWindow
         RfTraceB.Points.Clear();
         RfScopeValue.Text = "";
         bool fft = mode == 5;
-        RfStage.ShowSignal((RfScopeSignal)mode, RfMeterB.Visibility == Visibility.Visible, L);
+        RfStage.ShowSignal((RfScopeSignal)mode, RfMeterRack.IsIq, L);
         UpdateRfFileSpectrum();
         if (fft)
         {
@@ -421,7 +418,7 @@ public sealed partial class MainWindow
     {
         ClearRfMeasurements();
         var isIq = rfInspector.IsPlayback ? rfInspector.PlaybackFile?.IsIq == true : rfInspector.Selection?.Rtl is not null;
-        RfMeterB.Visibility = isIq ? Visibility.Visible : Visibility.Collapsed;
+        RfMeterRack.IsIq = isIq;
         RfLegendPanel.Visibility = isIq && RfScopeSource.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
         RfLegendALabel.Text = isIq ? "I" : "ADC";
         RfLegendBPanel.Visibility = isIq ? Visibility.Visible : Visibility.Collapsed;
@@ -1340,8 +1337,7 @@ public sealed partial class MainWindow
 
     private void PaintRfInstruments(RfMeasurement m, bool deferMeterPaint = false)
     {
-        RfMeterA.Show(m.B is null ? "ADC" : "I", m.A, m.FullScale, applyTransforms: !deferMeterPaint);
-        if (m.B is not null) RfMeterB.Show("Q", m.B, m.FullScale, applyTransforms: !deferMeterPaint);
+        RfMeterRack.Show(m, applyTransforms: !deferMeterPaint);
         if (RfStage.Visibility == Visibility.Visible && RfScopeSource.SelectedIndex == 0)
         {
             long now = Environment.TickCount64;

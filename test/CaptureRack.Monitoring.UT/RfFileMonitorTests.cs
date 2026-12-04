@@ -92,6 +92,32 @@ public sealed class RfFileMonitorTests : IDisposable
     }
 
     [Theory]
+    [InlineData(0, 127, -32, 1, 0)]
+    [InlineData(1, 16, -128, 0, 1)]
+    public void PausedIqMeterSeparatesWindowPeaksFromRailHits(int channel, int max, int min,
+        int positiveHits, int negativeHits)
+    {
+        // One excursion to each extreme in the first of four 1024-pair windows.
+        // The other channel has different extrema and clips on the opposite rail.
+        var bytes = Enumerable.Repeat((byte)128, 4096 * 2).ToArray();
+        bytes[0] = 255;
+        bytes[1] = 144;
+        bytes[2] = 96;
+        bytes[3] = 0;
+        string path = Path.Combine(directory.FullName, "rails.cu8");
+        File.WriteAllBytes(path, bytes);
+        var file = RfPlaybackFile.Open(path, null, Stop);
+        var reading = Assert.IsType<RfMeasurement>(file.ReadWindow(0, null, Stop));
+        var levels = channel == 0 ? reading.A : Assert.IsType<RfLevels>(reading.B);
+
+        Assert.Equal(128, reading.FullScale);
+        Assert.Equal((min, max), (levels.Min, levels.Max));
+        Assert.Equal(((long)positiveHits, (long)negativeHits), (levels.PositiveClips, levels.NegativeClips));
+        Assert.Equal(max / 4d, levels.PositiveShortPeak);
+        Assert.Equal(-min / 4d, levels.NegativeShortPeak);
+    }
+
+    [Theory]
     [InlineData("bad.raw", 1)]
     [InlineData("empty.s16", 0)]
     [InlineData("partial.cu8", 3)]

@@ -45,6 +45,7 @@ public sealed partial class MainWindow
                 L("RfOpenFile"), L("RfPlaybackDropHint"), L("RfOpenFile"), openFile: true);
             AppWindow.Move(new Windows.Graphics.PointInt32(80, 80));
             (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();
+            await StudioWindowContract.CheckRfMeterFilesAsync(RootShell, evidence, OpenRfPlaybackPathAsync, Press, Until);
             var path = StudioWindowContract.WriteRfSpectrumFixture(evidence);
             await OpenRfPlaybackPathAsync(path);
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
@@ -64,7 +65,7 @@ public sealed partial class MainWindow
             RootShell.UpdateLayout();
             var points = RfTraceA.Points.Select(p => new[] { p.X, p.Y }).ToArray();
             var monitor = rfFileMonitor!;
-            foreach (var element in new FrameworkElement[] { RfScopeViewbox, RfMeterA, RfSeek, RfPlayPauseButton })
+            foreach (var element in new FrameworkElement[] { RfScopeViewbox, StudioWindowContract.FindVisible(RootShell, "RfMeterA")!, RfSeek, RfPlayPauseButton })
                 geometry[element.Name] = Bounds(element);
             var sample = monitor.Snapshot.Position;
             var options = rfInspector.PreviewOptions;

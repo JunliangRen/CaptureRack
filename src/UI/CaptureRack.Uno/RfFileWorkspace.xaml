@@ -12,10 +12,7 @@
             </StackPanel>
         </studio:StudioCapturePage.Options>
         <studio:StudioCapturePage.LeftRail>
-            <StackPanel Orientation="Horizontal" Spacing="3" Margin="0,0,6,0">
-                <instruments:RfPeakMeter x:Name="MeterA" />
-                <instruments:RfPeakMeter x:Name="MeterB" Visibility="Collapsed" />
-            </StackPanel>
+            <studio:StudioRfMeterRack x:Name="RfMeterRack" />
         </studio:StudioCapturePage.LeftRail>
         <studio:StudioCapturePage.PictureDetail>
             <TextBlock x:Name="DecoderStatus" TextWrapping="Wrap" />

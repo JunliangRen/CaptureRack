@@ -104,8 +104,7 @@ public sealed partial class RfFileWorkspace : UserControl
         CaptureRack.Studio.StudioRfScopeChoices.ApplyLanguage(SignalPlane, StudioLabels.Get);
         BindDecoders();
         AudioMeter.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
-        MeterA.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
-        MeterB.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
+        RfMeterRack.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
     }
 
     private int SelectedFieldMode => Math.Max(0, DecoderMenu.FieldViewPart.SelectedIndex);
@@ -297,8 +296,7 @@ public sealed partial class RfFileWorkspace : UserControl
         Progress.AddHandler(PointerReleasedEvent, new PointerEventHandler(EndDrag), true);
         Progress.AddHandler(PointerCaptureLostEvent, new PointerEventHandler(EndDrag), true);
         AudioMeter.ApplyLanguage(StudioLabels.Get, CultureInfo.CurrentCulture);
-        MeterA.ApplyLanguage(StudioLabels.Get, CultureInfo.CurrentCulture);
-        MeterB.ApplyLanguage(StudioLabels.Get, CultureInfo.CurrentCulture);
+        RfMeterRack.ApplyLanguage(StudioLabels.Get, CultureInfo.CurrentCulture);
     }
 
     internal event Action? SourceAvailabilityChanged;
@@ -358,8 +356,7 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private void RefreshMeterTheme()
     {
-        MeterA.RefreshTheme();
-        MeterB.RefreshTheme();
+        RfMeterRack.RefreshTheme();
         AudioMeter.RefreshTheme();
     }
 
@@ -420,7 +417,7 @@ public sealed partial class RfFileWorkspace : UserControl
     {
         DecodedScope.RfLegendALabel.Text = iq ? "I" : "ADC";
         DecodedScope.RfLegendBPanel.Visibility = iq ? Visibility.Visible : Visibility.Collapsed;
-        MeterB.Visibility = iq && !fullscreen ? Visibility.Visible : Visibility.Collapsed;
+        RfMeterRack.IsIq = iq;
     }
 
     private void PaintInput(RfMeasurement measurement)
@@ -462,8 +459,8 @@ public sealed partial class RfFileWorkspace : UserControl
         displayedWaveform = null;
         if (layout.ShowsRfOscilloscope) DrawSignalLine();
         UpdateAudioVisibility();
-        MeterA.Visibility = !fullscreen ? Visibility.Visible : Visibility.Collapsed;
-        MeterB.Visibility = !fullscreen && (receiverMode ? !domesdayMode : file?.IsIq == true) ? Visibility.Visible : Visibility.Collapsed;
+        RfMeterRack.Visibility = fullscreen ? Visibility.Collapsed : Visibility.Visible;
+        RfMeterRack.IsIq = iq;
         session?.RenderSpectrum = !receiverMode && presented && InstrumentDeck.ShowsRfSpectrum;
         RefreshNow();
     }
@@ -751,11 +748,9 @@ public sealed partial class RfFileWorkspace : UserControl
         }
         if (active.TakeMeterReading() is { } reading)
         {
-            MeterA.Show(source.IsIq ? "I" : "ADC", reading.A, reading.FullScale, false);
-            if (reading.B != null) MeterB.Show("Q", reading.B, reading.FullScale, false);
+            RfMeterRack.Show(reading, applyTransforms: false);
         }
-        MeterA.StepBallistics();
-        if (source.IsIq) MeterB.StepBallistics();
+        RfMeterRack.StepBallistics();
         var (spectrum, spectrumPending) = active.ReadSpectrum();
         if (spectrum != null) InstrumentDeck.PaintRfSpectrum(spectrum);
         long now = Environment.TickCount64;
@@ -832,8 +827,7 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private void ResetInstruments()
     {
-        MeterA.Reset();
-        MeterB.Reset();
+        RfMeterRack.Reset();
         SpectrumPlot.Clear();
         DecodedScope.ScopeFft.Clear();
         if (ScopeSignal == RfScopeSignal.Input) DecodedScope.RfScopeViewbox.First.Points.Clear();

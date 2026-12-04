@@ -572,8 +572,7 @@ public sealed partial class MainWindow : Window
         directShowCapabilitiesView.RefreshTheme();
         fireWireView.RefreshTheme();
         rfInspector.RefreshTheme();
-        RfMeterA.RefreshTheme();
-        RfMeterB.RefreshTheme();
+        RfMeterRack.RefreshTheme();
         ScopeFft.RefreshTheme();
         SpectrumBody.InstrumentFft.RefreshTheme();
         UpdateRfSpectrumSource();
