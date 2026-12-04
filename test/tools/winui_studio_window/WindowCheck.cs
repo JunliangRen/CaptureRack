@@ -487,13 +487,19 @@ public sealed partial class MainWindow
             deckLinkInspector.SetDevices([device], IdleDeviceId, null, 1, 1, true, null);
             UpdateControls();
             var idle = new List<object>();
+            SetPreviewDeinterlace("BobWeave2x");
+            var previewFilter = (ComboBox)monitorOptionsBar.GetType().GetField("PreviewDeinterlacePicker", methods)!.GetValue(monitorOptionsBar)!;
+            var settingsFilter = (ComboBox)SettingsPage.FindName("SettingsDeinterlacePicker");
             foreach (var expected in new VideoMode?[] { interlaced, progressive, null, interlaced })
             {
                 fixtureMode = expected?.Id ?? 0;
                 await Until(() => observedPreviewMode == expected, "idle input " + (expected?.Name ?? "unlocked"));
                 if (captureTask != null || NtscGuideAvailable != (expected == interlaced))
                     throw new InvalidDataException("Incorrect inactive DeckLink guide or session state.");
-                idle.Add(new { mode = observedPreviewMode?.Id, NtscGuideAvailable, previewAspectRatio, previewDeinterlaceLocked,
+                StudioWindowContract.CheckDeinterlace(previewFilter, settingsFilter, expected == progressive, "BobWeave2x");
+                if (previewDeinterlace.ToString() != "BobWeave2x")
+                    throw new InvalidDataException("Idle mode detection overwrote the preferred deinterlacer.");
+                idle.Add(new { mode = observedPreviewMode?.Id, NtscGuideAvailable, previewAspectRatio, previewDeinterlaceLocked = !previewFilter.IsEnabled,
                     StartButton.IsEnabled, recordingEnabled = RecordButton.IsEnabled });
             }
             File.WriteAllText(Path.Combine(evidence, "decklink-idle.json"), JsonSerializer.Serialize(idle));

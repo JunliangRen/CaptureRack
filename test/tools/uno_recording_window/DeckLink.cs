@@ -296,16 +296,22 @@ public static partial class StartupHook
         setMode(0x6e747363);
         await Until(() => ObservedId() == 0x6e747363 && bitrateBadge.Visibility == Visibility.Visible && input.HasDeinterlace,
             "NTSC lock during idle auto detection");
+        var filter = (ComboBox)Part(Part(monitor, "Options"), "PreviewDeinterlacePicker");
+        var settingsFilter = (ComboBox)Part(Part(page, "SettingsPage"), "SettingsDeinterlacePicker");
+        filter.SelectedIndex = 1;
+        StudioWindowContract.CheckDeinterlace(filter, settingsFilter, false, "BobWeave2x");
         double ntscAspect = PictureAspect();
         setMode(0x70616c70);
         await Until(() => ObservedId() == 0x70616c70 && !input.HasDeinterlace &&
             Math.Abs(PictureAspect() - ntscAspect) > 0.01, "progressive fixture aspect after a mode change");
+        StudioWindowContract.CheckDeinterlace(filter, settingsFilter, true, "BobWeave2x");
         double progressiveAspect = PictureAspect();
         setMode(0);
         await Until(() => ObservedId() == null && bitrateBadge.Visibility == Visibility.Collapsed && input.HasDeinterlace &&
             Math.Abs(PictureAspect() - progressiveAspect) < 0.001, "lost idle lock, retained picture geometry");
         setMode(0x6e747363);
         await Until(() => ObservedId() == 0x6e747363, "idle input relocked");
+        StudioWindowContract.CheckDeinterlace(filter, settingsFilter, false, "BobWeave2x");
         setRoute(2);
         await Until(() => ObservedId() == null && bitrateBadge.Visibility == Visibility.Collapsed, "different physical connector");
         if (sessions() != snapshotSessions || route() != 2 || !preview.IsEnabled)

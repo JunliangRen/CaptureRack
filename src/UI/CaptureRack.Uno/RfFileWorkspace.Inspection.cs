@@ -102,6 +102,7 @@ public sealed partial class RfFileWorkspace
             }
             if (result.scopes != null) PaintVideoScopes(result.scopes);
             decodedFrame = picture;
+            MonitorOptions.Scan.Observe(picture.IsInterlaced);
             if (IdlePreview.Visibility == Visibility.Visible) IdlePreview.SetStatus(false, false);
             MonitorWorkspace.PaintPixels(DecodedPicture, picture.Pixels, picture.Width, picture.Height);
             DrawSignalLine();
@@ -125,6 +126,7 @@ public sealed partial class RfFileWorkspace
     {
         held = null;
         decodedFrame = null;
+        MonitorOptions.Scan.Observe(null);
         ClearVideoScopes();
         UpdatePlaceholder();
         DecodedPicture.Source = null;

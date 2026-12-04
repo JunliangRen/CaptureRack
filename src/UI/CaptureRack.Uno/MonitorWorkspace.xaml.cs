@@ -277,6 +277,7 @@ public sealed partial class MonitorWorkspace : UserControl
     private void ClearPreview()
     {
         frame = null;
+        MonitorOptions.Scan.Observe((camera as DeckLinkMonitorInput)?.Mode?.IsInterlaced);
         externalPreview?.SetPreviewImage(null, false);
         displayedPictures = 0;
         PictureHud.Visibility = Visibility.Collapsed;
@@ -706,6 +707,7 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private void PaintFrame(PreviewFrame frame, bool? previousNoInput)
     {
+        MonitorOptions.Scan.Observe(frame.IsInterlaced);
         if (PicturePanel.Visibility == Visibility.Visible || externalPreview != null)
             PaintPixels(Picture, frame.Pixels, frame.Width, frame.Height);
         if (IdlePreview.Visibility == Visibility.Visible) IdlePreview.SetStatus(false, false);

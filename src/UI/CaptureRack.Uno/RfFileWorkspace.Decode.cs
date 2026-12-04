@@ -274,12 +274,14 @@ public sealed partial class RfFileWorkspace
         }
         if (fresh)
         {
+            MonitorOptions.Scan.Observe(frame.IsInterlaced);
             PictureHud.Visibility = Visibility.Visible;
             PictureHud.Show(frame.NoInput, frame.SignalWidth, frame.SignalHeight, frame.SignalFormat ?? "—", frame.SignalScanMode,
                 decodedPictures, StudioLabels.Get, StudioLabels.Culture, frame.FilterError);
             if (instrumentLayout.ShowsPreview || externalPreview != null) MonitorWorkspace.PaintPixels(DecodedPicture, frame.Pixels, frame.Width, frame.Height);
             lastDecodedAt = Environment.TickCount64;
-            displayFirstField = display.Deinterlace == PreviewDeinterlaceMode.BobWeave2x && !ReferenceEquals(previous, frame.SourceTag);
+            displayFirstField = frame.IsInterlaced && display.Deinterlace == PreviewDeinterlaceMode.BobWeave2x &&
+                !ReferenceEquals(previous, frame.SourceTag);
             DrawSignalLine();
             FitDecodedPicture();
         }
@@ -292,8 +294,7 @@ public sealed partial class RfFileWorkspace
     {
         if (!instrumentLayout.ShowsRfOscilloscope || ScopeSignal is RfScopeSignal.Input or RfScopeSignal.Spectrum ||
             decodedFrame?.SourceTag is not RfPreviewDecoder.FieldPair pair) return;
-        var field = held is { Mode: 2 or 3 } inspection ? inspection.Field :
-            held == null && displayFirstField ? pair.First : pair.Second;
+        var field = pair.SelectField(pair.FieldMode, held == null && displayFirstField);
         DecodedScope.DrawDecoded(ScopeSignal, field, pair.FullRaster, pair.SwitchTrace, StudioLabels.Get);
     }
 

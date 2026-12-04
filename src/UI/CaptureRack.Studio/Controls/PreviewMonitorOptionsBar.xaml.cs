@@ -1,4 +1,5 @@
 using CaptureRack.Audio;
+using CaptureRack.Monitoring.Video;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -8,6 +9,7 @@ namespace CaptureRack.App.Controls;
 
 public sealed partial class PreviewMonitorOptionsBar : UserControl
 {
+    internal PreviewScanState Scan { get; } = new();
     private bool syncing;
     private Func<string, string> localize = key => key;
     private bool audioEnabled;

@@ -51,11 +51,17 @@ public sealed partial class MainWindow
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
                 L("RfNoVideoModeTitle"), L("RfNoVideoModeHint"), L("RfPlay"));
             Press(LayoutFocusBtn);
-            await Until(() => AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
-                    { State: Microsoft.UI.Windowing.OverlappedPresenterState.Maximized } &&
-                Math.Abs(RootShell.ActualWidth * RootShell.XamlRoot.RasterizationScale - AppWindow.ClientSize.Width) < 2 &&
-                StudioWindowContract.FindVisible(RootShell, "PreviewSurface") == PreviewSurface &&
-                Math.Abs(PreviewSurface.ActualWidth - PreviewSurface.Width) < 1, "maximized focus picture");
+            // The previous I/Q file has two meter columns. Wait for the mono file to arrange its one column.
+            await Until(() =>
+            {
+                RootShell.UpdateLayout();
+                return StudioWindowContract.FindVisible(RootShell, "RfMeterB") == null &&
+                    AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+                        { State: Microsoft.UI.Windowing.OverlappedPresenterState.Maximized } &&
+                    Math.Abs(RootShell.ActualWidth * RootShell.XamlRoot.RasterizationScale - AppWindow.ClientSize.Width) < 2 &&
+                    StudioWindowContract.FindVisible(RootShell, "PreviewSurface") == PreviewSurface &&
+                    Math.Abs(PreviewSurface.ActualWidth - PreviewSurface.Width) < 1;
+            }, "maximized mono focus picture");
             // The RF-only split can collapse the picture and leave its previous arranged bounds on WinUI.
             var geometry = new Dictionary<string, double[]> { [PreviewSurface.Name] = Bounds(PreviewSurface) };
             Press(LayoutSplitBtn);

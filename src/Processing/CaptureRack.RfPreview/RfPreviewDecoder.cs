@@ -22,9 +22,12 @@ internal sealed class RfPreviewDecoder
     internal sealed record FieldPair(PreviewField First, PreviewField Second, short[]? SwitchTrace)
     {
         public bool FullRaster { get; init; }
+        public int FieldMode { get; init; }
         public PreviewRaster? Geometry { get; init; }
         public PreviewField Top => First.IsTopField ? First : Second;
         public PreviewField Bottom => First.IsTopField ? Second : First;
+        public PreviewField SelectField(int fieldMode, bool firstField) =>
+            fieldMode switch { 2 => Top, 3 => Bottom, _ => firstField ? First : Second };
     }
     private PreviewField? previous;
     private readonly Queue<FieldPair> waiting = new();

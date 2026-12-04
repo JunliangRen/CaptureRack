@@ -468,6 +468,7 @@ public sealed partial class MainWindow : Window
         deckLinkInspector.AnalogSettingsChanged += (_, _) => SettingsChanged();
         deckLinkInspector.VancSettingsChanged += (_, _) => SettingsChanged();
 
+        monitorOptionsBar.Scan.Changed += ApplyPreviewOptionsToUi;
         monitorOptionsBar.DeinterlaceChanged += (_, tag) => SetPreviewDeinterlace(tag);
         monitorOptionsBar.AspectChanged += (_, tag) => SetPreviewAspect(tag);
         monitorOptionsBar.MatrixChanged += (_, tag) => SetPreviewMatrix(tag);

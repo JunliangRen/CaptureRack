@@ -104,7 +104,7 @@ public sealed partial class MainPage : Page
         SettingsPage.DefaultLayoutChanged += (_, tag) => ChangeDisplay(p => p with { WorkspaceLayout = tag });
         SettingsPage.PreviewAspectChanged += (_, tag) => ChangeDisplay(p => p with { PreviewAspectRatio = tag });
         SettingsPage.PreviewMatrixChanged += (_, tag) => ChangeDisplay(p => p with { PreviewColorMatrix = tag });
-        SettingsPage.PreviewDeinterlaceChanged += (_, tag) => ChangeDisplay(p => p with { PreviewDeinterlace = tag });
+        SettingsPage.PreviewDeinterlaceChanged += (_, tag) => ChangeDeinterlace(tag);
         SettingsPage.OutputBackendDescription = OperatingSystem.IsMacOS() ? "Core Audio" :
             OperatingSystem.IsLinux() ? "PulseAudio" : null;
         SettingsPage.ThemeChanged += (_, theme) => ChangeAppearance(theme, StudioLabels.Culture.Name);
@@ -190,7 +190,7 @@ public sealed partial class MainPage : Page
             StudioLabels.SetLanguage(settings.LanguageOverride);
             RequestedTheme = settings.Theme switch { "Dark" => ElementTheme.Dark, "Light" => ElementTheme.Light, _ => ElementTheme.Default };
             var language = StudioLabels.Culture.Name;
-            SettingsPage.ApplyLanguage(StudioLabels.Get, settings.Theme, language, settings.WorkspaceLayout, settings.PreviewDeinterlace, false, settings.PreviewAspectRatio, settings.PreviewColorMatrix);
+            SettingsPage.ApplyLanguage(StudioLabels.Get, settings.Theme, language, settings.WorkspaceLayout, settings.PreviewDeinterlace, ActiveDeinterlaceLocked, settings.PreviewAspectRatio, settings.PreviewColorMatrix);
             SyncMonitorOptions(languageChanged: true);
             SettingsPage.ShowAudioOutputs(audioOutputs, settings.DeviceId, settings.DeviceName, StudioLabels.Get);
             RefreshToolchain();
@@ -421,6 +421,7 @@ public sealed partial class MainPage : Page
         if (!enteringDeckLink) DeckLinkInspector.UpdateModeDetection();
         if (enteringDeckLink) _ = RefreshDeckLinkCatalog();
         ShowWorkspace(true);
+        SyncScanControls();
         UpdateSourceHeader();
     }
 
@@ -536,6 +537,8 @@ public sealed partial class MainPage : Page
         RfContent.SourceAvailabilityChanged -= UpdateSourceAvailability;
         MonitorContent.SourceSignalChanged -= UpdateSourceIndicator;
         RfContent.SourceSignalChanged -= UpdateSourceIndicator;
+        MonitorContent.Options.Scan.Changed -= SyncScanControls;
+        RfContent.Options.Scan.Changed -= SyncScanControls;
         RfContent.Close();
         runningQc?.Cancel();
         MonitorContent.Close();

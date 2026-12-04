@@ -18,23 +18,15 @@ public sealed partial class MainWindow
     private LocalAudioMonitor? activeAudioMonitor;
     private int lastSignalWidth;
     private int lastSignalHeight;
-    private bool previewDeinterlaceLocked;
+    private bool PreviewDeinterlaceLocked => monitorOptionsBar.Scan.DeinterlaceLocked;
     private bool UsesDoubleRatePreview =>
-        !previewDeinterlaceLocked && previewDeinterlace == PreviewDeinterlaceMode.BobWeave2x;
+        !PreviewDeinterlaceLocked && previewDeinterlace == PreviewDeinterlaceMode.BobWeave2x;
 
     private void UpdateSpeakerStatus() =>
         StereoMeter.ShowSpeakerStatus(listening.EnabledFor(RfHasAudio), audioMonitorVolume,
             (LiveMediaSource as Studio.IStudioMediaInput)?.SpeakerState ?? activeAudioMonitor?.State ?? SpeakerPlaybackState.Off);
 
-    private void UpdatePreviewScanMode(bool? interlaced)
-    {
-        var locked = interlaced == false;
-        if (previewDeinterlaceLocked == locked)
-            return;
-
-        previewDeinterlaceLocked = locked;
-        ApplyPreviewOptionsToUi();
-    }
+    private void UpdatePreviewScanMode(bool? interlaced) => monitorOptionsBar.Scan.Observe(interlaced);
 
     private static PreviewDeinterlaceMode ParsePreviewDeinterlace(string tag) =>
         Enum.TryParse<PreviewDeinterlaceMode>(tag, ignoreCase: true, out var mode) &&
@@ -45,7 +37,7 @@ public sealed partial class MainWindow
     {
         monitorOptionsBar.SyncState(
             previewDeinterlace.ToString(),
-            previewDeinterlaceLocked,
+            PreviewDeinterlaceLocked,
             previewAspectMode.ToString(),
             previewColorMatrix.ToString(),
             showSafeArea,
@@ -84,7 +76,7 @@ public sealed partial class MainWindow
 
     private void SetPreviewDeinterlace(string tag)
     {
-        if (previewDeinterlaceLocked)
+        if (PreviewDeinterlaceLocked)
             return;
 
         previewDeinterlace = ParsePreviewDeinterlace(tag);
@@ -194,7 +186,7 @@ public sealed partial class MainWindow
         monitorOptionsBar.ApplyLanguage(
             L,
             previewDeinterlace.ToString(),
-            previewDeinterlaceLocked,
+            PreviewDeinterlaceLocked,
             previewAspectMode.ToString(),
             previewColorMatrix.ToString(),
             showSafeArea,

@@ -200,7 +200,7 @@ public sealed partial class MainWindow
             settingsCulture.Name,
             layoutTag,
             previewDeinterlace.ToString(),
-            previewDeinterlaceLocked,
+            PreviewDeinterlaceLocked,
             previewAspectMode.ToString(),
             previewColorMatrix.ToString());
     }
@@ -452,7 +452,7 @@ public sealed partial class MainWindow
             language,
             layoutTag,
             previewDeinterlace.ToString(),
-            previewDeinterlaceLocked,
+            PreviewDeinterlaceLocked,
             previewAspectMode.ToString(),
             previewColorMatrix.ToString());
 

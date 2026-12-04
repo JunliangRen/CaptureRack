@@ -401,7 +401,7 @@ public sealed partial class MainWindow
     {
         int mode = RfScopeSource.SelectedIndex;
         if (mode is <= 0 or > 4 || !force && RfStage.Visibility != Visibility.Visible) return;
-        var field = rfInspector.PreviewOptions.FieldMode switch { 2 => pair.Top, 3 => pair.Bottom, _ => firstField ? pair.First : pair.Second };
+        var field = pair.SelectField(rfInspector.PreviewOptions.FieldMode, firstField);
         RfStage.DrawDecoded((RfScopeSignal)mode, field, rfInspector.PreviewOptions.FullRaster, pair.SwitchTrace, L);
     }
 #endif

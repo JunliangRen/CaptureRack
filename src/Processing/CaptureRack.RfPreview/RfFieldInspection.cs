@@ -6,7 +6,7 @@ namespace CaptureRack.App;
 
 internal sealed record RfFieldInspection(RfPreviewDecoder.FieldPair Pair, int Mode)
 {
-    internal PreviewField Field => Mode switch { 2 => Pair.Top, 3 => Pair.Bottom, _ => Pair.First };
+    internal PreviewField Field => Pair.SelectField(Mode, firstField: true);
     internal long Position(RfPlaybackFile file) =>
         Math.Clamp((long)Math.Round(Field.Timestamp.TotalSeconds * file.Rate), 0, file.Samples);
 

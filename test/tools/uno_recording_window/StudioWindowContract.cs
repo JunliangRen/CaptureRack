@@ -13,6 +13,16 @@ using Windows.Foundation;
 // Both acceptance hosts inspect the rendered control tree through this same fixture.
 internal static class StudioWindowContract
 {
+    internal static void CheckDeinterlace(ComboBox preview, ComboBox settings, bool locked, string preference)
+    {
+        foreach (var picker in new[] { preview, settings })
+        {
+            string? tag = (picker.SelectedItem as ComboBoxItem)?.Tag as string;
+            if (picker.IsEnabled == locked || tag != (locked ? "Off" : preference) || locked && picker.IsDropDownOpen)
+                throw new InvalidDataException($"{picker.Name}: enabled={picker.IsEnabled}, selected={tag}, locked={locked}, preference={preference}.");
+        }
+    }
+
     internal static void CheckPlaceholder(FrameworkElement view, bool visible, bool waiting,
         string? title = null, string? hint = null, string? action = null, bool openFile = false)
     {

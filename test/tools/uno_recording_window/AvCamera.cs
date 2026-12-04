@@ -155,8 +155,13 @@ public static partial class StartupHook
         var checks = RecordingQc(page);
         var clips = new List<string>();
         int before = opens();
+        var filter = (ComboBox)Part(Part(monitor, "Options"), "PreviewDeinterlacePicker");
+        var settingsFilter = (ComboBox)Part(Part(page, "SettingsPage"), "SettingsDeinterlacePicker");
+        filter.SelectedIndex = 1;
+        StudioWindowContract.CheckDeinterlace(filter, settingsFilter, false, "BobWeave2x");
         Press(preview);
         await Until(() => Displayed() >= 2 && record.IsEnabled && (!withAudio || input.AudioInfo?.Channels == 2), "live AVFoundation preview");
+        StudioWindowContract.CheckDeinterlace(filter, settingsFilter, true, "BobWeave2x");
         StudioWindowContract.CheckPlaceholder(Part(monitor, "IdlePreview"), false, false);
         var card = (FrameworkElement)((ContentPresenter)Part(monitor, "CameraInspector")).Content;
         var properties = Part(card, "CameraSettings");
@@ -271,6 +276,7 @@ public static partial class StartupHook
             }
             Press(preview);
             await Until(() => !input.IsCapturing && preview.IsEnabled, "AVFoundation session closed");
+            StudioWindowContract.CheckDeinterlace(filter, settingsFilter, false, "BobWeave2x");
             await CheckStoppedCameraReportAsync(Part(card, "FormatDetails"), unreadable: false, audio: withAudio);
             if (opens() != before + 1) throw new InvalidDataException("Camera reopened between recordings.");
         }

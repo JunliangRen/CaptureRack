@@ -17,6 +17,8 @@ public static partial class StartupHook
         await ChooseSourceAsync(page, "RfFile");
         var workspace = (UserControl)page.FindName("RfContent");
         T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
+        var previewFilter = Control<ComboBox>("Filter");
+        var settingsFilter = (ComboBox)Part(Part(page, "SettingsPage"), "SettingsDeinterlacePicker");
         var placeholder = Part(workspace, "IdlePreview");
         StudioWindowContract.CheckPlaceholder(placeholder, true, false, "Open RF file",
             "Drop an RF file here or on the preview area, or press Ctrl+O to open", "Open RF file", openFile: true);
@@ -84,6 +86,7 @@ public static partial class StartupHook
             if (Control<Grid>("ActiveBounds").Visibility != Visibility.Visible ||
                 !Control<TextBlock>("DecoderStatus").Text.StartsWith("Frame ", StringComparison.Ordinal))
                 throw new InvalidOperationException("Missing guides or decoder/filter error.");
+            StudioWindowContract.CheckDeinterlace(previewFilter, settingsFilter, false, "BobWeave2x");
             var raster = (WriteableBitmap)picture.Source;
             long liveFrames = Frames();
             Press(Control<Button>("PlayButton"));
@@ -237,6 +240,7 @@ public static partial class StartupHook
             {
                 fieldView.SelectedIndex = mode;
                 await WaitForSettingsAtAnchor();
+                StudioWindowContract.CheckDeinterlace(previewFilter, settingsFilter, mode != 0, "BobWeave2x");
                 if (mode is 2 or 3) VerifyFieldPixels(true);
                 else if (((WriteableBitmap)picture.Source).PixelHeight != raster.PixelHeight)
                     throw new InvalidDataException("Incorrect full-height field view " + mode);
@@ -316,6 +320,32 @@ public static partial class StartupHook
                 sessionPreserved = owner.GetValue(workspace) == session });
             Press(Control<Button>("PlayButton"));
             await Until(() => Frames() >= 2 && picture.Source != null, "decoded picture after seek");
+            if (real == null)
+            {
+                foreach (int mode in new[] { 2, 3, 0 })
+                {
+                    fieldView.SelectedIndex = mode;
+                    var frameField = workspace.GetType().GetField("decodedFrame", Members)!;
+                    object? Pair() => frameField.GetValue(workspace) is { } frame
+                        ? frame.GetType().GetProperty("SourceTag")!.GetValue(frame) : null;
+                    await Until(() => Pair() is { } displayed &&
+                        Equals(displayed.GetType().GetProperty("FieldMode")!.GetValue(displayed), mode),
+                        "live field view " + mode);
+                    StudioWindowContract.CheckDeinterlace(previewFilter, settingsFilter, mode != 0, "BobWeave2x");
+                    if (mode == 0) continue;
+                    var pair = Pair()!;
+                    var field = (PreviewField)pair.GetType().GetProperty(mode == 2 ? "Top" : "Bottom")!.GetValue(pair)!;
+                    var rect = field.RasterRect;
+                    int start = ((rect.Y + rect.Height / 2) * field.Width + rect.X) * 3 + 2;
+                    if (trace.Points.Count != rect.Width) throw new InvalidDataException("Missing live field trace.");
+                    for (int x = 0; x < rect.Width; x++)
+                    {
+                        double expected = Math.Clamp(50 - 50d * field.SignalYuv.Span[start + x * 3] / 4096, 0, 100);
+                        if (Math.Abs(trace.Points[x].Y - expected) > .001)
+                            throw new InvalidDataException($"Live field {mode}: V trace differs from the picture at {x}.");
+                    }
+                }
+            }
             Press(Control<Button>("PlayButton"));
             await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PlayButton")), "Play") && Control<Button>("PlayButton").IsEnabled, "pause before file change");
             if (!pal)

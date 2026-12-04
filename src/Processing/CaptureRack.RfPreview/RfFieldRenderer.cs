@@ -87,7 +87,7 @@ internal sealed class RfFieldRenderer
         int activeBottom = mode switch { 0 => upperBottom + lowerBottom, 2 => upperBottom, _ => lowerBottom };
         var geometry = PreviewRaster.Create(upper.Width, height, left, activeTop,
             upper.Width - left - activeWidth, activeBottom, mode == 0 && field.FieldsPerSecond > 55);
-        pair = pair with { Geometry = geometry, FullRaster = full };
+        pair = pair with { Geometry = geometry, FullRaster = full, FieldMode = mode };
         if (!streaming || lastPairEnd is { } end &&
             Math.Abs((first.Timestamp - end).TotalSeconds * field.FieldsPerSecond - 1) > 0.45)
             ScopeFeed.ResetFilter();

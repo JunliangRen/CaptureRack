@@ -146,6 +146,7 @@ public sealed partial class MonitorWorkspace
     private void CameraChanged(object? sender, EventArgs args)
     {
         if (camera is not { } input || !ReferenceEquals(sender, input) || closed) return;
+        if (frame == null) MonitorOptions.Scan.Observe((input as DeckLinkMonitorInput)?.Mode?.IsInterlaced);
         SetCameraControls();
         UpdateCommands();
         RefreshLayout();

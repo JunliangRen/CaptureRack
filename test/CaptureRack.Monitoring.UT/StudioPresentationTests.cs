@@ -52,6 +52,32 @@ public sealed class StudioPresentationTests
     public void IncomingTransportCanPrecedeTheFirstDecodedPicture(bool input, bool waiting, VideoSignal expected) =>
         Assert.Equal(expected, VideoTelemetry.MediaSignal(input, waiting));
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, null)]
+    [InlineData(null, true)]
+    [InlineData(null, null)]
+    public void ProgressivePicturesTemporarilyLockTheDeinterlacer(bool? initial, bool? next)
+    {
+        var scan = new PreviewScanState();
+        var changes = new List<bool>();
+        scan.Changed += () => changes.Add(scan.DeinterlaceLocked);
+        scan.Observe(initial);
+        Assert.False(scan.DeinterlaceLocked);
+        Assert.Empty(changes);
+
+        scan.Observe(false);
+        scan.Observe(false);
+        Assert.True(scan.DeinterlaceLocked);
+        Assert.True(Assert.Single(changes));
+
+        scan.Observe(next);
+        scan.Observe(next);
+        Assert.False(scan.DeinterlaceLocked);
+        Assert.Equal(2, changes.Count);
+        Assert.False(changes[1]);
+    }
+
     private sealed record Settings : DesktopPreferences;
     private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
 

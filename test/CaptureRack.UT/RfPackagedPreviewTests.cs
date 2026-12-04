@@ -395,6 +395,13 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
         PreviewFrame? frame = null;
         Assert.True(decoder.ScopeFeed.TryTakeLatest(ref frame));
         var pair = Assert.IsType<RfPreviewDecoder.FieldPair>(frame!.SourceTag);
+        foreach (bool first in new[] { false, true })
+        {
+            Assert.Same(pair.Top, pair.SelectField(2, first));
+            Assert.Same(pair.Bottom, pair.SelectField(3, first));
+            Assert.Same(first ? pair.First : pair.Second, pair.SelectField(0, first));
+            Assert.Same(first ? pair.First : pair.Second, pair.SelectField(1, first));
+        }
         var top = fields.Single(f => f.Timestamp == pair.Top.Timestamp);
         var bottom = fields.Single(f => f.Timestamp == pair.Bottom.Timestamp);
         var a = full ? top.RasterRect : top.ActiveVideoRect;
