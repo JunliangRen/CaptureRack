@@ -38,7 +38,15 @@ public enum FireWireReadState { Read, Unsupported, Unavailable }
 public sealed record FireWireStatusField(string Key, string? Value, FireWireReadState State, string Raw);
 
 public sealed record FireWireTransportInfo(DateTimeOffset ReadAt, string? ModeKey, string? Counter,
-    IReadOnlyList<FireWireStatusField> Fields);
+    IReadOnlyList<FireWireStatusField> Fields)
+{
+    public static string? FormatSummary(FireWireTransportInfo? transport, string? dvTimecode, Func<string, string> label)
+    {
+        if (transport == null) return dvTimecode == null ? null : $"DV · TC {dvTimecode}";
+        var mode = label(transport.ModeKey ?? "FwInfoUnavailable");
+        return transport.Counter is { } counter ? $"i.LINK · {mode} · {label("FwInfoCounter")} {counter}" : $"i.LINK · {mode}";
+    }
+}
 
 public sealed class FireWireException(int exitCode, string message) : Exception(message)
 {

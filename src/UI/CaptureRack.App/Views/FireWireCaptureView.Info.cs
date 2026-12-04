@@ -9,6 +9,7 @@ namespace CaptureRack.App.Views;
 public sealed partial class FireWireCaptureView
 {
     private long lastInfoRender;
+    private long lastHudRender;
     private string? videoDetails;
 
     private void BindStreamInfo()
@@ -40,18 +41,19 @@ public sealed partial class FireWireCaptureView
         Controls.StudioFeedback.AnimateChevron(chevron, expanded);
     }
 
-    internal string? PreviewTransportSummary
+    private string? PreviewTransportSummary => session is { } live
+        ? FireWireTransportInfo.FormatSummary(live.TransportInfo, live.DvInfo?.LastFrame?.Timecode, L) : null;
+
+    internal void RefreshPreviewHud(Studio.StudioPreviewHud hud)
     {
-        get
-        {
-            if (session?.TransportInfo is not { } info)
-                return session?.DvInfo?.LastFrame?.Timecode is { } timecode ? $"DV · TC {timecode}" : null;
-            var mode = info.ModeKey is { } key ? L(key) : L("FwInfoUnavailable");
-            return info.Counter is { } counter ? $"i.LINK · {mode} · {L("FwInfoCounter")} {counter}" : $"i.LINK · {mode}";
-        }
+        var now = Stopwatch.GetTimestamp();
+        if (Stopwatch.GetElapsedTime(lastHudRender, now) < TimeSpan.FromMilliseconds(120)) return;
+        lastHudRender = now;
+        RefreshStreamInfo();
+        hud.ShowTape(PreviewTransportSummary);
     }
 
-    internal void RefreshStreamInfo(bool force = false)
+    private void RefreshStreamInfo(bool force = false)
     {
         var now = Stopwatch.GetTimestamp();
         if (!force && Stopwatch.GetElapsedTime(lastInfoRender, now).TotalMilliseconds < 450)

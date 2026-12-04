@@ -126,18 +126,12 @@ public sealed partial class MainWindow
             ActiveWorkspaceCapabilities != appliedDecodedCapabilities)
             RefreshDecodedMediaState(media);
 
+        if (IsFireWireActive) fireWireView.RefreshPreviewHud(PreviewHudPill);
         var now = Stopwatch.GetTimestamp();
         if (Stopwatch.GetElapsedTime(lastDecodedStats, now) < TimeSpan.FromMilliseconds(120))
             return;
         lastDecodedStats = now;
         SetPreviewAudio(media.AudioInfo);
-        if (IsFireWireActive)
-        {
-            fireWireView.RefreshStreamInfo();
-            var tape = fireWireView.PreviewTransportSummary;
-            PreviewTapeDetail.Text = tape ?? "";
-            PreviewTapeDetail.Visibility = tape is null ? Visibility.Collapsed : Visibility.Visible;
-        }
         RenderCounts(null);
         if (media.PreviewHint is { } hint)
         {

@@ -8,6 +8,14 @@ public sealed partial class StudioPreviewHud : UserControl
 {
     public StudioPreviewHud() => InitializeComponent();
 
+    internal void ShowTape(string? summary)
+    {
+        var visibility = summary == null ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+        var text = summary ?? "";
+        if (PreviewTapeDetail.Text != text) PreviewTapeDetail.Text = text;
+        if (PreviewTapeDetail.Visibility != visibility) PreviewTapeDetail.Visibility = visibility;
+    }
+
     internal void ShowAudio(CaptureRack.Core.CaptureAudioInfo? audio, Func<string, string> label, IFormatProvider culture)
     {
         PreviewAudioDetail.Visibility = audio == null ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;

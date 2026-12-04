@@ -1212,12 +1212,12 @@ def main(endpoint):
         failed_filter.write_text("#!/bin/sh\nexit 1\n")
         failed_filter.chmod(0o755)
         ui.click("start-fallback", "Start preview")
-        fallback = ui.wait("filter-error", "Showing interlaced video")
+        fallback = ui.wait("filter-error", "BWDIF")
         assert chart_span(fallback, y, left, right), "Interlaced fallback lost the colour bars"
         ui.wait("filter-fallback-input", "Video locked")
         ui.click("stop-fallback", "Stop preview")
         ui.wait("fallback-stopped", "Idle")
-        assert not ui.locate("Showing interlaced video")
+        assert not ui.locate("BWDIF")
         failed_filter.unlink()
         ui.inspector(True)
         ui.click("scenario", "Normal")
@@ -1225,7 +1225,7 @@ def main(endpoint):
         ui.inspector(False)
         ui.click("restart", "Start preview")
         ui.wait("fault-active", "Video locked")
-        assert not ui.locate("Showing interlaced video")
+        assert not ui.locate("BWDIF")
         # Capture the brief programmed loss without waiting for OCR between screen captures.
         states = []
         for target, name in [(False, "loss"), (True, "relock")]:

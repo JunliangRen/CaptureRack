@@ -29,7 +29,7 @@ public static partial class StartupHook
             }));
         }
         await FireWireWindowContract.Run(Evidence, (CaptureRack.Monitoring.Session.ILiveMediaSource)view, (ComboBox)Part(view, "DevicePicker"),
-            Part(card, "RecordingEncodingPanel"), () => Press((Button)Part(workspace, "PreviewButton")),
+            Part(card, "RecordingEncodingPanel"), Part(workspace, "PictureHud"), () => Press((Button)Part(workspace, "PreviewButton")),
             () => Press(record), () => record.IsEnabled, Until, Displayed, device, SaveInspector);
         await ChooseSourceAsync(page, cameraSource);
         if (Part(card, "RecordingEncodingPanel").Visibility != Visibility.Visible)

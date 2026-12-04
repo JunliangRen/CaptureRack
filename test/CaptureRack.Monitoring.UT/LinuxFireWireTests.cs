@@ -198,6 +198,8 @@ public sealed class LinuxFireWireTests
             {
                 var info = Assert.IsType<FireWireTransportInfo>(session.TransportInfo);
                 Assert.True(session.SupportsTransportInfo);
+                Assert.Equal("i.LINK · Play · TC −01:02:35:14",
+                    FireWireTransportInfo.FormatSummary(info, null, key => key == "FwInfoPlaying" ? "Play" : key == "FwInfoCounter" ? "TC" : key));
                 Assert.Equal("FwInfoPlaying", info.ModeKey);
                 Assert.Equal("−01:02:35:14", info.Counter);
                 Assert.Equal("ON", Assert.Single(info.Fields, f => f.Key == "FwInfoPower").Value);

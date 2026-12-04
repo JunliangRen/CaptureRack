@@ -42,7 +42,6 @@ public sealed partial class MonitorWorkspace : UserControl
     private VideoScopes? visibleScopes;
     private StereoLevels? displayedSpectrum;
     private TestSignalEvents? displayedEvents;
-    private string? filterError;
     private WorkspaceLayoutMode requestedLayout = WorkspaceLayoutMode.Focus;
     private TestSignalRecording? recording;
     private bool recordingTransition;
@@ -59,7 +58,6 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private string inputState = "";
     private CaptureRack.Core.CaptureAudioInfo? displayedAudio;
-    private TextBlock FilterWarning => PictureHud.PreviewTapeDetail;
     private long displayedPictures;
     private TextBox OutputDirectory => OutputCard.OutputPath;
     private Button ChooseDirectory => OutputCard.BrowseButton;
@@ -294,7 +292,7 @@ public sealed partial class MonitorWorkspace : UserControl
         EventRows.Show(null, StudioLabels.Get, StudioLabels.Culture);
         AudioPanel.Reset();
         UpdateSpeakerStatus();
-        ShowFilterError(null);
+        PictureHud.ShowTape(null);
     }
 
     private void SaveDestination(DependencyObject sender, DependencyProperty property)
@@ -679,7 +677,7 @@ public sealed partial class MonitorWorkspace : UserControl
         lastPictureGeometry = geometry;
         PictureHud.Visibility = Visibility.Visible;
         PictureHud.Show(frame.NoInput, frame.SignalWidth, frame.SignalHeight, frame.SignalFormat ?? frame.Format.ToString(),
-            frame.SignalScanMode, ++displayedPictures, StudioLabels.Get, StudioLabels.Culture, null);
+            frame.SignalScanMode, ++displayedPictures, StudioLabels.Get, StudioLabels.Culture, frame.FilterError);
         PictureLayers.Guides.Visibility = !frame.NoInput && SpeakerPreferences.ShowSafeArea ? Visibility.Visible : Visibility.Collapsed;
         inputState = StudioLabels.Get(frame.NoInput ? "NoInputSignal" : "SignalPresent");
         if (previousNoInput != frame.NoInput) RefreshScopeRange();
@@ -692,7 +690,6 @@ public sealed partial class MonitorWorkspace : UserControl
         Toolbar.StageSignalText.Text = StudioLabels.Get(frame.NoInput ? "VideoUnlocked" : "VideoLocked");
         Toolbar.StageSignalDot.Fill = global::CaptureRack.App.StudioBrushes.Resolve(this, frame.NoInput ? "StudioCautionBrush" : "StudioSignalLockBrush");
         Toolbar.StageSignalBadge.Background = global::CaptureRack.App.StudioBrushes.Resolve(this, frame.NoInput ? "StudioCautionSoftBrush" : "StudioSignalLockSoftBrush");
-        ShowFilterError(frame.FilterError);
     }
 
     private void UpdateInstrumentHeader(SplitSecondaryInstrument panel, StereoLevels? levels = null)
@@ -752,15 +749,6 @@ public sealed partial class MonitorWorkspace : UserControl
         displayedEvents = status;
         if (Presentation.Arrange(requestedLayout, splitInstrument).PanelInstrument == SplitSecondaryInstrument.Events)
             UpdateInstrumentHeader(SplitSecondaryInstrument.Events);
-    }
-
-    private void ShowFilterError(string? error)
-    {
-        if (filterError == error)
-            return;
-        filterError = error;
-        FilterWarning.Text = error is null ? "" : string.Format(StudioLabels.Culture, StudioLabels.Get("StudioFilterError"), error);
-        FilterWarning.Visibility = error is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     internal static void PaintPixels(Image target, byte[] pixels, int width, int height) =>

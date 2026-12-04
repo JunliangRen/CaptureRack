@@ -197,6 +197,7 @@ public sealed partial class MonitorWorkspace
 
     private void PaintCamera(IStudioMediaInput input, PreviewFeed feed)
     {
+        if (FireWireAvailable && input is global::CaptureRack.App.Views.FireWireCaptureView tape) tape.RefreshPreviewHud(PictureHud);
         var now = Environment.TickCount64;
         if (now >= nextMetricsUpdate)
         {
@@ -207,7 +208,6 @@ public sealed partial class MonitorWorkspace
                 displayedAudio = input.AudioInfo;
                 PictureHud.ShowAudio(displayedAudio, StudioLabels.Get, StudioLabels.Culture);
             }
-            if (FireWireAvailable && input is global::CaptureRack.App.Views.FireWireCaptureView fw) fw.RefreshStreamInfo();
             Metrics.Show(input.BuildLiveTelemetry(feed.SkippedFrames, StudioLabels.Get, StudioLabels.Culture));
             if (input is DeckLinkMonitorInput deckLink && EventRows.Visibility == Visibility.Visible &&
                 deckLink.ReadEvents(feed.SkippedFrames) is { } events)

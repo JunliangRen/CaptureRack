@@ -56,7 +56,6 @@ public sealed partial class MainWindow : Window
     private Button PreviewFullscreenButton => MonitorViewport.MonitorPicture.PreviewFullscreenButton;
     private FontIcon PreviewFullscreenIcon => MonitorViewport.MonitorPicture.PreviewFullscreenIcon;
     private TextBlock PreviewDetail => PreviewHudPill.PreviewDetail;
-    private TextBlock PreviewTapeDetail => PreviewHudPill.PreviewTapeDetail;
     private TextBlock RecordingElapsed => RecordingClock.RecordingElapsed;
     private Grid RecordingReelRotor => RecordingClock.RecordingReelRotor;
     private ColumnDefinition TitleBarRightInset => TitleBarGrid.TitleBarRightInset;
@@ -2261,7 +2260,7 @@ public sealed partial class MainWindow : Window
         PreviewImage.Source = null;
         previewCaption = null;
         SetPreviewAudio(null);
-        PreviewTapeDetail.Visibility = Visibility.Collapsed;
+        PreviewHudPill.ShowTape(null);
         PreviewPlaceholder.Visibility = Visibility.Visible;
         PreviewHudPill.Visibility = Visibility.Collapsed;
         SafeAreaOverlay.Visibility = Visibility.Collapsed;
