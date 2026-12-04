@@ -146,12 +146,16 @@ public sealed class TestSignalTests
             using var source = new TestSignal.Session(TestSignalScenario.Normal, new PreviewFeed(), recorder, monitor);
             source.Emit(0);
             recorder.Start(Path.Combine(directory.FullName, "switch.mov"));
+            using var delivery = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            delivery.CancelAfter(TimeSpan.FromSeconds(45));
             for (int frame = 1; frame <= 30; frame++)
             {
                 if (frame == 5) CaptureRack.Audio.PlaybackDevices.SelectedId = "";
                 if (frame == 23) CaptureRack.Audio.PlaybackDevices.SelectedId = "disconnected-endpoint";
+                while (recorder.PendingPackets > 4)
+                    await Task.Delay(5, delivery.Token);
                 source.Emit(frame);
-                await Task.Delay(33, TestContext.Current.CancellationToken);
+                await Task.Delay(33, delivery.Token);
             }
             var result = recorder.Finish();
             var log = CaptureQcLog.Create(result, DateTimeOffset.UtcNow.AddSeconds(-1), DateTimeOffset.UtcNow,

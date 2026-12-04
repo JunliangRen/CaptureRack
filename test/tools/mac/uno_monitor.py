@@ -193,10 +193,12 @@ class Desktop:
                          word["text"].casefold().endswith("." + extension)), None)
         # Match the filename in the open panel. The workspace underneath can
         # also contain "Stereo" in an instrument title.
-        self.wait("picker-" + label, "Cancel", ready=file_row)
+        def panel_open():
+            return self.locate("Open", exact=True)
+        self.wait("picker-" + label, "Open", ready=lambda: panel_open() and file_row())
         row = file_row()
         command(self.helper, "double-click", round(row["left"] + row["width"] / 2), round(row["y"]))
-        self.wait("loaded-" + label, label, ready=lambda: not self.locate("Cancel", exact=True))
+        self.wait("loaded-" + label, label, ready=lambda: not panel_open())
         command(self.helper, "front", self.process.pid)
 
     def dismiss_flyout(self, name, marker):
