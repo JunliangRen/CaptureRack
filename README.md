@@ -60,7 +60,7 @@ Select the V4L2 camera source in Uno Desktop to inspect capture nodes, resolutio
 
 ### DirectShow camera controls
 
-On Windows, the DirectShow inspector offers a video input selector for devices that expose routable connectors such as Composite or S-Video. Stop preview to change the input. CaptureRack reads the selection back from the driver, refreshes the available formats, and checks the route again when preview starts. The recording report identifies the confirmed video connector. Audio uses its own stream selection.
+On Windows, the DirectShow inspector offers a video input selector for devices that expose routable connectors such as Composite or S-Video. For a crossbar with several video outputs, the selector uses the output connected to the selected capture filter when that connection is unambiguous. Stop preview to change the input. CaptureRack reads the selection back from the driver, refreshes the available formats, and checks the route again when preview starts. The recording report identifies the confirmed video connector. Audio uses its own stream selection.
 
 Expand **Camera controls** in the DirectShow inspector to read the selected device's settings. The panel uses the driver's legal values and automatic/manual modes, highlights unapplied modifications, and offers **Default** to restore driver defaults when reported. **Apply** writes the selected setting and reads the device back. With preview running, requests use the active capture filter. Camera changes are unavailable while recording.
 

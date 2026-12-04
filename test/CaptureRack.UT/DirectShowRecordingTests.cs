@@ -95,7 +95,7 @@ public sealed class DirectShowRecordingTests
         }
     }
 
-    private static async Task AssertDecodedPixelsAsync(string path, List<byte> expected)
+    internal static async Task AssertDecodedPixelsAsync(string path, List<byte> expected)
     {
         var tools = QcReports.FindTools();
         Assert.NotNull(tools.FfmpegPath);

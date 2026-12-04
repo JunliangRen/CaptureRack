@@ -170,7 +170,7 @@ Run the Windows, portable monitoring and portable QC suites for changes affectin
 
 See the [validation entry points and support matrix](README.md#validation-and-hardware-support) and the [versioned engineering and hardware evidence](docs/validation/through-v0.7.0.md).
 
-On Windows, WinUI and Uno use the same DirectShow inspector and capture graph to select physical video inputs. Look for IAMCrossbar on the capture filter and upstream with ICaptureGraphBuilder2. List routable physical inputs for an identifiable video decoder output. Recheck the route on the recording graph before reporting its connector. Keep audio routing independent.
+On Windows, WinUI and Uno use the same DirectShow inspector and capture graph to select physical video inputs. Look for IAMCrossbar on the capture filter and upstream with ICaptureGraphBuilder2. With multiple video outputs, follow the enumerated output pin's connected peer and verify the capture filter's COM identity. A missing or ambiguous connection cannot identify a route. Recheck the route on the recording graph before reporting its connector. Keep audio routing independent.
 
 The shared camera inspector exposes the driver's video inputs when a Linux V4L2 device reports multiple connectors. Enumerate formats again after routing, and confirm the selected input on the streaming descriptor before format negotiation. Original and software camera recordings retain the confirmed connector index and name in the adjacent report.
 

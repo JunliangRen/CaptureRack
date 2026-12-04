@@ -52,10 +52,10 @@ public sealed unsafe class DirectShowBackend : ICaptureBackend<DirectShowDevice,
             using var bar = graph.FindCrossbar();
             if (requested != null)
             {
-                try { DirectShowCrossbar.Select(bar.Value, requested); }
+                try { DirectShowCrossbar.Select(bar.Value, requested, source.Filter); }
                 catch (IOException error) { failure = error.Message; }
             }
-            (choices, current) = DirectShowCrossbar.Read(bar.Value);
+            (choices, current) = DirectShowCrossbar.Read(bar.Value, source.Filter);
         }
         catch (Exception error) when (error is DirectShowException or InvalidDataException)
         {
@@ -146,7 +146,7 @@ public sealed unsafe class DirectShowBackend : ICaptureBackend<DirectShowDevice,
             using var bar = request.InputRoute == null ? null : graph.FindCrossbar();
             if (request.InputRoute is { } route)
             {
-                DirectShowCrossbar.Select(bar!.Value, route);
+                DirectShowCrossbar.Select(bar!.Value, route, source.Filter);
                 source.ReadFormats();
             }
             var video = source.Select(request.VideoFormat, "video");
@@ -180,7 +180,7 @@ public sealed unsafe class DirectShowBackend : ICaptureBackend<DirectShowDevice,
             var audioFormat = audio is null ? null : Connect(graph, audio, audioSink!);
             if (request.InputRoute is { } confirmed)
             {
-                DirectShowCrossbar.Confirm(bar!.Value, confirmed);
+                DirectShowCrossbar.Confirm(bar!.Value, confirmed, source.Filter);
                 videoFormat = videoFormat with { InputConnector = confirmed.Input };
             }
             onFormats?.Invoke(videoFormat, audioFormat);
@@ -197,7 +197,7 @@ public sealed unsafe class DirectShowBackend : ICaptureBackend<DirectShowDevice,
                 else if (request.Duration > TimeSpan.Zero)
                 {
                     graph.Start(useSystemClock: true, trace);
-                    if (request.InputRoute is { } running) DirectShowCrossbar.Confirm(bar!.Value, running);
+                    if (request.InputRoute is { } running) DirectShowCrossbar.Confirm(bar!.Value, running, source.Filter);
                     trace?.Invoke("Receive samples.");
                     Func<DirectShowControlChange?, DirectShowControl[]> accessControls = change => change is null
                         ? DirectShowControls.Read(source.Filter, device.Id) : DirectShowControls.Apply(source.Filter, device.Id, change);
