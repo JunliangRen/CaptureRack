@@ -7,6 +7,48 @@ using Microsoft.UI.Xaml.Controls;
 
 public static partial class StartupHook
 {
+    private static async Task CheckIdleCameraDetailsAsync(FrameworkElement details, string size)
+    {
+        var negotiate = (Button)Part(details, "NegotiateButton");
+        var sample = (Button)Part(details, "SampleButton");
+        var advertised = (TextBlock)Part(details, "AdvertisedText");
+        var actual = (TextBlock)Part(details, "NegotiatedText");
+        var received = (TextBlock)Part(details, "SampleText");
+        if (!advertised.Text.Contains(size) || actual.Text != "Not tested" || received.Text != "Not tested")
+            throw new InvalidDataException("Driver-advertised and untested formats were conflated.");
+        Press(negotiate);
+        await Until(() => negotiate.IsEnabled && actual.Text.Contains(size), "camera negotiation result: " + size);
+        if (received.Text != "Not tested") throw new InvalidDataException("Negotiation reported a sampled frame.");
+        Press(sample);
+        await Until(() => sample.IsEnabled && received.Text.Contains(" B"), "camera sample readback: " + size);
+        Press((Button)Part(details, "CopyDiagnosticsButton"));
+        await Until(() => ((TextBlock)Part(details, "CopyDiagnosticsLabel")).Text == "Copied", "camera diagnostic copy feedback");
+        var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+        using var report = JsonDocument.Parse(await content.GetTextAsync());
+        var root = report.RootElement;
+        if (root.GetProperty("Negotiation").GetProperty("Sample").ValueKind != JsonValueKind.Null ||
+            root.GetProperty("Negotiation").GetProperty("Negotiated").GetProperty("Size").GetProperty("Width").GetUInt32() == 0 ||
+            !root.GetProperty("Sample").GetProperty("Sample").GetProperty("Complete").GetBoolean() ||
+            root.GetProperty("Preview").ValueKind != JsonValueKind.Null)
+            throw new InvalidDataException("Copied camera diagnostics did not match the idle sample.");
+    }
+
+    private static async Task CheckLiveCameraDetailsAsync(FrameworkElement details)
+    {
+        var sample = (Button)Part(details, "SampleButton");
+        var negotiate = (Button)Part(details, "NegotiateButton");
+        var copy = (Button)Part(details, "CopyDiagnosticsButton");
+        if (sample.IsEnabled || negotiate.IsEnabled || !copy.IsEnabled)
+            throw new InvalidDataException("Active camera inspection commands changed.");
+        Press(copy);
+        var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+        using var report = JsonDocument.Parse(await content.GetTextAsync());
+        var preview = report.RootElement.GetProperty("Preview");
+        if (!preview.GetProperty("FirstSample").GetProperty("Complete").GetBoolean() ||
+            preview.GetProperty("Received").GetInt64() < 2 || preview.GetProperty("Decoded").GetInt64() < 1)
+            throw new InvalidDataException("Active camera diagnostics lost the actual stream.");
+    }
+
     private static async Task ExerciseV4l2Async(FrameworkElement page, string mode)
     {
         if (mode == "fixture")
@@ -46,6 +88,9 @@ public static partial class StartupHook
             string Label(object? item) => item?.GetType().GetProperty("Label")?.GetValue(item)?.ToString() ?? "";
             if (Label(size.SelectedItem) != "720 × 480" || Label(color.SelectedItem) != "YUYV" || Label(rate.SelectedItem) != "29.97 fps")
                 throw new InvalidOperationException("Default controls did not match the driver format.");
+            var details = Part(card, "FormatDetails");
+            Press((Button)Part(details, "DetailsToggleButton"));
+            await CheckIdleCameraDetailsAsync(details, "720 × 480");
             size.SelectedItem = size.Items.Cast<object>().Single(o => Label(o) == "1280 × 720");
             if (Label(color.SelectedItem) != "MJPG" || !rate.Items.Cast<object>().Any(r => Label(r) == "24 fps")
                 || rate.Items.Cast<object>().Any(r => Label(r) == "29.97 fps"))
@@ -111,6 +156,7 @@ public static partial class StartupHook
                         "live V4L2 picture and recording readiness: " + resolution);
                     if (resolution == "1280 × 720")
                     {
+                        await CheckLiveCameraDetailsAsync(details);
                         long prior = source.DecodedFrames;
                         Press(reset);
                         await Until(() => apply.IsEnabled && focusValue() == 25 && value.Value == 25 && source.DecodedFrames > prior,
@@ -121,7 +167,7 @@ public static partial class StartupHook
                     {
                         Press(record);
                         await Until(() => source.IsRecording, "V4L2 clip start");
-                        if (apply.IsEnabled || property.IsEnabled) throw new InvalidDataException("Camera edits enabled during recording.");
+                        if (apply.IsEnabled || property.IsEnabled || ((Button)Part(details, "CopyDiagnosticsButton")).IsEnabled) throw new InvalidDataException("Camera edits enabled during recording.");
                         if (i == 1 && holdQc)
                         {
                             var checks = (System.Collections.IDictionary)page.GetType().GetField("cameraChecks", Members)!.GetValue(page)!;

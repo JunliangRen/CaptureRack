@@ -27,7 +27,14 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         speakerBackend = output;
         readSpeakerDevice = outputDevice;
         Card.CameraSettings.Access = AccessCameraPropertiesAsync;
-        StateChanged += (_, _) => UpdatePropertyAvailability();
+        Card.FormatDetails.NegotiateButton.Click += async (_, _) => await VerifyFormatAsync(false);
+        Card.FormatDetails.SampleButton.Click += async (_, _) => await VerifyFormatAsync(true);
+        Card.FormatDetails.CopyDiagnosticsButton.Click += (_, _) => CopyFormatDiagnostics();
+        StateChanged += (_, _) =>
+        {
+            UpdatePropertyAvailability();
+            UpdateFormatDetails();
+        };
         Localize();
         Card.AudioSourcePicker.SelectionChanged += (_, _) =>
         {
@@ -45,7 +52,9 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         {
             if (!updating && !disposed)
             {
+                var previous = selected;
                 SelectFormat((ComboBox)sender);
+                if (selected != previous) ClearFormatChecks();
                 StateChanged?.Invoke(this, EventArgs.Empty);
             }
         };
@@ -63,11 +72,13 @@ internal sealed partial class DesktopCameraInspector : IDisposable
     {
         if (language == StudioLabels.Culture.Name) return;
         language = StudioLabels.Culture.Name;
+        Card.FormatDetails.ApplyLanguage(StudioLabels.Get);
         Card.CameraSettings.ApplyLanguage(StudioLabels.Get);
         Card.ApplyLanguage(StudioLabels.Get, OperatingSystem.IsMacOS() ? "AvCameraName" : "V4l2CameraName");
         RefreshAudioChoices();
         DisplayNotice();
         SelectFormat(null);
+        UpdateFormatDetails();
     }
 
     private void DisplayNotice()
@@ -136,6 +147,8 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         var previous = Card.DevicePicker.SelectedItem as CameraInspectorDevice;
         var previousMode = refresh ? selected : null;
         probe = null;
+        ClearFormatChecks();
+        Card.FormatDetails.Visibility = Visibility.Collapsed;
         Card.CameraSettings.ResetControls();
         UpdatePropertyAvailability();
         selected = null;
@@ -143,6 +156,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         noticeKey = detail = propertyError = null;
         DisplayNotice();
         SelectFormat(null);
+        UpdateFormatDetails();
         Card.BusyBar.Visibility = Visibility.Visible;
         try
         {

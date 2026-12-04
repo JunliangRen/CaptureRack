@@ -39,7 +39,7 @@ public sealed partial class DirectShowCapabilitiesView
     internal void UpdateRecordingControls()
     {
         UpdateCameraControlState();
-        CopyDiagnosticsButton.IsEnabled = operation is null && !IsStopping && !IsRecording;
+        Details.CopyDiagnosticsButton.IsEnabled = operation is null && !IsStopping && !IsRecording;
         OpenRecordingReportButton.Content = L("DsOpenRecordingReport");
         OpenRecordingReportButton.Visibility = !IsRecording && savedReportPath is not null
             ? Visibility.Visible : Visibility.Collapsed;

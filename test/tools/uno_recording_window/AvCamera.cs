@@ -62,6 +62,9 @@ public static partial class StartupHook
         var access = (Button)Part(card, "MicrophoneAccess");
         if (audioRequests() != 0 || access.Visibility != Visibility.Visible)
             throw new InvalidDataException("Camera discovery requested microphone access or hid its permission control.");
+        var details = Part(card, "FormatDetails");
+        Press((Button)Part(details, "DetailsToggleButton"));
+        await CheckIdleCameraDetailsAsync(details, "1280 × 720");
         await CheckAvRecordingAsync(page, monitor, handle, false);
         Press(access);
         await Until(() => busy.Visibility == Visibility.Collapsed && Part(card, "MicrophoneNotice").Visibility == Visibility.Visible,
@@ -127,6 +130,7 @@ public static partial class StartupHook
             choices.SelectedIndex = 1;
             Press(apply);
             await Until(() => apply.IsEnabled && mode() == 2, "continuous autofocus");
+            await CheckLiveCameraDetailsAsync(Part(card, "FormatDetails"));
             await CheckCameraFullscreenAsync(monitor, Displayed);
         }
         bool holding = true;

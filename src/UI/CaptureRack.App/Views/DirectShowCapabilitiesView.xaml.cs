@@ -35,7 +35,11 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     private InfoBarSeverity? activeNoticeSeverity;
     private bool populated;
     private bool updatingPickers;
-    private bool detailsExpanded;
+    private Studio.StudioCameraFormatDetails Details => SourceCard.FormatDetails;
+    private ComboBox VideoStreamPicker => Details.VideoStreamPicker;
+    private ComboBox VideoFormatPicker => Details.VideoFormatPicker;
+    private ComboBox AudioPicker => Details.AudioPicker;
+    private StackPanel AudioGroup => Details.AudioGroup;
 
     public bool HasOpenDropdown =>
         DevicePicker.IsDropDownOpen ||
@@ -50,6 +54,12 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     public DirectShowCapabilitiesView()
     {
         InitializeComponent();
+        Details.VideoStreamPicker.SelectionChanged += VideoOptionsChanged;
+        Details.VideoFormatPicker.SelectionChanged += FormatChanged;
+        Details.AudioPicker.SelectionChanged += FormatChanged;
+        Details.NegotiateButton.Click += NegotiateClicked;
+        Details.SampleButton.Click += SampleClicked;
+        Details.CopyDiagnosticsButton.Click += CopyDiagnosticsClicked;
         CameraSettings.Access = AccessCameraControlsAsync;
         SourceCard.RefreshButton.Click += RefreshClicked;
         DevicePicker.SelectionChanged += DeviceChanged;
@@ -97,20 +107,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     {
         localize = translate;
         SourceCard.ApplyLanguage(localize, "DsDeviceSectionHeading");
-        DetailsHeading.Text = L("DsFormatDetails");
-        VideoStreamLabel.Text = L("DsVideoStream");
-        AutomationProperties.SetName(VideoStreamPicker, L("DsVideoStream"));
-        VideoFormatLabel.Text = L("DsVideoFormat");
-        AutomationProperties.SetName(VideoFormatPicker, L("DsVideoFormat"));
-        AudioLabel.Text = L("DsAudioFormat");
-        AutomationProperties.SetName(AudioPicker, L("DsAudioFormat"));
-        NegotiateButton.Content = L("DsNegotiate");
-        SampleButton.Content = L("DsSample");
-        AdvertisedHeading.Text = L("DsDriverReported");
-        NegotiatedHeading.Text = L("DsNegotiated");
-        SampleHeading.Text = L("DsSampleResult");
-        CopyDiagnosticsLabel.Text = L("DsCopyDiagnostics");
-        AutomationProperties.SetName(CopyDiagnosticsButton, L("DsCopyDiagnostics"));
+        Details.ApplyLanguage(localize);
         CameraSettings.ApplyLanguage(localize);
         if (capabilities is not null)
             PopulateFormats();
@@ -122,13 +119,6 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         UpdateCameraControlState();
         if (NoticeBanner.Visibility == Visibility.Visible && activeNoticeSeverity is { } severity)
             ApplyNoticeTheme(severity);
-    }
-
-    private void DetailsToggle_Click(object sender, RoutedEventArgs e)
-    {
-        detailsExpanded = !detailsExpanded;
-        DetailsBody.Visibility = detailsExpanded ? Visibility.Visible : Visibility.Collapsed;
-        Controls.StudioFeedback.AnimateChevron(DetailsChevron, detailsExpanded);
     }
 
     private string L(string key) => localize(key);
@@ -269,10 +259,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
             return string.Format(L("DsAudioDescription"), format.IsPcm ? "PCM" : format.Subtype.ToString(),
                 sampleRate, format.Channels, format.BitsPerSample);
         }
-        var encoding = Encoding(format);
-        if (format.Width is null)
-            return encoding;
-        return $"{encoding} · {format.Width} × {format.Height} · {format.FramesPerSecond:0.###} fps · {L(ScanOrder(format))}";
+        return Details.DescribeVideo(Encoding(format), format.Width, format.Height, format.FramesPerSecond, ScanOrder(format));
     }
 
     private void VideoOptionsChanged(object sender, SelectionChangedEventArgs e)
@@ -365,12 +352,10 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         var audio = AudioFormat;
         var visible = video is not null;
         FormatPanel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        DetailsCard.Visibility = DevicePicker.SelectedItem is DirectShowDevice ? Visibility.Visible : Visibility.Collapsed;
-        VideoStreamGroup.Visibility = VideoStreamPicker.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-        VideoFormatGroup.Visibility = VideoFormatPicker.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        Details.VideoStreamGroup.Visibility = VideoStreamPicker.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        Details.VideoFormatGroup.Visibility = VideoFormatPicker.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         AudioGroup.Visibility = capabilities?.Formats.Any(format => format.Kind == "audio") == true
             ? Visibility.Visible : Visibility.Collapsed;
-        ResultPanel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         var idle = operation is null && !IsCapturing && !IsRecording;
         RefreshButton.IsEnabled = idle;
         DevicePicker.IsEnabled = idle && DevicePicker.Items.Count > 0;
@@ -378,24 +363,22 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         SourceCard.EnableFormats(idle && visible);
         VideoFormatPicker.IsEnabled = idle && visible;
         AudioPicker.IsEnabled = idle && visible;
-        NegotiateButton.IsEnabled = idle && visible;
-        SampleButton.IsEnabled = idle && visible;
+        Details.SetAvailability(DevicePicker.SelectedItem is DirectShowDevice, visible, idle && visible,
+            operation is null && !IsStopping && !IsRecording);
         BusyBar.Visibility = operation is null ? Visibility.Collapsed : Visibility.Visible;
         UpdatePreviewControls();
         StateChanged?.Invoke(this, EventArgs.Empty);
 
         if (video is null)
             return;
-        AdvertisedText.Text = DescribeSelection(video, audio);
-        NegotiatedText.Text = negotiated is null ? L("DsNotTested") :
-            DescribeSelection(negotiated.VideoFormat, negotiated.AudioFormat);
-        SampleText.Text = sampled is null ? L("DsNotTested") :
+        Details.ShowEvidence(DescribeSelection(video, audio), negotiated is null ? null :
+            DescribeSelection(negotiated.VideoFormat, negotiated.AudioFormat), sampled is null ? null :
             string.Join("\n", new[]
             {
                 string.Format(L("DsSamples"), L("DsVideo"), sampled.Video.Samples),
                 sampled.Audio is { } stats ? string.Format(L("DsSamples"), L("DsAudio"), stats.Samples) : null,
                 sampled.DriverDroppedFrames is { } drops ? string.Format(L("DsDriverDrops"), drops) : null
-            }.OfType<string>());
+            }.OfType<string>()));
     }
 
     private string DescribeSelection(DirectShowFormat video, DirectShowFormat? audio) =>

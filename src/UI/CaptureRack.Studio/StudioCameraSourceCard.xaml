@@ -100,5 +100,6 @@
             </StackPanel>
         </Border>
         <studio:StudioCameraControls x:Name="CameraSettings" x:FieldModifier="internal" Visibility="Collapsed" />
+        <studio:StudioCameraFormatDetails x:Name="FormatDetails" x:FieldModifier="internal" Visibility="Collapsed" />
     </StackPanel>
 </UserControl>

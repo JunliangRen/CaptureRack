@@ -2,7 +2,6 @@ using System.Text.Json;
 using CaptureRack.DirectShow.Windows.Capture;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Windows.ApplicationModel.DataTransfer;
 
 namespace CaptureRack.App.Views;
 
@@ -78,10 +77,7 @@ public sealed partial class DirectShowCapabilitiesView
                 Sample = ReportCheck(sampleCheck, device.Id),
                 Preview = currentPreview is null ? null : currentPreview with { Failure = Redact(currentPreview.Failure, device.Id) }
             };
-            var clipboard = new DataPackage();
-            clipboard.SetText(JsonSerializer.Serialize(report, DiagnosticJsonOptions));
-            Clipboard.SetContent(clipboard);
-            Controls.StudioFeedback.FlashCopied(CopyDiagnosticsIcon, "\uE8C8", CopyDiagnosticsLabel, L("CopiedFeedback"), () => L("DsCopyDiagnostics"), this);
+            Details.CopyReport(JsonSerializer.Serialize(report, DiagnosticJsonOptions));
             ShowNotice("DsDiagnosticsCopied", InfoBarSeverity.Success);
         }, allowPreview: true);
     }

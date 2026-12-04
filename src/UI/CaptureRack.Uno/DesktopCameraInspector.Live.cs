@@ -77,6 +77,9 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         using var run = capture = new CaptureOperation();
         Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = false;
         Card.EnableFormats(false);
+        hasPreviewAttempt = showPreviewEvidence = true;
+        observedFormat = null;
+        observedSample = null;
         received = decoded = unreadable = skipped = dropped = 0;
         pcmFailure = null;
         PreviewFailure = RecordingDetail = SavedPath = RecordingReportPath = null;
@@ -119,13 +122,17 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             {
                 void Negotiated(CameraVideoFormat fmt)
                 {
-                    actual = fmt;
+                    actual = observedFormat = fmt;
                     Card.DispatcherQueue.TryEnqueue(() => { if (capture == run) StateChanged?.Invoke(this, EventArgs.Empty); });
                 }
                 void Receive(CaptureSample sample, CameraScan scan, bool corrupt)
                 {
                     var fmt = actual!;
-                    Interlocked.Increment(ref received);
+                    if (Interlocked.Increment(ref received) == 1)
+                    {
+                        observedSample = CameraSampleEvidence.From(fmt, sample, scan, corrupt);
+                        Card.DispatcherQueue.TryEnqueue(() => { if (capture == run) UpdateFormatDetails(); });
+                    }
                     corrupt |= sample.Bytes.IsEmpty;
                     lock (writerGate)
                     {

@@ -118,6 +118,35 @@ public sealed partial class DirectShowCapabilitiesView
         CameraSnapshot();
         operation = null;
         UpdateCameraControlState();
+
+        var detailsToggle = (Button)Visible("DetailsToggleButton")!;
+        var detailsPeer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(detailsToggle);
+        ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)detailsPeer.GetPattern(
+            Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
+        for (int attempts = 0; attempts < 100 && Visible("AdvertisedText") == null; attempts++)
+            await Task.Delay(10);
+        void DetailsSnapshot()
+        {
+            UpdateLayout();
+            string Text(string name) => ((TextBlock)Visible(name)!).Text;
+            result.Add(new { advertised = Text("AdvertisedText"), negotiated = Text("NegotiatedText"),
+                samples = Text("SampleText"), negotiateEnabled = ((Button)Visible("NegotiateButton")!).IsEnabled,
+                sampleEnabled = ((Button)Visible("SampleButton")!).IsEnabled, copyEnabled = ((Button)Visible("CopyDiagnosticsButton")!).IsEnabled });
+        }
+        DetailsSnapshot();
+        var actual = Video(7, 1280, "YUY2", 400000);
+        DirectShowStreamStats stats = new(3, 7680, 3, 0, 0, 0, 800000, 1200000, 2560, 2560);
+        negotiated = new(device, actual, null, stats, null, null, "negotiated", null);
+        RenderEvidence();
+        DetailsSnapshot();
+        sampled = negotiated with { DriverDroppedFrames = 2, StopReason = "sample" };
+        operation = busy;
+        RenderEvidence();
+        DetailsSnapshot();
+        operation = null;
+        ClearTests();
+        RenderEvidence();
+        DetailsSnapshot();
         return result;
     }
 }
