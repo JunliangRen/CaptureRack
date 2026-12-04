@@ -36,6 +36,21 @@ static void exercise(OSType subtype, size_t bytesPerPixel)
     NSDictionary *attributes = @{(__bridge NSString *)kCVPixelBufferBytesPerRowAlignmentKey: @64};
     CVReturn result;
     if (bytesPerPixel > 2) {
+        CFDictionaryRef description = CVPixelFormatDescriptionCreateWithPixelFormatType(NULL, subtype);
+        if (description) CFRelease(description);
+        else {
+            // Some SDK constants are not registered by the stock runtime. A device plug-in
+            // may supply the format. Register a test-only packed layout to exercise delivery.
+            fprintf(stderr, "Registering fixture RGB format 0x%08x\n", (unsigned)subtype);
+            NSDictionary *layout = @{
+                (__bridge NSString *)kCVPixelFormatName: [NSString stringWithFormat:@"FixtureRGB%08x", (unsigned)subtype],
+                (__bridge NSString *)kCVPixelFormatConstant: @(subtype),
+                (__bridge NSString *)kCVPixelFormatBitsPerBlock: @(bytesPerPixel * 8),
+                (__bridge NSString *)kCVPixelFormatContainsRGB: @YES,
+                (__bridge NSString *)kCVPixelFormatContainsAlpha: @(bytesPerPixel == 4)
+            };
+            CVPixelFormatDescriptionRegisterDescriptionWithPixelFormatType((__bridge CFDictionaryRef)layout, subtype);
+        }
         const size_t pitch = 64;
         void *rows = calloc(height, pitch);
         assert(rows);
