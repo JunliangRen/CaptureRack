@@ -125,6 +125,30 @@ def check_clip(movie, *, prores=False):
                 rejected_packets=encoding["queueRejectedPackets"], max_encoder_write_ms=encoding["longestEncoderWriteMilliseconds"])
 
 
+def verify_named_card(evidence, name):
+    from verify_decklink import verify_card_clips
+
+    card = json.loads((evidence / "card.json").read_bytes())
+    assert card["Name"] == name, card
+    if card["outcome"] in ("no-input", "no-detected-mode"):
+        assert not card["paths"], card
+        return card["outcome"]
+    assert card["outcome"] == "recorded", card
+    return verify_card_clips(evidence, card, name, 2)
+
+
+def run_named_card(app, evidence, env, name):
+    with (evidence / "window.log").open("wb") as log:
+        result = subprocess.run([app], env=dict(env, CAPTURERACK_WINDOW_CHECK=str(evidence),
+                                CAPTURERACK_WINDOW_DECKLINK_DEVICE=name), stdout=log, stderr=subprocess.STDOUT, timeout=210)
+    if (error := evidence / "error.txt").exists():
+        raise RuntimeError(error.read_text(encoding="utf-8-sig"))
+    result.check_returncode()
+    outcome = verify_named_card(evidence, name)
+    print(f"{name}: {outcome} ({evidence / 'card.json'})")
+    return outcome
+
+
 def check_decklink_window(app, evidence, env, folder):
     repo = Path(__file__).resolve().parents[3]
     mac = sys.platform == "darwin"
@@ -144,6 +168,13 @@ def check_decklink_window(app, evidence, env, folder):
                        CAPTURERACK_UNO_PREFERENCES=str(prefs)), stdout=log, stderr=subprocess.STDOUT, timeout=150, check=True)
     if (error := case / "error.txt").is_file():
         raise AssertionError(error.read_text(encoding="utf-8-sig"))
+    named = evidence / "decklink-named"
+    named.mkdir()
+    result = run_named_card(app, named, dict(env, CAPTURERACK_WINDOW_DECKLINK=str(library),
+                            CAPTURERACK_UNO_PREFERENCES=str(named / "settings.json")), "Studio SDK fixture")
+    assert result == "valid-input", result
+    named_reports = [json.loads(path.read_bytes()) for path in named.glob("*.capture.json")]
+    assert len(named_reports) == 2 and all(report["qc"]["decoded"]["audioSampleFrames"] > 0 for report in named_reports)
     paths = json.loads((case / "decklink-window.json").read_bytes())
     assert len(set(paths)) == len(paths) == 2
     for index, name in enumerate(paths):
@@ -204,7 +235,7 @@ def check_decklink_window(app, evidence, env, folder):
         assert bool(capture.get("captureError")) == (reason == "failed")
 
 
-def main(app, evidence, *, firewire_device=None):
+def main(app, evidence, *, firewire_device=None, decklink_device=None):
     evidence.mkdir(parents=True, exist_ok=False)
     firewire = firewire_device is not None or os.environ.get("CAPTURERACK_WINDOW_FIREWIRE") == "1"
     runtime = app.parent
@@ -213,19 +244,6 @@ def main(app, evidence, *, firewire_device=None):
     assert (runtime / "Uno.UI.dll").is_file(), runtime
     with tempfile.TemporaryDirectory(dir=evidence.parent) as folder:
         hook = Path(folder) / "WindowCheck.dll"
-        alias = Path(folder) / "recordings-alias"
-        try:
-            alias.symlink_to(evidence, target_is_directory=True)
-        except OSError as error:
-            if os.name != "nt" or error.winerror not in (5, 1314):
-                raise
-            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                            "New-Item -ItemType Junction -Path $env:QC_ALIAS -Target $env:QC_TARGET -ErrorAction Stop | Out-Null"],
-                           env=dict(os.environ, QC_ALIAS=str(alias), QC_TARGET=str(evidence)), check=True)
-        prior = Path(folder) / "prior.mov"
-        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=s=96x64:r=25",
-                        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "0.2", "-c:v", "mpeg4",
-                        "-c:a", "pcm_s16le", str(prior)], check=True)
         subprocess.run(["dotnet", "build", Path(__file__).with_name("WindowCheck.csproj"), "-c", "Release",
                         "-o", folder, f"-p:UnoRuntimeDirectory={runtime}"], check=True)
         if sys.platform == "darwin":
@@ -239,6 +257,33 @@ def main(app, evidence, *, firewire_device=None):
                             f"-p:CustomAfterMicrosoftCommonTargets={Path(__file__).with_name('MacFixture.targets').resolve()}",
                             f"-p:StudioWindowCheckAssembly={hook}"], check=True)
             app, = publish.glob("*.app/Contents/MacOS/" + app.name)
+        if decklink_device is not None:
+            prefs = evidence / "settings.json"
+            prefs.write_text(json.dumps({"LanguageOverride": "en"}))
+            env = dict(os.environ, CAPTURERACK_UNO_PREFERENCES=str(prefs))
+            for key in ("CAPTURERACK_WINDOW_DECKLINK", "CAPTURERACK_WINDOW_RESTORE"):
+                env.pop(key, None)
+            if sys.platform != "darwin":
+                env["DOTNET_STARTUP_HOOKS"] = str(hook)
+            else:
+                env.pop("DOTNET_STARTUP_HOOKS", None)
+            run_named_card(app, evidence, env, decklink_device)
+            if not json.loads((evidence / "card.json").read_bytes())["paths"]:
+                raise SystemExit(2)
+            return
+        alias = Path(folder) / "recordings-alias"
+        try:
+            alias.symlink_to(evidence, target_is_directory=True)
+        except OSError as error:
+            if os.name != "nt" or error.winerror not in (5, 1314):
+                raise
+            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                            "New-Item -ItemType Junction -Path $env:QC_ALIAS -Target $env:QC_TARGET -ErrorAction Stop | Out-Null"],
+                           env=dict(os.environ, QC_ALIAS=str(alias), QC_TARGET=str(evidence)), check=True)
+        prior = Path(folder) / "prior.mov"
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=s=96x64:r=25",
+                        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "0.2", "-c:v", "mpeg4",
+                        "-c:a", "pcm_s16le", str(prior)], check=True)
         preferences = {"LanguageOverride": os.environ.get("CAPTURERACK_CAPTURE_LANGUAGE", "en"), "Theme": "Dark"}
         if os.environ.get("CAPTURERACK_CAPTURE_LAYOUT") == "1":
             preferences["WorkspaceLayout"] = "Focus"
@@ -355,10 +400,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path)
     parser.add_argument("evidence", type=Path)
-    parser.add_argument("--firewire-device", metavar="ieee1394:GUID",
+    devices = parser.add_mutually_exclusive_group()
+    devices.add_argument("--decklink-device", metavar="NAME", help="verify consecutive clips on the card's routed inputs")
+    devices.add_argument("--firewire-device", metavar="ieee1394:GUID",
                         help="record two clips from this playing Linux tape device through the desktop window")
     args = parser.parse_args()
     device = args.firewire_device
     if device is not None and (sys.platform != "linux" or not re.fullmatch(r"ieee1394:[0-9a-fA-F]{16}", device)):
         parser.error("--firewire-device requires Linux and the device ID ieee1394: followed by 16 hexadecimal digits")
-    main(args.app.resolve(), args.evidence.resolve(), firewire_device=device.lower() if device else None)
+    if args.decklink_device is not None and (sys.platform not in ("linux", "darwin") or not args.decklink_device.strip()):
+        parser.error("--decklink-device requires a named Linux or macOS DeckLink device")
+    main(args.app.resolve(), args.evidence.resolve(), firewire_device=device.lower() if device else None,
+         decklink_device=args.decklink_device)

@@ -19,6 +19,7 @@ public sealed partial class MainWindow
             File.WriteAllText(Path.Combine(evidence, "card.json"), JsonSerializer.Serialize(new
             {
                 outcome, device.Name, scan.ApiVersion, device.VideoInput, device.AudioInput, mode,
+                selectedVideo = deckLinkInspector.SelectedVideoSource?.Name, selectedAudio = deckLinkInspector.SelectedAudioSource?.Name,
                 signal = displayedStats?.Signal.ToString(), paths
             }));
 

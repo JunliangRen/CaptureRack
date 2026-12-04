@@ -458,6 +458,18 @@ public static partial class StartupHook
                 else await CheckCaptureRestoreAsync(page, restorePhase);
                 return;
             }
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_DECKLINK_DEVICE") is { } deviceName)
+            {
+                if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_DECKLINK") is { } fixture)
+                {
+                    var handle = LoadDeckLinkFixture(fixture);
+                    var lockedMode = System.Runtime.InteropServices.Marshal.GetDelegateForFunctionPointer<SetCatalog>(
+                        System.Runtime.InteropServices.NativeLibrary.GetExport(handle, "fixture_idle_mode"));
+                    lockedMode(0x70616c70); // The named card has a routed PAL progressive signal.
+                }
+                await CheckNamedDeckLinkAsync(page, deviceName);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_DECKLINK") is { } sdkFixture)
             {
                 await ExerciseDeckLinkAsync(page, sdkFixture);

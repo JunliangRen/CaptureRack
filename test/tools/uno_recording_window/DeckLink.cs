@@ -1,3 +1,5 @@
+using CaptureRack.DeckLink;
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -10,11 +12,115 @@ public static partial class StartupHook
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void ReadAnalog(out int video, out int audio, out int flags, out int consumer, out double left, out double right);
 
-    private static async Task ExerciseDeckLinkAsync(FrameworkElement page, string library)
+    private static async Task<List<string>> RecordDeckLinkPairAsync(FrameworkElement page, ILiveMediaSource input,
+        Button record, Func<long> deliveries, Action<int> configure, Func<Task> receive)
+    {
+        var checks = RecordingQc(page);
+        var release = HoldQc(checks);
+        var paths = new List<string>();
+        try
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                configure(i);
+                Press(record);
+                await Until(() => input.IsRecording, "DeckLink recording attached");
+                if (i == 1)
+                {
+                    if (!await checks.UsesReportPathsAsync(paths[0]))
+                        throw new InvalidDataException("Previous DeckLink QC was not queued.");
+                    release.TrySetResult();
+                }
+                await receive();
+                Press(record);
+                await Until(() => !input.IsRecording && !input.IsFinalizing && input.SavedPath is { } path &&
+                    !paths.Contains(path) && File.Exists(path), "published DeckLink clip");
+                paths.Add(input.SavedPath!);
+                long stopped = deliveries();
+                await Until(() => deliveries() >= stopped + 3 && record.IsEnabled, "continued DeckLink preview");
+            }
+            return paths;
+        }
+        finally { release.TrySetResult(); }
+    }
+
+    private static async Task CheckNamedDeckLinkAsync(FrameworkElement page, string name)
+    {
+        await ChooseSourceAsync(page, "DeckLink");
+        await Until(() => !(bool)page.GetType().GetField("scanningDeckLink", Members)!.GetValue(page)!, "DeckLink enumeration");
+        var card = (FrameworkElement)page.GetType().GetField("DeckLinkInspector", Members)!.GetValue(page)!;
+        var devices = (ComboBox)Part(card, "DevicePicker");
+        var matches = devices.Items.OfType<CaptureDevice>().Where(d => d.Name == name).ToArray();
+        if (matches.Length != 1)
+            throw new InvalidDataException($"Expected one DeckLink named '{name}', found {matches.Length}.");
+        var device = matches[0];
+        devices.SelectedItem = device;
+        var video = (ComboBox)Part(card, "VideoInputPicker");
+        var audio = (ComboBox)Part(card, "AudioInputPicker");
+        var route = device.VideoSources.Single(v => v.Name == device.VideoInput);
+        video.SelectedItem = video.Items.OfType<VideoInputSource>().Single(v => v.Id == route.Id);
+        uint audioId = device.AudioSources.Single(a => a.Name == device.AudioInput).Id;
+        audio.SelectedItem = audio.Items.OfType<AudioInputSource>().Single(a => a.Id == audioId);
+        var mode = await Task.Run(() => UnixDeckLinkCapture.GetLockedVideoInputMode(device, route.Id));
+        void Save(string outcome, List<string> paths) =>
+            File.WriteAllText(Path.Combine(Evidence, "card.json"), JsonSerializer.Serialize(new
+            {
+                outcome, device.Name, device.VideoInput, device.AudioInput, mode, paths,
+                selectedVideo = ((VideoInputSource)video.SelectedItem).Name,
+                selectedAudio = ((AudioInputSource)audio.SelectedItem).Name
+            }));
+        if (!device.SupportsFormatDetection && mode == null)
+        {
+            Save("no-detected-mode", []);
+            return;
+        }
+        var modes = (ComboBox)Part(card, "ModePicker");
+        modes.SelectedItem = modes.Items.Cast<object>().Single(m => Equals(m.GetType().GetProperty("Id")!.GetValue(m), mode));
+        var monitor = Part(page, "MonitorContent");
+        ((TextBox)Part(monitor, "OutputDirectory")).Text = Evidence;
+        var commands = Part(monitor, "CaptureCommands");
+        var preview = (Button)Part(commands, "StartButton");
+        var record = (Button)Part(commands, "RecordButton");
+        var input = (ILiveMediaSource)monitor.GetType().GetField("camera", Members)!.GetValue(monitor)!;
+        await Until(() => preview.IsEnabled, "named DeckLink ready");
+        Press(preview);
+        try
+        {
+            var timer = Stopwatch.StartNew();
+            await Until(() => input.PreviewFailure != null ? throw new IOException(input.PreviewFailure) :
+                record.IsEnabled || timer.Elapsed > TimeSpan.FromSeconds(10), "check routed input");
+            if (!record.IsEnabled)
+            {
+                if (input.HasInput || input.ReceivedUnits <= input.DecodedFrames)
+                    throw new InvalidDataException("Recording unavailable on the routed input without confirmed no-input callbacks.");
+                Save("no-input", []);
+                return;
+            }
+            var paths = await RecordDeckLinkPairAsync(page, input, record, () => input.ReceivedUnits, _ => { }, async () =>
+            {
+                long started = input.ReceivedUnits;
+                await Until(() => input.ReceivedUnits >= started + 12, "received samples on the current input");
+            });
+            await Until(() => paths.All(p => File.Exists(Path.ChangeExtension(p, ".capture.json"))), "both published QC reports");
+            Save("recorded", paths);
+        }
+        finally
+        {
+            if (input.IsCapturing) await input.StopForCloseAsync();
+        }
+    }
+
+    private static IntPtr LoadDeckLinkFixture(string library)
     {
         var handle = NativeLibrary.Load(library);
         NativeLibrary.SetDllImportResolver(Assembly.Load("CaptureRack.DeckLink"),
             (name, _, _) => name == "CaptureRackDeckLink" ? handle : IntPtr.Zero);
+        return handle;
+    }
+
+    private static async Task ExerciseDeckLinkAsync(FrameworkElement page, string library)
+    {
+        var handle = LoadDeckLinkFixture(library);
         var sessions = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(handle, "fixture_sessions"));
         var pairs = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(handle, "fixture_delivered_pairs"));
         var route = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(handle, "fixture_route"));
@@ -46,43 +152,23 @@ public static partial class StartupHook
         await Until(() => !input.HasInput && input.ReceivedUnits > input.DecodedFrames, "DeckLink signal loss");
         signal(1);
         await Until(() => input.HasInput && record.IsEnabled, "DeckLink signal recovery");
-        var checks = RecordingQc(page);
-        var clips = new List<string>();
         var outputCard = Part(monitor, "OutputCard");
         var outputPicker = (ComboBox)Part(outputCard, "RecordingOutputPicker");
-        var release = HoldQc(checks);
-        try
+        var clips = await RecordDeckLinkPairAsync(page, input, record, Displayed, index =>
         {
-            for (int i = 0; i < 2; i++)
-            {
-                if (i == 1)
-                {
-                    outputPicker.SelectedIndex = 1;
-                    var codecs = (ComboBox)Part(outputCard, "VideoCodecPicker");
-                    codecs.SelectedItem = codecs.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Ffv1"));
-                    ((ComboBox)Part(outputCard, "AudioCodecPicker")).SelectedIndex = 0;
-                }
-                Press(record);
-                await Until(() => input.IsRecording, "DeckLink recording attached");
-                if (video8.IsEnabled || video10.IsEnabled || pcm16.IsEnabled || pcm32.IsEnabled)
-                    throw new InvalidDataException("DeckLink depth controls remained enabled while recording.");
-                if (i == 1)
-                {
-                    if (!await checks.UsesReportPathsAsync(clips[0])) throw new InvalidDataException("Previous DeckLink QC was not queued.");
-                    release.TrySetResult();
-                }
-                int attached = pairs();
-                long started = Displayed();
-                await Until(() => Displayed() >= started + 8 && pairs() - attached >= 9, "DeckLink pictures while recording");
-                Press(record);
-                await Until(() => !input.IsRecording && !input.IsFinalizing && input.SavedPath is { } path &&
-                    !clips.Contains(path) && File.Exists(path), "published DeckLink clip");
-                clips.Add(input.SavedPath!);
-                long stopped = Displayed();
-                await Until(() => Displayed() >= stopped + 3 && record.IsEnabled, "continued DeckLink preview");
-            }
-        }
-        finally { release.TrySetResult(); }
+            if (index == 0) return;
+            outputPicker.SelectedIndex = 1;
+            var codecs = (ComboBox)Part(outputCard, "VideoCodecPicker");
+            codecs.SelectedItem = codecs.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Ffv1"));
+            ((ComboBox)Part(outputCard, "AudioCodecPicker")).SelectedIndex = 0;
+        }, async () =>
+        {
+            if (video8.IsEnabled || video10.IsEnabled || pcm16.IsEnabled || pcm32.IsEnabled)
+                throw new InvalidDataException("DeckLink depth controls remained enabled while recording.");
+            int attached = pairs();
+            long started = Displayed();
+            await Until(() => Displayed() >= started + 8 && pairs() - attached >= 9, "DeckLink pictures while recording");
+        });
         if (sessions() != 1) throw new InvalidDataException("Consecutive clips reopened the stream.");
         outputPicker.SelectedIndex = 0;
         Press(pcm32);
@@ -136,7 +222,7 @@ public static partial class StartupHook
             "preserved media and error after a failed SDK read");
         if (route() != 1) throw new InvalidDataException("DeckLink route was not restored after failure.");
         File.WriteAllText(Path.Combine(Evidence, "decklink-stops.json"), JsonSerializer.Serialize(new { switched, closed, failed = input.SavedPath }));
-        await Until(() => checks.Completion.IsCompleted, "completed DeckLink reports");
+        await Until(() => RecordingQc(page).Completion.IsCompleted, "completed DeckLink reports");
         await Until(() => preview.IsEnabled, "ready after a failed SDK read");
         Press(preview);
         await Until(() => input.CanRecord && video10.IsEnabled, "input ready to change depth");

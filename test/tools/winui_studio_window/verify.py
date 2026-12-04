@@ -46,14 +46,9 @@ def exercise(checkout, output, background, *, rf=False, card=None, firewire=Fals
     if card:
         result = json.loads((output / "card.json").read_bytes())
         if result["outcome"] == "close-requested":
-            paths = list(map(Path, result["paths"]))
-            assert len(set(paths)) == len(paths) == 3
-            for path in paths:
-                report = json.loads(path.with_suffix(".capture.json").read_text(encoding="utf-8-sig"))
-                assert Path(report["file"]) == path and path.exists()
-                for count in ("videoFrames", "audioSampleFrames"):
-                    assert report["qc"]["decoded"][count] == report["capture"]["expected"][count]
-                assert report["capture"]["expected"]["videoFrames"] > 0
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "uno_recording_window"))
+            from verify_decklink import verify_card_clips
+            result["recordedSignal"] = verify_card_clips(output, result, card, 3)
             result["outcome"] = "clips-and-close-verified"
         return result
     result = "settings-window.json" if os.environ.get("CAPTURERACK_SETTINGS_CHECK") == "1" else "rf-window.json" if rf else "window.json"
