@@ -25,6 +25,7 @@ on:
       - 'test/CaptureRack.Monitoring.UT/**'
       - 'test/CaptureRack.QualityControl.UT/**'
       - 'tools/verify_portable_tests.py'
+      - 'test/tools/portable/**'
       - 'tools/install-ci-ffmpeg.ps1'
       - 'global.json'
       - 'Directory.Build.targets'
@@ -114,7 +115,9 @@ jobs:
       - name: Run portable QC tests
         env:
           CAPTURERACK_TEST_SIGNAL_QC: '1'
-        run: dotnet test test/CaptureRack.QualityControl.UT -c Release --logger "trx;LogFileName=qc.trx" --results-directory bin/portable-results -- xUnit.Culture=invariant
+        # The VSTest adapter occasionally emits an unknown test ID for a passed theory row on Windows.
+        # Write TRX from the xUnit execution messages so the comparator receives the actual case names.
+        run: dotnet run --project test/CaptureRack.QualityControl.UT -c Release -- -culture invariant -failSkips -result-trx bin/portable-results/qc.trx
       - uses: actions/upload-artifact@v6
         with:
           name: portable-${{ matrix.runner }}
@@ -136,4 +139,5 @@ jobs:
         with:
           pattern: portable-*
           path: bin/portable-results
+      - run: python -m unittest discover -s test/tools/portable
       - run: python tools/verify_portable_tests.py bin/portable-results/portable-windows-2025 bin/portable-results/portable-ubuntu-latest bin/portable-results/portable-macos-15

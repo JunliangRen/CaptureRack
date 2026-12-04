@@ -17,7 +17,10 @@ def passed_cases(path):
         int(counters.attrib[key]) != len(results) for key in ("total", "executed", "passed")
     ):
         raise ValueError(f"{path}: empty or incomplete test results")
-    return Counter(case.attrib["testName"] for case in results)
+    names = Counter(case.get("testName", "") for case in results)
+    if any(not name or name.startswith("<unknown test ID ") for name in names):
+        raise ValueError(f"{path}: runner did not identify every executed test")
+    return names
 
 
 def main():
