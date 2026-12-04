@@ -34,7 +34,7 @@ public static partial class StartupHook
         var toolbar = Part(monitor, "Toolbar");
         var commands = Part(monitor, "FullCommands");
         var preview = (Button)Part(monitor, "PreviewButton");
-        var record = (Button)Part(monitor, "RecordButton");
+        var record = (Button)Part(Part(monitor, "CaptureCommands"), "RecordButton");
         var picture = Part(Part(monitor, "MonitorViewport"), "MonitorPicture");
         var options = Part(monitor, "Options");
         var safe = (CheckBox)Part(options, "SafeAreaCheckBox");
@@ -61,6 +61,8 @@ public static partial class StartupHook
             dot.Fill is Microsoft.UI.Xaml.Media.SolidColorBrush full && stageDot.Fill is Microsoft.UI.Xaml.Media.SolidColorBrush stage &&
             full.Color == stage.Color;
 
+        if (!ReferenceEquals(record, StudioWindowContract.FindVisible(monitor, "RecordButton")))
+            throw new InvalidDataException("Fullscreen preflight resolved a hidden recording command.");
         Press(preview);
         await Until(() => record.IsEnabled, "recordable test signal");
         Press(record);

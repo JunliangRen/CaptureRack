@@ -59,7 +59,7 @@ public static partial class StartupHook
         var card = Part(workspace, "OutputCard");
         ((TextBox)Part(workspace, "OutputDirectory")).Text = Evidence;
         ((TextBox)Part(card, "RecordingLabelBox")).Text = "FireWireTest";
-        var record = (Button)Part(workspace, "RecordButton");
+        var record = (Button)Part(Part(workspace, "CaptureCommands"), "RecordButton");
         long Displayed() => (long)workspace.GetType().GetField("displayedPictures", Members)!.GetValue(workspace)!;
         var device = Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_FIREWIRE_ID");
         void SaveInspector(string id, string path)
@@ -111,7 +111,7 @@ public static partial class StartupHook
         var output = (TextBox)Part(workspace, "OutputDirectory");
         output.Text = Evidence;
         var preview = (Button)Part(workspace, "PreviewButton");
-        var record = (Button)Part(workspace, "RecordButton");
+        var record = (Button)Part(Part(workspace, "CaptureCommands"), "RecordButton");
         Press(preview);
         long Displayed() => (long)workspace.GetType().GetField("displayedPictures", Members)!.GetValue(workspace)!;
         await Until(() => Displayed() >= 5 && record.IsEnabled, "camera picture and record readiness");
