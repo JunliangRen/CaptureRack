@@ -143,7 +143,10 @@ def verify_pcm_clips(case):
 
 
 def verify_encoded_close(case):
+    restored = case / "restored-camera.json"
     others = {str(p) + ".encoding.json" for p in json.loads((case / "format-clips.json").read_bytes())}
+    if restored.is_file():
+        others.add(json.loads(restored.read_bytes()) + ".encoding.json")
     report_path, = (p for p in case.glob("*.encoding.json") if str(p) not in others)
     report = json.loads(report_path.read_bytes())
     path = Path(str(report_path).removesuffix(".encoding.json"))
@@ -206,6 +209,14 @@ def main(app, evidence, hook=None):
             wm = subprocess.Popen(["openbox"], stdout=log, stderr=log) if mode == "fixture" else None
             try:
                 completed = subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=120)
+                if mode == "fixture" and completed.returncode == 0 and not (case / "error.txt").exists():
+                    saved = json.loads((case / "settings.json").read_bytes())
+                    assert saved["Camera"]["AudioDeviceId"] == "CaptureRackB.monitor" and saved["Camera"]["VideoInputIndex"] == 1, saved
+                    # Install the test ioctl provider before selecting the camera in the new process.
+                    saved["CaptureBackendId"] = "builtin.test-signal"
+                    (case / "settings.json").write_text(json.dumps(saved))
+                    completed = subprocess.run(cmd, env=dict(env, CAPTURERACK_WINDOW_V4L2="restore"),
+                                               stdout=log, stderr=subprocess.STDOUT, timeout=90)
             finally:
                 if wm:
                     wm.terminate()
@@ -221,6 +232,8 @@ def main(app, evidence, hook=None):
             verify_raw_formats(case)
             verify_pcm_clips(case)
             verify_encoded_close(case)
+            restored = Path(json.loads((case / "restored-camera.json").read_bytes()))
+            verify_pcm(restored, "ffv1")
         print(result, flush=True)
 
 

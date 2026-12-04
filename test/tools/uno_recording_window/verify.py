@@ -272,6 +272,16 @@ def main(app, evidence, *, firewire_device=None):
                                    CAPTURERACK_WINDOW_AVCAMERA=str(library), CAPTURERACK_UNO_PREFERENCES=str(prefs)),
                                    stdout=log, stderr=subprocess.STDOUT, timeout=180, check=True)
                 subprocess.run([sys.executable, fixture.with_name("verify_camera_clips.py"), case], check=True)
+                assert json.loads(prefs.read_bytes())["Camera"]["AudioDeviceId"] == "mic-B"
+                with (case / "cold-camera.log").open("wb") as log:
+                    subprocess.run([app], env=dict(env, CAPTURERACK_WINDOW_CHECK=str(case), CAPTURERACK_CAMERA_RESTORE="1",
+                                   CAPTURERACK_WINDOW_AVCAMERA=str(library), CAPTURERACK_UNO_PREFERENCES=str(prefs)),
+                                   stdout=log, stderr=subprocess.STDOUT, timeout=120, check=True)
+                if (error := case / "error.txt").exists():
+                    raise AssertionError(error.read_text())
+                restored = Path(json.loads((case / "restored-camera.json").read_bytes()))
+                streams = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams", "-of", "json", restored]))["streams"]
+                assert (streams[0]["width"], streams[0]["height"], streams[0]["r_frame_rate"], streams[1]["channels"]) == (1280, 720, "25/1", 2)
                 assert json.loads((case / "camera-catalog.json").read_bytes()) == {"requests": 2, "cameras": 2}
         if not firewire and sys.platform in ("linux", "darwin") and not os.environ.get("CAPTURERACK_CAPTURE_LAYOUT"):
             check_decklink_window(app, evidence, env, Path(folder))

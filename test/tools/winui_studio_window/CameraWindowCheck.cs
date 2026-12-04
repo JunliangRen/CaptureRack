@@ -62,6 +62,17 @@ public sealed partial class DirectShowCapabilitiesView
         Snapshot(5);
         colorSpacePicker.SelectedIndex = 1;
         Snapshot(6);
+        var remembered = ExportSettings();
+        RestoreSettings(remembered);
+        capabilities = new(device, false, modes.Reverse().ToArray());
+        PopulateFormats(null, null);
+        Snapshot(6);
+        var restored = ExportSettings();
+        if (remembered != restored || restored.DeviceId != device.Id || restored.VideoFormatIndex != 6)
+            throw new InvalidDataException("Reordering advertised modes changed the saved DirectShow selection.");
+        result.Add(new { restoredProfile = restored });
+        capabilities = new(device, false, modes);
+        PopulateFormats(null, null);
         resolutionPicker.SelectedIndex = 0;
         Snapshot(2);
         if (SourceCard.VideoSourcePanel.Visibility != Visibility.Collapsed)

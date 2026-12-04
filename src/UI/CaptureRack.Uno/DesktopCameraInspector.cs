@@ -1,3 +1,4 @@
+using CaptureRack.App;
 using CaptureRack.Camera;
 using CaptureRack.Camera.Linux;
 using CaptureRack.Camera.MacOS;
@@ -21,9 +22,13 @@ internal sealed partial class DesktopCameraInspector : IDisposable
     private string? noticeKey;
     private string? detail;
     private CameraNodeError[] discoveryErrors = [];
+    private DirectShowSettings settings;
+    private bool fallbackDevice;
+    internal event Action<DirectShowSettings>? SettingsChanged;
 
-    internal DesktopCameraInspector(CaptureRack.Audio.ISpeakerBackend output, Func<string> outputDevice)
+    internal DesktopCameraInspector(CaptureRack.Audio.ISpeakerBackend output, Func<string> outputDevice, DirectShowSettings settings)
     {
+        this.settings = settings;
         speakerBackend = output;
         readSpeakerDevice = outputDevice;
         Card.CameraSettings.Access = AccessCameraPropertiesAsync;
@@ -45,13 +50,17 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         {
             if (updating || disposed) return;
             pcmInput = (Card.AudioSourcePicker.SelectedItem as StudioCameraSourceCard.Option<CaptureRack.Audio.PcmInputDevice?>)?.Value;
+            if (!fallbackDevice && probe != null) Remember(this.settings with { AudioDeviceId = pcmInput?.Id });
             StateChanged?.Invoke(this, EventArgs.Empty);
         };
         Card.MicrophoneAccess.Click += (_, _) => _ = LoadAsync(true, requestMicrophone: true);
         Card.RefreshButton.Click += (_, _) => _ = LoadAsync(true, requestAccess: true);
         Card.DevicePicker.SelectionChanged += (_, _) =>
         {
-            if (!updating && !disposed) _ = LoadAsync(false);
+            if (updating || disposed || Card.DevicePicker.SelectedItem is not CameraInspectorDevice device) return;
+            fallbackDevice = false;
+            if (device.Id != this.settings.DeviceId) Remember(new() { DeviceId = device.Id });
+            _ = LoadAsync(false);
         };
         Card.FormatChanged += (sender, _) =>
         {
@@ -59,10 +68,36 @@ internal sealed partial class DesktopCameraInspector : IDisposable
             {
                 var previous = selected;
                 SelectFormat((ComboBox)sender);
-                if (selected != previous) ClearFormatChecks();
+                if (selected != previous)
+                {
+                    ClearFormatChecks();
+                    RememberFormat();
+                }
                 StateChanged?.Invoke(this, EventArgs.Empty);
             }
         };
+    }
+
+    private void Remember(DirectShowSettings value)
+    {
+        if (settings == value || disposed) return;
+        settings = value;
+        SettingsChanged?.Invoke(value);
+    }
+
+    private static DirectShowFormatSnapshot Snapshot(CameraInspectorMode mode, int index) =>
+        new(mode.Group.ToString(System.Globalization.CultureInfo.InvariantCulture), false,
+            (int?)mode.Size?.Width, (int?)mode.Size?.Height, mode.Interval?.FramesPerSecond, mode.Encoding, index);
+
+    private void RememberFormat()
+    {
+        if (fallbackDevice || probe == null || selected == null || Card.DevicePicker.SelectedItem is not CameraInspectorDevice device) return;
+        var video = Snapshot(selected, Array.IndexOf(probe.Choices, selected));
+        Remember(DirectShowSettingsResolver.Export(settings, device.Id, false, device.Id, video, null) with
+        {
+            AudioDeviceId = settings.AudioDeviceId,
+            VideoInputIndex = settings.VideoInputIndex
+        });
     }
 
     private string deviceDirectory = "/dev";
@@ -151,6 +186,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         var token = pending.Token;
         var previous = Card.DevicePicker.SelectedItem as CameraInspectorDevice;
         var previousMode = refresh ? selected : null;
+        var target = DirectShowSettingsResolver.ResolveRefreshTargetDeviceId(settings, previous?.Id, fallbackDevice);
         probe = null;
         ClearFormatChecks();
         Card.FormatDetails.Visibility = Visibility.Collapsed;
@@ -221,38 +257,49 @@ internal sealed partial class DesktopCameraInspector : IDisposable
                     token.ThrowIfCancellationRequested();
                     audioDevices = inputs;
                     discoveryErrors = errors;
-                    devices = found.Devices.Select(d => new CameraInspectorDevice(d.Path, d.Name)).ToArray();
+                    devices = found.Devices.Select(d => new CameraInspectorDevice(d.PreferredPath, d.Name)).ToArray();
                 }
                 updating = true;
                 try
                 {
                     Card.DevicePicker.ItemsSource = devices;
-                    Card.DevicePicker.SelectedItem = devices.FirstOrDefault(d => d.Id == previous?.Id) ?? devices.FirstOrDefault();
+                    Card.DevicePicker.SelectedItem = DirectShowSettingsResolver.SelectDevice(devices, d => d.Id, target,
+                        StringComparison.Ordinal, out fallbackDevice);
                 }
                 finally { updating = false; }
             }
             if (Card.DevicePicker.SelectedItem is CameraInspectorDevice device)
             {
+                bool restore = device.Id == settings.DeviceId;
+                bool editedInput = requestedInput.HasValue;
                 if (apple != null)
                     probe = CameraInspectorFormats.FromAvFoundation(apple.Devices.Single(d => d.Id == device.Id));
                 else
                 {
+                    requestedInput ??= restore ? settings.VideoInputIndex : null;
                     var result = await Task.Run(() => OperatingSystem.IsLinux()
                         ? V4l2Camera.Inspect(device.Id, requestedInput, token) : throw new PlatformNotSupportedException(), token);
                     token.ThrowIfCancellationRequested();
                     probe = CameraInspectorFormats.FromV4l2(result.Probe);
                     Card.SetVideoInputs(result.Probe.Inputs, result.Probe.CurrentInput);
+                    if (editedInput && !fallbackDevice && result.RoutingError == null)
+                        Remember(settings with { VideoInputIndex = result.Probe.CurrentInput?.Index });
                     if (result.RoutingError != null)
                     {
                         noticeKey = "CameraInspectionFailed";
                         detail = result.RoutingError;
                     }
                 }
-                if (audioCameraId != device.Id) pcmInput = null;
+                if (restore)
+                    pcmInput = audioDevices.FirstOrDefault(input => input.Id == settings.AudioDeviceId);
+                else if (audioCameraId != device.Id) pcmInput = null;
                 audioCameraId = device.Id;
                 RefreshAudioChoices();
-                selected = probe.Restore(previous?.Id == device.Id ? previousMode : null);
+                var index = restore && !editedInput ? DirectShowSettingsResolver.FindMatchingVideoFormatIndex(settings,
+                    probe.Choices.Select(Snapshot).ToArray()) : null;
+                selected = index is int i ? probe.Choices[i] : probe.Restore(previous?.Id == device.Id ? previousMode : null);
                 SelectFormat(null);
+                if (settings.DeviceId == null || editedInput || !refresh) RememberFormat();
             }
             else noticeKey = apple?.Access switch
             {

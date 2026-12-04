@@ -94,6 +94,11 @@ class Desktop:
         self.app = wait("Uno X11 window", lambda: window("CaptureRack QC"))
         mouse("windowmove", self.app, 5, 10, "windowsize", self.app, 1024, 965, "windowactivate", "--sync", self.app)
 
+    def resize(self, width, height):
+        mouse("windowsize", "--sync", self.app, width, height)
+        # X11 acknowledges the resize before Uno arranges the new visual tree.
+        wait("arranged studio at " + str(width), lambda: self.bounds("Viewport")[2:] == [width, height])
+
     def screen(self, name, segmentation="11"):
         picture = self.evidence / (name + ".png")
         command("import", "-window", "root", picture)
@@ -219,7 +224,7 @@ def frame_number(image, bounds):
 
 
 def verify_rf_file(ui):
-    mouse("windowsize", "--sync", ui.app, 1300, 965)
+    ui.resize(1300, 965)
     ui.click_control("QuickSourceButton")
     ui.click_word("rf-source-rack", "Baseband")
     ui.click_control("LayoutSpectrumBtn")
@@ -345,7 +350,7 @@ def verify_monitor(ui, app, endpoint):
     ui.click_control("CaptureModeButton")
     ui.word("monitor-idle", "Idle")
     verify_rf_file(ui)
-    mouse("windowsize", "--sync", ui.app, 450, 965)
+    ui.resize(450, 965)
     wait("narrow studio toolbar", lambda: ui.bounds("LayoutFocusBtn")[1] == ui.bounds("LayoutScopesBtn")[1])
     # Reach the overflowed last item with keyboard focus in the scrollable native strip.
     ui.click_control("LayoutFocusBtn")
@@ -354,7 +359,7 @@ def verify_monitor(ui, app, endpoint):
         word["text"].casefold() == "events" and int(word["top"]) > ui.bounds("LayoutEventsBtn")[3] + 30
         for word in ui.screen("narrow-signal-events")))
     mouse("key", "shift+Tab", "shift+Tab", "shift+Tab", "shift+Tab", "Return")
-    mouse("windowsize", "--sync", ui.app, 1024, 965)
+    ui.resize(1024, 965)
     wait("wide studio header after resize", lambda: ui.bounds("OpenSettingsButton")[0] > 900)
     ui.click_control("OpenSettingsButton")
     ui.click_control("AudioOutputPicker")
@@ -518,7 +523,7 @@ def verify_monitor(ui, app, endpoint):
     ui.click_control("LayoutEventsBtn")
     ui.word("signal-gap", "gap")
     ui.word("signal-recovery", "restored")
-    mouse("windowsize", "--sync", ui.app, 560, 965)
+    ui.resize(560, 965)
     def narrow_count():
         image = app_image(ui)
         number = frame_number(image, ui.bounds("Metrics"))
@@ -585,14 +590,14 @@ def verify(executable, fixtures, evidence):
         env["PULSE_SERVER"] = os.environ["PULSE_SERVER"]
         application = stack.enter_context(process([str(executable)], env=env))
         ui = Desktop(evidence)
-        mouse("windowsize", "--sync", ui.app, 1300, 965)
+        ui.resize(1300, 965)
         ui.click_control("QuickSourceButton")
         ui.click_word("decklink-source", "Blackmagic")
         ui.word("decklink-runtime-missing", "repair")
         ui.click_word("decklink-inspector", "Refresh")
         ui.word("decklink-refreshed", "repair")
         ui.click_word("decklink-return", "Return")
-        mouse("windowsize", "--sync", ui.app, 1024, 965)
+        ui.resize(1024, 965)
         ui.click_control("QcModeButton")
         ui.bounds("CheckFileButton")
         ui.open(clean, browse=True)

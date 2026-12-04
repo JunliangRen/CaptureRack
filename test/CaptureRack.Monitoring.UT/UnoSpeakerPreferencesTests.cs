@@ -1,3 +1,4 @@
+using CaptureRack.App;
 using CaptureRack.Audio;
 using CaptureRack.Uno;
 using Xunit;
@@ -51,8 +52,19 @@ public sealed class UnoSpeakerPreferencesTests
                     ModeSelected = true, ModeId = null, AudioChannels = 16, AnalogAudioGainOverride = true,
                     AnalogAudioGainLeftDb = -4, VancInput = new(true, 18, 20, 0) },
                 FireWire = new() { DeviceId = "simulate:hdv-192" },
-                Camera = new() { DeviceId = "capture", PinId = "Video", VideoFormatIndex = 3,
-                    Width = 720, Height = 576, FramesPerSecond = 25, Encoding = "YUY2", AudioFormatIndex = -1 },
+                Camera = new()
+                {
+                    DeviceId = "capture",
+                    PinId = "Video",
+                    VideoFormatIndex = 3,
+                    Width = 720,
+                    Height = 576,
+                    FramesPerSecond = 25,
+                    Encoding = "YUY2",
+                    AudioFormatIndex = -1,
+                    AudioDeviceId = "input-a",
+                    VideoInputIndex = 2
+                },
                 SoftwareEncoding = software,
                 InspectorPinned = software,
                 CustomEncoding = new(CaptureRack.Recording.RecordingOutput.Mpeg2, 15000, "4", true,
@@ -77,6 +89,32 @@ public sealed class UnoSpeakerPreferencesTests
         var settings = UnoSpeakerPreferences.Store("unused.json").Read(stream);
         Assert.Equal((folder, label, scenario, source),
             (settings.OutputFolder, settings.RecordingLabel, settings.TestSignalScenario, settings.CaptureBackendId));
+    }
+
+    [Theory]
+    [InlineData(null, null, false, "A", false)]
+    [InlineData("B", null, false, "B", false)]
+    [InlineData("B", "A", true, "B", false)]
+    [InlineData("C", "A", true, "A", true)]
+    [InlineData("B", "A", false, "A", false)]
+    public void CameraDiscoveryPreservesTheRequestedDevice(string? saved, string? current, bool wasFallback, string selected, bool fallback)
+    {
+        var target = DirectShowSettingsResolver.ResolveRefreshTargetDeviceId(new() { DeviceId = saved }, current, wasFallback);
+        Assert.Equal(selected, DirectShowSettingsResolver.SelectDevice(["A", "B"], id => id, target,
+            StringComparison.Ordinal, out var actualFallback));
+        Assert.Equal(fallback, actualFallback);
+    }
+
+    [Theory]
+    [InlineData("usb:B", StringComparison.Ordinal, true)]
+    [InlineData("usb:B", StringComparison.OrdinalIgnoreCase, false)]
+    public void CameraDeviceIdsUseTheirBackendComparison(string saved, StringComparison comparison, bool fallback)
+    {
+        Assert.Equal(fallback ? "first" : "usb:b", DirectShowSettingsResolver.SelectDevice(
+            ["first", "usb:b"], id => id, saved, comparison, out var actual));
+        Assert.Equal(fallback, actual);
+        Assert.Null(DirectShowSettingsResolver.SelectDevice(Array.Empty<string>(), id => id, saved, comparison, out actual));
+        Assert.True(actual);
     }
 
     [Fact]

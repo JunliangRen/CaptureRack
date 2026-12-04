@@ -327,6 +327,8 @@ To check an existing file, select **Quality control** and **Open file…**.
 - **TS, TS192, and M2T** run the same transport checks as `CaptureRack.Probe firewire analyze`. The app shows the packet layout, transport errors, timestamp counts, and first affected packet indexes. Use **Save JSON report…** to export full per-PID statistics. TS checks require no FFmpeg or capture device. Use a separate decode check to assess audio and video quality.
 - **DV** checks DIF framing and reports incomplete frames and trailing bytes. Use **Save JSON report…** for the structural report.
 
+On Linux and macOS the camera inspector remembers the selected camera, video format and audio input. Linux also restores the selected input connector and uses a stable device link when the driver provides one. If the camera is unplugged, refreshing the list after reconnecting it restores the saved selection.
+
 For a local Apple Silicon build, run this command on macOS with the .NET 11 SDK and Xcode installed.
 
 ```bash

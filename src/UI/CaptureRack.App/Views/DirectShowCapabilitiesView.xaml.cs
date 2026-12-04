@@ -139,13 +139,11 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
                 new(DirectShowInspectionOperation.List), token);
             token.ThrowIfCancellationRequested();
             ResetDeviceEvidence();
-            var matched = string.IsNullOrWhiteSpace(previous)
-                ? null
-                : devices.FirstOrDefault(device => string.Equals(device.Id, previous, StringComparison.OrdinalIgnoreCase));
-            deviceSelectionIsFallback = matched is null && !string.IsNullOrWhiteSpace(previous);
+            var choice = DirectShowSettingsResolver.SelectDevice(devices, device => device.Id, previous,
+                StringComparison.OrdinalIgnoreCase, out deviceSelectionIsFallback);
             updatingPickers = true;
             DevicePicker.ItemsSource = devices;
-            DevicePicker.SelectedItem = matched ?? devices.FirstOrDefault();
+            DevicePicker.SelectedItem = choice;
             updatingPickers = false;
             populated = true;
             if (DevicePicker.SelectedItem is DirectShowDevice selected)

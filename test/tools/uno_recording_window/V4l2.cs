@@ -61,6 +61,33 @@ public static partial class StartupHook
             throw new InvalidDataException("Copied camera diagnostics did not match the idle sample.");
     }
 
+    private static async Task CheckRestoredCameraAsync(FrameworkElement monitor, FrameworkElement card,
+        string size, string rate, string encoding, string microphone)
+    {
+        string? Label(string name)
+        {
+            var item = ((ComboBox)Part(card, name)).SelectedItem;
+            return item?.GetType().GetProperty("Label")?.GetValue(item) as string;
+        }
+        var audio = ((ComboBox)Part(card, "AudioSourcePicker")).SelectedItem;
+        var value = audio?.GetType().GetProperty("Value")?.GetValue(audio);
+        if (Label("ResolutionPicker") != size || Label("FrameRatePicker") != rate || Label("ColorSpacePicker") != encoding ||
+            value?.GetType().GetProperty("Id")?.GetValue(value) as string != microphone)
+            throw new InvalidDataException("Camera or microphone selection did not survive restart.");
+        var source = (ILiveMediaSource)monitor.GetType().GetField("camera", Members)!.GetValue(monitor)!;
+        var commands = (FrameworkElement)monitor.GetType().GetProperty("CaptureCommands", Members)!.GetValue(monitor)!;
+        var record = (Button)commands.FindName("RecordButton");
+        Press((Button)commands.FindName("StartButton"));
+        await Until(() => source.DecodedFrames >= 3 && source.AudioInfo?.Channels == 2 && record.IsEnabled, "restored camera delivers video and stereo PCM");
+        Press(record);
+        await Until(() => source.IsRecording, "recording the restored inputs");
+        long start = source.ReceivedUnits;
+        await Until(() => source.ReceivedUnits >= start + 10, "restored camera frames");
+        Press(record);
+        await Until(() => !source.IsRecording && !source.IsFinalizing && File.Exists(source.SavedPath), "finalized restored camera clip");
+        File.WriteAllText(Path.Combine(Evidence, "restored-camera.json"), JsonSerializer.Serialize(source.SavedPath));
+    }
+
     private static async Task CheckLiveCameraDetailsAsync(FrameworkElement details)
     {
         var sample = (Button)Part(details, "SampleButton");
@@ -77,7 +104,7 @@ public static partial class StartupHook
 
     private static async Task ExerciseV4l2Async(FrameworkElement page, string mode)
     {
-        if (mode == "fixture")
+        if (mode is "fixture" or "restore")
         {
             var handle = NativeLibrary.Load(Path.Combine(Evidence, "catalog.so"));
             NativeLibrary.SetDllImportResolver(Assembly.Load("CaptureRack.Camera"),
@@ -98,6 +125,13 @@ public static partial class StartupHook
         var busy = Part(card, "BusyBar");
         await Until(() => busy.Visibility == Visibility.Collapsed, "Linux discovery");
         var status = ((TextBlock)Part(card, "NoticeTitle")).Text;
+        if (mode == "restore")
+        {
+            await CheckRestoredCameraAsync(monitor, card, "720 × 480", "29.97 fps", "YUYV", "CaptureRackB.monitor");
+            if (((ComboBox)Part(card, "VideoSourcePicker")).SelectedIndex != 1)
+                throw new InvalidDataException("The previous S-Video connector was not restored.");
+            return;
+        }
         if (mode == "empty")
         {
             if (devices.Items.Count != 0 || status != "No V4L2 video capture devices found.")
@@ -404,9 +438,9 @@ public static partial class StartupHook
             var began = source.ReceivedUnits;
             await Until(() => source.ReceivedUnits >= began + 16 && source.IsRecording, "FFV1 clip before window close");
             File.WriteAllText(Path.Combine(Evidence, "v4l2-window.json"), JsonSerializer.Serialize(new { mode, count = devices.Items.Count, status }));
-            using var close = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("xdotool")
+            using var close = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("wmctrl")
             {
-                ArgumentList = { "search", "--onlyvisible", "--name", "^CaptureRack QC$", "windowactivate", "--sync", "key", "alt+F4" },
+                ArgumentList = { "-F", "-c", "CaptureRack QC" },
                 UseShellExecute = false
             })!;
             await close.WaitForExitAsync();

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace CaptureRack.App;
 
 internal sealed record DirectShowSettings
@@ -11,6 +13,10 @@ internal sealed record DirectShowSettings
     public string? Encoding { get; init; }
     public int? VideoFormatIndex { get; init; }
     public int? AudioFormatIndex { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AudioDeviceId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public uint? VideoInputIndex { get; init; }
 }
 
 public static class CameraControlEditHelper
@@ -37,6 +43,15 @@ internal sealed record DirectShowFormatSnapshot(
 
 internal static class DirectShowSettingsResolver
 {
+    internal static T? SelectDevice<T>(T[] devices, Func<T, string> id, string? target,
+        StringComparison comparison, out bool fallback) where T : class
+    {
+        var matched = string.IsNullOrWhiteSpace(target) ? null :
+            devices.FirstOrDefault(device => string.Equals(id(device), target, comparison));
+        fallback = matched == null && !string.IsNullOrWhiteSpace(target);
+        return matched ?? devices.FirstOrDefault();
+    }
+
     public static string? ResolveRefreshTargetDeviceId(
         DirectShowSettings saved,
         string? currentlySelectedDeviceId,

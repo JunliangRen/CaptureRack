@@ -5,7 +5,10 @@ using static CaptureRack.Camera.Linux.V4l2Io;
 
 namespace CaptureRack.Camera.Linux;
 
-public sealed record CameraNode(string Path, string Name);
+public sealed record CameraNode(string Path, string Name)
+{
+    public string PreferredPath { get; init; } = Path;
+}
 public sealed record CameraNodeError(string Path, string Message);
 public sealed record CameraDiscovery(CameraNode[] Devices, CameraNodeError[] Errors);
 public sealed record CameraPixelFormat(uint BufferType, uint FourCc, string Encoding, CameraSizeRange[] Sizes);
@@ -38,6 +41,7 @@ public sealed class V4l2Camera : IDisposable
     {
         List<CameraNode> devices = [];
         List<CameraNodeError> errors = [];
+        var aliases = DeviceAliases(deviceDirectory);
         foreach (var path in Directory.EnumerateFiles(deviceDirectory, "video*").Order(StringComparer.Ordinal))
         {
             if (!uint.TryParse(Path.GetFileName(path).AsSpan(5), System.Globalization.NumberStyles.None,
@@ -46,11 +50,40 @@ public sealed class V4l2Camera : IDisposable
             try
             {
                 using var camera = OpenCaptureNode(path);
-                if (camera != null) devices.Add(new(path, camera.Name));
+                if (camera != null) devices.Add(new(path, camera.Name)
+                {
+                    PreferredPath = aliases.GetValueOrDefault(Path.GetFullPath(path), path)
+                });
             }
             catch (Win32Exception error) { errors.Add(new(path, error.Message)); }
         }
         return new([.. devices], [.. errors]);
+    }
+
+    private static readonly string[] AliasDirectories = ["by-id", "by-path"];
+
+    internal static Dictionary<string, string> DeviceAliases(string deviceDirectory)
+    {
+        var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string kind in AliasDirectories)
+        {
+            string directory = Path.Combine(deviceDirectory, "v4l", kind);
+            if (!Directory.Exists(directory)) continue;
+            try
+            {
+                foreach (string alias in Directory.GetFiles(directory).Order(StringComparer.Ordinal))
+                {
+                    try
+                    {
+                        if (File.ResolveLinkTarget(alias, returnFinalTarget: true) is { } target)
+                            aliases.TryAdd(target.FullName, alias);
+                    }
+                    catch (IOException) { } // A device may disappear during discovery.
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+        return aliases;
     }
 
     [SupportedOSPlatform("linux")]

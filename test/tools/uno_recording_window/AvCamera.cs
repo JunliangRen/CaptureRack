@@ -18,6 +18,12 @@ public static partial class StartupHook
             (name, _, _) => name == "CaptureRackAvCamera" ? handle : IntPtr.Zero);
         var count = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(handle, "fixture_camera_requests"));
         var set = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_camera_set"));
+        bool restore = Environment.GetEnvironmentVariable("CAPTURERACK_CAMERA_RESTORE") == "1";
+        if (restore)
+        {
+            set(4);
+            Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_audio_set"))(3);
+        }
         await ChooseSourceAsync(page, "AvFoundation");
         var monitor = Part(page, "MonitorContent");
         var card = (FrameworkElement)((ContentPresenter)Part(monitor, "CameraInspector")).Content;
@@ -25,6 +31,32 @@ public static partial class StartupHook
         var title = (TextBlock)Part(card, "NoticeTitle");
         var devices = (ComboBox)Part(card, "DevicePicker");
         var refresh = (Button)Part(card, "RefreshButton");
+        if (restore)
+        {
+            await Until(() => devices.Items.Count == 2 && busy.Visibility == Visibility.Collapsed, "discovery after restarting");
+            if (devices.SelectedIndex != 1 || count() != 0) throw new InvalidDataException("Unexpected restored device or permission prompt.");
+            var audioPicker = (ComboBox)Part(card, "AudioSourcePicker");
+            var micAccess = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_audio_set"));
+            micAccess(1);
+            Press(refresh);
+            await Until(() => audioPicker.SelectedIndex == 0 && busy.Visibility == Visibility.Collapsed, "saved microphone unavailable");
+            micAccess(3);
+            Press(refresh);
+            await Until(() => audioPicker.SelectedIndex == 1 && busy.Visibility == Visibility.Collapsed, "saved microphone returns on the same camera");
+            set(6);
+            Press(refresh);
+            await Until(() => devices.Items.Count == 1 && busy.Visibility == Visibility.Collapsed, "preferred camera missing");
+            if (audioPicker.SelectedIndex != 0) throw new InvalidDataException("A fallback camera borrowed the preferred microphone.");
+            set(7);
+            Press(refresh);
+            await Until(() => devices.Items.Count == 2 && devices.SelectedIndex == 0 && audioPicker.SelectedIndex == 1 &&
+                busy.Visibility == Visibility.Collapsed, "preferred camera returned in a different position");
+            set(4);
+            Press(refresh);
+            await Until(() => devices.SelectedIndex == 1 && busy.Visibility == Visibility.Collapsed, "camera selection with original ordering");
+            await CheckRestoredCameraAsync(monitor, card, "1280 × 720", "25 fps", "2vuy", "mic-B");
+            return;
+        }
         async Task CheckNotice(string text)
         {
             await Until(() => busy.Visibility == Visibility.Collapsed && title.Text == text, text);

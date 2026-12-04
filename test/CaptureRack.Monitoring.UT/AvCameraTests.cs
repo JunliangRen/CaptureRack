@@ -7,6 +7,33 @@ namespace CaptureRack.Monitoring.UT;
 
 public sealed class AvCameraTests
 {
+    [Fact]
+    public void LinuxDeviceAliasesPreferSerialThenPortAndFollowRenumberedNodes()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = root.FullName;
+            string first = Path.Combine(path, "video2"), second = Path.Combine(path, "video7");
+            File.WriteAllText(first, "");
+            File.WriteAllText(second, "");
+            string ids = Directory.CreateDirectory(Path.Combine(path, "v4l", "by-id")).FullName;
+            string ports = Directory.CreateDirectory(Path.Combine(path, "v4l", "by-path")).FullName;
+            string serial = Path.Combine(ids, "usb-model-serial-index0");
+            string port = Path.Combine(ports, "pci-port-index0");
+            File.CreateSymbolicLink(serial, "../../video2");
+            File.CreateSymbolicLink(port, "../../video2");
+            Assert.Equal(serial, V4l2Camera.DeviceAliases(path)[first]);
+            File.Delete(serial);
+            File.CreateSymbolicLink(serial, "../../video7");
+            var aliases = V4l2Camera.DeviceAliases(path);
+            Assert.Equal(port, aliases[first]);
+            Assert.Equal(serial, aliases[second]);
+        }
+        finally { root.Delete(true); }
+    }
+
     private const string Catalog = """
         {"access":3,"devices":[{"id":"cam:A","name":"Capture","active":1,
         "minDuration":[1001,30000],"maxDuration":[1001,30000],"formats":[

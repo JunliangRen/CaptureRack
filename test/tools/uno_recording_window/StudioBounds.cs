@@ -41,6 +41,9 @@ public static partial class StartupHook
                     Visit(VisualTreeHelper.GetChild(node, i));
             }
             Visit(page);
+            if (page.XamlRoot is { } root)
+                boxes["Viewport"] = [0, 0, (int)Math.Round(page.ActualWidth * root.RasterizationScale),
+                    (int)Math.Round(page.ActualHeight * root.RasterizationScale)];
             string current = JsonSerializer.Serialize(boxes);
             if (current == previous) return;
             File.WriteAllText(path + ".tmp", current);

@@ -21,10 +21,13 @@ char *cr_camera_catalog(void)
     static const char *const responses[] = {
         "{\"access\":0,\"devices\":[]}", "{\"access\":1,\"devices\":[]}", "{\"access\":2,\"devices\":[]}",
         "{\"access\":3,\"devices\":[]}",
-        "{\"access\":3,\"devices\":[{\"id\":\"A\",\"name\":\"Camera\"," MODES "},{\"id\":\"B\",\"name\":\"Camera\"," MODES "}]}"
+        "{\"access\":3,\"devices\":[{\"id\":\"A\",\"name\":\"Camera\"," MODES "},{\"id\":\"B\",\"name\":\"Camera\"," MODES "}]}",
+        "{\"access\":0,\"devices\":[]}",
+        "{\"access\":3,\"devices\":[{\"id\":\"A\",\"name\":\"Camera\"," MODES "}]}",
+        "{\"access\":3,\"devices\":[{\"id\":\"B\",\"name\":\"Camera\"," MODES "},{\"id\":\"A\",\"name\":\"Camera\"," MODES "}]}"
     };
     int value = atomic_load(&state);
-    return strdup(responses[value == 5 ? 0 : value]);
+    return strdup(responses[value]);
 }
 
 static atomic_int focus = 2;

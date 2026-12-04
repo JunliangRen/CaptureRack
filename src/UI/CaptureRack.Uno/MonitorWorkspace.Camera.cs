@@ -76,7 +76,17 @@ public sealed partial class MonitorWorkspace
             PlaybackDevices.SelectedId = SpeakerPreferences.DeviceId;
         }
 #endif
-        if (!FireWireSelected && source != null && deckLink == null && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())) camera = new DesktopCameraInspector(SpeakerBackend, () => SpeakerPreferences.DeviceId);
+        if (!FireWireSelected && source != null && deckLink == null && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
+        {
+            var view = new DesktopCameraInspector(SpeakerBackend, () => SpeakerPreferences.DeviceId, SpeakerPreferences.Camera ?? new());
+            view.SettingsChanged += settings =>
+            {
+                if (!ReferenceEquals(camera, view)) return;
+                SpeakerPreferences = SpeakerPreferences with { Camera = settings };
+                SaveSpeakerPreferences();
+            };
+            camera = view;
+        }
         if (camera != null)
         {
             if (camera is IStudioCameraInput configurable)
