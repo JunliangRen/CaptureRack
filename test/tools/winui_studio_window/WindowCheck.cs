@@ -58,6 +58,15 @@ public sealed partial class MainWindow
         try
         {
             await Until(() => settingsReady && IsTestSignalActive && RootShell.ActualWidth > 0, "configured test source");
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_FIREWIRE") == "1")
+            {
+                SelectBackendModule("windows.firewire", false);
+                OutputPath.Text = evidence;
+                await FireWireWindowContract.Run(evidence, fireWireView, (ComboBox)fireWireView.FindName("DevicePicker"),
+                    OutputStorageCard.RecordingEncodingPanel, () => Press("StartButton"), () => Press("RecordButton"),
+                    () => RecordButton.IsEnabled, Until);
+                return;
+            }
 #if STUDIO_CARD_CHECK
             if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_CARD") is { Length: > 0 } card)
             {

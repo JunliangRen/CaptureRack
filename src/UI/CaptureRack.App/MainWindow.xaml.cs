@@ -1872,12 +1872,7 @@ public sealed partial class MainWindow : Window
             SetStatus("CheckMovOpenFailed", () => ex.Message, InfoBarSeverity.Error);
             return false;
         }
-        var kind = check.Kind switch
-        {
-            OfflineFileKind.Media => QcEntryKind.Mov,
-            OfflineFileKind.Dv => QcEntryKind.Dv,
-            _ => QcEntryKind.TransportStream
-        };
+        var kind = QcSessionHistoryEntry.KindFor(check.Kind);
         bool media = kind == QcEntryKind.Mov;
 
         using var cancellation = new CancellationTokenSource();

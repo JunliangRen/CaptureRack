@@ -32,6 +32,7 @@
     <Compile Include="../../src/UI/CaptureRack.Studio/DeckLinkModeDetection.cs" Link="DeckLinkModeDetection.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/DeckLinkSettings.cs" Link="DeckLinkSettings.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/DirectShowInspectorSettings.cs" Link="DirectShowInspectorSettings.cs" />
+    <Compile Include="../../src/UI/CaptureRack.Studio/FireWireSettings.cs" Link="FireWireSettings.cs" />
     <Compile Include="../../src/UI/CaptureRack.Uno/UnoSpeakerPreferences.cs" Link="UnoSpeakerPreferences.cs" />
   </ItemGroup>
 </Project>

@@ -5,6 +5,33 @@ using Microsoft.UI.Xaml.Controls;
 
 public static partial class StartupHook
 {
+    private static async Task ExerciseFireWireAsync(FrameworkElement page)
+    {
+        await ChooseSourceAsync(page, "DirectShow");
+        await ChooseSourceAsync(page, "FireWire");
+        var workspace = (UserControl)page.FindName("MonitorContent");
+        var view = (FrameworkElement)((ContentPresenter)Part(workspace, "CameraInspector")).Content;
+        var card = Part(workspace, "OutputCard");
+        ((TextBox)Part(workspace, "OutputDirectory")).Text = Evidence;
+        ((TextBox)Part(card, "RecordingLabelBox")).Text = "FireWireTest";
+        var record = (Button)Part(workspace, "RecordButton");
+        long Displayed() => (long)workspace.GetType().GetField("displayedPictures", Members)!.GetValue(workspace)!;
+        await FireWireWindowContract.Run(Evidence, (CaptureRack.Monitoring.Session.ILiveMediaSource)view, (ComboBox)Part(view, "DevicePicker"),
+            Part(card, "RecordingEncodingPanel"), () => Press((Button)Part(workspace, "PreviewButton")),
+            () => Press(record), () => record.IsEnabled, Until, Displayed);
+        await ChooseSourceAsync(page, "DirectShow");
+        if (Part(card, "RecordingEncodingPanel").Visibility != Visibility.Visible)
+            throw new InvalidDataException("Camera encoding choices did not return after leaving FireWire.");
+        var files = JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(Evidence, "firewire-window.json")))!;
+        if (!files.All(file => Path.GetFileName(file).Contains("FireWireTest", StringComparison.Ordinal)))
+            throw new InvalidDataException("FireWire label missing from published path.");
+        await RecordingQc(page).Completion;
+        await Until(() => ClipEntries(page).Count(entry => entry.GetType().GetProperty("DvReport")?.GetValue(entry) != null &&
+            entry.GetType().GetProperty("Kind")?.GetValue(entry)?.ToString() == "Dv") == 2 &&
+            ClipEntries(page).Count(entry => entry.GetType().GetProperty("TsReport")?.GetValue(entry) != null &&
+            entry.GetType().GetProperty("Kind")?.GetValue(entry)?.ToString() == "TransportStream") == 4, "six completed FireWire checks");
+    }
+
     private static async Task ExerciseCameraAsync(FrameworkElement page, string name)
     {
         await ChooseSourceAsync(page, "DirectShow");

@@ -36,6 +36,8 @@
   <ItemGroup Condition="'$(WindowsCapture)' == 'true'">
     <ProjectReference Include="../../Capture/CaptureRack.DirectShow/CaptureRack.DirectShow.csproj" />
     <Page Include="../CaptureRack.App/Views/DirectShowCapabilitiesView.xaml" Link="Views/DirectShowCapabilitiesView.xaml" />
+    <Page Include="../CaptureRack.App/Views/FireWireCaptureView.xaml" Link="Views/FireWireCaptureView.xaml" />
+    <Compile Include="../CaptureRack.App/Views/FireWireCaptureView.*.cs" Link="Views/%(Filename)%(Extension)" />
     <Compile Include="../CaptureRack.App/Views/DirectShowCapabilitiesView.*.cs" Link="Views/%(Filename)%(Extension)" />
     <Compile Include="../CaptureRack.App/Architecture/ILiveMediaInspector.cs" Link="Views/ILiveMediaInspector.cs" />
   </ItemGroup>

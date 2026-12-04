@@ -7,6 +7,7 @@ namespace CaptureRack.Uno;
 
 internal sealed record UnoSpeakerPreferences : DesktopPreferences
 {
+    public CaptureRack.App.FireWireSettings? FireWire { get; init; }
     public CaptureRack.App.DirectShowSettings? Camera { get; init; }
     public CaptureRack.App.DeckLinkSettings? DeckLink { get; init; }
     public bool SoftwareEncoding { get; init; }

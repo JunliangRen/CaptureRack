@@ -11,7 +11,10 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace CaptureRack.App.Views;
 
-public sealed partial class FireWireCaptureView : UserControl, ILiveMediaSource, ILiveMediaInspector
+#if WINDOWS_CAPTURE
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+#endif
+public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMediaInput, ILiveMediaInspector
 {
     private Func<string, string> localize = key => key;
     private Func<string> outputDirectory = () => "";
@@ -101,7 +104,7 @@ public sealed partial class FireWireCaptureView : UserControl, ILiveMediaSource,
     }
 
     public string? BuildFilenamePreview(string label) =>
-        RecordingFileNaming.BuildFireWireName(label, localTime: null, ExpectedFormat);
+        ExpectedFormat.BuildFileName(label, localTime: null);
 
     public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long previewSkippedFrames,
         Func<string, string> localize, IFormatProvider formatProvider)
@@ -109,18 +112,20 @@ public sealed partial class FireWireCaptureView : UserControl, ILiveMediaSource,
         if (ExpectedFormat.IsDv || session?.DvInfo is not null)
         {
             var dv = session?.DvInfo;
-            return FireWireWorkspaceModule.BuildDvTelemetry(
+            return FireWireTelemetry.BuildDvTelemetry(
                 dv?.Frames ?? ReceivedUnits, DecodedFrames, dv?.InvalidFrames ?? 0,
                 dv?.Discontinuities ?? 0, previewSkippedFrames, localize, formatProvider);
         }
 
         var stream = session?.StreamInfo;
-        return FireWireWorkspaceModule.BuildTsTelemetry(
+        return FireWireTelemetry.BuildTsTelemetry(
             stream?.Packets ?? ReceivedUnits, DecodedFrames, stream?.ContinuityErrors,
             stream?.SyncErrors ?? 0, stream?.BitsPerSecond ?? 0, previewSkippedFrames, localize, formatProvider);
     }
 
     public void NotifyOutputFolderChanged() { }
+
+    void Studio.IStudioMediaInput.Bind(Func<string, string> localizer) => Bind(localizer, outputDirectory, recordingLabel);
 
     internal void Bind(Func<string, string> localizer, Func<string> directory, Func<string> label)
     {
@@ -478,7 +483,7 @@ public sealed partial class FireWireCaptureView : UserControl, ILiveMediaSource,
             var folder = outputDirectory();
             if (!Directory.Exists(folder))
                 throw new DirectoryNotFoundException(folder);
-            var name = RecordingFileNaming.BuildFireWireName(recordingLabel(), DateTime.Now, ExpectedFormat);
+            var name = ExpectedFormat.BuildFileName(recordingLabel(), DateTime.Now);
             var writer = live.StartRecording(Path.Combine(folder, name));
             recording = writer;
             SavedPath = null;

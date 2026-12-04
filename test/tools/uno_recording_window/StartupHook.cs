@@ -151,7 +151,7 @@ public static partial class StartupHook
     private static async Task<Button> ChooseSourceAsync(FrameworkElement page, string id)
     {
         var header = Header(page);
-        string module = id switch { "DeckLink" => "blackmagic.decklink", "TestSignal" => "builtin.test-signal", "DirectShow" => "windows.directshow", "AvFoundation" => "macos.avfoundation", _ => "windows.signalcapture" };
+        string module = id switch { "DeckLink" => "blackmagic.decklink", "TestSignal" => "builtin.test-signal", "DirectShow" => "windows.directshow", "FireWire" => "windows.firewire", "AvFoundation" => "macos.avfoundation", _ => "windows.signalcapture" };
         var trigger = (Button)header.FindName("QuickSourceButton");
         trigger.Flyout.ShowAt(trigger);
         var list = (ItemsControl)header.FindName("SourceRackList");
@@ -354,6 +354,11 @@ public static partial class StartupHook
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_V4L2") is { } v4l2)
             {
                 await ExerciseV4l2Async(page, v4l2);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_FIREWIRE") == "1")
+            {
+                await ExerciseFireWireAsync(page);
                 return;
             }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_CAMERA_DEVICE") is { Length: > 0 } cameraName)

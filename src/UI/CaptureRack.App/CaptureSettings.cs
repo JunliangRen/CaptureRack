@@ -25,11 +25,6 @@ internal sealed record CaptureSettings : DesktopPreferences
     public string AudioOutputDeviceName { get; init; } = "";
 }
 
-internal sealed record FireWireSettings
-{
-    public string? DeviceId { get; init; }
-}
-
 internal sealed record RfSettings
 {
     public string? DeviceKey { get; init; }

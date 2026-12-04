@@ -42,7 +42,9 @@ public sealed partial class MainPage : Page
         : StudioSourceCatalog.All;
     private bool rfSelected => selectedSource == StudioSourceCatalog.Rf;
     private bool SourceHasMonitor => DeckLinkReady || selectedSource == DesktopCamera || selectedSource.Support == StudioSourceSupport.Shared ||
-        selectedSource == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable;
+        WindowsMediaSource(selectedSource);
+    private static bool WindowsMediaSource(StudioSource source) => (source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable) ||
+        (source == StudioSourceCatalog.FireWire && MonitorWorkspace.FireWireAvailable);
     private readonly StudioInspectorState inspector;
 
     public MainPage()
@@ -286,15 +288,15 @@ public sealed partial class MainPage : Page
             try
             {
                 dispatcher.TryEnqueue(() => { if (!closing) PublishBackground(entry with { TitleKey = "QcChecking" }); });
-                var kind = OfflineFileQc.Identify(path);
-                var result = kind == OfflineFileKind.Media
+                var check = new OfflineFileQc(path);
+                var result = check.Kind == OfflineFileKind.Media
                     ? new OfflineQcResult.Media(capture == null ? await QcReports.RunRecordedMediaAsync(path)
                         : await QcReports.RunAsync(path, capture))
-                    : await new OfflineFileQc(path).RunAsync();
+                    : await check.RunAsync();
                 dispatcher.TryEnqueue(() =>
                 {
                     if (!closing) PublishBackground(QcSessionHistoryEntry.FromResult(path,
-                        kind == OfflineFileKind.TransportStream ? QcEntryKind.TransportStream : QcEntryKind.Mov,
+                        QcSessionHistoryEntry.KindFor(check.Kind),
                         result, capture, null, StudioLabels.Get, StudioLabels.Culture) with { Id = entry.Id });
                 });
             }
@@ -373,7 +375,7 @@ public sealed partial class MainPage : Page
         var source = Sources.FirstOrDefault(s => s.Id == id);
         if (source == null) return;
         if (source != StudioSourceCatalog.DeckLink || !UnixDeckLinkAvailable)
-            MonitorContent.SelectCamera(source == DesktopCamera || source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable);
+            MonitorContent.SelectMediaInput(source == DesktopCamera || WindowsMediaSource(source) ? source : null);
         bool enteringDeckLink = source != selectedSource && source == StudioSourceCatalog.DeckLink && UnixDeckLinkAvailable;
         selectedSource = source;
         if (!enteringDeckLink) DeckLinkInspector.UpdateModeDetection();
@@ -415,7 +417,7 @@ public sealed partial class MainPage : Page
             {
                 StudioSourceSupport.Native when source == StudioSourceCatalog.DeckLink && UnixDeckLinkAvailable => null,
                 StudioSourceSupport.Native when source == DesktopCamera => null,
-                StudioSourceSupport.Native when source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable => null,
+                StudioSourceSupport.Native when WindowsMediaSource(source) => null,
                 StudioSourceSupport.Native => "StudioNativeSource",
                 StudioSourceSupport.Planned => "SourceStatusPlanned",
                 _ => null
@@ -564,12 +566,7 @@ public sealed partial class MainPage : Page
         using var cancellation = new CancellationTokenSource();
         runningQc = cancellation;
         RefreshFooterQc();
-        var entryKind = check.Kind switch
-        {
-            OfflineFileKind.Media => QcEntryKind.Mov,
-            OfflineFileKind.Dv => QcEntryKind.Dv,
-            _ => QcEntryKind.TransportStream
-        };
+        var entryKind = QcSessionHistoryEntry.KindFor(check.Kind);
         Status.IsOpen = false;
         Reports.BeginRunning(path, entryKind);
         Reports.IsCancelVisible = Reports.IsCancelEnabled = true;

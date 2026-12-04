@@ -14,6 +14,13 @@ namespace CaptureRack.UT;
 
 public sealed class WorkspaceArchitectureTests
 {
+    [Theory]
+    [InlineData(OfflineFileKind.Dv, QcEntryKind.Dv)]
+    [InlineData(OfflineFileKind.TransportStream, QcEntryKind.TransportStream)]
+    [InlineData(OfflineFileKind.Media, QcEntryKind.Mov)]
+    public void BackgroundAndManualChecksUseTheSameHistoryKind(OfflineFileKind file, QcEntryKind entry) =>
+        Assert.Equal(entry, QcSessionHistoryEntry.KindFor(file));
+
     [Fact]
     public void CropOptionRequiresAnExplicitNtscPicture()
     {

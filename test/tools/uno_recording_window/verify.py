@@ -228,6 +228,10 @@ def main(app, evidence):
     error = evidence / "error.txt"
     if error.exists():
         raise AssertionError(error.read_text(encoding="utf-8-sig"))
+    if os.environ.get("CAPTURERACK_WINDOW_FIREWIRE") == "1":
+        from verify_firewire import check_clips
+        check_clips(evidence)
+        return
     if os.environ.get("CAPTURERACK_CAMERA_DEVICE"):
         state = json.loads((evidence / "camera-window.json").read_bytes())
         assert state["shown"] >= 35 and len(set(state["clips"])) == 2

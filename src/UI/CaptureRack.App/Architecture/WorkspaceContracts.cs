@@ -92,36 +92,8 @@ public sealed class FireWireWorkspaceModule : ICaptureWorkspaceModule
         double bitsPerSecond,
         long previewSkippedFrames,
         Func<string, string> localize,
-        IFormatProvider formatProvider)
-    {
-        var skipped = Math.Max(0, previewSkippedFrames);
-        var metrics = new List<TelemetryMetric>(5)
-        {
-            new("ts-packets", localize("TsMetricPackets"), packets.ToString("N0", formatProvider)),
-            new("ts-decoded", localize("MetricValidFrames"), decodedFrames.ToString("N0", formatProvider))
-        };
-        if (bitsPerSecond > 0)
-        {
-            var mbps = bitsPerSecond / 1_000_000d;
-            var rateText = mbps >= 1
-                ? $"{mbps.ToString("0.##", formatProvider)} Mb/s"
-                : $"{(bitsPerSecond / 1000d).ToString("N0", formatProvider)} kb/s";
-            metrics.Add(new("ts-bitrate", localize("FwBitrateShort"), rateText));
-        }
-        if (syncErrors > 0)
-        {
-            metrics.Add(new("ts-sync", localize("TsMetricSync"), syncErrors.ToString("N0", formatProvider),
-                TelemetrySeverity.Danger));
-        }
-        metrics.Add(new("ts-cc", localize("TsMetricContinuity"), continuityErrors?.ToString("N0", formatProvider) ?? "—",
-            continuityErrors > 0 ? TelemetrySeverity.Danger : TelemetrySeverity.Normal));
-        if (skipped > 0)
-        {
-            metrics.Add(new("ts-skipped", localize("MetricSkipped"), skipped.ToString("N0", formatProvider),
-                TelemetrySeverity.Caution));
-        }
-        return metrics;
-    }
+        IFormatProvider formatProvider) =>
+        FireWireTelemetry.BuildTsTelemetry(packets, decodedFrames, continuityErrors, syncErrors, bitsPerSecond, previewSkippedFrames, localize, formatProvider);
 
     public static IReadOnlyList<TelemetryMetric> BuildDvTelemetry(
         long dvFrames,
@@ -130,28 +102,8 @@ public sealed class FireWireWorkspaceModule : ICaptureWorkspaceModule
         long discontinuities,
         long previewSkippedFrames,
         Func<string, string> localize,
-        IFormatProvider formatProvider)
-    {
-        var skipped = Math.Max(0, previewSkippedFrames);
-        var metrics = new List<TelemetryMetric>(4)
-        {
-            new("dv-frames", localize("DvInfoFrames"), dvFrames.ToString("N0", formatProvider)),
-            new("dv-decoded", localize("MetricValidFrames"), decodedFrames.ToString("N0", formatProvider)),
-            new("dv-invalid", localize("DvInfoInvalidFrames"), invalidFrames.ToString("N0", formatProvider),
-                invalidFrames > 0 ? TelemetrySeverity.Danger : TelemetrySeverity.Normal)
-        };
-        if (discontinuities > 0)
-        {
-            metrics.Add(new("dv-disc", localize("DvInfoDiscontinuities"), discontinuities.ToString("N0", formatProvider),
-                TelemetrySeverity.Caution));
-        }
-        if (skipped > 0 || discontinuities == 0)
-        {
-            metrics.Add(new("dv-skipped", localize("MetricSkipped"), skipped.ToString("N0", formatProvider),
-                skipped > 0 ? TelemetrySeverity.Caution : TelemetrySeverity.Normal));
-        }
-        return metrics;
-    }
+        IFormatProvider formatProvider) =>
+        FireWireTelemetry.BuildDvTelemetry(dvFrames, decodedFrames, invalidFrames, discontinuities, previewSkippedFrames, localize, formatProvider);
 }
 
 public sealed class PlannedWorkspaceModule(
@@ -246,7 +198,7 @@ public static class RecordingFileNaming
 
     public static string BuildFireWireName(string? rawLabel, DateTime? localTime,
         CaptureRack.DirectShow.Windows.FireWire.MsTape.FireWireMediaFormat format) =>
-        RecordingPaths.BuildPrefix(rawLabel, localTime, $"CaptureRack_{format.FilePrefix}") + format.Extension;
+        format.BuildFileName(rawLabel, localTime);
 
     public static string BuildDirectShowPreviewName(string? rawLabel, string? videoTag, int? audioBitsPerSample,
         IReadOnlyList<string>? outputExtensions) =>
@@ -267,23 +219,6 @@ public static class MonitoringSeverity
         < 0.05 => TelemetrySeverity.Caution,
         _ => TelemetrySeverity.Danger
     };
-}
-
-internal static class FireWireSettingsResolver
-{
-    public static string? ResolveRefreshTargetDeviceId(
-        FireWireSettings saved,
-        string? currentlySelectedDeviceId,
-        bool isFallbackSelection) =>
-        isFallbackSelection ? saved.DeviceId : currentlySelectedDeviceId ?? saved.DeviceId;
-
-    public static FireWireSettings Export(
-        FireWireSettings saved,
-        string? selectedDeviceId,
-        bool isFallbackSelection) =>
-        string.IsNullOrWhiteSpace(selectedDeviceId) || isFallbackSelection
-            ? saved
-            : new FireWireSettings { DeviceId = selectedDeviceId };
 }
 
 public static class FullscreenRenderPolicy

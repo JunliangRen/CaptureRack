@@ -152,6 +152,7 @@ public sealed partial class MonitorWorkspace : UserControl
         MonitorOptions.ApplyCapabilities(WorkspaceCapabilities.TestSignal, true, true, false);
         MonitorOptions.SetNtscGuideAvailable(true);
         MonitorOptions.SetCropLines(PreviewRaster.Ntsc486Reference.Crop);
+        OutputCard.RecordingLabelBox.TextChanged += (_, _) => RefreshInputFilename();
         OutputCard.RecordingEncodingPanel.Visibility = Visibility.Visible;
 
         ChooseDirectory.Click += ChooseDirectory_Click;

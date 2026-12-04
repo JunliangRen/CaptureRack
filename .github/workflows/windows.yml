@@ -70,6 +70,11 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet publish src/UI/CaptureRack.Uno -c Release -r win-x64 --self-contained -o bin/publish/Uno
           python -B test/tools/winui_studio_window/compare_hosts.py . bin/publish/Uno/CaptureRack.Uno.exe bin/studio-parity
+      - name: Verify Windows Uno FireWire DV and transport stream recordings
+        if: matrix.arch == 'x64'
+        env:
+          CAPTURERACK_WINDOW_FIREWIRE: '1'
+        run: python -B test/tools/uno_recording_window/verify.py bin/publish/Uno/CaptureRack.Uno.exe bin/firewire-window
       - name: Verify packaged RF preview modes
         env:
           NuGetPackageSourceCredentials_RealtimePreview: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}

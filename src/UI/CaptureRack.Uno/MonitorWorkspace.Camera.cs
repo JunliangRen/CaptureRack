@@ -1,6 +1,7 @@
 using CaptureRack.App;
 using CaptureRack.Audio;
 using CaptureRack.DeckLink;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.Monitoring.Video;
 using CaptureRack.Studio;
 using Microsoft.UI.Xaml;
@@ -9,7 +10,9 @@ namespace CaptureRack.Uno;
 
 public sealed partial class MonitorWorkspace
 {
-    private IStudioCameraInput? camera;
+    private IStudioMediaInput? camera;
+    private StudioSource? mediaSource;
+    private bool FireWireSelected => mediaSource == StudioSourceCatalog.FireWire;
     private PreviewFeed? cameraFeed;
     private string? reportedCameraPath;
     internal event Action<string, global::CaptureRack.QualityControl.QcCaptureLog?>? CameraRecordingPublished;
@@ -21,19 +24,41 @@ public sealed partial class MonitorWorkspace
         false;
 #endif
 
+    internal static bool FireWireAvailable =>
+#if WINDOWS_CAPTURE
+        OperatingSystem.IsWindows() && CaptureRack.DirectShow.Windows.FireWire.MsTape.FireWireCapture.IsSupported;
+#else
+        false;
+#endif
+
     internal bool CameraNeedsClose => cameraFeed != null || camera?.IsFinalizing == true || camera is DeckLinkMonitorInput { IsScanning: true };
     internal Task StopCameraForCloseAsync() => camera?.StopForCloseAsync() ?? Task.CompletedTask;
 
-    internal void SelectCamera(bool selected, DeckLinkMonitorInput? deckLink = null, UIElement? inspectorView = null)
+    internal void SelectMediaInput(StudioSource? source, DeckLinkMonitorInput? deckLink = null, UIElement? inspectorView = null)
     {
-        if (selected == (camera != null) && ReferenceEquals(camera as DeckLinkMonitorInput, deckLink)) return;
+        if (source == mediaSource && ReferenceEquals(camera as DeckLinkMonitorInput, deckLink)) return;
         if (camera != null) camera.StateChanged -= CameraChanged;
         (camera as IDisposable)?.Dispose();
         CameraInspector.Content = null;
         camera = deckLink;
+        mediaSource = source;
         reportedCameraPath = null;
 #if WINDOWS_CAPTURE
-        if (selected && deckLink == null && OperatingSystem.IsWindows())
+        if (FireWireSelected && OperatingSystem.IsWindows())
+        {
+            var view = new global::CaptureRack.App.Views.FireWireCaptureView();
+            view.RestoreSettings(SpeakerPreferences.FireWire ?? new());
+            view.SettingsPersistenceRequested += (_, _) =>
+            {
+                if (!OperatingSystem.IsWindows() || !ReferenceEquals(camera, view)) return;
+                SpeakerPreferences = SpeakerPreferences with { FireWire = view.ExportSettings() };
+                SaveSpeakerPreferences();
+            };
+            view.Bind(StudioLabels.Get, () => OutputDirectory.Text.Trim(), () => OutputCard.RecordingLabelBox.Text);
+            camera = view;
+            PlaybackDevices.SelectedId = SpeakerPreferences.DeviceId;
+        }
+        else if (source == StudioSourceCatalog.DirectShow && OperatingSystem.IsWindows())
         {
             var view = new global::CaptureRack.App.Views.DirectShowCapabilitiesView();
             view.RestoreSettings(SpeakerPreferences.Camera ?? new());
@@ -47,12 +72,13 @@ public sealed partial class MonitorWorkspace
             PlaybackDevices.SelectedId = SpeakerPreferences.DeviceId;
         }
 #endif
-        if (selected && deckLink == null && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())) camera = new DesktopCameraInspector(SpeakerBackend, () => SpeakerPreferences.DeviceId);
+        if (source != null && deckLink == null && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())) camera = new DesktopCameraInspector(SpeakerBackend, () => SpeakerPreferences.DeviceId);
         if (camera != null)
         {
-            camera.SetRecordingTarget(() => OutputDirectory.Text.Trim(), () => OutputCard.RecordingLabelBox.Text,
-                () => SelectedEncoding().Encoding, () => SelectedEncoding().Encoding);
-            camera.Bind(StudioLabels.Get);
+            if (camera is IStudioCameraInput configurable)
+                configurable.SetRecordingTarget(() => OutputDirectory.Text.Trim(), () => OutputCard.RecordingLabelBox.Text,
+                    () => SelectedEncoding().Encoding, () => SelectedEncoding().Encoding);
+            if (!FireWireSelected) camera.Bind(StudioLabels.Get);
             camera.StateChanged += CameraChanged;
         }
         CameraInspector.Content = inspectorView ?? (camera is DesktopCameraInspector desktop ? desktop.Card : camera as UIElement);
@@ -66,6 +92,14 @@ public sealed partial class MonitorWorkspace
         UpdateCommands();
     }
 
+    private void RefreshInputFilename()
+    {
+#if WINDOWS_CAPTURE
+        OutputCard.RecordingFilenamePreview.Text = (camera as ILiveMediaInspector)?.BuildFilenamePreview(
+            OutputCard.RecordingLabelBox.Text) ?? "";
+#endif
+    }
+
     private bool ShowNtscGuide => camera is null || camera is DeckLinkMonitorInput { HasNtscGuide: true };
 
     internal void RefreshDeckLinkSelection()
@@ -77,6 +111,7 @@ public sealed partial class MonitorWorkspace
 
     private void SetCameraControls()
     {
+        RefreshInputFilename();
         var caps = CurrentCapabilities;
         MonitorOptions.ApplyCapabilities(caps, camera?.HasDeinterlace ?? true, ShowNtscGuide, false);
         MonitorOptions.SetNtscGuideAvailable(ShowNtscGuide);
@@ -107,7 +142,7 @@ public sealed partial class MonitorWorkspace
         if (input.PreviewFailure is { } error) ShowClipStatus(StudioLabels.Get("PreviewFailed"), error);
     }
 
-    private async Task StartCameraPreviewAsync(IStudioCameraInput input)
+    private async Task StartCameraPreviewAsync(IStudioMediaInput input)
     {
         if (cameraFeed != null || !input.CanStart) return;
         do
@@ -118,7 +153,7 @@ public sealed partial class MonitorWorkspace
             !closed && ReferenceEquals(camera, input) && cameraFeed == null && input.CanStart);
     }
 
-    private async Task RunCameraPreviewAsync(IStudioCameraInput input)
+    private async Task RunCameraPreviewAsync(IStudioMediaInput input)
     {
         using var feed = new PreviewFeed();
         cameraFeed = feed;
@@ -148,7 +183,7 @@ public sealed partial class MonitorWorkspace
         }
     }
 
-    private void PaintCamera(IStudioCameraInput input, PreviewFeed feed)
+    private void PaintCamera(IStudioMediaInput input, PreviewFeed feed)
     {
         var now = Environment.TickCount64;
         if (now >= nextMetricsUpdate)
@@ -160,6 +195,9 @@ public sealed partial class MonitorWorkspace
                 displayedAudio = input.AudioInfo;
                 PictureHud.ShowAudio(displayedAudio, StudioLabels.Get, StudioLabels.Culture);
             }
+#if WINDOWS_CAPTURE
+            if (OperatingSystem.IsWindows() && input is global::CaptureRack.App.Views.FireWireCaptureView fw) fw.RefreshStreamInfo();
+#endif
             Metrics.Show(input.BuildLiveTelemetry(feed.SkippedFrames, StudioLabels.Get, StudioLabels.Culture));
             if (input is DeckLinkMonitorInput deckLink && EventRows.Visibility == Visibility.Visible &&
                 deckLink.ReadEvents(feed.SkippedFrames) is { } events)

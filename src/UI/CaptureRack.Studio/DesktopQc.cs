@@ -25,6 +25,14 @@ public sealed record QcSessionHistoryEntry(
 {
     public RfClipReport? RfReport { get; init; }
 
+    internal static QcEntryKind KindFor(OfflineFileKind kind) => kind switch
+    {
+        OfflineFileKind.Media => QcEntryKind.Mov,
+        OfflineFileKind.Dv => QcEntryKind.Dv,
+        OfflineFileKind.TransportStream => QcEntryKind.TransportStream,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+
     internal static QcSessionHistoryEntry ForRecording(Guid id, string path, string titleKey, string summary, TelemetrySeverity severity) =>
         new(id, path, Path.GetFileName(path), QcEntryKind.Recording, DateTimeOffset.UtcNow, titleKey, summary, severity, []);
 

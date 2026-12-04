@@ -10,9 +10,10 @@ import subprocess
 import sys
 
 
-def exercise(checkout, output, background, *, rf=False, card=None):
+def exercise(checkout, output, background, *, rf=False, card=None, firewire=False):
     output.mkdir()
-    if not rf and not card:
+    firewire = firewire or os.environ.get('CAPTURERACK_WINDOW_FIREWIRE') == '1'
+    if not rf and not card and not firewire:
         subprocess.run([sys.executable, Path(__file__).resolve().parents[1] / "create_uno_qc_fixtures.py", output / "fixtures"], check=True)
     binary = output / "app"
     targets = Path(__file__).with_name("Fixture.targets").resolve()
@@ -29,6 +30,8 @@ def exercise(checkout, output, background, *, rf=False, card=None):
     env = dict(os.environ, CAPTURERACK_STUDIO_CHECK=str(output),
                CAPTURERACK_EXPECT_BACKGROUND="1" if background else "0",
                CAPTURERACK_STUDIO_RF="1" if rf else "0")
+    if firewire:
+        env["CAPTURERACK_WINDOW_FIREWIRE"] = "1"
     if card:
         env["CAPTURERACK_STUDIO_CARD"] = card
     else:
@@ -36,6 +39,10 @@ def exercise(checkout, output, background, *, rf=False, card=None):
     subprocess.run([binary / "CaptureRack.App.exe"], env=env, timeout=180, check=True)
     if (error := output / "error.txt").exists():
         raise AssertionError(error.read_text(encoding="utf-8-sig"))
+    if env.get("CAPTURERACK_WINDOW_FIREWIRE") == "1":
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "uno_recording_window"))
+        from verify_firewire import check_clips
+        return check_clips(output)
     if card:
         result = json.loads((output / "card.json").read_bytes())
         if result["outcome"] == "close-requested":
@@ -86,6 +93,7 @@ if __name__ == "__main__":
     parser.add_argument("candidate", type=Path)
     parser.add_argument("evidence", type=Path)
     parser.add_argument("--rf", action="store_true", help="compare the RF controls and calibrated waveforms")
+    parser.add_argument("--firewire", action="store_true", help="compare native DV, TS188 and TS192 recording and preview")
     parser.add_argument("--baseline-background-qc", action="store_true", help="baseline already finalizes QC in the background")
     parser.add_argument("--uno-scopes", type=Path, help="compare native RF planes against a generated-CVBS Uno window run")
     args = parser.parse_args()
@@ -93,6 +101,12 @@ if __name__ == "__main__":
     if baseline == candidate:
         raise ValueError("Supply two independent source checkouts")
     evidence.mkdir(parents=True, exist_ok=False)
+    if args.firewire:
+        before = exercise(baseline, evidence / "before", True, firewire=True)
+        after = exercise(candidate, evidence / "after", True, firewire=True)
+        assert before == after, (before, after)
+        print("Verified two native recordings and continuing preview for each of DV, TS188 and TS192.")
+        sys.exit(0)
     if args.rf:
         before = exercise(baseline, evidence / "before", True, rf=True)
         after = exercise(candidate, evidence / "after", True, rf=True)

@@ -7,6 +7,6 @@
     <Compile Include="$(MSBuildThisFileDirectory)DeckLinkHardwareCheck.cs" Condition="'$(StudioCardCheck)' == 'true'" />
     <Compile Remove="MainWindow.xaml.cs" Condition="'$(StudioWindowFixtureSource)' != ''" />
     <Compile Include="$(StudioWindowFixtureSource)" Link="MainWindow.xaml.cs" Condition="'$(StudioWindowFixtureSource)' != ''" />
-    <Compile Include="$(MSBuildThisFileDirectory)App.cs;$(MSBuildThisFileDirectory)WindowCheck.cs;$(MSBuildThisFileDirectory)CameraWindowCheck.cs;$(MSBuildThisFileDirectory)RfWindowCheck.cs;$(MSBuildThisFileDirectory)../uno_recording_window/CompositeFixture.cs;$(MSBuildThisFileDirectory)../uno_recording_window/StudioWindowContract.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)App.cs;$(MSBuildThisFileDirectory)WindowCheck.cs;$(MSBuildThisFileDirectory)CameraWindowCheck.cs;$(MSBuildThisFileDirectory)RfWindowCheck.cs;$(MSBuildThisFileDirectory)../uno_recording_window/CompositeFixture.cs;$(MSBuildThisFileDirectory)../uno_recording_window/FireWireWindowContract.cs;$(MSBuildThisFileDirectory)../uno_recording_window/StudioWindowContract.cs" />
   </ItemGroup>
 </Project>

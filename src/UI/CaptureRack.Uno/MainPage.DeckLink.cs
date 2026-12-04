@@ -107,11 +107,11 @@ public sealed partial class MainPage
         if (DeckLinkReady)
         {
             DeckLinkCatalogInspector.Content = null;
-            MonitorContent.SelectCamera(true, deckLinkInput, DeckLinkInspector);
+            MonitorContent.SelectMediaInput(StudioSourceCatalog.DeckLink, deckLinkInput, DeckLinkInspector);
         }
         else
         {
-            MonitorContent.SelectCamera(false);
+            MonitorContent.SelectMediaInput(null);
             DeckLinkCatalogInspector.Content = DeckLinkInspector;
         }
         UpdateMonitorPresentation();

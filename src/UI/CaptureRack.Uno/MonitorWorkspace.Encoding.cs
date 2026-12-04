@@ -1,6 +1,7 @@
 using System.Globalization;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.Recording;
+using CaptureRack.Studio;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -11,8 +12,8 @@ public sealed partial class MonitorWorkspace
     private bool encodingControlsReady;
     private bool updatingEncoding;
     private RecordingAudioCodec preferredAudio = RecordingAudioCodec.Pcm;
-    private int SourceChannels => camera?.RecordingAudioChannels ?? (Scenario.SelectedIndex == 2 ? 8 : 2);
-    private int SourceRate => camera?.RecordingAudioRate ?? 48000;
+    private int SourceChannels => (camera as IStudioCameraInput)?.RecordingAudioChannels ?? (Scenario.SelectedIndex == 2 ? 8 : 2);
+    private int SourceRate => (camera as IStudioCameraInput)?.RecordingAudioRate ?? 48000;
 
     private void Encoding_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -27,7 +28,7 @@ public sealed partial class MonitorWorkspace
     private RecordingOutput VideoOutput => VideoCodec.SelectedItem is ComboBoxItem item
         ? Enum.Parse<RecordingOutput>((string)item.Tag) : RecordingOutput.Ffv1;
 
-    private (RecordingEncoding Encoding, bool BitrateValid) SelectedEncoding() => RecordingFormat.SelectedIndex switch
+    private (RecordingEncoding Encoding, bool BitrateValid) SelectedEncoding() => (FireWireSelected ? 0 : RecordingFormat.SelectedIndex) switch
     {
         1 => RecordingEncodingRules.ReadSelection(VideoOutput, preferredAudio, SourceChannels, SourceRate,
             VideoBitrate.Text, VideoLevel.Text, Deinterlace.IsChecked == true),
@@ -104,7 +105,7 @@ public sealed partial class MonitorWorkspace
         var capacity = camera switch
         {
             null => TestSignalRecording.EstimateCapacity(available, encoding, valid, SourceChannels),
-            _ when encoding.IsSoftware => RecordingCapacity.ForSoftware(available, valid ? camera.EstimateSoftwareRate(encoding) : null),
+            IStudioCameraInput input when encoding.IsSoftware => RecordingCapacity.ForSoftware(available, valid ? input.EstimateSoftwareRate(encoding) : null),
             DeckLinkMonitorInput input => input.NativeCapacity(available),
             _ => RecordingCapacity.FreeSpaceOnly(available)
         };
@@ -113,7 +114,8 @@ public sealed partial class MonitorWorkspace
 
     private bool UpdateEncodingControls()
     {
-        bool custom = RecordingFormat.SelectedIndex == 1;
+        OutputCard.RecordingEncodingPanel.Visibility = FireWireSelected ? Visibility.Collapsed : Visibility.Visible;
+        bool custom = !FireWireSelected && RecordingFormat.SelectedIndex == 1;
         OutputCard.VideoCodecPanel.Visibility = OutputCard.AudioCodecPanel.Visibility =
             OutputCard.RecordingEncoderParameters.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
         if (!custom) return true;

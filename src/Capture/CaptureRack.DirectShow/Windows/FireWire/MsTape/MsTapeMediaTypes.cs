@@ -22,6 +22,9 @@ public readonly record struct FireWireMediaFormat(TsLayout? Transport, DvEncodin
         DvEncoding.DvcproHd => "iLINK_DVCPROHD",
         _ => "iLINK_DV"
     });
+    public string BuildFileName(string? label, DateTime? localTime) =>
+        CaptureRack.Recording.RecordingPaths.BuildPrefix(label, localTime, $"CaptureRack_{FilePrefix}") + Extension;
+
     public string Extension => IsDv ? ".dv" : ".ts";
 }
 

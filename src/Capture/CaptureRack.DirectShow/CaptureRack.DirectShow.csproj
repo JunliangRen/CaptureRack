@@ -5,9 +5,8 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
-  <!-- Uno Desktop targets net11.0 on Windows. FireWire remains in the Windows-specific assembly. -->
+  <!-- Uno Desktop targets net11.0 on Windows. The COM capture backends remain Windows-only. -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
-    <Compile Remove="Windows/FireWire/**/*.cs" />
     <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
       <_Parameter1>windows</_Parameter1>
     </AssemblyAttribute>

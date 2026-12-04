@@ -17,6 +17,7 @@ public sealed class UnoSpeakerPreferencesTests
         var saved = store.Read(stream);
         Assert.Equal(software, saved.SoftwareEncoding);
         Assert.Null(saved.Camera);
+        Assert.Null(saved.FireWire);
         Assert.Null(saved.DeckLink);
         Assert.Equal(CaptureRack.Recording.RecordingOutput.Ffv1, saved.CustomEncoding.Output);
     }
@@ -37,6 +38,7 @@ public sealed class UnoSpeakerPreferencesTests
                 DeckLink = new() { DeviceId = 0, DeviceName = "SDI", VideoSource = 1, AudioSource = 2,
                     ModeSelected = true, ModeId = null, AudioChannels = 16, AnalogAudioGainOverride = true,
                     AnalogAudioGainLeftDb = -4, VancInput = new(true, 18, 20, 0) },
+                FireWire = new() { DeviceId = "simulate:hdv-192" },
                 Camera = new() { DeviceId = "capture", PinId = "Video", VideoFormatIndex = 3,
                     Width = 720, Height = 576, FramesPerSecond = 25, Encoding = "YUY2", AudioFormatIndex = -1 },
                 SoftwareEncoding = software,
