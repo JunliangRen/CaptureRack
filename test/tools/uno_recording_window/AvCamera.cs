@@ -192,6 +192,11 @@ public static partial class StartupHook
             {
                 Press(clip == 0 && externalCommands != null ? (Button)Part(externalCommands, "RecordButton") : record);
                 await Until(() => input.IsRecording, "AVFoundation recording started");
+                if (clip == 0 && withAudio)
+                {
+                    await CheckCameraListeningAsync(monitor);
+                    if (!input.IsRecording) throw new InvalidDataException("Changing the speaker ended the camera clip.");
+                }
                 if (apply.IsEnabled) throw new InvalidDataException("Camera properties editable during recording.");
                 if (clip == 1)
                 {

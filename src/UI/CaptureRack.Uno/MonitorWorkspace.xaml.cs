@@ -293,6 +293,7 @@ public sealed partial class MonitorWorkspace : UserControl
         FrameSummary.Text = "";
         EventRows.Show(null, StudioLabels.Get, StudioLabels.Culture);
         AudioPanel.Reset();
+        UpdateSpeakerStatus();
         ShowFilterError(null);
     }
 

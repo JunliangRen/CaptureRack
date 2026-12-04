@@ -71,7 +71,7 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
     public string? RecordingReportPath => SavedPath is { } path && File.Exists(path + ".encoding.json") ? path + ".encoding.json" : null;
     public string? RecordingDetail { get; private set; }
     internal QcCaptureLog? CaptureLog { get; private set; }
-    internal SpeakerPlaybackState SpeakerState => speaker?.State ?? SpeakerPlaybackState.Off;
+    public SpeakerPlaybackState SpeakerState => speaker?.State ?? SpeakerPlaybackState.Off;
 
     public void Bind(Func<string, string> translate) => inspector.ApplyLanguage(translate, StudioLabels.Culture, true);
     public void NotifyOutputFolderChanged() { }

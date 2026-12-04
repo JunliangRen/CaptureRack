@@ -117,6 +117,32 @@ public sealed partial class MainWindow
             scopeLumaScale = originalScale;
             RefreshLocalizedMonitoring();
             File.WriteAllText(Path.Combine(evidence, "scope-labels.json"), JsonSerializer.Serialize(captions));
+            // The baseline can predate meter endpoint feedback. Exercise the same shared control when available.
+            if (StereoMeter.GetType().GetMethod("ShowSpeakerStatus") is { } showSpeaker)
+            {
+                var tips = new List<string>();
+                foreach (var state in Enum.GetValues<CaptureRack.Audio.SpeakerPlaybackState>())
+                foreach (bool enabled in new[] { true, false })
+                foreach (var language in new[] { "en", "zh-Hans", "zh-Hant", "ja" })
+                {
+                    settingsCulture = System.Globalization.CultureInfo.GetCultureInfo(language);
+                    StereoMeter.ApplyLanguage(L, settingsCulture);
+                    showSpeaker.Invoke(StereoMeter, [enabled, 1d, state]);
+                    var label = !enabled ? "SpeakerMuted" : state switch
+                    {
+                        CaptureRack.Audio.SpeakerPlaybackState.Playing => "SpeakerPlaying",
+                        CaptureRack.Audio.SpeakerPlaybackState.Connecting => "SpeakerConnecting",
+                        CaptureRack.Audio.SpeakerPlaybackState.Unavailable => "SpeakerUnavailable",
+                        _ => "WaitingPreview"
+                    };
+                    var tip = ToolTipService.GetToolTip(StereoMeter) as string;
+                    if (tip != L(label) || tip == label) throw new InvalidDataException($"Speaker feedback {language}/{label}: {tip}");
+                    tips.Add(tip!);
+                }
+                settingsCulture = originalCulture;
+                RefreshLocalizedMonitoring();
+                File.WriteAllText(Path.Combine(evidence, "speaker-status.json"), JsonSerializer.Serialize(tips));
+            }
             var headers = new List<object>();
             foreach (var language in new[] { "en", "zh-Hans", "zh-Hant", "ja" })
             {

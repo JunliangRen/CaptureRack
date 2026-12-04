@@ -2041,4 +2041,8 @@
   <data name="CameraContinuousMode" xml:space="preserve">
     <value>連続自動調整</value>
   </data>
+  <data name="SpeakerPlaying" xml:space="preserve"><value>モニター再生中</value></data>
+  <data name="SpeakerConnecting" xml:space="preserve"><value>音声出力に接続中…</value></data>
+  <data name="SpeakerUnavailable" xml:space="preserve"><value>音声出力を利用できません。再接続中…</value></data>
+  <data name="SpeakerMuted" xml:space="preserve"><value>ミュート中</value></data>
 </root>

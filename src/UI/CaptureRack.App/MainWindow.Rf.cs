@@ -210,6 +210,7 @@ public sealed partial class MainWindow
 
     private void RenderRfAudio()
     {
+        UpdateSpeakerStatus();
         if (rfAudio is null) return;
         bool spectrum = ShowRfPcmSpectrum && InstrumentsHost.Visibility == Visibility.Visible && SpectrumBody.Visibility == Visibility.Visible;
         var audio = rfAudio.ReadForDisplay(spectrum);

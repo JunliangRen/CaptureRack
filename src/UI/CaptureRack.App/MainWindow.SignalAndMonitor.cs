@@ -22,6 +22,10 @@ public sealed partial class MainWindow
     private bool UsesDoubleRatePreview =>
         !previewDeinterlaceLocked && previewDeinterlace == PreviewDeinterlaceMode.BobWeave2x;
 
+    private void UpdateSpeakerStatus() =>
+        StereoMeter.ShowSpeakerStatus(RfHasAudio ? rfFileSound : audioMonitorEnabled, audioMonitorVolume,
+            (LiveMediaSource as Studio.IStudioMediaInput)?.SpeakerState ?? activeAudioMonitor?.State ?? SpeakerPlaybackState.Off);
+
     private void UpdatePreviewScanMode(bool? interlaced)
     {
         var locked = interlaced == false;
@@ -51,6 +55,7 @@ public sealed partial class MainWindow
 
         SyncSettingsPageSelections();
         ApplyPreviewSettingsToLiveFeed();
+        UpdateSpeakerStatus();
         ApplySafeAreaOverlay();
         RecomputePreviewAspectRatio();
     }
@@ -133,6 +138,7 @@ public sealed partial class MainWindow
         if (activeAudioMonitor is { } monitor)
             monitor.Volume = audioMonitorVolume;
         LiveMediaSource?.SetAudioMonitor(audioMonitorEnabled, audioMonitorVolume);
+        UpdateSpeakerStatus();
         SettingsChanged();
     }
 

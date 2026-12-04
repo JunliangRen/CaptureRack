@@ -2,9 +2,6 @@ using System.Diagnostics;
 using System.Text.Json;
 using CaptureRack.Audio;
 using CaptureRack.Core.Settings;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace CaptureRack.Uno;
 
@@ -17,7 +14,6 @@ public sealed partial class MonitorWorkspace
     private UnoSpeakerPreferences? savedPreferences;
     private bool speakerReady;
     private SpeakerMonitor? speaker;
-    private SpeakerPlaybackState? displayedSpeakerState;
 
     internal ISpeakerBackend SpeakerBackend { get; } = SpeakerBackends.Create();
     internal UnoSpeakerPreferences SpeakerPreferences { get; private set; } = new();
@@ -89,7 +85,6 @@ public sealed partial class MonitorWorkspace
         speaker?.Enabled = enabled;
         camera?.SetAudioMonitor(enabled, SpeakerPreferences.AudioMonitorVolume);
         if (fullscreen) UpdateCommands();
-        displayedSpeakerState = null;
         UpdateSpeakerStatus();
         SaveSpeakerPreferences();
     }
@@ -99,6 +94,7 @@ public sealed partial class MonitorWorkspace
         SpeakerPreferences = SpeakerPreferences with { AudioMonitorVolume = gain };
         speaker?.Volume = gain;
         camera?.SetAudioMonitor(SpeakerPreferences.AudioMonitorEnabled, gain);
+        UpdateSpeakerStatus();
         SaveSpeakerPreferences();
     }
 
@@ -129,20 +125,9 @@ public sealed partial class MonitorWorkspace
         SaveSpeakerPreferences();
     }
 
-    private void UpdateSpeakerStatus()
-    {
-        var state = (camera as DeckLinkMonitorInput)?.SpeakerState ?? speaker?.State ?? SpeakerPlaybackState.Off;
-        if (state == displayedSpeakerState) return;
-        displayedSpeakerState = state;
-        var text = state switch
-        {
-            SpeakerPlaybackState.Playing => "Playing",
-            SpeakerPlaybackState.Connecting => "Connecting to audio output…",
-            SpeakerPlaybackState.Unavailable => "Audio output unavailable. Reconnecting…",
-            _ => SpeakerPreferences.AudioMonitorEnabled ? "Waiting for preview" : "Muted"
-        };
-        ToolTipService.SetToolTip(AudioPanel, text);
-    }
+    private void UpdateSpeakerStatus() =>
+        AudioPanel.ShowSpeakerStatus(SpeakerPreferences.AudioMonitorEnabled, SpeakerPreferences.AudioMonitorVolume,
+            camera?.SpeakerState ?? speaker?.State ?? SpeakerPlaybackState.Off);
 
     private void CloseSpeaker()
     {

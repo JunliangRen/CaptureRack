@@ -2042,4 +2042,8 @@
   <data name="CameraContinuousMode" xml:space="preserve">
     <value>Continuous auto</value>
   </data>
+  <data name="SpeakerPlaying" xml:space="preserve"><value>Listening</value></data>
+  <data name="SpeakerConnecting" xml:space="preserve"><value>Connecting to audio output…</value></data>
+  <data name="SpeakerUnavailable" xml:space="preserve"><value>Audio output unavailable. Reconnecting…</value></data>
+  <data name="SpeakerMuted" xml:space="preserve"><value>Muted</value></data>
 </root>

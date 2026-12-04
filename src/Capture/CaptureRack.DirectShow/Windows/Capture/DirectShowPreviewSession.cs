@@ -37,6 +37,7 @@ internal sealed class DirectShowPreviewSession(PreviewFeed feed, DirectShowGraph
     internal DirectShowFormat? NegotiatedVideo => samples.NegotiatedVideo;
     internal DirectShowFormat? NegotiatedAudio => samples.NegotiatedAudio;
 
+    internal SpeakerPlaybackState SpeakerState => Volatile.Read(ref monitor)?.State ?? SpeakerPlaybackState.Off;
     internal long Received => samples.Received;
     internal long Decoded => Interlocked.Read(ref decoded);
     internal long Unreadable => samples.Unreadable + Interlocked.Read(ref decodeFailures);

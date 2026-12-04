@@ -60,6 +60,8 @@ internal sealed partial class DesktopCameraInspector
         }
     }
 
+    public SpeakerPlaybackState SpeakerState => Volatile.Read(ref pcmSpeaker)?.State ?? SpeakerPlaybackState.Off;
+
     internal void UpdateSpeakerDevice()
     {
         lock (audioGate)

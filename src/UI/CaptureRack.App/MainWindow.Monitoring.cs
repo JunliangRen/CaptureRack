@@ -62,6 +62,7 @@ public sealed partial class MainWindow
 
         ShowVideoScopes();
         ShowAudioMonitoring(LiveMediaSource is { } media ? media.ReadAudioLevels() : previewRecorder?.ReadAudioLevels());
+        UpdateSpeakerStatus();
         UpdateMeterBallistics();
     }
 
@@ -90,6 +91,7 @@ public sealed partial class MainWindow
         VectorPlot.Source = null;
         SpectrumBody.Clear();
         StereoMeter.Reset();
+        UpdateSpeakerStatus();
         ResetAudioMonitorRoute();
         UpdateSecondaryInstrumentHeader(GetDisplayedSecondaryInstrument());
     }

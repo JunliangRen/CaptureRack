@@ -38,6 +38,7 @@ public sealed partial class DirectShowCapabilitiesView
             encoding.AudioCodec, width, height, fps, RecordingAudioRate > 0 ? RecordingAudioRate : 48000);
     }
 
+    public SpeakerPlaybackState SpeakerState => liveSession.Preview?.SpeakerState ?? SpeakerPlaybackState.Off;
     public bool HasPreview => ActiveVideo is { } video && DirectShowPreviewVideo.Encoding(video) is not null;
     public CaptureAudioInfo? AudioInfo => liveSession.Preview?.NegotiatedAudio?.DescribeAudio();
     public bool HasAudio => DirectShowPreviewAudio.Supports(ActiveAudio) && ActiveAudio?.SampleRate is > 0 and <= 384000;

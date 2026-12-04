@@ -2391,6 +2391,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateControls()
     {
+        UpdateSpeakerStatus();
         if (rackShowsRecording != CapturingToFile) RenderSourceRackList();
         UpdateRecordingEncodingControls();
         var media = LiveMediaSource;

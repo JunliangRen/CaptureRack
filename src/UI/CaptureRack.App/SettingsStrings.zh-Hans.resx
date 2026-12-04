@@ -2042,4 +2042,8 @@
   <data name="CameraContinuousMode" xml:space="preserve">
     <value>连续自动</value>
   </data>
+  <data name="SpeakerPlaying" xml:space="preserve"><value>正在监听</value></data>
+  <data name="SpeakerConnecting" xml:space="preserve"><value>正在连接音频输出…</value></data>
+  <data name="SpeakerUnavailable" xml:space="preserve"><value>音频输出不可用，正在重新连接…</value></data>
+  <data name="SpeakerMuted" xml:space="preserve"><value>已静音</value></data>
 </root>

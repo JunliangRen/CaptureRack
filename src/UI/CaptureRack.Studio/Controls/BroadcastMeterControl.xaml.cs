@@ -26,6 +26,7 @@ public sealed partial class BroadcastMeterControl : UserControl
     private AudioMeterDisplayMode displayMode = AudioMeterDisplayMode.Auto;
     private double meterRailHeight;
     private double? displayedPhase;
+    private string? speakerLabel;
     private string? lastPreviewTrackStatus;
     private bool lastPreviewTrackWaiting;
     private int lastPreviewTrackChannels = -1;
@@ -46,6 +47,7 @@ public sealed partial class BroadcastMeterControl : UserControl
     {
         localize = localizer;
         culture = currentCulture;
+        if (speakerLabel != null) ToolTipService.SetToolTip(this, localize(speakerLabel));
         StereoHeading.Text = localize("AudioShort");
         AutomationProperties.SetName(StereoMeterGrid, localize("StereoMeter"));
         ToolTipService.SetToolTip(LeftLevel, localize("LeftPeak"));
@@ -57,6 +59,14 @@ public sealed partial class BroadcastMeterControl : UserControl
         ToolTipService.SetToolTip(MeterModeButton, localize("AudioMeterModeTooltip"));
         RefreshHeaderAndRouteControls();
         RefreshClipBadges();
+    }
+
+    public void ShowSpeakerStatus(bool enabled, double gain, SpeakerPlaybackState state)
+    {
+        var label = SpeakerMonitor.StatusLabel(enabled, gain, state);
+        if (speakerLabel == label) return;
+        speakerLabel = label;
+        ToolTipService.SetToolTip(this, localize(label));
     }
 
     public void SetPreviewTrackStatus(string? status, bool waiting = false)

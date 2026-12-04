@@ -1,3 +1,4 @@
+using CaptureRack.Audio;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.Recording;
 
@@ -5,6 +6,7 @@ namespace CaptureRack.Studio;
 
 internal interface IStudioMediaInput : ILiveMediaSource
 {
+    SpeakerPlaybackState SpeakerState { get; }
     void Bind(Func<string, string> translate);
     void NotifyOutputFolderChanged();
 }

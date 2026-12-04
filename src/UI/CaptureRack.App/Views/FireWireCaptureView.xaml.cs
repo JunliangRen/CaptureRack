@@ -71,6 +71,7 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
     private static IReadOnlyList<FireWireDevice> ListDevices() => FireWireCapture.List(includeSimulated: true);
 #endif
 
+    public SpeakerPlaybackState SpeakerState => monitor?.State ?? SpeakerPlaybackState.Off;
     public bool IsCapturing => previewStop is not null;
     public bool IsStopping => previewStop?.IsCancellationRequested == true;
     public bool IsRecording => recording is not null;

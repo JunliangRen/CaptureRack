@@ -28,6 +28,7 @@ public sealed partial class RfFileWorkspace
         meterGeneration = -1;
         InstrumentDeck.SpectrumBody.Clear();
         AudioMeter.Reset();
+        ShowDecodedSpeakerStatus();
         AudioMeter.SetPreviewTrackStatus(StudioLabels.Get("RfWaitingAudio"), waiting: true);
     }
 
@@ -160,11 +161,18 @@ public sealed partial class RfFileWorkspace
 
     private void UpdateDecodedSpeaker()
     {
-        if (decodedSpeaker is not { } speaker) return;
-        speaker.DeviceId = settings.DeviceId;
-        speaker.Volume = settings.AudioMonitorVolume;
-        speaker.Enabled = settings.AudioMonitorEnabled;
+        if (decodedSpeaker is { } speaker)
+        {
+            speaker.DeviceId = settings.DeviceId;
+            speaker.Volume = settings.AudioMonitorVolume;
+            speaker.Enabled = settings.AudioMonitorEnabled;
+        }
+        ShowDecodedSpeakerStatus();
     }
+
+    private void ShowDecodedSpeakerStatus() =>
+        AudioMeter.ShowSpeakerStatus(settings.AudioMonitorEnabled, settings.AudioMonitorVolume,
+            decodedSpeaker?.State ?? SpeakerPlaybackState.Off);
 
     private void RetireDecoder(bool clearPicture = true)
     {

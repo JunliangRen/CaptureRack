@@ -37,6 +37,15 @@ public sealed class SpeakerMonitor : IPreviewSpeaker
         worker.Start();
     }
 
+    public static string StatusLabel(bool enabled, double gain, SpeakerPlaybackState state) =>
+        !enabled || !(gain > MuteThreshold) ? "SpeakerMuted" : state switch
+        {
+            SpeakerPlaybackState.Playing => "SpeakerPlaying",
+            SpeakerPlaybackState.Connecting => "SpeakerConnecting",
+            SpeakerPlaybackState.Unavailable => "SpeakerUnavailable",
+            _ => "WaitingPreview"
+        };
+
     public SpeakerPlaybackState State => active?.State ?? SpeakerPlaybackState.Off;
     public TimeSpan? PlayedMediaTime
     {

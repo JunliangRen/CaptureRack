@@ -102,6 +102,25 @@ public static partial class StartupHook
             throw new InvalidDataException("Active camera diagnostics lost the actual stream.");
     }
 
+    private static async Task CheckCameraListeningAsync(FrameworkElement monitor)
+    {
+        var meter = Part(monitor, "AudioPanel");
+        var mute = (Button)Part(Part(monitor, "MonitorOptions"), "AudioMonitorMuteButton");
+        string? Status() => ToolTipService.GetToolTip(meter) as string;
+        if (Status() != "Muted") Press(mute);
+        await Until(() => Status() == "Muted", "muted camera monitor");
+        Press(mute);
+        await Until(() => Status() == "Listening", "camera playback endpoint is rendering");
+        var selectOutput = monitor.GetType().GetMethod("SetSpeakerDevice", Members)!;
+        void Select(string id) => selectOutput.Invoke(monitor, [new CaptureRack.Audio.PlaybackDevice(id, id)]);
+        Select("CaptureRack-absent-test-output");
+        await Until(() => Status()?.Contains("unavailable", StringComparison.OrdinalIgnoreCase) == true, "selected speaker unavailable");
+        Select("");
+        await Until(() => Status() == "Listening", "camera output recovered on the default endpoint");
+        Press(mute);
+        await Until(() => Status() == "Muted", "mute camera while input PCM continues");
+    }
+
     private static void InstallV4l2Fixture()
     {
         var handle = NativeLibrary.Load(Path.Combine(Evidence, "catalog.so"));
@@ -408,6 +427,11 @@ public static partial class StartupHook
                 {
                     Press(record);
                     await Until(() => source.IsRecording, "camera and PCM clip start");
+                    if (i == 0)
+                    {
+                        await CheckCameraListeningAsync(monitor);
+                        if (!source.IsRecording) throw new InvalidDataException("Changing the speaker ended the camera clip.");
+                    }
                     if (i == 1)
                     {
                         if (!await checks.UsesReportPathsAsync(pcmClips[0]))

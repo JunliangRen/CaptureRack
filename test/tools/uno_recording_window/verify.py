@@ -267,7 +267,8 @@ def main(app, evidence, *, firewire_device=None):
                 subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-dynamiclib", fixture, "-o", library], check=True)
                 prefs = case / "settings.json"
                 prefs.write_text(json.dumps(preferences), encoding="utf-8")
-                with (case / "window.log").open("wb") as log:
+                from speaker.verify_loopback import test_outputs
+                with test_outputs(), (case / "window.log").open("wb") as log:
                     subprocess.run([app], env=dict(env, CAPTURERACK_WINDOW_CHECK=str(case),
                                    CAPTURERACK_WINDOW_AVCAMERA=str(library), CAPTURERACK_UNO_PREFERENCES=str(prefs)),
                                    stdout=log, stderr=subprocess.STDOUT, timeout=180, check=True)

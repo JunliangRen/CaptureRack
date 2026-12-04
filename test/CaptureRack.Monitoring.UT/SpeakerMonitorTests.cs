@@ -7,6 +7,19 @@ namespace CaptureRack.Monitoring.UT;
 
 public sealed class SpeakerMonitorTests
 {
+    [Theory]
+    [InlineData(false, 1, SpeakerPlaybackState.Off, "SpeakerMuted")]
+    [InlineData(false, 1, SpeakerPlaybackState.Playing, "SpeakerMuted")]
+    [InlineData(true, 0, SpeakerPlaybackState.Playing, "SpeakerMuted")]
+    [InlineData(true, .0001, SpeakerPlaybackState.Connecting, "SpeakerMuted")]
+    [InlineData(true, double.NaN, SpeakerPlaybackState.Playing, "SpeakerMuted")]
+    [InlineData(true, 1, SpeakerPlaybackState.Off, "WaitingPreview")]
+    [InlineData(true, .00011, SpeakerPlaybackState.Connecting, "SpeakerConnecting")]
+    [InlineData(true, 1, SpeakerPlaybackState.Unavailable, "SpeakerUnavailable")]
+    [InlineData(true, 1, SpeakerPlaybackState.Playing, "SpeakerPlaying")]
+    public void MeterStatusReflectsTheEndpointAndTheListeningGain(bool enabled, double gain, SpeakerPlaybackState state, string expected) =>
+        Assert.Equal(expected, SpeakerMonitor.StatusLabel(enabled, gain, state));
+
     private sealed record Endpoint(SpeakerPlaybackSession Session, string Id, int Rate, CancellationToken Stop)
     {
         public TaskCompletionSource Finish { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
