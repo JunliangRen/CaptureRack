@@ -82,6 +82,44 @@ public sealed class AudioMonitoringTests
     }
 
     [Fact]
+    public void PcmSpectrumAxesAndFormatCaptionFollowTheInputFormatIndependentlyOfReadings()
+    {
+        var original = new StereoLevels(0, 0, 0, 0, null, null)
+        { SampleRate = 48000, SampleBits = 24, ChannelCount = 8, SpectrumFloorDbfs = -138 };
+        Assert.False(original.HasSameSpectrumFormat(null));
+        Assert.True(original.HasSameSpectrumFormat(original with { Spectrum = [-6, -12], MonitorRoute = AudioMonitorRoute.Pair(2) }));
+        Assert.False(original.HasSameSpectrumFormat(original with { SampleRate = 44100 }));
+        Assert.False(original.HasSameSpectrumFormat(original with { SampleBits = 16 }));
+        Assert.False(original.HasSameSpectrumFormat(original with { ChannelCount = 2 }));
+        Assert.False(original.HasSameSpectrumFormat(original with { SpectrumFloorDbfs = -96 }));
+    }
+
+    [Theory]
+    [InlineData(48000)]
+    [InlineData(44100)]
+    public void IntermittentPcmDistinguishesIncompleteWindowsFromDigitalSilence(int rate)
+    {
+        var monitor = new StereoMonitor(CaptureAudioFormat.Pcm16, sampleRate: (uint)rate);
+        var hop = rate / 60;
+        for (int i = 0; i < hop - 1; i++) monitor.Add(16000, 16000);
+        Assert.Null(monitor.ReadForDisplay());
+        monitor.Add(16000, 16000);
+        var tone = Assert.IsType<StereoMonitor.AudioWindow>(monitor.ReadForDisplay()).Analyze();
+        Assert.Contains(tone.Spectrum!, value => value > tone.SpectrumFloorDbfs + 20);
+        Assert.Null(monitor.ReadForDisplay());
+        StereoLevels? quiet = null;
+        for (int i = 0; i < 8; i++)
+        {
+            for (int j = 0; j < hop; j++) monitor.Add(0, 0);
+            quiet = Assert.IsType<StereoMonitor.AudioWindow>(monitor.ReadForDisplay()).Analyze();
+        }
+        Assert.NotNull(quiet);
+        Assert.NotEmpty(quiet.Spectrum!);
+        Assert.All(quiet.Spectrum!, value => Assert.Equal((float)quiet.SpectrumFloorDbfs, value));
+        Assert.Null(monitor.ReadForDisplay());
+    }
+
+    [Fact]
     public void AudioMonitorRouteClampsByChannelCountAndDefaultsToPairZero()
     {
         Assert.Equal(AudioMonitorMode.Pair, AudioMonitorRoute.Default.Mode);

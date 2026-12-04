@@ -74,7 +74,8 @@ void fixture_camera_finish(void)
     pending_context = NULL;
 }
 
-static atomic_int audio_access, audio_requests, lose_audio;
+static atomic_int audio_access, audio_requests, lose_audio, pause_audio;
+void fixture_audio_pause(int paused) { atomic_store(&pause_audio, paused); }
 
 void fixture_audio_set(int access) { atomic_store(&audio_access, access); }
 int fixture_audio_requests(void) { return atomic_load(&audio_requests); }
@@ -134,7 +135,7 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
             if (atomic_exchange(&lose_audio, 0)) {
                 pcm(context, NULL, 0, INT64_MIN, INT64_MIN, "Simulated microphone disconnected.");
                 audio_id = NULL;
-            } else {
+            } else if (!atomic_load(&pause_audio)) {
                 pcm(context, (const uint8_t *)stereo, sizeof(stereo), 50100000 + i * 400000, 400000, NULL);
             }
         }

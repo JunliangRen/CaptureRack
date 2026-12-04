@@ -259,12 +259,12 @@ public sealed partial class RfFileWorkspace
             AudioMeter.SetPreviewTrackStatus(reading.MeterStatus(StudioLabels.Get("RfWaitingAudio")), waiting: !reading.Locked);
             if (reading.Locked && reading.Levels is { } levels)
                 AudioMeter.UpdateLevels(levels, System.Globalization.CultureInfo.CurrentCulture);
-            if (ShowPcm && reading is { Locked: true, Levels: { Spectrum: { } bins } pcm })
+            if (ShowPcm && reading is { Locked: true, Levels: { Spectrum: not null } pcm })
             {
                 if (InstrumentDeck.SpectrumBody.SpectrumLevelAxis.Children.Count == 0)
                     InstrumentDeck.SpectrumBody.SetScale(pcm.SampleRate, pcm.SpectrumFloorDbfs, StudioLabels.Culture);
                 InstrumentDeck.ShowRfTrack(reading.Track);
-                InstrumentDeck.SpectrumBody.Paint(bins, pcm.SpectrumFloorDbfs);
+                InstrumentDeck.SpectrumBody.Paint(pcm);
             }
             AudioMeter.StepBallistics();
         }

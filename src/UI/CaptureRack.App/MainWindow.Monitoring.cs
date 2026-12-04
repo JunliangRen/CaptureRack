@@ -130,14 +130,11 @@ public sealed partial class MainWindow
         visibleAudio = audio;
         StereoMeter.UpdateLevels(audio, settingsCulture, effectiveRoute);
         monitorOptionsBar.UpdateAudioMonitorRoute(audio, effectiveRoute, StereoMeter.ActivePairMask);
-        if (previous?.SampleRate != audio.SampleRate || previous?.SampleBits != audio.SampleBits ||
-            previous.SpectrumFloorDbfs != audio.SpectrumFloorDbfs ||
-            previous.ChannelCount != audio.ChannelCount ||
-            previous.MonitorRoute != effectiveRoute)
+        if (!audio.HasSameSpectrumFormat(previous) || previous?.MonitorRoute != effectiveRoute)
             RenderSpectrumLabels(audio);
-        if (audio.Spectrum is { } spectrum && SpectrumBody.Visibility == Visibility.Visible &&
+        if (SpectrumBody.Visibility == Visibility.Visible &&
             EffectiveWorkspaceLayout is WorkspaceLayoutMode.Split or WorkspaceLayoutMode.Spectrum)
-            PaintSpectrum(spectrum, audio.SpectrumFloorDbfs);
+            SpectrumBody.Paint(audio);
     }
 
     private void ScopeWaveformMode_Click(object sender, RoutedEventArgs e)
@@ -284,11 +281,8 @@ public sealed partial class MainWindow
             return;
         }
         PaintSpectrumScale(visibleAudio?.SpectrumFloorDbfs);
-        if (visibleAudio is { Spectrum: { } spectrum } audio)
-            PaintSpectrum(spectrum, audio.SpectrumFloorDbfs, force: true);
+        SpectrumBody.Paint(visibleAudio, force: true);
     }
 
     private void PaintSpectrumScale(double? floor) => SpectrumBody.PaintScale(floor, settingsCulture);
-    private void PaintSpectrum(IReadOnlyList<float> bins, double floor, bool force = false) =>
-        SpectrumBody.Paint(bins, floor, force);
 }

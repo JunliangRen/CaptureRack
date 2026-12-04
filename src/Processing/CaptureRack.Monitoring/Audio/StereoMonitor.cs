@@ -16,6 +16,10 @@ public sealed record StereoLevels(double LeftPeak, double RightPeak, long LeftCl
     public IReadOnlyList<double>? ChannelPeaks { get; init; }
     public IReadOnlyList<long>? ChannelClips { get; init; }
 
+    public bool HasSameSpectrumFormat(StereoLevels? other) => other != null &&
+        SampleRate == other.SampleRate && SampleBits == other.SampleBits &&
+        ChannelCount == other.ChannelCount && SpectrumFloorDbfs == other.SpectrumFloorDbfs;
+
     public long TotalClips
     {
         get

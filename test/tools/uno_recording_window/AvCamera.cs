@@ -172,6 +172,29 @@ public static partial class StartupHook
         FrameworkElement? externalCommands = null;
         if (withAudio)
         {
+            ChooseLayout(monitor, "Spectrum");
+            var body = Part(Part(monitor, "InstrumentDeck"), "SpectrumBody");
+            var trace = (Microsoft.UI.Xaml.Shapes.Polyline)Part(body, "SpectrumTrace");
+            object? LatestSpectrum() => monitor.GetType().GetField("displayedSpectrum", Members)!.GetValue(monitor);
+            await Until(() => trace.Points.Count > 0, "microphone PCM trace");
+            var pause = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_audio_pause"));
+            pause(1);
+            try
+            {
+                var start = Displayed();
+                await Until(() => Displayed() >= start + 12, "video advances while PCM delivery pauses");
+                var held = LatestSpectrum();
+                if (held == null || trace.Points.Count == 0) throw new InvalidDataException("Microphone gap erased the spectrum.");
+                var points = trace.Points.ToArray();
+                var next = Displayed();
+                await Until(() => Displayed() >= next + 6, "continued camera preview without PCM");
+                if (!ReferenceEquals(held, LatestSpectrum()) || !trace.Points.SequenceEqual(points))
+                    throw new InvalidDataException("Retained microphone spectrum changed during the gap.");
+                pause(0);
+                await Until(() => LatestSpectrum() != null && !ReferenceEquals(held, LatestSpectrum()), "microphone spectrum resumed");
+            }
+            finally { pause(0); }
+
             // The hosted Mac has one physical display. Exercise the real second AppKit window and
             // both transports on it. The X11 runner independently checks multi-monitor placement.
             var monitors = page.GetType().Assembly.GetType("CaptureRack.Uno.DesktopScreenBounds")!;
@@ -231,6 +254,9 @@ public static partial class StartupHook
                 Marshal.GetDelegateForFunctionPointer<FinishRequest>(NativeLibrary.GetExport(handle, "fixture_audio_disconnect"))();
                 await Until(() => !record.IsEnabled && !input.IsRecording && !input.IsFinalizing &&
                     input.AudioInfo == null && File.Exists(input.RecordingReportPath), "audio failure preserves clip report");
+                var spectrum = Part(Part(monitor, "InstrumentDeck"), "SpectrumBody");
+                await Until(() => ((Microsoft.UI.Xaml.Shapes.Polyline)Part(spectrum, "SpectrumTrace")).Points.Count == 0 &&
+                    ((TextBlock)Part(spectrum, "SpectrumMaxFrequency")).Text == "—", "disconnected microphone cleared the spectrum");
                 long held = Displayed();
                 await Until(() => Displayed() >= held + 3 && !input.CanRecord, "video continues after microphone disconnect");
             }

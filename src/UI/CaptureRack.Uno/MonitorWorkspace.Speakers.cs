@@ -117,6 +117,14 @@ public sealed partial class MonitorWorkspace
 
     private StereoLevels? monitorLevels;
 
+    private void ResetMonitorAudio()
+    {
+        monitorLevels = null;
+        ClearSpectrum();
+        AudioPanel.Reset();
+        UpdateSpeakerRoutes();
+    }
+
     private void ShowMonitorLevels(StereoLevels? levels)
     {
         if (levels == null) return;
@@ -136,6 +144,8 @@ public sealed partial class MonitorWorkspace
 
     internal void SelectRoute(AudioMonitorRoute route)
     {
+        if (displayedSpectrum is { } previous && previous.MonitorRoute != route.ClampForChannels(previous.ChannelCount))
+            ClearSpectrum();
         SpeakerPreferences = SpeakerPreferences with { Route = route };
         if (session != null) session.MonitorRoute = route;
         camera?.SetAudioMonitorRoute(route);

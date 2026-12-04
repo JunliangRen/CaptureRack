@@ -15,6 +15,9 @@ public sealed class AvCameraAbiTests
 
     private delegate void DropFrame();
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void PauseAudio(int paused);
+
     [Fact(Skip = "Requires the isolated Linux camera ABI fixture.", SkipUnless = nameof(Simulated))]
     public async Task RetiresCallbacksAndKeepsTheDriverDropOnTheCorrectClip()
     {
@@ -88,14 +91,19 @@ public sealed class AvCameraAbiTests
         var bridge = NativeLibrary.Load("libCaptureRackAvCamera.so");
         try
         {
+            var pause = Marshal.GetDelegateForFunctionPointer<PauseAudio>(NativeLibrary.GetExport(bridge, "fixture_audio_pause"));
             var disconnect = Marshal.GetDelegateForFunctionPointer<DropFrame>(NativeLibrary.GetExport(bridge, "fixture_audio_disconnect"));
 #pragma warning disable CA1416 // The fixture implements the macOS ABI.
             AvCameraStream.Run("B", mode, _ => { }, (sample, _, _) =>
             {
                 videoTime = sample.StartTime!.Value.Ticks;
-                if (++frames == 7) stop.Cancel();
+                ++frames;
+                if (frames == 2) pause(1);
+                if (frames == 5) pause(0);
+                if (frames == 10) stop.Cancel();
             }, () => { }, stop.Token, new("mic-B", "Microphone", 48000, 2, 16), sample =>
             {
+                Assert.NotInRange(frames, 2, 4);
                 Assert.Equal(100000L, sample.StartTime!.Value.Ticks - videoTime);
                 Assert.Equal(400000L, (sample.EndTime - sample.StartTime)!.Value.Ticks);
                 var pcm = MemoryMarshal.Cast<byte, short>(sample.Bytes);
@@ -108,7 +116,7 @@ public sealed class AvCameraAbiTests
                 if (++packets == 3) disconnect();
             }, error => { Assert.Contains("disconnected", error.Message); ++failures; });
 #pragma warning restore CA1416
-            Assert.Equal((7, 3, 1), (frames, packets, failures));
+            Assert.Equal((10, 3, 1), (frames, packets, failures));
         }
         finally { NativeLibrary.Free(bridge); }
     }

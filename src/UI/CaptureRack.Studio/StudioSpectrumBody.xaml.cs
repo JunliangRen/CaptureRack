@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using CaptureRack.App;
+using CaptureRack.Audio;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -91,11 +92,13 @@ public sealed partial class StudioSpectrumBody : UserControl
     private static double SpectrumLevelY(double dbfs, double floorDbfs, double height) =>
         1 + Math.Clamp(dbfs / floorDbfs, 0, 1) * height;
 
-    internal void Paint(IReadOnlyList<float> spectrum, double floorDbfs, bool force = false)
+    internal void Paint(StereoLevels? window, bool force = false)
     {
+        if (window?.Spectrum is not { Count: >= 2 } spectrum) return;
+        var floorDbfs = window.SpectrumFloorDbfs;
         var width = SpectrumPlot.ActualWidth - 2;
         var height = SpectrumPlot.ActualHeight - 2;
-        if (width <= 0 || height <= 0 || spectrum.Count < 2)
+        if (width <= 0 || height <= 0)
             return;
         if (!force && ReferenceEquals(lastPaintedSpectrum, spectrum))
             return;

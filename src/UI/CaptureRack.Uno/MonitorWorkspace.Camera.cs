@@ -204,9 +204,11 @@ public sealed partial class MonitorWorkspace
         {
             var elapsed = ClipClock.Update(input.IsRecording);
             if ((fullscreen || externalPreview != null) && input.IsRecording) FullCommands.UpdateClockText(elapsed);
-            if (displayedAudio != input.AudioInfo)
+            var audioInfo = input.AudioInfo;
+            if (displayedAudio != audioInfo)
             {
-                displayedAudio = input.AudioInfo;
+                if (audioInfo == null) ResetMonitorAudio();
+                displayedAudio = audioInfo;
                 PictureHud.ShowAudio(displayedAudio, StudioLabels.Get, StudioLabels.Culture);
             }
             Metrics.Show(input.BuildLiveTelemetry(feed.SkippedFrames, StudioLabels.Get, StudioLabels.Culture));

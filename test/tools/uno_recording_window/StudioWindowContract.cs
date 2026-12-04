@@ -13,6 +13,36 @@ using Windows.Foundation;
 // Both acceptance hosts inspect the rendered control tree through this same fixture.
 internal static class StudioWindowContract
 {
+    internal static void CheckIntermittentPcm(FrameworkElement body, Action<CaptureRack.Audio.StereoLevels?> present, Action reset)
+    {
+        var trace = (Microsoft.UI.Xaml.Shapes.Polyline)body.FindName("SpectrumTrace");
+        var hold = (Microsoft.UI.Xaml.Shapes.Polyline)body.FindName("SpectrumPeakHold");
+        var fill = (Microsoft.UI.Xaml.Shapes.Polygon)body.FindName("SpectrumFill");
+        var frequency = (TextBlock)body.FindName("SpectrumMaxFrequency");
+        foreach (bool silent in new[] { false, true })
+        {
+            reset();
+            if (trace.Points.Count != 0 || hold.Points.Count != 0 || fill.Points.Count != 0 || frequency.Text != "—")
+                throw new InvalidDataException("PCM history survived the source reset.");
+            var bins = new float[] { -96, silent ? -96 : -6, -96 };
+            var reading = new CaptureRack.Audio.StereoLevels(0, 0, 0, 0, null, bins)
+                { SampleRate = 48000, SampleBits = 16, SpectrumFloorDbfs = -96, ChannelCount = 8 };
+            present(reading);
+            var points = trace.Points.ToArray();
+            var peaks = hold.Points.ToArray();
+            var area = fill.Points.ToArray();
+            if (points.Length != 3 || peaks.Length != 3 || area.Length != 5 || frequency.Text != "24 kHz" ||
+                (silent ? points[1].Y != points[0].Y : points[1].Y >= points[0].Y))
+                throw new InvalidDataException($"Incorrect PCM plot, silent={silent}, points={points.Length}, axis={frequency.Text}.");
+            present(null);
+            present(reading with { Spectrum = null });
+            present(null);
+            if (!trace.Points.SequenceEqual(points) || !hold.Points.SequenceEqual(peaks) || !fill.Points.SequenceEqual(area) ||
+                frequency.Text != "24 kHz") throw new InvalidDataException("An empty PCM poll changed the plotted window.");
+        }
+        reset();
+    }
+
     internal static FrameworkElement? FindVisible(DependencyObject node, string name)
     {
         if (node is FrameworkElement element)

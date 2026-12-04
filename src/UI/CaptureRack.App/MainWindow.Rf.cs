@@ -221,11 +221,11 @@ public sealed partial class MainWindow
         }
         StereoMeter.SetPreviewTrackStatus(audio.MeterStatus(L("RfWaitingAudio")), waiting: !audio.Locked);
         if (audio.Locked && audio.Levels is { } levels) StereoMeter.UpdateLevels(levels, settingsCulture);
-        if (spectrum && audio.Levels is { Spectrum: { } bins } pcm)
+        if (spectrum && audio.Levels is { Spectrum: not null } pcm)
         {
             if (SpectrumBody.SpectrumLevelAxis.Children.Count == 0) RenderSpectrumLabels(pcm);
             InstrumentDeck.ShowRfTrack(audio.Track);
-            PaintSpectrum(bins, pcm.SpectrumFloorDbfs);
+            SpectrumBody.Paint(pcm);
         }
         StereoMeter.StepBallistics();
     }

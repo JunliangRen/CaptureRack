@@ -678,10 +678,24 @@ public static partial class StartupHook
             var originalMute = Muted();
             var originalRoute = route.SelectedIndex;
             ChooseLayout(workspace, "Spectrum");
+            var spectrumBody = Part(Part(workspace, "InstrumentDeck"), "SpectrumBody");
+            await Until(() => Part(spectrumBody, "SpectrumPlot").ActualWidth > 2, "arranged PCM spectrum");
+            var paint = workspace.GetType().GetMethod("PaintSpectrum", Members)!;
+            var clear = workspace.GetType().GetMethod("ClearSpectrum", Members)!;
+            StudioWindowContract.CheckIntermittentPcm(spectrumBody, levels => paint.Invoke(workspace, [levels]),
+                () => clear.Invoke(workspace, null));
             var subtitle = (TextBlock)Part(Part(workspace, "InstrumentDeck"), "SecondaryInstrumentSubtitle");
             foreach (var (index, suffix) in new[] { (0, "Ch 1-2"), (3, "Ch 7-8"), (4, "MIX") })
             {
                 route.SelectedIndex = index;
+                if (index == 3)
+                {
+                    var oldPair = new CaptureRack.Audio.StereoLevels(0, 0, 0, 0, null, new float[] { -96, -6, -96 })
+                        { ChannelCount = 8, SampleRate = 48000, SampleBits = 32, SpectrumFloorDbfs = -96 };
+                    paint.Invoke(workspace, [oldPair]);
+                    if (((Microsoft.UI.Xaml.Shapes.Polyline)Part(spectrumBody, "SpectrumTrace")).Points.Count != 0)
+                        throw new InvalidDataException("A delayed window from pair 1-2 appeared on the 7-8 spectrum.");
+                }
                 await Until(() => subtitle.Text == "32-bit · 48 kHz · " + suffix, "spectrum route " + suffix);
             }
             var miniBar = Part(workspace, "FullCommands");

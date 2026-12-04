@@ -142,10 +142,10 @@ public sealed partial class MonitorWorkspace : UserControl
         MonitorViewport.RatioCommitted += value => SplitRatioCommitted?.Invoke(value);
         PcmSpectrum.SpectrumPlot.SizeChanged += (_, _) =>
         {
-            if (displayedSpectrum is { Spectrum: { } bins } levels)
+            if (displayedSpectrum is { } levels)
             {
                 PcmSpectrum.SetScale(levels.SampleRate, levels.SpectrumFloorDbfs, StudioLabels.Culture);
-                PcmSpectrum.Paint(bins, levels.SpectrumFloorDbfs, true);
+                PcmSpectrum.Paint(levels, force: true);
             }
         };
         SplitRightSwitcher.Selected += selection => { splitInstrument = selection; RefreshLayout(); };
@@ -278,16 +278,13 @@ public sealed partial class MonitorWorkspace : UserControl
         PictureLayers.Guides.Visibility = Visibility.Collapsed;
         Metrics.Show(VideoTelemetry.IdleMetrics(StudioLabels.Get));
         ShowStageSignal();
-        monitorLevels = null;
         displayedAudio = null;
         PictureHud.ShowAudio(null, StudioLabels.Get, StudioLabels.Culture);
         displayedEvents = null;
-        ClearSpectrum();
+        ResetMonitorAudio();
         LockSummary.Text = StudioLabels.Get("PreviewStopped");
         FrameSummary.Text = "";
         EventRows.Show(null, StudioLabels.Get, StudioLabels.Culture);
-        AudioPanel.Reset();
-        UpdateSpeakerRoutes();
         UpdateSpeakerStatus();
         PictureHud.ShowTape(null);
     }
@@ -563,6 +560,7 @@ public sealed partial class MonitorWorkspace : UserControl
         CapturePage.ShowMeter(Presentation, XamlRoot?.Size.Width ?? ActualWidth, rfAudio: false, fullscreen);
         if (cameraFeed != null)
         {
+            if (presented && spectrum) PaintSpectrum(monitorLevels);
             cameraFeed.RenderScopes = presented && layout.ShowsLuma;
             cameraFeed.ScopeWaveformMode = SelectedScopeMode;
             cameraFeed.ScopeIreScale = IreScale;
@@ -725,27 +723,20 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private void PaintSpectrum(StereoLevels? levels)
     {
-        if (ReferenceEquals(displayedSpectrum, levels)) return;
-        if (levels == null)
-        {
-            ClearSpectrum();
-            return;
-        }
+        if (levels == null || ReferenceEquals(displayedSpectrum, levels) ||
+            levels.MonitorRoute != SpeakerPreferences.Route.ClampForChannels(levels.ChannelCount)) return;
 
         var previous = displayedSpectrum;
         bool routeChanged = previous != null && previous.MonitorRoute != levels.MonitorRoute;
-        if (routeChanged || (previous?.Spectrum != null && levels.Spectrum == null))
-            PcmSpectrum.Clear();
-        if (previous?.SampleRate != levels.SampleRate || previous.SampleBits != levels.SampleBits ||
-            previous.ChannelCount != levels.ChannelCount || routeChanged)
-            UpdateInstrumentHeader(SplitSecondaryInstrument.Spectrum, levels);
-        if (levels.Spectrum is { } bins)
+        bool formatChanged = !levels.HasSameSpectrumFormat(previous);
+        if (routeChanged || formatChanged)
         {
-            if (previous?.Spectrum == null || previous.SampleRate != levels.SampleRate ||
-                previous.SpectrumFloorDbfs != levels.SpectrumFloorDbfs || routeChanged)
-                PcmSpectrum.SetScale(levels.SampleRate, levels.SpectrumFloorDbfs, StudioLabels.Culture);
-            PcmSpectrum.Paint(bins, levels.SpectrumFloorDbfs);
+            if (previous != null) PcmSpectrum.Clear();
+            PcmSpectrum.SetScale(levels.SampleRate, levels.SpectrumFloorDbfs, StudioLabels.Culture);
+            UpdateInstrumentHeader(SplitSecondaryInstrument.Spectrum, levels);
         }
+        if (levels.Spectrum == null && !routeChanged && !formatChanged) return;
+        PcmSpectrum.Paint(levels);
         displayedSpectrum = levels;
     }
 

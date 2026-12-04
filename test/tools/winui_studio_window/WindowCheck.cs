@@ -353,6 +353,8 @@ public sealed partial class MainWindow
                 await Until(() => workspaceLayout == mode && StudioWindowContract.FindVisible(RootShell, expected) != null,
                     "arrange " + mode);
                 RootShell.UpdateLayout();
+                if (mode == WorkspaceLayoutMode.Spectrum)
+                    StudioWindowContract.CheckIntermittentPcm(SpectrumBody, ShowAudioMonitoring, ResetMonitoring);
                 var parts = new Dictionary<string, double[]>();
                 foreach (var id in new[] { "PictureSlot", "SplitResizeHandle", "InstrumentsHost", "LumaCard",
                     "SplitRightSwitcher", "VectorPlot", "SpectrumPlot", "EventsBody", "EventsToolbar" })
