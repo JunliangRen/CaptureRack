@@ -200,6 +200,9 @@ public sealed partial class MainWindow
             await Until(() => previewBitmap == null && PreviewImage.Source == null && RfTraceA.Points.Count == 0 &&
                 WaveformPlot.Source == null && VectorPlot.Source == null && rfSession.PreviewActive, "expired picture and scopes");
             await Until(() => previewBitmap != null && RfTraceA.Points.Count > 0 && rfSession.PreviewActive, "RF picture after dropout");
+            await StudioWindowContract.SeekPlayingVideoAsync(sample => RfSeek.Value = sample / (double)gapSession.File.Rate,
+                () => gapSession.Snapshot.Position, () => rfFileMonitor == gapSession && gapSession.Snapshot.IsPlaying,
+                () => PreviewImage.Source, () => RfTraceA.Points.Count > 0, Until);
             await StudioWindowContract.CheckRfNonVideoSwitchesAsync(family, () => (ComboBox)selectors.FindName("VhsProfile"),
                 () => RfHasAudio, () => PreviewImage.Source != null, () => WaveformPlot.Source == null && VectorPlot.Source == null,
                 () => rfFileMonitor == gapSession && rfSession.PreviewActive, Until);
@@ -317,6 +320,11 @@ public sealed partial class MainWindow
                 await Until(() => waiting.Visibility == Visibility.Collapsed && Peak(left) && Peak(right), "relocked in focus");
                 Press(LayoutSpectrumBtn);
                 await Until(AudibleTrace, "restored PCM spectrum after focus");
+                var audioReader = rfFileMonitor!;
+                await StudioWindowContract.SeekPlayingHiFiAsync(sample => RfSeek.Value = sample / (double)audioReader.File.Rate,
+                    () => audioReader.Snapshot.Position, () => rfFileMonitor == audioReader && audioReader.Snapshot.IsPlaying,
+                    AudibleTrace, () => waiting.Visibility == Visibility.Visible && !Peak(left) && !Peak(right) &&
+                        SpectrumBody.SpectrumTrace.Points.Count == 0, Until);
                 Press(RfPlayPauseButton);
                 await Until(() => !rfSession.PreviewActive, "paused Hi-Fi fixture");
             }

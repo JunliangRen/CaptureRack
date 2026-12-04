@@ -473,6 +473,54 @@ public sealed class RfFileMonitorTests : IDisposable
         Assert.Null(new RfFilePlaybackSegment(20, 100, segment).SpectrumWindow);
     }
 
+    [Theory]
+    [InlineData(9001)]
+    [InlineData(10000)]
+    public async Task LastExplicitPlaybackSeekOwnsDecoderAndMeasurementsWhileOldCallbackRetires(int destination)
+    {
+        short[] samples = [.. Enumerable.Range(0, 10_000).Select(i => (short)(i * 3))];
+        var file = WriteSamples(samples, "1msps.s16");
+        await using var monitor = new RfFileMonitorSession(file, null);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task old = monitor.PlayAsync(0, (_, _, _) =>
+        {
+            entered.TrySetResult();
+            if (!release.Task.Wait(TimeSpan.FromSeconds(10), Stop)) throw new TimeoutException();
+        }, Stop);
+        int discardedBytes = 0;
+        var accepted = new List<byte>();
+        var offsets = new List<long>();
+        Task skipped;
+        Task latest;
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), Stop);
+            long epoch = monitor.Snapshot.Epoch;
+            skipped = monitor.PlayAsync(2000, (_, count, _) => discardedBytes += count, Stop);
+            latest = monitor.PlayAsync(destination, (bytes, count, first) =>
+            {
+                offsets.Add(first - accepted.Count / 2);
+                accepted.AddRange(bytes.AsSpan(0, count));
+            }, Stop);
+            Assert.Equal(new RfFileMonitorSnapshot(destination, destination < file.Samples, epoch + 2, null, null),
+                monitor.Snapshot);
+            Assert.Null(monitor.TakeMeterReading());
+            Assert.Null(monitor.Spectrum);
+        }
+        finally { release.TrySetResult(); }
+
+        await Task.WhenAll(old, skipped, latest).WaitAsync(TimeSpan.FromSeconds(5), Stop);
+        Assert.Equal(0, discardedBytes);
+        Assert.All(offsets, origin => Assert.Equal(destination, origin));
+        Assert.Equal(MemoryMarshal.AsBytes(samples.AsSpan(destination)).ToArray(), accepted);
+        Assert.Equal(file.Samples, monitor.Snapshot.Position);
+        Assert.False(monitor.Snapshot.IsPlaying);
+        Assert.Null(monitor.Snapshot.Error);
+        if (destination == file.Samples) Assert.Null(monitor.TakeMeterReading());
+        else Assert.Equal(samples[destination] >> 6, Assert.IsType<RfMeasurement>(monitor.TakeMeterReading()).A.Min);
+    }
+
     [Fact]
     public async Task RapidPlayingSeeksRetirePreviousReadersAndCloseReleasesFile()
     {

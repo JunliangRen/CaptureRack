@@ -615,16 +615,24 @@ public sealed partial class RfFileWorkspace : UserControl
         UpdateCommands();
         try
         {
-            while (!closed && pendingSeek is { } position)
+            bool resume = active.Snapshot.IsPlaying;
+            playGeneration++;
+            RetireDecoder(clearPicture: !resume);
+            await active.PauseAsync();
+            // The old borrowed callback has returned. Use the latest slider position if
+            // another seek arrived while its reader was closing.
+            while (!closed && session == active && pendingSeek is { } position)
             {
                 pendingSeek = null;
-                bool resume = active.Snapshot.IsPlaying;
-                playGeneration++;
-                await active.PauseAsync();
-                RetireDecoder();
+                if (resume && position < active.File.Samples)
+                {
+                    DecodedTrace.Points.Clear();
+                    StartPlayback(active, position);
+                    break;
+                }
+                if (resume) ClearInspection("");
                 await active.SeekAsync(position);
-                if (!closed && resume && position < file!.Samples) StartPlayback(active);
-                else if (pendingSeek == null) await InspectAsync();
+                if (!closed && session == active && pendingSeek == null) await InspectAsync();
             }
         }
         catch (Exception ex) { fileError = ex.GetBaseException().Message; }

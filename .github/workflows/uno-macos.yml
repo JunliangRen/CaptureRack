@@ -262,6 +262,9 @@ jobs:
             bin/uno-macos/configuration/app.log
             bin/uno-macos/monitor/encoded/*.json
             bin/uno-macos/monitor/encoded/*.png
+            bin/uno-macos/monitor/encoded/playing-seek/*.json
+            bin/uno-macos/monitor/encoded/playing-seek/*.txt
+            bin/uno-macos/monitor/encoded/playing-seek/window.log
             bin/uno-macos/monitor/encoded/window.log
             bin/uno-macos/monitor/encoded/error.txt
             bin/uno-macos/monitor/encoded/clips/*.json

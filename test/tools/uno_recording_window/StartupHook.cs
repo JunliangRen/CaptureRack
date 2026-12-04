@@ -632,7 +632,7 @@ public static partial class StartupHook
                 }
                 return;
             }
-            if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RF_DECODE") == "1")
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RF_DECODE") is "1" or "seek")
             {
                 await ExerciseDecodedFileAsync(page);
                 return;

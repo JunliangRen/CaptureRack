@@ -197,11 +197,11 @@ public sealed partial class RfFileWorkspace
     private void OfferDecode(byte[] samples, int length, long first) =>
         Volatile.Read(ref decoder)?.Offer(samples, length, first);
 
-    private void StartPlayback(RfFileMonitorSession active)
+    private void StartPlayback(RfFileMonitorSession active, long? position = null)
     {
-        ReplaceDecoder();
+        ReplaceDecoder(switching: position.HasValue);
         int generation = ++playGeneration;
-        _ = CompletePlaybackAsync(active, generation, active.PlayAsync(null, OfferDecode, lifetime.Token));
+        _ = CompletePlaybackAsync(active, generation, active.PlayAsync(position, OfferDecode, lifetime.Token));
     }
 
     private async Task CompletePlaybackAsync(RfFileMonitorSession active, int generation, Task playback)

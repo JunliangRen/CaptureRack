@@ -138,6 +138,35 @@ internal static class StudioWindowContract
             throw new InvalidDataException("Switching video decoder blanked the last picture or its waveform before lock timed out.");
     }
 
+    internal static async Task SeekPlayingVideoAsync(Action<long> seek, Func<long> position, Func<bool> playing,
+        Func<object?> bitmap, Func<bool> hasTrace, Func<Func<bool>, string, Task> until)
+    {
+        // Jump twice on the same dispatcher turn, ending inside the three-second PAL gap.
+        seek(120_000_000);
+        seek(44_000_000);
+        await until(() => playing() && position() is > 44_000_000 and < 60_000_000, "playing from last seek inside PAL gap");
+        if (bitmap() == null)
+            throw new InvalidDataException("A playing seek blanked the picture before the replacement decoder timed out.");
+        if (hasTrace())
+            throw new InvalidDataException("The RF scope still shows a signal line from the previous file position.");
+        await until(() => playing() && bitmap() == null && !hasTrace(), "held seek picture expires during sustained loss");
+        seek(108_000_000);
+        await until(() => playing() && position() >= 108_000_000 && bitmap() != null && hasTrace(),
+            "picture and waveform reacquired at new file position");
+    }
+
+    internal static async Task SeekPlayingHiFiAsync(Action<long> seek, Func<long> position, Func<bool> playing,
+        Func<bool> hasStereo, Func<bool> silent, Func<Func<bool>, string, Task> until)
+    {
+        await until(() => playing() && hasStereo(), "both Hi-Fi channels and their PCM spectrum before seek");
+        seek(16_000_000);
+        await until(() => playing() && position() is >= 16_000_000 and < 28_800_000 && silent(),
+            "seeking into carrier loss clears both audio levels and the PCM trace");
+        seek(30_400_000);
+        await until(() => playing() && position() >= 30_400_000 && hasStereo(),
+            "both audio levels and the PCM trace reacquired on the same reader");
+    }
+
     internal static async Task CheckRfNonVideoSwitchesAsync(ComboBox family, Func<ComboBox> vhsProfile,
         Func<bool> hasAudio, Func<bool> hasPicture, Func<bool> decodedScopesCleared, Func<bool> stillPlaying,
         Func<Func<bool>, string, Task> until)

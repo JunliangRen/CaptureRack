@@ -301,6 +301,8 @@ def main(app, evidence, *, firewire_device=None, decklink_device=None):
             env.pop("DOTNET_STARTUP_HOOKS")
             if not firewire and not os.environ.get("CAPTURERACK_CAPTURE_LAYOUT"):
                 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+                from rf_decode import exercise_decoded_file
+                exercise_decoded_file(app, evidence / "playing-seek", Path(folder), env, seeks_only=True)
                 from domesday.window import exercise_receiver
                 ddd = evidence / "domesday"
                 ddd.mkdir()

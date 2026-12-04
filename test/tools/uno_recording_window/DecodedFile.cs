@@ -29,6 +29,11 @@ public static partial class StartupHook
             Func<Task<string?>> choose = () => Task.FromResult<string?>(path);
             return (Task)workspace.GetType().GetMethod("OpenAsync", Members)!.Invoke(workspace, [choose])!;
         }
+        if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RF_DECODE") == "seek")
+        {
+            await ExercisePlayingSeeksAsync(workspace, folder, Open);
+            return;
+        }
         await StudioWindowContract.CheckRfMeterFilesAsync(workspace, folder, Open, Press, Until);
         await Open(StudioWindowContract.WriteRfSpectrumFixture(folder));
         StudioWindowContract.CheckPlaceholder(placeholder, true, false, "RF / Audio monitoring active",
@@ -408,56 +413,7 @@ public static partial class StartupHook
                 if (delay.Visibility != Visibility.Collapsed) throw new InvalidOperationException("AC-3 RF delay shown for PCM.");
             }
         }
-        await Open(StudioWindowContract.WritePalWithDropout(folder));
-        Control<ComboBox>("Family").SelectedItem = "CVBS";
-        Control<ComboBox>("Standard").SelectedItem = "PAL";
-        ChooseLayout(workspace, "Split");
-        Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.Luma;
-        Control<ComboBox>("FieldView").SelectedIndex = 3;
-        var gapPicture = Control<Image>("DecodedPicture");
-        var gapTrace = Control<Polyline>("DecodedTrace");
-        var gapDeck = Control<FrameworkElement>("InstrumentDeck");
-        var gapWaveform = (Image)Part(Part(gapDeck, "LumaCard"), "WaveformPlot");
-        var gapVector = (Image)Part(Part(gapDeck, "VectorBody"), "VectorPlot");
-        var gapSessionField = workspace.GetType().GetField("session", Members)!;
-        var gapSession = (RfFileMonitorSession)gapSessionField.GetValue(workspace)!;
-        Press(Control<Button>("PlayButton"));
-        await Until(() => gapPicture.Source != null && gapTrace.Points.Count > 0 &&
-            gapWaveform.Source != null && gapVector.Source != null, "RF picture and scopes before dropout");
-        long beforeGap = gapSession.Snapshot.Position;
-        await StudioWindowContract.SwitchDecoderDuringDropoutAsync(Control<NumberBox>("Threads"),
-            () => gapSession.Snapshot.Position, () => gapPicture.Source, () => gapTrace.Points.Count > 0, Until);
-        await Until(() => gapPicture.Source == null && gapTrace.Points.Count == 0 && gapWaveform.Source == null &&
-            gapVector.Source == null && placeholder.Visibility == Visibility.Visible && gapSession.Snapshot.IsPlaying,
-            "RF dropout clears picture and both decoded scopes");
-        long duringGap = gapSession.Snapshot.Position;
-        await Until(() => gapPicture.Source != null && gapTrace.Points.Count > 0 && gapWaveform.Source != null &&
-            gapVector.Source != null && gapSession.Snapshot.IsPlaying, "RF picture and decoded scopes reacquired");
-        long recovered = gapSession.Snapshot.Position;
-        if (gapSessionField.GetValue(workspace) != gapSession || !(beforeGap < duringGap && duringGap < recovered))
-            throw new InvalidDataException("The RF reader did not advance continuously across the dropout.");
-        File.WriteAllText(Path.Combine(Evidence, "rf-dropout.json"), JsonSerializer.Serialize(new { beforeGap, duringGap, recovered }));
-        await StudioWindowContract.CheckRfNonVideoSwitchesAsync(Control<ComboBox>("Family"), () => Control<ComboBox>("Profile"),
-            () => (bool)workspace.GetType().GetProperty("HasDecodedAudio", Members)!.GetValue(workspace)!,
-            () => gapPicture.Source != null, () => gapWaveform.Source == null && gapVector.Source == null,
-            () => gapSessionField.GetValue(workspace) == gapSession && gapSession.Snapshot.IsPlaying, Until);
-        var heldField = workspace.GetType().GetField("held", Members)!;
-        await Until(() => gapSession.Snapshot.Position == gapSession.File.Samples && !gapSession.Snapshot.IsPlaying &&
-            heldField.GetValue(workspace) != null, "last decoded field at end of file");
-        var last = heldField.GetValue(workspace)!;
-        if (!Equals(last.GetType().GetProperty("Mode")!.GetValue(last), 3) || gapPicture.Source == null)
-            throw new InvalidDataException("End of file did not retain the displayed bottom field.");
-        var endRaster = Control<ComboBox>("Raster");
-        var bottom = (PreviewField)last.GetType().GetProperty("Field", Members)!.GetValue(last)!;
-        endRaster.SelectedIndex = endRaster.SelectedIndex == 0 ? 1 : 0;
-        var retainedHeight = endRaster.SelectedIndex == 1 ? bottom.RasterRect.Height : bottom.ActiveVideoRect.Height;
-        await Until(() => gapPicture.Source is WriteableBitmap bitmap && bitmap.PixelHeight == retainedHeight &&
-            Control<TextBlock>("DecoderStatus").Text.StartsWith("Bottom field · sample ", StringComparison.Ordinal),
-            "redraw the retained bottom field at end of file");
-        if (bottom.IsTopField || gapSessionField.GetValue(workspace) != gapSession ||
-            gapSession.Snapshot.Position != gapSession.File.Samples || gapSession.Snapshot.IsPlaying)
-            throw new InvalidDataException("Repainting the last field changed field parity or restarted playback.");
-        Control<ComboBox>("FieldView").SelectedIndex = 0;
+        await ExercisePlayingSeeksAsync(workspace, folder, Open);
         if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_BETA_HIFI") is { } tape)
         {
             var source = RfPlaybackFile.Open(tape, null, CancellationToken.None) with { Rate = 40_000_000 };
@@ -523,6 +479,85 @@ public static partial class StartupHook
                 new { track = "Digital PCM", standard = "PAL", picture = true, stereo = true }));
         }
         File.WriteAllText(Path.Combine(Evidence, "rf-decode-window.json"), JsonSerializer.Serialize(evidence));
+    }
+
+    private static async Task ExercisePlayingSeeksAsync(UserControl workspace, string folder, Func<string, Task> open)
+    {
+        T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
+        var placeholder = Part(workspace, "IdlePreview");
+        await open(StudioWindowContract.WritePalWithDropout(folder));
+        Control<ComboBox>("Family").SelectedItem = "CVBS";
+        Control<ComboBox>("Standard").SelectedItem = "PAL";
+        ChooseLayout(workspace, "Split");
+        Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.Luma;
+        Control<ComboBox>("FieldView").SelectedIndex = 3;
+        var gapPicture = Control<Image>("DecodedPicture");
+        var gapTrace = Control<Polyline>("DecodedTrace");
+        var gapDeck = Control<FrameworkElement>("InstrumentDeck");
+        var gapWaveform = (Image)Part(Part(gapDeck, "LumaCard"), "WaveformPlot");
+        var gapVector = (Image)Part(Part(gapDeck, "VectorBody"), "VectorPlot");
+        var gapSessionField = workspace.GetType().GetField("session", Members)!;
+        var gapSession = (RfFileMonitorSession)gapSessionField.GetValue(workspace)!;
+        Press(Control<Button>("PlayButton"));
+        await Until(() => gapPicture.Source != null && gapTrace.Points.Count > 0 &&
+            gapWaveform.Source != null && gapVector.Source != null, "RF picture and scopes before dropout");
+        long beforeGap = gapSession.Snapshot.Position;
+        await StudioWindowContract.SwitchDecoderDuringDropoutAsync(Control<NumberBox>("Threads"),
+            () => gapSession.Snapshot.Position, () => gapPicture.Source, () => gapTrace.Points.Count > 0, Until);
+        await Until(() => gapPicture.Source == null && gapTrace.Points.Count == 0 && gapWaveform.Source == null &&
+            gapVector.Source == null && placeholder.Visibility == Visibility.Visible && gapSession.Snapshot.IsPlaying,
+            "RF dropout clears picture and both decoded scopes");
+        long duringGap = gapSession.Snapshot.Position;
+        await Until(() => gapPicture.Source != null && gapTrace.Points.Count > 0 && gapWaveform.Source != null &&
+            gapVector.Source != null && gapSession.Snapshot.IsPlaying, "RF picture and decoded scopes reacquired");
+        long recovered = gapSession.Snapshot.Position;
+        if (gapSessionField.GetValue(workspace) != gapSession || !(beforeGap < duringGap && duringGap < recovered))
+            throw new InvalidDataException("The RF reader did not advance continuously across the dropout.");
+        File.WriteAllText(Path.Combine(Evidence, "rf-dropout.json"), JsonSerializer.Serialize(new { beforeGap, duringGap, recovered }));
+        await StudioWindowContract.SeekPlayingVideoAsync(sample => Control<Slider>("Progress").Value = sample,
+            () => gapSession.Snapshot.Position, () => gapSessionField.GetValue(workspace) == gapSession && gapSession.Snapshot.IsPlaying,
+            () => gapPicture.Source, () => gapTrace.Points.Count > 0, Until);
+        await StudioWindowContract.CheckRfNonVideoSwitchesAsync(Control<ComboBox>("Family"), () => Control<ComboBox>("Profile"),
+            () => (bool)workspace.GetType().GetProperty("HasDecodedAudio", Members)!.GetValue(workspace)!,
+            () => gapPicture.Source != null, () => gapWaveform.Source == null && gapVector.Source == null,
+            () => gapSessionField.GetValue(workspace) == gapSession && gapSession.Snapshot.IsPlaying, Until);
+        var heldField = workspace.GetType().GetField("held", Members)!;
+        await Until(() => gapSession.Snapshot.Position == gapSession.File.Samples && !gapSession.Snapshot.IsPlaying &&
+            heldField.GetValue(workspace) != null, "last decoded field at end of file");
+        var last = heldField.GetValue(workspace)!;
+        if (!Equals(last.GetType().GetProperty("Mode")!.GetValue(last), 3) || gapPicture.Source == null)
+            throw new InvalidDataException("End of file did not retain the displayed bottom field.");
+        var endRaster = Control<ComboBox>("Raster");
+        var bottom = (PreviewField)last.GetType().GetProperty("Field", Members)!.GetValue(last)!;
+        endRaster.SelectedIndex = endRaster.SelectedIndex == 0 ? 1 : 0;
+        var retainedHeight = endRaster.SelectedIndex == 1 ? bottom.RasterRect.Height : bottom.ActiveVideoRect.Height;
+        await Until(() => gapPicture.Source is WriteableBitmap bitmap && bitmap.PixelHeight == retainedHeight &&
+            Control<TextBlock>("DecoderStatus").Text.StartsWith("Bottom field · sample ", StringComparison.Ordinal),
+            "redraw the retained bottom field at end of file");
+        if (bottom.IsTopField || gapSessionField.GetValue(workspace) != gapSession ||
+            gapSession.Snapshot.Position != gapSession.File.Samples || gapSession.Snapshot.IsPlaying)
+            throw new InvalidDataException("Repainting the last field changed field parity or restarted playback.");
+        Control<ComboBox>("FieldView").SelectedIndex = 0;
+        if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_SEEK_HIFI") is { } stereo)
+        {
+            await open(stereo);
+            ChooseLayout(workspace, "Spectrum");
+            Press(Control<Button>("RfSpectrumPcmBtn"));
+            var reader = (RfFileMonitorSession)gapSessionField.GetValue(workspace)!;
+            var left = Control<TextBlock>("LeftLevel");
+            var right = Control<TextBlock>("RightLevel");
+            var waiting = Control<FrameworkElement>("WaitingStatusOverlay");
+            var trace = Control<Polyline>("SpectrumTrace");
+            Press(Control<Button>("PlayButton"));
+            await StudioWindowContract.SeekPlayingHiFiAsync(sample => Control<Slider>("Progress").Value = sample,
+                () => reader.Snapshot.Position, () => gapSessionField.GetValue(workspace) == reader && reader.Snapshot.IsPlaying,
+                () => waiting.Visibility == Visibility.Collapsed && HasPeak(left) && HasPeak(right) && trace.Points.Count > 0,
+                () => waiting.Visibility == Visibility.Visible && !HasPeak(left) && !HasPeak(right) && trace.Points.Count == 0, Until);
+            long relocked = reader.Snapshot.Position;
+            File.WriteAllText(Path.Combine(Evidence, "rf-seek.json"), JsonSerializer.Serialize(new { stereoRelockedAtSample = relocked }));
+            Press(Control<Button>("PlayButton"));
+            await Until(() => !reader.Snapshot.IsPlaying && Control<Button>("PlayButton").IsEnabled, "paused stereo after seek");
+        }
     }
 
     private static string GenerateComposite(bool pal)
