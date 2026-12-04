@@ -14,8 +14,15 @@
     <InternalsVisibleTo Include="CaptureRack.UT" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <Compile Include="Capture/CaptureCallback.cs" />
+    <Compile Include="Capture/DeckLinkRouting.cs" />
+    <Compile Include="Capture/DeckLinkStream.cs" />
+    <Compile Include="Capture/DeckLinkInputPacket.cs" />
+    <Compile Include="CaptureStats.cs" />
+    <Compile Include="Recording/MovRecording.cs" />
+    <Compile Include="Recording/PreviewRecorder.cs" />
     <Compile Include="Capture/DeckLinkFormats.cs" />
-    <Compile Include="Unix/UnixDeckLinkCatalog.cs" />
+    <Compile Include="Unix/*.cs" />
     <InternalsVisibleTo Include="CaptureRack.Monitoring.UT" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
@@ -36,9 +43,9 @@
     <None Include="$(DeckLinkLibrary)" Link="$(DeckLinkName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="BuildDeckLinkCatalog" BeforeTargets="PrepareForBuild" Condition="'$(DeckLinkName)' != ''"
-          Inputs="Unix/DeckLinkCatalog.cpp;$(DeckLinkSdk)/DeckLinkAPIDispatch.cpp;@(DeckLinkHeaders);$(MSBuildProjectFullPath)" Outputs="$(DeckLinkLibrary)">
+          Inputs="Unix/DeckLinkCatalog.cpp;Unix/DeckLinkInput.cpp;Unix/DeckLinkSdk.h;$(DeckLinkSdk)/DeckLinkAPIDispatch.cpp;@(DeckLinkHeaders);$(MSBuildProjectFullPath)" Outputs="$(DeckLinkLibrary)">
     <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(DeckLinkLibrary)'))" />
-    <Exec Condition="'$(DeckLinkPlatform)' == 'Linux'" Command="c++ -std=c++17 -O2 -shared -fPIC -I &quot;$(DeckLinkSdk)&quot; Unix/DeckLinkCatalog.cpp &quot;$(DeckLinkSdk)/DeckLinkAPIDispatch.cpp&quot; -ldl -pthread -o &quot;$(DeckLinkLibrary)&quot;" />
-    <Exec Condition="'$(DeckLinkPlatform)' == 'Mac'" Command="xcrun clang++ -std=c++17 -O2 -dynamiclib -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -I &quot;$(DeckLinkSdk)&quot; Unix/DeckLinkCatalog.cpp &quot;$(DeckLinkSdk)/DeckLinkAPIDispatch.cpp&quot; -framework CoreFoundation -install_name @rpath/$(DeckLinkName) -o &quot;$(DeckLinkLibrary)&quot;" />
+    <Exec Condition="'$(DeckLinkPlatform)' == 'Linux'" Command="c++ -std=c++17 -O2 -shared -fPIC -I &quot;$(DeckLinkSdk)&quot; Unix/DeckLinkCatalog.cpp Unix/DeckLinkInput.cpp &quot;$(DeckLinkSdk)/DeckLinkAPIDispatch.cpp&quot; -ldl -pthread -o &quot;$(DeckLinkLibrary)&quot;" />
+    <Exec Condition="'$(DeckLinkPlatform)' == 'Mac'" Command="xcrun clang++ -std=c++17 -O2 -dynamiclib -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -I &quot;$(DeckLinkSdk)&quot; Unix/DeckLinkCatalog.cpp Unix/DeckLinkInput.cpp &quot;$(DeckLinkSdk)/DeckLinkAPIDispatch.cpp&quot; -framework CoreFoundation -install_name @rpath/$(DeckLinkName) -o &quot;$(DeckLinkLibrary)&quot;" />
   </Target>
 </Project>

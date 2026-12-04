@@ -7,6 +7,9 @@ on:
       - 'src/Capture/CaptureRack.Core/**'
       - 'src/Capture/CaptureRack.SignalCapture/**'
       - 'src/Capture/CaptureRack.Camera/**'
+      - 'src/Capture/CaptureCards/CaptureRack.DeckLink/**'
+      - 'third_party/decklink/**'
+      - 'test/tools/decklink/**'
       - 'RtlSdrAssets.props'
       - 'RealtimePreview.props'
       - 'src/Processing/CaptureRack.RfPreview/**'
@@ -101,6 +104,9 @@ jobs:
           CAPTURERACK_TEST_SIGNAL_QC: '1'
           CAPTURERACK_VALIDATION_OUTPUT: ${{ github.workspace }}/bin/portable-recording
         run: dotnet test test/CaptureRack.Monitoring.UT -c Release --filter "Category!=PrivateRfFixture&Category!=PlatformIntegration" --logger "trx;LogFileName=monitoring.trx" --results-directory bin/portable-results -- xUnit.Culture=invariant
+      - name: Record SDK video and PCM on Unix
+        if: runner.os != 'Windows'
+        run: python test/tools/decklink/verify_packets.py
       - name: Compare recorded packets with native Windows
         run: python test/tools/verify_test_signal_movies.py bin/portable-recording/test-signal-recording --output bin/portable-results/recording.json
       - name: Compare decoded FFV1 frames and PCM with native Windows

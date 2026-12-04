@@ -1,18 +1,9 @@
-#include "DeckLinkAPI.h"
+#include "DeckLinkSdk.h"
 #include <cstdlib>
-#include <memory>
 #include <string>
 
 namespace {
-struct Release {
-    template<class T> void operator()(T* value) const { value->Release(); }
-};
-template<class T> using Owned = std::unique_ptr<T, Release>;
-template<class T> Owned<T> query(IDeckLink* device, REFIID id) {
-    void* ptr = nullptr;
-    if (device->QueryInterface(id, &ptr) != S_OK) return {};
-    return Owned<T>(static_cast<T*>(ptr));
-}
+using namespace cr_decklink;
 
 #ifdef __APPLE__
 using VendorString = CFStringRef;

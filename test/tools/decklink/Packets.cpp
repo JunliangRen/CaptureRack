@@ -1,0 +1,73 @@
+// Use the production callback and the SDK's actual C++ interfaces on both Unix ABIs.
+#include "../../../src/Capture/CaptureCards/CaptureRack.DeckLink/Unix/DeckLinkInput.cpp"
+#include <array>
+
+namespace {
+class Frame final : public IDeckLinkVideoInputFrame, public IDeckLinkVideoBuffer {
+    unsigned refs = 1;
+    bool reading = false;
+    std::array<uint8_t, 64 * 8> data;
+    int index;
+    bool noInput;
+public:
+    Frame(int index, bool noInput) : index(index), noInput(noInput) { data.fill(static_cast<uint8_t>(index)); }
+    bool released() const { return !reading && refs == 1; }
+    HRESULT QueryInterface(REFIID id, LPVOID* out) override {
+        *out = nullptr;
+        if (std::memcmp(&id, &IID_IDeckLinkVideoBuffer, sizeof(id))) return E_NOINTERFACE;
+        *out = static_cast<IDeckLinkVideoBuffer*>(this);
+        AddRef();
+        return S_OK;
+    }
+    ULONG AddRef() override { return ++refs; }
+    ULONG Release() override { return --refs; }
+    long GetWidth() override { return 32; }
+    long GetHeight() override { return 8; }
+    long GetRowBytes() override { return 64; }
+    BMDPixelFormat GetPixelFormat() override { return bmdFormat8BitYUV; }
+    BMDFrameFlags GetFlags() override { return noInput ? bmdFrameHasNoInputSource : bmdFrameFlagDefault; }
+    HRESULT GetStreamTime(BMDTimeValue* time, BMDTimeValue* duration, BMDTimeScale scale) override {
+        *duration = scale / 25;
+        *time = index * *duration;
+        return S_OK;
+    }
+    HRESULT GetBytes(void** value) override { *value = data.data(); return reading ? S_OK : E_FAIL; }
+    HRESULT GetSize(uint64_t* size) override { *size = data.size(); return reading ? S_OK : E_FAIL; }
+    HRESULT StartAccess(BMDBufferAccessFlags flags) override {
+        if (reading || flags != bmdBufferAccessRead) return E_FAIL;
+        reading = true;
+        return S_OK;
+    }
+    HRESULT EndAccess(BMDBufferAccessFlags flags) override {
+        if (!reading || flags != bmdBufferAccessRead) return E_FAIL;
+        reading = false;
+        data.fill(0);
+        return S_OK;
+    }
+    HRESULT GetTimecode(BMDTimecodeFormat, IDeckLinkTimecode**) override { return E_NOTIMPL; }
+    HRESULT GetAncillaryData(IDeckLinkVideoFrameAncillary**) override { return E_NOTIMPL; }
+    HRESULT GetHardwareReferenceTimestamp(BMDTimeScale, BMDTimeValue*, BMDTimeValue*) override { return E_NOTIMPL; }
+};
+class Pcm final : public IDeckLinkAudioInputPacket {
+    std::array<int16_t, 1920 * 2> samples;
+    int index;
+public:
+    explicit Pcm(int index) : index(index) { samples.fill(static_cast<int16_t>(index * 257)); }
+    HRESULT QueryInterface(REFIID, LPVOID* out) override { *out = nullptr; return E_NOINTERFACE; }
+    ULONG AddRef() override { return 2; }
+    ULONG Release() override { return 1; }
+    long GetSampleFrameCount() override { return 1920; }
+    HRESULT GetPacketTime(BMDTimeValue* time, BMDTimeScale scale) override { *time = index * scale / 25; return S_OK; }
+    HRESULT GetBytes(void** value) override { *value = samples.data(); return S_OK; }
+};
+}
+
+extern "C" int cr_fixture_emit(Samples delivery, int index, int noInput) {
+    Callback receiver(delivery, nullptr);
+    Frame frame(index, noInput != 0);
+    Pcm pcm(index);
+    receiver.VideoInputFrameArrived(&frame, &pcm);
+    receiver.detach();
+    receiver.VideoInputFrameArrived(&frame, &pcm); // must never call the managed target again
+    return frame.released() ? 0 : 1;
+}

@@ -31,7 +31,7 @@ public static partial class DeckLinkCapture
             if (status is not null && status.GetInt(DeviceBusyStatus, out var busy) == 0 && busy != 0)
                 throw new InvalidOperationException("The DeckLink is already in use. Stop capture or playback before scanning.");
 
-            using var route = new InputRoutingScope(device, routing with { VancInput = null }, analogOptions);
+            using var route = new InputRoutingScope(new ComConfiguration(configuration), routing with { VancInput = null }, analogOptions);
             var modes = ReadModes(input, routing.Video, CapturePixelFormat.V210);
             var mode = ResolveVancScanMode(modes, status, requestedMode, stop);
             var analog = routing.Video is 8 or 16 or 32;
@@ -43,7 +43,7 @@ public static partial class DeckLinkCapture
             progress.Report(new(0, 0));
             CaptureScanFrames(input, mode, direct.Observe, frames: 12, stop);
             var found = direct.GetLines();
-            if (found.Count != 0 || !ntsc || !CanReadVancMappings(configuration))
+            if (found.Count != 0 || !ntsc || !CanReadVancMappings(new ComConfiguration(configuration)))
             {
                 result = new(mode, VancScanMethod.Direct, found, direct.Readable);
                 return false;
@@ -82,7 +82,7 @@ public static partial class DeckLinkCapture
     private static VancScanResult ScanMappedVbi(IDeckLinkInput input, IDeckLinkConfiguration configuration,
         VideoMode mode, IProgress<VancScanProgress> progress, CancellationToken stop)
     {
-        using var mapping = new VancMappingScope(configuration);
+        using var mapping = new VancMappingScope(new ComConfiguration(configuration));
         progress.Report(new(0, LastNtscScanLine));
         mapping.Apply([0, 0, 0]);
         var originalRows = new List<byte[]>[] { [], [], [] };

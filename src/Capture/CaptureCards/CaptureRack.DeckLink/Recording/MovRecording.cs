@@ -182,7 +182,7 @@ internal sealed class MovRecording : IDisposable
             return result;
         try
         {
-            File.Move(stagingPath, path);
+            RecordingFile.Publish(stagingPath, path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

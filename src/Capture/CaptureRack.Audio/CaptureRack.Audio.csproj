@@ -10,6 +10,7 @@
     <ProjectReference Include="../CaptureRack.Core/CaptureRack.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="CaptureRack.DeckLink" />
     <InternalsVisibleTo Include="CaptureRack.UT" />
     <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
   </ItemGroup>

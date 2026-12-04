@@ -6,6 +6,7 @@ namespace CaptureRack.Audio;
 public sealed class LocalAudioMonitor : IPreviewSpeaker
 {
     private readonly WasapiPlayback playback;
+    internal SpeakerMonitor Monitor => playback.Monitor;
     public TimeSpan? PlayedMediaTime => playback.PlayedMediaTime;
     public bool Enabled { get => playback.Enabled; set => playback.Enabled = value; }
     public double Volume { get => playback.Monitor.Volume; set => playback.Monitor.Volume = value; }

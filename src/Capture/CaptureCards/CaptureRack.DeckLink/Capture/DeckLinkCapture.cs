@@ -9,21 +9,9 @@ public static partial class DeckLinkCapture
 {
     private static readonly Guid IteratorClass = new("BA6C6F44-6DA5-4DCE-94AA-EE2D1372A676");
     private static readonly Guid ApiInformationClass = new("263CA19F-ED09-482E-9F9D-84005783A237");
-    private const uint Ntsc = 0x6E747363;
     private const uint NoConversion = 0x6E6F6E65;
-    private const uint VideoInputConnection = 0x7669636E;
-    private const uint AudioInputConnection = 0x6169636E;
     private const uint VideoInputSignalLocked = 0x7669736C; // visl
-    private const uint VancSourceLine1Mapping = 0x76736C31; // vsl1, followed by vsl2 and vsl3
-    private const int VancMappingCount = 3;
-    private const uint AnalogVideoInputFlags = 0x61766966; // avif
-    private const uint AnalogAudioConsumerLevels = 0x6161636C; // aacl
-    private const uint AnalogAudioInputScaleChannel1 = 0x61697331; // ais1
-    private const uint AnalogAudioInputScaleChannel2 = 0x61697332; // ais2
-    private const long AnalogFlagCompositeSetup75 = 1L << 0;
-    private const long AnalogFlagComponentBetacamLevels = 1L << 1;
     private const uint DetectedInputMode = 0x6476696D;
-    private const uint FormatDetection = 1;
     private const uint SupportsInputFormatDetection = 0x696E6664;
     private const uint MaximumAudioChannelsAttribute = 0x6D616368; // mach
 
@@ -84,13 +72,13 @@ public static partial class DeckLinkCapture
             if (device is not IDeckLinkInput input)
                 throw new InvalidOperationException($"Device {index} has no video input.");
 
-            using var route = routing is { } selected ? new InputRoutingScope(device, selected, analogOptions) : null;
+            using var route = routing is { } selected ? new InputRoutingScope(ComConfiguration.For(device), selected, analogOptions) : null;
             var info = ReadDevice(index, device, input, includeSources: false, pixelFormat);
             var activeAudioInput = routing?.Audio ?? info.ActiveAudioInputId;
             var effectiveChannels = CaptureAudio.NormalizeChannels(
                 audioChannels, info.MaxAudioChannels, activeAudioInput);
-            result = RunCapture(device, input, info, requestedMode, duration, progress, preview,
-                pixelFormat, recordingPath, audioFormat, previewRecorder, localAudioMonitor, effectiveChannels, cancellation);
+            result = RunCapture(new ComInput(input, device as IDeckLinkStatus), info, requestedMode, duration, progress, preview,
+                pixelFormat, recordingPath, audioFormat, previewRecorder, localAudioMonitor?.Monitor, effectiveChannels, cancellation);
             return false;
         });
         return result ?? throw new InvalidOperationException($"DeckLink device {index} was not found.");
@@ -166,7 +154,7 @@ public static partial class DeckLinkCapture
                 audio = (uint)audioValue;
             if (includeSources)
             {
-                supportsVancInputMapping = CanReadVancMappings(configuration);
+                supportsVancInputMapping = CanReadVancMappings(new ComConfiguration(configuration));
                 supportsAnalogVideoFlags = configuration.GetInt(AnalogVideoInputFlags, out _) == 0;
                 supportsConsumerAudioLevels = configuration.GetFlag(AnalogAudioConsumerLevels, out _) == 0;
                 supportsAnalogAudioGain = configuration.GetFloat(AnalogAudioInputScaleChannel1, out _) == 0;
@@ -212,17 +200,6 @@ public static partial class DeckLinkCapture
         };
     }
 
-    private static bool CanReadVancMappings(IDeckLinkConfiguration configuration)
-    {
-        for (uint index = 0; index < VancMappingCount; index++)
-        {
-            if (configuration.GetInt(VancSourceLine1Mapping + index, out _) != 0)
-                return false;
-        }
-
-        return true;
-    }
-
     private static List<VideoMode> ReadModes(IDeckLinkInput input, uint connection, CapturePixelFormat format)
     {
         Check(input.GetDisplayModeIterator(out var iterator), "GetDisplayModeIterator");
@@ -260,365 +237,32 @@ public static partial class DeckLinkCapture
         }
     }
 
-    private static CaptureStats RunCapture(IDeckLink device, IDeckLinkInput input, CaptureDevice info,
-        uint? requestedMode, TimeSpan? duration, Action<VideoMode, CaptureStats> progress,
-        PreviewFeed? preview, CapturePixelFormat format, string? recordingPath, CaptureAudioFormat audioFormat,
-        PreviewRecorder? previewRecorder, LocalAudioMonitor? localAudioMonitor, uint audioChannels, CancellationToken stop)
+    private sealed class ComConfiguration(IDeckLinkConfiguration config) : IInputConfiguration
     {
-        var modes = info.Modes;
-        if (modes.Count == 0)
-            throw new InvalidOperationException("No capture modes for the selected video format and input.");
-
-        var status = device as IDeckLinkStatus;
-        var detectedMode = status is not null &&
-            status.GetInt(DetectedInputMode, out var detected) == 0 ? (uint)detected : 0;
-        var mode = modes.FirstOrDefault(mode => mode.Id == (requestedMode ?? detectedMode));
-        var useDetection = requestedMode is null && info.SupportsFormatDetection;
-
-        if (requestedMode is not null && mode is null)
-            throw new InvalidOperationException($"Mode '{FormatFourCc(requestedMode.Value)}' is unavailable for the current input.");
-        if (mode is null && !useDetection)
-            throw new InvalidOperationException("Input mode was not detected. Pass a mode code from the list command.");
-
-        mode ??= modes.FirstOrDefault(mode => mode.Id == Ntsc) ?? modes[0];
-        var detect = useDetection;
-        while (true)
-        {
-            var stats = Capture(input, status, mode, duration, detect, progress, stop, preview, format, recordingPath,
-                audioFormat, previewRecorder, automaticMode: requestedMode is null, localAudioMonitor, audioChannels);
-            if (stats.Error is not null || stats.NextMode is not { } next || stop.IsCancellationRequested)
-                return stats;
-
-            mode = modes.FirstOrDefault(candidate => candidate.Id == next)
-                ?? throw new InvalidOperationException($"Detected mode '{FormatFourCc(next)}' is unavailable in the selected pixel format.");
-            // The live UI keeps tracking input changes. The duration-based probe runs its resolved mode.
-            detect = useDetection && previewRecorder is not null;
-        }
+        internal static ComConfiguration For(IDeckLink device) => device is IDeckLinkConfiguration configuration
+            ? new(configuration) : throw new InvalidOperationException("This DeckLink device does not expose input routing.");
+        public int GetInt(uint id, out long value) => config.GetInt(id, out value);
+        public int SetInt(uint id, long value) => config.SetInt(id, value);
+        public int GetFloat(uint id, out double value) => config.GetFloat(id, out value);
+        public int SetFloat(uint id, double value) => config.SetFloat(id, value);
+        public int GetFlag(uint id, out int value) => config.GetFlag(id, out value);
+        public int SetFlag(uint id, int value) => config.SetFlag(id, value);
     }
 
-    private static CaptureStats Capture(IDeckLinkInput input, IDeckLinkStatus? status, VideoMode mode, TimeSpan? duration,
-        bool detect, Action<VideoMode, CaptureStats> progress, CancellationToken stop, PreviewFeed? preview,
-        CapturePixelFormat format, string? recordingPath, CaptureAudioFormat audioFormat,
-        PreviewRecorder? previewRecorder, bool automaticMode, LocalAudioMonitor? localAudioMonitor, uint audioChannels)
+    private sealed class ComInput(IDeckLinkInput input, IDeckLinkStatus? status) : IDeckLinkStreamInput
     {
-        var empty = new CaptureStats();
-        var readAudio = previewRecorder?.ReadAudioFromUi != true;
-        if (stop.IsCancellationRequested)
-            return empty;
-
-        var lumaScaleBits = format == CapturePixelFormat.V210 ? 10 : 8;
-        Check(input.EnableVideoInput(mode.Id, (uint)format, detect ? FormatDetection : 0), "EnableVideoInput");
-        try
-        {
-            var (inputAudioFormat, enabledChannels) = EnableAudioInputWithFallback(
-                input, audioFormat, audioChannels, preferPcm32Preview: preview is not null && recordingPath is null);
-            try
-            {
-                using var recording = recordingPath is null ? null : new MovRecording(recordingPath, mode, format, audioFormat, audioChannels: enabledChannels);
-                var callback = new CaptureCallback(preview, format, audioFormat, mode, recording, automaticMode, localAudioMonitor, audioChannels: enabledChannels);
-                if (inputAudioFormat != audioFormat)
-                    callback.UseMonitoringAudioFormat(inputAudioFormat);
-                Check(input.SetCallback(callback), "SetCallback");
-                try
-                {
-                    Check(input.StartStreams(), "StartStreams");
-                    try
-                    {
-                        previewRecorder?.Connect(callback);
-                        var clock = Stopwatch.StartNew();
-                        var nextReport = TimeSpan.Zero;
-                        var nextLockPoll = TimeSpan.Zero;
-                        var fieldInterval = mode.PreviewFieldInterval;
-                        while (!stop.IsCancellationRequested)
-                        {
-                            recording?.CheckWriter();
-                            preview?.ConvertLatest(lumaScaleBits, fieldInterval);
-                            var elapsed = clock.Elapsed;
-                            if (preview is not null && status is not null && elapsed >= nextLockPoll)
-                            {
-                                if (callback.IsWaitingForVideoFrames() &&
-                                    status.GetFlag(VideoInputSignalLocked, out var locked) == 0)
-                                    callback.ObserveHardwareLock(locked != 0);
-                                nextLockPoll = elapsed + TimeSpan.FromMilliseconds(50);
-                            }
-                            var report = elapsed >= nextReport;
-                            var switchMode = detect && callback.TryBeginModeChange();
-                            var snapshot = callback.Snapshot(report || switchMode, readAudio: readAudio);
-                            if (report || switchMode)
-                            {
-                                progress(mode, snapshot);
-                                nextReport = clock.Elapsed + TimeSpan.FromMilliseconds(250);
-                            }
-                            if (snapshot.Error is not null || switchMode)
-                                break;
-
-                            var interval = TimeSpan.FromMilliseconds(preview is null ? 250 :
-                                mode.IsInterlaced && preview.DeinterlaceMode == PreviewDeinterlaceMode.BobWeave2x ? 4 : 16);
-                            if (duration is { } limit)
-                            {
-                                var remaining = limit - clock.Elapsed;
-                                if (remaining <= TimeSpan.Zero)
-                                    break;
-                                interval = remaining < interval ? remaining : interval;
-                            }
-
-                            if (preview is null)
-                                stop.WaitHandle.WaitOne(interval);
-                            else if (!stop.IsCancellationRequested)
-                                preview.WaitForInput(interval);
-                        }
-                    }
-                    finally
-                    {
-                        try
-                        {
-                            Check(input.StopStreams(), "StopStreams");
-                        }
-                        finally
-                        {
-                            previewRecorder?.Disconnect();
-                        }
-                    }
-                }
-                finally
-                {
-                    Check(input.SetCallback(null), "Clear callback");
-                }
-
-                var result = callback.Snapshot(publishMonitor: true, readAudio: readAudio);
-                if (recording is not null)
-                    result.Recording = recording.Finish();
-                return result;
-            }
-            finally
-            {
-                Check(input.DisableAudioInput(), "DisableAudioInput");
-            }
-        }
-        finally
-        {
-            Check(input.DisableVideoInput(), "DisableVideoInput");
-        }
-    }
-
-    private static (CaptureAudioFormat Format, uint Channels) EnableAudioInputWithFallback(
-        IDeckLinkInput input, CaptureAudioFormat requestedFormat, uint requestedChannels, bool preferPcm32Preview)
-    {
-        var candidates = CaptureAudio.ChannelFallbackOrder(requestedChannels);
-        var lastHr = 0;
-        foreach (var ch in candidates)
-        {
-            if (preferPcm32Preview && requestedFormat == CaptureAudioFormat.Pcm16 &&
-                input.EnableAudioInput(CaptureAudio.SampleRate, (uint)CaptureAudioFormat.Pcm32, ch) >= 0)
-                return (CaptureAudioFormat.Pcm32, ch);
-
-            lastHr = input.EnableAudioInput(CaptureAudio.SampleRate, (uint)requestedFormat, ch);
-            if (lastHr >= 0)
-                return (requestedFormat, ch);
-        }
-
-        Check(lastHr, "EnableAudioInput");
-        return (requestedFormat, CaptureAudio.Channels);
+        public uint DetectedMode => status is not null && status.GetInt(DetectedInputMode, out var id) == 0 ? (uint)id : 0;
+        public bool? SignalLocked => status is not null && status.GetFlag(VideoInputSignalLocked, out var value) == 0 ? value != 0 : null;
+        public int EnableVideoInput(uint mode, uint format, uint flags) => input.EnableVideoInput(mode, format, flags);
+        public int EnableAudioInput(uint rate, uint depth, uint channels) => input.EnableAudioInput(rate, depth, channels);
+        public int SetCallback(CaptureCallback? callback) => input.SetCallback(callback);
+        public int StartStreams() => input.StartStreams();
+        public int StopStreams() => input.StopStreams();
+        public int DisableAudioInput() => input.DisableAudioInput();
+        public int DisableVideoInput() => input.DisableVideoInput();
     }
 
     private static T Activate<T>(Guid clsid) where T : class =>
         (T)Activator.CreateInstance(Type.GetTypeFromCLSID(clsid, throwOnError: true)!)!;
 
-    internal static void Check(int result, string operation)
-    {
-        if (result < 0)
-            throw new COMException($"{operation} failed (0x{result:X8}).", result);
-    }
-
-    private sealed class VancMappingScope : IDisposable
-    {
-        private readonly IDeckLinkConfiguration configuration;
-        private readonly long[] original = new long[VancMappingCount];
-        private readonly long[] current = new long[VancMappingCount];
-
-        public VancMappingScope(IDeckLinkConfiguration configuration)
-        {
-            this.configuration = configuration;
-            for (var index = 0; index < VancMappingCount; index++)
-            {
-                Check(configuration.GetInt(VancSourceLine1Mapping + (uint)index, out original[index]),
-                    $"Read VANC picture line {index + 1}");
-                current[index] = original[index];
-            }
-        }
-
-        public void Apply(ReadOnlySpan<int> lines)
-        {
-            for (var index = 0; index < VancMappingCount; index++)
-            {
-                // Enable the first line before dependent lines, or disable it last.
-                var destination = DestinationIndex(index, lines[0]);
-                Check(SetLine(destination, lines[destination]), $"Set VANC picture line {destination + 1}");
-            }
-        }
-
-        public void Dispose()
-        {
-            var firstFailure = 0;
-            for (var index = 0; index < VancMappingCount; index++)
-            {
-                var destination = DestinationIndex(index, original[0]);
-                var result = SetLine(destination, original[destination]);
-                if (firstFailure == 0 && result < 0)
-                    firstFailure = result;
-            }
-
-            Check(firstFailure, "Restore previous VANC input mapping");
-        }
-
-        private int SetLine(int destination, long value)
-        {
-            if (current[destination] == value)
-                return 0;
-            var result = configuration.SetInt(VancSourceLine1Mapping + (uint)destination, value);
-            if (result >= 0)
-                current[destination] = value;
-            return result;
-        }
-
-        private static int DestinationIndex(int index, long firstLine) =>
-            firstLine == 0 ? VancMappingCount - 1 - index : index;
-    }
-
-    private sealed class InputRoutingScope : IDisposable
-    {
-        private readonly IDeckLinkConfiguration configuration;
-        private readonly long originalVideo;
-        private readonly long originalAudio;
-        private readonly VancMappingScope? vancMappings;
-        private long originalAnalogFlags;
-        private int originalConsumerAudio;
-        private double originalGainLeft;
-        private double originalGainRight;
-        private readonly bool videoChanged;
-        private readonly bool audioChanged;
-        private bool analogFlagsChanged;
-        private bool consumerAudioChanged;
-        private bool gainLeftChanged;
-        private bool gainRightChanged;
-
-        public InputRoutingScope(IDeckLink device, CaptureRouting routing, AnalogInputOptions? analog)
-        {
-            configuration = device as IDeckLinkConfiguration
-                ?? throw new InvalidOperationException("This DeckLink device does not expose input routing.");
-            Check(configuration.GetInt(VideoInputConnection, out originalVideo), "Read previous video input");
-            Check(configuration.GetInt(AudioInputConnection, out originalAudio), "Read previous audio input");
-            try
-            {
-                Check(configuration.SetInt(VideoInputConnection, routing.Video), "Select video input");
-                videoChanged = true;
-                Check(configuration.SetInt(AudioInputConnection, routing.Audio), "Select audio input");
-                audioChanged = true;
-
-                if (analog is not null)
-                    ApplyAnalogOptions(routing, analog);
-                if (routing.VancInput is { } vanc && (vanc.Enabled || CanReadVancMappings(configuration)))
-                {
-                    vancMappings = new(configuration);
-                    vanc = vanc.Normalized();
-                    vancMappings.Apply(vanc.Enabled ? [vanc.Line1, vanc.Line2, vanc.Line3] : [0, 0, 0]);
-                }
-            }
-            catch
-            {
-                Dispose();
-                throw;
-            }
-        }
-
-        private void ApplyAnalogOptions(CaptureRouting routing, AnalogInputOptions analog)
-        {
-            // Analog video flags (IRE 7.5 setup for Composite/S-Video, Betacam levels for Component).
-            var isCompositeOrSVideo = routing.Video is 16 or 32;
-            var isComponent = routing.Video == 8;
-            if (((isCompositeOrSVideo && analog.NtscIre != AnalogNtscIreMode.Driver) ||
-                (isComponent && analog.ComponentLevel != AnalogComponentLevelMode.Driver)) &&
-                configuration.GetInt(AnalogVideoInputFlags, out originalAnalogFlags) == 0)
-            {
-                var updated = originalAnalogFlags;
-                if (isCompositeOrSVideo && analog.NtscIre != AnalogNtscIreMode.Driver)
-                {
-                    updated = analog.NtscIre == AnalogNtscIreMode.Ire75
-                        ? updated | AnalogFlagCompositeSetup75
-                        : updated & ~AnalogFlagCompositeSetup75;
-                }
-                if (isComponent && analog.ComponentLevel != AnalogComponentLevelMode.Driver)
-                {
-                    updated = analog.ComponentLevel == AnalogComponentLevelMode.Betacam
-                        ? updated | AnalogFlagComponentBetacamLevels
-                        : updated & ~AnalogFlagComponentBetacamLevels;
-                }
-                if (updated != originalAnalogFlags && configuration.SetInt(AnalogVideoInputFlags, updated) == 0)
-                    analogFlagsChanged = true;
-            }
-
-            // Analog audio consumer/pro level & per-channel hardware gain (Analog / XLR / RCA).
-            var isAnalogAudio = routing.Audio is 4 or 8 or 16;
-            if (!isAnalogAudio)
-                return;
-
-            if (analog.AudioLevel != AnalogAudioLevelMode.Driver &&
-                configuration.GetFlag(AnalogAudioConsumerLevels, out originalConsumerAudio) == 0)
-            {
-                var consumerFlag = analog.AudioLevel == AnalogAudioLevelMode.Consumer ? 1 : 0;
-                if (consumerFlag != originalConsumerAudio &&
-                    configuration.SetFlag(AnalogAudioConsumerLevels, consumerFlag) == 0)
-                    consumerAudioChanged = true;
-            }
-
-            // Hardware gain scaling applies when consumer max-gain mode is not forced.
-            if (analog.AudioLevel != AnalogAudioLevelMode.Consumer)
-            {
-                if (analog.GainLeftDb is { } leftDb &&
-                    configuration.GetFloat(AnalogAudioInputScaleChannel1, out originalGainLeft) == 0)
-                {
-                    var clamped = Math.Clamp(leftDb, -12.0, 12.0);
-                    if (configuration.SetFloat(AnalogAudioInputScaleChannel1, clamped) == 0)
-                        gainLeftChanged = true;
-                }
-                if (analog.GainRightDb is { } rightDb &&
-                    configuration.GetFloat(AnalogAudioInputScaleChannel2, out originalGainRight) == 0)
-                {
-                    var clamped = Math.Clamp(rightDb, -12.0, 12.0);
-                    if (configuration.SetFloat(AnalogAudioInputScaleChannel2, clamped) == 0)
-                        gainRightChanged = true;
-                }
-            }
-        }
-
-        public void Dispose()
-        {
-            try
-            {
-                vancMappings?.Dispose();
-            }
-            finally
-            {
-                try
-                {
-                    if (gainLeftChanged)
-                        configuration.SetFloat(AnalogAudioInputScaleChannel1, originalGainLeft);
-                    if (gainRightChanged)
-                        configuration.SetFloat(AnalogAudioInputScaleChannel2, originalGainRight);
-                    if (consumerAudioChanged)
-                        configuration.SetFlag(AnalogAudioConsumerLevels, originalConsumerAudio);
-                    if (analogFlagsChanged)
-                        configuration.SetInt(AnalogVideoInputFlags, originalAnalogFlags);
-                    // Video routing can affect the audio routing. Restore it first.
-                    if (videoChanged)
-                        Check(configuration.SetInt(VideoInputConnection, originalVideo), "Restore previous video input");
-                }
-                finally
-                {
-                    if (videoChanged || audioChanged)
-                        Check(configuration.SetInt(AudioInputConnection, originalAudio), "Restore previous audio input");
-                }
-            }
-        }
-    }
 }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using CaptureRack.Audio;
 using CaptureRack.Recording.QuickTime;
@@ -7,6 +8,12 @@ namespace CaptureRack.DeckLink;
 
 public static partial class DeckLinkCapture
 {
+    internal static void Check(int result, string operation)
+    {
+        if (result < 0)
+            throw new COMException($"{operation} failed (0x{result:X8}).", result);
+    }
+
     internal static IEnumerable<uint> Connections(long mask)
     {
         for (var bit = 0; bit < 32; bit++)

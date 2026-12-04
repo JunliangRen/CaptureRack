@@ -5,15 +5,13 @@ using CaptureRack.Recording;
 
 namespace CaptureRack.DeckLink.Capture;
 
-[ComVisible(true)]
-[ClassInterface(ClassInterfaceType.None)]
-internal sealed class CaptureCallback(PreviewFeed? preview, CapturePixelFormat pixelFormat,
+internal sealed partial class CaptureCallback(PreviewFeed? preview, CapturePixelFormat pixelFormat,
     CaptureAudioFormat audioFormat, VideoMode mode, MovRecording? recording, bool automaticMode,
-    LocalAudioMonitor? localAudioMonitor = null, Func<TimeSpan>? signalClock = null,
-    uint audioChannels = CaptureAudio.Channels) : IDeckLinkInputCallback
+    SpeakerMonitor? localAudioMonitor = null, Func<TimeSpan>? signalClock = null,
+    uint audioChannels = CaptureAudio.Channels)
 {
     private const uint NoInput = 1u << 31;
-    private const uint BufferRead = 1;
+    private bool IgnoreInput => stats.Error is not null || recordingModeChanged || (automaticMode && HasDifferentInputMode);
     private const long Timescale = 48000;
 
     private readonly Lock gate = new();
@@ -207,34 +205,6 @@ internal sealed class CaptureCallback(PreviewFeed? preview, CapturePixelFormat p
         return snapshot;
     }
 
-    public int VideoInputFormatChanged(uint events, IntPtr mode, uint flags)
-    {
-        lock (gate)
-        {
-            try
-            {
-                if (mode != IntPtr.Zero)
-                {
-                    var displayMode = (IDeckLinkDisplayMode)Marshal.GetObjectForIUnknown(mode);
-                    try
-                    {
-                        ObserveDetectedMode(displayMode.GetDisplayMode());
-                    }
-                    finally
-                    {
-                        Marshal.ReleaseComObject(displayMode);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                stats.Error ??= ex.Message;
-            }
-        }
-
-        return 0;
-    }
-
     internal void ObserveDetectedMode(uint detectedMode)
     {
         lock (gate)
@@ -252,60 +222,19 @@ internal sealed class CaptureCallback(PreviewFeed? preview, CapturePixelFormat p
         }
     }
 
-    public int VideoInputFrameArrived(IntPtr video, IntPtr audio)
+    internal void AcceptSamples<TVideo, TAudio>(TVideo? video, TAudio? audio)
+        where TVideo : struct, IInputVideoFrame
+        where TAudio : struct, IInputAudioPacket
     {
         lock (gate)
         {
-            // Keep the clip in its original mode. The UI finishes it before the worker switches inputs.
-            if (stats.Error is not null || recordingModeChanged || (automaticMode && HasDifferentInputMode))
-                return 0;
-
+            if (IgnoreInput) return;
             try
             {
-                if (video != IntPtr.Zero)
-                {
-                    var videoFrame = (IDeckLinkVideoInputFrame)Marshal.GetObjectForIUnknown(video);
-                    try
-                    {
-                        CountVideo(videoFrame);
-                    }
-                    finally
-                    {
-                        Marshal.ReleaseComObject(videoFrame);
-                    }
-                }
-
-                if (audio != IntPtr.Zero)
-                {
-                    var audioPacket = (IDeckLinkAudioInputPacket)Marshal.GetObjectForIUnknown(audio);
-                    try
-                    {
-                        CountAudio(audioPacket);
-                    }
-                    finally
-                    {
-                        Marshal.ReleaseComObject(audioPacket);
-                    }
-                }
+                if (video is { } frame) CountVideo(frame);
+                if (audio is { } packet) CountAudio(packet);
             }
-            catch (Exception ex)
-            {
-                stats.Error = ex.Message;
-            }
-        }
-
-        return 0;
-    }
-
-    internal void AcceptManagedSamples(IDeckLinkVideoInputFrame? video, IDeckLinkAudioInputPacket audio)
-    {
-        lock (gate)
-        {
-            if (video is not null)
-                CountVideo(video);
-            CountAudio(audio);
-            GC.KeepAlive(video);
-            GC.KeepAlive(audio);
+            catch (Exception ex) { stats.Error ??= ex.Message; }
         }
     }
 
@@ -337,7 +266,7 @@ internal sealed class CaptureCallback(PreviewFeed? preview, CapturePixelFormat p
     }
 
     // Called under the callback gate. Managed frame fixtures can exercise this path without the driver.
-    internal void CountVideo(IDeckLinkVideoInputFrame video)
+    private void CountVideo<T>(T video) where T : struct, IInputVideoFrame
     {
         var noInput = (video.GetFlags() & NoInput) != 0;
         var elapsed = Elapsed;
@@ -382,19 +311,17 @@ internal sealed class CaptureCallback(PreviewFeed? preview, CapturePixelFormat p
         }
     }
 
-    private string? ReadVideoPayload(IDeckLinkVideoInputFrame video, bool noInput, bool describe)
+    private string? ReadVideoPayload<T>(T video, bool noInput, bool describe) where T : struct, IInputVideoFrame
     {
         var format = video.GetPixelFormat();
         if (format != (uint)pixelFormat)
             throw new InvalidOperationException($"Expected '{DeckLinkCapture.FormatFourCc((uint)pixelFormat)}', " +
                 $"received '{DeckLinkCapture.FormatFourCc(format)}'.");
 
-        var buffer = (IDeckLinkVideoBuffer)video;
-        DeckLinkCapture.Check(buffer.StartAccess(BufferRead), "Video buffer StartAccess");
+        video.BeginRead();
         try
         {
-            DeckLinkCapture.Check(buffer.GetBytes(out var bytes), "Video buffer GetBytes");
-            DeckLinkCapture.Check(buffer.GetSize(out var length), "Video buffer GetSize");
+            var (bytes, length) = video.GetBuffer();
             var rowBytes = video.GetRowBytes();
             var height = video.GetHeight();
             if (bytes == IntPtr.Zero || rowBytes < 4 || height <= 0 || length < (ulong)rowBytes * (ulong)height)
@@ -427,11 +354,11 @@ internal sealed class CaptureCallback(PreviewFeed? preview, CapturePixelFormat p
         }
         finally
         {
-            DeckLinkCapture.Check(buffer.EndAccess(BufferRead), "Video buffer EndAccess");
+            video.EndRead();
         }
     }
 
-    internal unsafe void CountAudio(IDeckLinkAudioInputPacket audio)
+    private unsafe void CountAudio<T>(T audio) where T : struct, IInputAudioPacket
     {
         var sampleFrames = audio.GetSampleFrameCount();
         if (sampleFrames <= 0)
