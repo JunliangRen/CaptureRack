@@ -287,8 +287,8 @@ public sealed partial class MonitorWorkspace : UserControl
         Toolbar.StageSignalBadge.Background = global::CaptureRack.App.StudioBrushes.Resolve(this, "StudioNeutralPillBrush");
         displayedAudio = null;
         PictureHud.ShowAudio(null, StudioLabels.Get, StudioLabels.Culture);
-        ClearSpectrum();
         displayedEvents = null;
+        ClearSpectrum();
         LockSummary.Text = StudioLabels.Get("PreviewStopped");
         FrameSummary.Text = "";
         EventRows.Show(null, StudioLabels.Get, StudioLabels.Culture);
@@ -696,10 +696,11 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private void UpdateInstrumentHeader(SplitSecondaryInstrument panel, StereoLevels? levels = null)
     {
-        InstrumentDeck.SetPanelTitle(panel, StudioLabels.Get, pcm: true);
         levels ??= displayedSpectrum;
-        InstrumentDeck.SecondaryInstrumentSubtitle.Text = panel == SplitSecondaryInstrument.Spectrum && levels != null
-            ? $"{levels.SampleRate / 1000d:G} kHz · 0–{levels.SampleRate / 2000d:G} kHz" : "";
+        var events = displayedEvents;
+        InstrumentDeck.ShowCaption(InstrumentCaption.For(panel, levels, levels?.MonitorRoute ?? AudioMonitorRoute.Default,
+            (events?.Events.Count ?? 0, events?.SignalLossCount ?? 0, events?.SignalLossDuration ?? TimeSpan.Zero),
+            StudioLabels.Get, StudioLabels.Culture));
     }
 
     private void ClearSpectrum()
@@ -712,19 +713,26 @@ public sealed partial class MonitorWorkspace : UserControl
     private void PaintSpectrum(StereoLevels? levels)
     {
         if (ReferenceEquals(displayedSpectrum, levels)) return;
-        if (levels?.Spectrum is not { } bins)
+        if (levels == null)
         {
             ClearSpectrum();
             return;
         }
-        if (displayedSpectrum is { } previous && previous.MonitorRoute != levels.MonitorRoute)
+
+        var previous = displayedSpectrum;
+        bool routeChanged = previous != null && previous.MonitorRoute != levels.MonitorRoute;
+        if (routeChanged || (previous?.Spectrum != null && levels.Spectrum == null))
             PcmSpectrum.Clear();
-        if (displayedSpectrum?.SampleRate != levels.SampleRate || displayedSpectrum.SpectrumFloorDbfs != levels.SpectrumFloorDbfs || displayedSpectrum.MonitorRoute != levels.MonitorRoute)
-        {
-            PcmSpectrum.SetScale(levels.SampleRate, levels.SpectrumFloorDbfs, StudioLabels.Culture);
+        if (previous?.SampleRate != levels.SampleRate || previous.SampleBits != levels.SampleBits ||
+            previous.ChannelCount != levels.ChannelCount || routeChanged)
             UpdateInstrumentHeader(SplitSecondaryInstrument.Spectrum, levels);
+        if (levels.Spectrum is { } bins)
+        {
+            if (previous?.Spectrum == null || previous.SampleRate != levels.SampleRate ||
+                previous.SpectrumFloorDbfs != levels.SpectrumFloorDbfs || routeChanged)
+                PcmSpectrum.SetScale(levels.SampleRate, levels.SpectrumFloorDbfs, StudioLabels.Culture);
+            PcmSpectrum.Paint(bins, levels.SpectrumFloorDbfs);
         }
-        PcmSpectrum.Paint(bins, levels.SpectrumFloorDbfs);
         displayedSpectrum = levels;
     }
 
@@ -741,6 +749,8 @@ public sealed partial class MonitorWorkspace : UserControl
             EventRows.Show(status.Events, StudioLabels.Get, StudioLabels.Culture);
         }
         displayedEvents = status;
+        if (Presentation.Arrange(requestedLayout, splitInstrument).PanelInstrument == SplitSecondaryInstrument.Events)
+            UpdateInstrumentHeader(SplitSecondaryInstrument.Events);
     }
 
     private void ShowFilterError(string? error)

@@ -117,6 +117,39 @@ public sealed partial class MainWindow
             scopeLumaScale = originalScale;
             RefreshLocalizedMonitoring();
             File.WriteAllText(Path.Combine(evidence, "scope-labels.json"), JsonSerializer.Serialize(captions));
+            var headers = new List<object>();
+            foreach (var language in new[] { "en", "zh-Hans", "zh-Hant", "ja" })
+            {
+                settingsCulture = System.Globalization.CultureInfo.GetCultureInfo(language);
+                void ReadHeader(SplitSecondaryInstrument panel)
+                {
+                    UpdateSecondaryInstrumentHeader(panel);
+                    headers.Add(new { language, panel, title = InstrumentDeck.SecondaryInstrumentTitle.Text,
+                        subtitle = InstrumentDeck.SecondaryInstrumentSubtitle.Text });
+                }
+
+                ReadHeader(SplitSecondaryInstrument.Vector);
+                visibleAudio = null;
+                ReadHeader(SplitSecondaryInstrument.Spectrum);
+                foreach (int channels in new[] { 2, 5, 8 })
+                foreach (var testRoute in new[] { CaptureRack.Audio.AudioMonitorRoute.Pair(1), CaptureRack.Audio.AudioMonitorRoute.Pair(7),
+                    CaptureRack.Audio.AudioMonitorRoute.Downmix })
+                {
+                    visibleAudio = new(0, 0, 0, 0, null, null) { SampleRate = 44100, SampleBits = 32, ChannelCount = channels };
+                    audioMonitorRoute = testRoute;
+                    ReadHeader(SplitSecondaryInstrument.Spectrum);
+                }
+                foreach (var (count, losses, duration) in new[] { (0, 0, 0), (2, 0, 0), (3, 1, 0), (4, 1, 40), (0, 0, 1250) })
+                {
+                    visibleEvents = Enumerable.Repeat(new CaptureEvent(TimeSpan.Zero, "test"), count).ToArray();
+                    visibleSignalLossCount = losses;
+                    visibleSignalLossDuration = TimeSpan.FromMilliseconds(duration);
+                    ReadHeader(SplitSecondaryInstrument.Events);
+                }
+            }
+            settingsCulture = originalCulture;
+            ResetMonitoring();
+            File.WriteAllText(Path.Combine(evidence, "instrument-captions.json"), JsonSerializer.Serialize(headers));
             var profiles = new List<object>();
             var initialProfile = ReadRecordingEncoding(savePreference: true);
             foreach (var video in Enum.GetValues<CaptureRack.Recording.RecordingOutput>())

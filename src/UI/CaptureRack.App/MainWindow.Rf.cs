@@ -224,8 +224,7 @@ public sealed partial class MainWindow
         if (spectrum && audio.Levels is { Spectrum: { } bins } pcm)
         {
             if (SpectrumBody.SpectrumLevelAxis.Children.Count == 0) RenderSpectrumLabels(pcm);
-            var subtitle = audio.Track ?? "PCM";
-            if (SecondaryInstrumentSubtitle.Text != subtitle) SecondaryInstrumentSubtitle.Text = subtitle;
+            InstrumentDeck.ShowRfTrack(audio.Track);
             PaintSpectrum(bins, pcm.SpectrumFloorDbfs);
         }
         StereoMeter.StepBallistics();
@@ -1355,9 +1354,7 @@ public sealed partial class MainWindow
         if (paintScope)
             ScopeFft.Show(frame.Levels, frame.StartHz, frame.EndHz);
         if (!paintInstrument) return;
-        var subtitle = frame.IsIq ? "RF · I/Q" : "RF · ADC";
-        if (SecondaryInstrumentSubtitle.Text != subtitle)
-            SecondaryInstrumentSubtitle.Text = subtitle;
+        InstrumentDeck.ShowRfInput(frame.IsIq);
         SpectrumBody.InstrumentFft.Show(frame.Levels, frame.StartHz, frame.EndHz);
     }
 

@@ -575,6 +575,16 @@ public static partial class StartupHook
             bool Muted() => Field<CaptureRack.Audio.SpeakerMonitor>("speaker")?.Enabled != true;
             var originalMute = Muted();
             var originalRoute = route.SelectedIndex;
+            ChooseLayout(workspace, "Spectrum");
+            var subtitle = (TextBlock)Part(Part(workspace, "InstrumentDeck"), "SecondaryInstrumentSubtitle");
+            foreach (var (index, suffix) in new[] { (0, "Ch 1-2"), (3, "Ch 7-8"), (4, "MIX") })
+            {
+                route.SelectedIndex = index;
+                await Until(() => subtitle.Text == "32-bit · 48 kHz · " + suffix, "spectrum route " + suffix);
+            }
+            route.SelectedIndex = originalRoute;
+            ChooseLayout(workspace, "Split");
+            if (receiver != Field<TestSignalMonitorSession>("session")) throw new InvalidOperationException("Routing reopened the input.");
             var files = new List<string>();
             string priorMovie = "";
             bool caseSensitive = false;

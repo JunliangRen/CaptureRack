@@ -446,7 +446,11 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private void PaintSpectrumFrame(RfFftFrame spectrum)
     {
-        if (SpectrumPanel && !ShowPcm) SpectrumPlot.Show(spectrum.Levels, spectrum.StartHz, spectrum.EndHz);
+        if (SpectrumPanel && !ShowPcm)
+        {
+            InstrumentDeck.ShowRfInput(spectrum.IsIq);
+            SpectrumPlot.Show(spectrum.Levels, spectrum.StartHz, spectrum.EndHz);
+        }
         if (ScopeSignal == RfScopeSignal.Spectrum)
             DecodedScope.ScopeFft.Show(spectrum.Levels, spectrum.StartHz, spectrum.EndHz);
     }
@@ -470,7 +474,7 @@ public sealed partial class RfFileWorkspace : UserControl
         instrumentLayout = layout;
         if (!HasDecodedAudio) pcmSpectrum = false;
         StageGrid.ApplyLayout(layout, PreferredSplitRatio);
-        InstrumentDeck.SetPanelTitle(layout.PanelInstrument, StudioLabels.Get, ShowPcm);
+        InstrumentDeck.ShowCaption(InstrumentCaption.For(layout.PanelInstrument, null, default, default, StudioLabels.Get, StudioLabels.Culture));
         InstrumentDeck.RfSpectrumSwitcher.Visibility = SpectrumPanel && HasDecodedAudio ? Visibility.Visible : Visibility.Collapsed;
         Studio.StudioNavigation.ApplySegmentState(this, InstrumentDeck.RfSpectrumRfBtn, !ShowPcm);
         Studio.StudioNavigation.ApplySegmentState(this, InstrumentDeck.RfSpectrumPcmBtn, ShowPcm);

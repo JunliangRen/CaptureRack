@@ -194,37 +194,9 @@ public sealed partial class MainWindow
     private SplitSecondaryInstrument GetDisplayedSecondaryInstrument() =>
         ActivePresentation.Arrange(workspaceLayout, splitSecondary).SelectedInstrument;
 
-    private void UpdateSecondaryInstrumentHeader(SplitSecondaryInstrument instrument)
-    {
-        InstrumentDeck.SetPanelTitle(instrument, L);
-        switch (instrument)
-        {
-            case SplitSecondaryInstrument.Vector:
-                SecondaryInstrumentSubtitle.Text = L("VectorAxes");
-                break;
-            case SplitSecondaryInstrument.Spectrum:
-                if (visibleAudio is { } audio)
-                {
-                    var route = audioMonitorRoute.ClampForChannels(audio.ChannelCount);
-                    var routeSuffix = audio.ChannelCount > 2
-                        ? route.Mode == AudioMonitorMode.Downmix
-                            ? $" · {L("AudioMonitorDownmixShort")}"
-                            : $" · Ch {AudioChannelLayoutHelper.PairCompactLabel(route.PairIndex, audio.ChannelCount)}"
-                        : "";
-                    SecondaryInstrumentSubtitle.Text = $"{audio.SampleBits}-bit · {audio.SampleRate / 1000d:0.##} kHz{routeSuffix}";
-                }
-                else
-                {
-                    SecondaryInstrumentSubtitle.Text = "";
-                }
-                break;
-            case SplitSecondaryInstrument.Events:
-                SecondaryInstrumentSubtitle.Text = visibleSignalLossCount > 0 || visibleSignalLossDuration > TimeSpan.Zero
-                    ? LocalFormat("VideoLockSummary", visibleSignalLossCount, visibleSignalLossDuration.TotalSeconds)
-                    : visibleEvents is { Count: > 0 } ? LocalFormat("EventsCountBadge", visibleEvents.Count) : "";
-                break;
-        }
-    }
+    private void UpdateSecondaryInstrumentHeader(SplitSecondaryInstrument instrument) =>
+        InstrumentDeck.ShowCaption(InstrumentCaption.For(instrument, visibleAudio, audioMonitorRoute,
+            (visibleEvents?.Count ?? 0, visibleSignalLossCount, visibleSignalLossDuration), L, settingsCulture));
 
     private void RefreshLocalizedMonitoring()
     {

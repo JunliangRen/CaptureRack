@@ -255,6 +255,7 @@ public sealed partial class RfFileWorkspace
             {
                 if (InstrumentDeck.SpectrumBody.SpectrumLevelAxis.Children.Count == 0)
                     InstrumentDeck.SpectrumBody.SetScale(pcm.SampleRate, pcm.SpectrumFloorDbfs, StudioLabels.Culture);
+                InstrumentDeck.ShowRfTrack(reading.Track);
                 InstrumentDeck.SpectrumBody.Paint(bins, pcm.SpectrumFloorDbfs);
             }
             AudioMeter.StepBallistics();

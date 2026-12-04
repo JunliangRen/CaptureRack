@@ -56,13 +56,20 @@ public sealed partial class StudioInstrumentDeck : Grid
         EventsToolbar.Visibility = Visible(instrument == SplitSecondaryInstrument.Events && mode == WorkspaceLayoutMode.Events);
     }
 
-    internal void SetPanelTitle(SplitSecondaryInstrument instrument, Func<string, string> label, bool pcm = false) =>
-        SecondaryInstrumentTitle.Text = label(instrument switch
-        {
-            SplitSecondaryInstrument.Vector => "VectorHeading",
-            SplitSecondaryInstrument.Events => "EventsTab",
-            _ => pcm ? "StudioPcmSpectrum" : "SpectrumTitle"
-        });
+    internal void ShowCaption(InstrumentCaption caption)
+    {
+        if (SecondaryInstrumentTitle.Text != caption.Title) SecondaryInstrumentTitle.Text = caption.Title;
+        SetSubtitle(caption.Subtitle);
+    }
+
+    internal void ShowRfInput(bool iq) => SetSubtitle(iq ? "RF · I/Q" : "RF · ADC");
+
+    internal void ShowRfTrack(string? track) => SetSubtitle(track ?? "PCM");
+
+    private void SetSubtitle(string text)
+    {
+        if (SecondaryInstrumentSubtitle.Text != text) SecondaryInstrumentSubtitle.Text = text;
+    }
 
     private static GridLength Weight(double weight) =>
         weight > 0 ? new GridLength(weight, GridUnitType.Star) : new GridLength(0);

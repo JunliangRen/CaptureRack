@@ -245,6 +245,7 @@ def verify_rf_file(ui):
         return require_carrier(lambda: screenshot(name), plot, expected)
 
     initial = carrier("rf-first-carrier", .25)
+    ui.bounds("SecondaryInstrumentSubtitle.RF · ADC")
     ui.click_control("RfAction.Play")
     ui.click_control("RfAction.Pause")
     ui.word("rf-paused", "Paused")
@@ -261,6 +262,7 @@ def verify_rf_file(ui):
     ui.click_control("RfOpenFile")
     ui.submit_path(create_iq_steps(ui.evidence))
     ui.word("rf-iq-ready", "Paused")
+    ui.bounds("SecondaryInstrumentSubtitle.RF · I/Q")
     ui.click_control("LayoutScopesBtn")
     scope_bounds = ui.bounds("RfScopeViewbox")
     iq_initial = require_iq_window(lambda: screenshot("rf-iq-first"), scope_bounds, stepped=True)
@@ -383,10 +385,13 @@ def verify_monitor(ui, app, endpoint):
     app_image(ui).save(ui.evidence / "speaker-playing.png")
     mouse("key", "Escape")
     ui.click_control("LayoutSpectrumBtn")
+    ui.bounds("SecondaryInstrumentTitle.Stereo spectrum")
+    ui.bounds("SecondaryInstrumentSubtitle.32-bit · 48 kHz")
     pcm_area = tuple(ui.bounds("SpectrumPlot"))
     pcm_live, _ = shot("pcm-spectrum-playing", lambda im: pcm_tone_peaks(im, pcm_area))
     ui.click_control("LayoutSplitBtn")
     ui.word("monitor-split-label", "Vectorscope")
+    ui.bounds("SecondaryInstrumentSubtitle.Cb horizontal · Cr vertical")
     left, top, right, bottom = ui.bounds("SplitResizeHandle")
     grip_x, grip_y = (left + right) // 2, (top + bottom) // 2
     mouse("mousemove", "--window", ui.app, grip_x, grip_y, "mousedown", 1,
@@ -533,6 +538,14 @@ def verify_monitor(ui, app, endpoint):
     ui.click_control("LayoutEventsBtn")
     ui.word("signal-gap", "gap")
     ui.word("signal-recovery", "restored")
+    def loss_header():
+        names = json.loads((ui.evidence / "studio-bounds.json").read_bytes())
+        for name in names:
+            match = re.fullmatch(r"SecondaryInstrumentSubtitle\.Lock losses: ([0-9]+) · Unlocked ([0-9.]+) s", name)
+            if match and int(match[1]) > 0 and float(match[2]) > 0:
+                return name
+        return None
+    wait("event header shows measured loss and duration", loss_header)
     ui.resize(560, 965)
     def narrow_count():
         image = app_image(ui)

@@ -121,7 +121,7 @@ if __name__ == "__main__":
         print("Native RF geometry, paused field and waveform parity verified.")
         sys.exit(0)
     compare(exercise(baseline, evidence / "before", args.baseline_background_qc), exercise(candidate, evidence / "after", True))
-    for name in ("settings-window.json", "settings-matched.json", "instruments.json", "scope-labels.json", "interactions.json", "camera-formats.json", "decklink-routing.json", "decklink-vanc.json", "decklink-idle.json"):
+    for name in ("settings-window.json", "settings-matched.json", "instruments.json", "scope-labels.json", "instrument-captions.json", "interactions.json", "camera-formats.json", "decklink-routing.json", "decklink-vanc.json", "decklink-idle.json"):
         assert json.loads((evidence / "before" / name).read_bytes()) == json.loads((evidence / "after" / name).read_bytes()), name
     def profiles(folder):
         return json.loads((evidence / folder / "profiles.json").read_bytes())

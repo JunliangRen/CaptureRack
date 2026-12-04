@@ -53,9 +53,10 @@ class Desktop:
             # Use screen points both for OCR/clicks and measurements, including Retina hosts.
             return original.convert("RGB").resize(tuple(round(v) for v in self.screen))
 
-    def locate(self, label, *, exact=False):
+    def locate(self, label, *, exact=False, words=None):
+        words = self.words if words is None else words
         label = label.casefold()
-        for item in self.words:
+        for item in words:
             text = re.sub(r"^[^\w]+|\s+[v∨⌄]$|[\s|∨⌄]+$", "", item["text"].strip(), flags=re.I).casefold()
             if text == label:
                 return round(item["left"] + item["width"] / 2), round(item["y"])
@@ -64,7 +65,7 @@ class Desktop:
         # Vision sometimes merges the initial I of the input badge with its status dot.
         pattern = {"p-p": r"\bp[.· -]+p\b", "input present": r"\b(?:i?n)?put present\b", "open rf file": r"\bopen rf? file\b"}.get(
             label, r"\b" + re.escape(label) + r"\b")
-        for item in self.words:
+        for item in words:
             text = item["text"].strip().casefold()
             match = re.search(pattern, text)
             if match:
@@ -91,6 +92,17 @@ class Desktop:
     def click(self, name, label, *, exact=False):
         self.wait(name, label, exact=exact)
         command(self.helper, "click", *self.locate(label, exact=exact))
+
+    def source_in_header(self, label):
+        anchor = self.locate("QC Center")
+        if anchor:
+            row = [word for word in self.words if abs(word["y"] - anchor[1]) < 12 and word["left"] > anchor[0]]
+            return self.locate(label, words=row)
+        return None
+
+    def open_sources(self, name, current):
+        self.wait(name, "QC Center", ready=lambda: self.source_in_header(current))
+        command(self.helper, "click", *self.source_in_header(current))
 
     def header_icon(self, name, offset):
         self.wait(name, "QC Center")
@@ -566,9 +578,9 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint):
     playing = check_output(endpoint, (440, 660), (3277, 2333))
     ui.shot("speaker-playing")
     ui.click("pcm-spectrum-view", "Spectrum")
-    ui.wait("pcm-spectrum-heading", "PCM spectrum")
+    ui.wait("pcm-spectrum-heading", "Stereo spectrum")
     window = json.loads(command(ui.helper, "window", ui.process.pid))
-    pcm_area = (round(window["X"]) + 16, ui.locate("PCM spectrum")[1]+14,
+    pcm_area = (round(window["X"]) + 16, ui.locate("Stereo spectrum")[1]+14,
                 audio_rails(ui)[0]-12, ui.locate("Stop preview")[1]-56)
 
     def spectrum(name):
@@ -722,7 +734,7 @@ def record_encoded(ui, out, overrides, endpoint):
                 ui.dismiss_flyout("silent-pair", "Local audio monitor")
             else:
                 ui.click("switch-spectrum", "Spectrum")
-                ui.wait("recording-spectrum", "PCM spectrum")
+                ui.wait("recording-spectrum", "Stereo spectrum")
             # A complete 6-second interval contains active samples on every
             # modulated carrier, even when recording begins in its quiet phase.
             deadline = time.monotonic() + 35
@@ -1047,7 +1059,7 @@ def main(endpoint):
         mode = sys.argv[3:4]
         if mode in (["--configuration"], ["--rf"], ["--encoded"], ["--rtl"], ["--ddd"]):
             if mode == ["--configuration"]:
-                ui.click("decklink-sources", "Test signal")
+                ui.open_sources("decklink-sources", "Test signal")
                 ui.click("select-decklink", "Blackmagic DeckLink")
                 ui.inspector(False)
                 ui.wait("decklink-driver", "Desktop Video")
@@ -1058,7 +1070,7 @@ def main(endpoint):
                 ui.wait("decklink-refreshed", "Desktop Video")
                 ui.click("leave-decklink", "Return to test signal")
                 # Exercise the distribution's real AVFoundation bridge without asking the runner for permission.
-                ui.click("camera-sources", "Test signal")
+                ui.open_sources("camera-sources", "Test signal")
                 ui.click("choose-avfoundation", "AVFoundation camera")
                 ui.inspector(True)
                 ui.wait("camera-discovered", "Refresh", ready=lambda: any(ui.locate(label) for label in

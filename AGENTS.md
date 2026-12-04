@@ -119,6 +119,8 @@ A test-signal recording borrows the running generator and copies each packet int
 
 Native WinUI and Uno compile the same secondary fullscreen window. The main workspace owns the session and the external window consumes its picture and commands. Run the two-monitor X11 camera and RF window checks on a dedicated RandR server. The hosted AppKit camera check opens two windows on one display.
 
+StudioInstrumentDeck displays the shared InstrumentCaption for vectorscope axes, PCM format and channel routing, and signal-loss history. The RF spectrum uses the input FFT source or decoded audio track as its subtitle. The native window regression compares these panel captions in four languages. The Uno recording window switches between two channel pairs and downmix on the same eight-channel source.
+
 StudioWaveformCard presents the waveform scale, accessible plot name and legal-range status for both hosts. The native window regression compares those captions and colors with the prior revision across four languages, luma and RGB parade, code and IRE, input loss and unavailable measurements.
 
 Native WinUI and both Uno workspaces compile the same StudioInstrumentDeck XAML. StudioInstrumentLayout defines its row and column weights. Both RF frontends use StudioRfScopeCard for the input selector, axis, and signed-field and head-switch traces. Compare the native before/after instrument bounds in all five layouts and the native/Uno points at the same paused source sample. On Uno an input epoch change resets ADC and FFT history independently of the selected decoded field.

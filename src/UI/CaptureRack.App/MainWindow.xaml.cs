@@ -226,11 +226,9 @@ public sealed partial class MainWindow : Window
     private Studio.StudioRfScopeCard RfStage => InstrumentDeck.RfStage;
     private Grid InstrumentsHost => InstrumentDeck.InstrumentsHost;
     private Studio.StudioWaveformCard LumaCard => InstrumentDeck.LumaCard;
-    private TextBlock SecondaryInstrumentTitle => InstrumentDeck.SecondaryInstrumentTitle;
     private Border RfSpectrumSwitcher => InstrumentDeck.RfSpectrumSwitcher;
     private Button RfSpectrumRfBtn => InstrumentDeck.RfSpectrumRfBtn;
     private Button RfSpectrumPcmBtn => InstrumentDeck.RfSpectrumPcmBtn;
-    private TextBlock SecondaryInstrumentSubtitle => InstrumentDeck.SecondaryInstrumentSubtitle;
     private Studio.StudioSplitInstrumentPicker SplitRightSwitcher => InstrumentDeck.SplitRightSwitcher;
     private Studio.StudioEventFilters EventsToolbar => InstrumentDeck.EventsToolbar;
     private Studio.StudioVectorscope VectorBody => InstrumentDeck.VectorBody;
