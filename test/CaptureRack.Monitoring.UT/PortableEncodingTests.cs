@@ -32,6 +32,42 @@ public sealed class PortableEncodingTests : IDisposable
             NativeRecordingContainer.ParseStreamHashes(v2.Replace(video, audio), 2));
     }
 
+    public static bool IsWindows => OperatingSystem.IsWindows();
+
+    [Theory(Skip = "Windows file sharing is required.", SkipUnless = nameof(IsWindows))]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReplacingACheckpointWhileAnotherReaderHoldsIt(bool releaseReader)
+    {
+        string pending = Path.Combine(folder.FullName, "new.tmp");
+        string journal = Path.Combine(folder.FullName, "capture.checkpoint.json");
+        await File.WriteAllTextAsync(journal, "previous", Stop);
+        await File.WriteAllTextAsync(pending, "next", Stop);
+        Task replace;
+        await using (File.OpenRead(journal))
+        {
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            replace = Task.Run(() =>
+            {
+                started.SetResult();
+                RecordingFile.ReplaceCheckpoint(pending, journal);
+            }, Stop);
+            await started.Task.WaitAsync(Stop);
+            if (!releaseReader)
+            {
+                var error = await Record.ExceptionAsync(() => replace.WaitAsync(TimeSpan.FromSeconds(5), Stop));
+                Assert.True(error is IOException or UnauthorizedAccessException, $"{error}");
+                Assert.Equal("previous", await File.ReadAllTextAsync(journal, Stop));
+                Assert.Equal("next", await File.ReadAllTextAsync(pending, Stop));
+                return;
+            }
+            await Task.Delay(50, Stop);
+        }
+        await replace.WaitAsync(TimeSpan.FromSeconds(5), Stop);
+        Assert.Equal("next", await File.ReadAllTextAsync(journal, Stop));
+        Assert.False(File.Exists(pending));
+    }
+
     [Fact]
     public async Task ConcurrentPublishersKeepTheWinningFileAndEveryUnpublishedSource()
     {

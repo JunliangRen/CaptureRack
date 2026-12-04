@@ -6,6 +6,25 @@ namespace CaptureRack.Recording;
 
 internal static partial class RecordingFile
 {
+    // A Windows reader without delete sharing can briefly prevent atomic journal replacement.
+    // Only an existing checkpoint owned by this recording may be overwritten.
+    internal static void ReplaceCheckpoint(string source, string destination)
+    {
+        for (int delay = 10; ; delay *= 2)
+        {
+            try
+            {
+                File.Move(source, destination, overwrite: true);
+                return;
+            }
+            catch (Exception error) when (OperatingSystem.IsWindows() && delay <= 160 &&
+                (error is IOException or UnauthorizedAccessException) && (error.HResult & 0xffff) is 5 or 32 or 33)
+            {
+                Thread.Sleep(delay);
+            }
+        }
+    }
+
     // Final media and reports must become visible in a single operation without replacing
     // a destination created after the caller's initial name check.
     internal static void Publish(string source, string destination)

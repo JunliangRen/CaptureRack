@@ -378,7 +378,7 @@ internal sealed class LiveEncodedRecording : IDisposable
                 journal.Flush(flushToDisk: true);
             }
             if (checkpointCreated)
-                File.Move(pending, checkpoint, overwrite: true);
+                RecordingFile.ReplaceCheckpoint(pending, checkpoint);
             else
             {
                 RecordingFile.Publish(pending, checkpoint);
