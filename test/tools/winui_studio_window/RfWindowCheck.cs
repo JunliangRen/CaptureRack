@@ -43,9 +43,7 @@ public sealed partial class MainWindow
             await Until(() => settingsReady && CanOpenRfPlayback, "RF file source");
             AppWindow.Move(new Windows.Graphics.PointInt32(80, 80));
             (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();
-            var path = Path.Combine(evidence, "tone_20.000msps.s16");
-            using (var output = new BinaryWriter(File.Create(path)))
-                for (int i = 0; i < 65536; i++) output.Write((short)((i % 4) switch { 1 => 16384, 3 => -16384, _ => 0 }));
+            var path = StudioWindowContract.WriteRfSpectrumFixture(evidence);
             await OpenRfPlaybackPathAsync(path);
             Press(LayoutFocusBtn);
             await Until(() => AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
@@ -84,6 +82,9 @@ public sealed partial class MainWindow
             var peak = spectrum.Levels.Max();
             var bin = Array.IndexOf(spectrum.Levels, peak);
             if (bin != 1024 || Math.Abs(peak + 6.0206) > 0.1) throw new InvalidOperationException($"FFT {bin} {peak}");
+            await StudioWindowContract.CheckRfSpectrumPanelsAsync(ScopeFft, SpectrumBody.InstrumentFft,
+                () => Press(LayoutFocusBtn), () => Press(LayoutSpectrumBtn), position => RfSeek.Value = position / 20_000_000d, Until);
+            Press(LayoutSplitBtn);
             foreach (bool pal in new[] { false, true })
             {
                 string system = pal ? "pal" : "ntsc";

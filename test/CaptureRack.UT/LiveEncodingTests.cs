@@ -398,20 +398,22 @@ public sealed class LiveEncodingTests
                 Assert.Equal(count, await LiveMatroskaRecovery.RecoverAsync(damaged, crcRecovery, TestContext.Current.CancellationToken));
 
                 var crash = Path.Combine(folder.FullName, "interrupted.mkv");
-                using var live = new LiveEncodedRecording(crash, new(output), video, audioTrack, ffmpeg);
-                for (var i = 0; i < 80; i++)
-                {
-                    var start = (long)i * frameTicks;
-                    live.Write(true, start, start + frameTicks, frame);
-                    live.Write(false, start, start + frameTicks, audio);
-                }
                 var journal = crash + ".partial.mkv.checkpoint.json";
-                var deadline = Stopwatch.StartNew();
-                while (!File.Exists(journal) && deadline.Elapsed < TimeSpan.FromSeconds(5))
-                    await Task.Delay(50, TestContext.Current.CancellationToken);
-                Assert.True(File.Exists(journal));
-                live.AbortEncoder();
-                Assert.Throws<IOException>(() => live.Finish());
+                using (var live = new LiveEncodedRecording(crash, new(output), video, audioTrack, ffmpeg))
+                {
+                    for (var i = 0; i < 80; i++)
+                    {
+                        var start = (long)i * frameTicks;
+                        live.Write(true, start, start + frameTicks, frame);
+                        live.Write(false, start, start + frameTicks, audio);
+                    }
+                    var deadline = Stopwatch.StartNew();
+                    while (!File.Exists(journal) && deadline.Elapsed < TimeSpan.FromSeconds(5))
+                        await Task.Delay(50, TestContext.Current.CancellationToken);
+                    Assert.True(File.Exists(journal));
+                    live.AbortEncoder();
+                    Assert.Throws<IOException>(() => live.Finish());
+                }
                 Assert.False(File.Exists(crash));
                 using var checkpoint = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(journal, TestContext.Current.CancellationToken));
                 Assert.NotNull(checkpoint.RootElement.GetProperty("error").GetString());

@@ -78,7 +78,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private readonly CancellationTokenSource lifetime = new();
     private RfFileMonitorSession? session;
     private RfPlaybackFile? file;
-    private RfFftFrame? displayedSpectrum;
     private RfMeasurement? displayedWaveform;
     private RfFileMonitorSnapshot? displayedState;
     private long? displayedPosition;
@@ -319,7 +318,7 @@ public sealed partial class RfFileWorkspace : UserControl
             _ = RefreshReceiversAsync();
         }
         RefreshCapacity();
-        session?.RenderSpectrum = !receiverMode && visible && ShowSpectrum;
+        session?.RenderSpectrum = !receiverMode && visible && InstrumentDeck.ShowsRfSpectrum;
         if (visible && (receiverMode ? receiver != null : session != null))
         {
             displayedState = null;
@@ -427,7 +426,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private SplitSecondaryInstrument splitInstrument = SplitSecondaryInstrument.Vector;
     private bool SpectrumPanel => instrumentLayout.ShowsInstruments && instrumentLayout.PanelInstrument == SplitSecondaryInstrument.Spectrum;
     private bool ShowPcm => SpectrumPanel && HasDecodedAudio && pcmSpectrum;
-    private bool ShowSpectrum => SpectrumPanel && !ShowPcm || instrumentLayout.ShowsRfOscilloscope && ScopeSignal == RfScopeSignal.Spectrum;
     private bool ShowWaveform => instrumentLayout.ShowsRfOscilloscope && ScopeSignal == RfScopeSignal.Input;
 
     private void ShowInputChannels(bool iq)
@@ -440,17 +438,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private void PaintInput(RfMeasurement measurement)
     {
         if (ScopeSignal == RfScopeSignal.Input) DecodedScope.RfScopeViewbox.Show(measurement);
-    }
-
-    private void PaintSpectrumFrame(RfFftFrame spectrum)
-    {
-        if (SpectrumPanel && !ShowPcm)
-        {
-            InstrumentDeck.ShowRfInput(spectrum.IsIq);
-            SpectrumPlot.Show(spectrum.Levels, spectrum.StartHz, spectrum.EndHz);
-        }
-        if (ScopeSignal == RfScopeSignal.Spectrum)
-            DecodedScope.ScopeFft.Show(spectrum.Levels, spectrum.StartHz, spectrum.EndHz);
     }
 
     private void SpectrumSourceChanged(object sender, RoutedEventArgs e)
@@ -485,12 +472,11 @@ public sealed partial class RfFileWorkspace : UserControl
             RepaintHeld();
         }
         displayedWaveform = null;
-        displayedSpectrum = null;
         if (layout.ShowsRfOscilloscope) DrawSignalLine();
         UpdateAudioVisibility();
         MeterA.Visibility = !fullscreen ? Visibility.Visible : Visibility.Collapsed;
         MeterB.Visibility = !fullscreen && (receiverMode ? !domesdayMode : file?.IsIq == true) ? Visibility.Visible : Visibility.Collapsed;
-        session?.RenderSpectrum = !receiverMode && presented && ShowSpectrum;
+        session?.RenderSpectrum = !receiverMode && presented && InstrumentDeck.ShowsRfSpectrum;
         RefreshNow();
     }
 
@@ -548,7 +534,11 @@ public sealed partial class RfFileWorkspace : UserControl
         file = source;
         RfPanel.ShowSource(new(RfSourceKind.File, file != null));
         BindDecoders(selectHifiFile: newlyOpened);
-        session = new RfFileMonitorSession(source, ffmpeg) { RenderSpectrum = presented && ShowSpectrum };
+        session = new RfFileMonitorSession(source, ffmpeg)
+        {
+            MinimumSpectrumInterval = RfFftAnalyzer.DisplayInterval,
+            RenderSpectrum = presented && InstrumentDeck.ShowsRfSpectrum
+        };
         displayedEpoch = -1;
         displayedPosition = null;
         PlaybackPath.Text = source.Path;
@@ -779,11 +769,7 @@ public sealed partial class RfFileWorkspace : UserControl
         MeterA.StepBallistics();
         if (source.IsIq) MeterB.StepBallistics();
         var (spectrum, spectrumPending) = active.ReadSpectrum();
-        if (spectrum != null && spectrum != displayedSpectrum)
-        {
-            PaintSpectrumFrame(spectrum);
-            displayedSpectrum = spectrum;
-        }
+        if (spectrum != null) InstrumentDeck.PaintRfSpectrum(spectrum);
         long now = Environment.TickCount64;
         if (ShowWaveform && state.Measurement is { } measurement &&
             !ReferenceEquals(measurement, displayedWaveform) && (!state.IsPlaying || now >= nextWaveformUpdate))
@@ -864,7 +850,6 @@ public sealed partial class RfFileWorkspace : UserControl
         DecodedScope.ScopeFft.Clear();
         if (ScopeSignal == RfScopeSignal.Input) DecodedScope.RfScopeViewbox.First.Points.Clear();
         DecodedScope.RfScopeViewbox.Second.Points.Clear();
-        displayedSpectrum = null;
         displayedWaveform = null;
         nextWaveformUpdate = 0;
         ShowRfMetrics(null);

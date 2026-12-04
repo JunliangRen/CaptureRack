@@ -17,6 +17,14 @@ public static partial class StartupHook
         await ChooseSourceAsync(page, "RfFile");
         var workspace = (UserControl)page.FindName("RfContent");
         T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
+        var tone = StudioWindowContract.WriteRfSpectrumFixture(Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_TEMP") ?? Evidence);
+        var toneFile = RfPlaybackFile.Open(tone, null, CancellationToken.None);
+        await (Task)workspace.GetType().GetMethod("SetFileAsync", Members)!.Invoke(workspace, [toneFile, 0L])!;
+        ChooseLayout(workspace, "Spectrum");
+        Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.Spectrum;
+        await StudioWindowContract.CheckRfSpectrumPanelsAsync(Control<Canvas>("ScopeFft"), Control<Canvas>("InstrumentFft"),
+            () => ChooseLayout(workspace, "Focus"), () => ChooseLayout(workspace, "Spectrum"),
+            position => Control<Slider>("Progress").Value = position, Until);
         var evidence = new List<object>();
         foreach (bool pal in new[] { false, true })
         {

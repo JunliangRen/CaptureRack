@@ -1,3 +1,4 @@
+using CaptureRack.Monitoring.Rf;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.SignalCapture;
 using CaptureRack.Recording;
@@ -465,11 +466,8 @@ public sealed partial class RfFileWorkspace
         }
         MeterA.StepBallistics();
         MeterB.StepBallistics();
-        if (ShowSpectrum && active.ReadSpectrum(reading) is { } frame && frame != displayedSpectrum)
-        {
-            PaintSpectrumFrame(frame);
-            displayedSpectrum = frame;
-        }
+        if (InstrumentDeck.ShowsRfSpectrum && active.ReadDisplaySpectrum() is { } frame)
+            InstrumentDeck.PaintRfSpectrum(frame);
     }
 
     private void CloseReceiver()

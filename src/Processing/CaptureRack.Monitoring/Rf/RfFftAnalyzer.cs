@@ -11,8 +11,12 @@ public sealed class RfFftAnalyzer
 {
     private readonly record struct RequestData(int[] Trace, int[]? Q, int FullScale, int Rate, long Epoch);
 
+    public static TimeSpan DisplayInterval { get; } = TimeSpan.FromMilliseconds(40);
     private readonly Lock gate = new();
+    private readonly TimeProvider clock;
+    private long? lastRequest;
     private RequestData? pending;
+    private RequestData? accepted;
     private RfFftFrame? latest;
     private bool running;
     private TaskCompletionSource? idle;
@@ -24,16 +28,32 @@ public sealed class RfFftAnalyzer
     private double windowSum;
     private Complex[]? fftBuffer;
 
+    public RfFftAnalyzer() : this(TimeProvider.System) { }
+
+    internal RfFftAnalyzer(TimeProvider clock) => this.clock = clock;
+
     // Requests borrow both arrays: callers supply a completed, immutable sample window.
-    public void Request(int[] trace, int[]? q, int fullScale, int rate)
+    public void Request(int[] trace, int[]? q, int fullScale, int rate) =>
+        Queue(trace, q, fullScale, rate, TimeSpan.Zero, onlyIfChanged: false);
+
+    // Display polls may see the same immutable window after input stops or a layout changes.
+    public bool TryRequestLatest(int[] trace, int[]? q, int fullScale, int rate, TimeSpan minimumInterval) =>
+        Queue(trace, q, fullScale, rate, minimumInterval, onlyIfChanged: true);
+
+    private bool Queue(int[] trace, int[]? q, int fullScale, int rate, TimeSpan minimumInterval, bool onlyIfChanged)
     {
         if (trace.Length < 4 || rate <= 0 || fullScale <= 0)
-            return;
+            return false;
 
         bool startWorker;
         lock (gate)
         {
-            pending = new(trace, q, fullScale, rate, epoch);
+            var request = new RequestData(trace, q, fullScale, rate, epoch);
+            if (onlyIfChanged && accepted == request) return false;
+            long now = clock.GetTimestamp();
+            if (lastRequest is { } previous && clock.GetElapsedTime(previous, now) < minimumInterval) return false;
+            lastRequest = now;
+            pending = accepted = request;
             startWorker = !running;
             if (startWorker)
                 running = true;
@@ -41,6 +61,7 @@ public sealed class RfFftAnalyzer
 
         if (startWorker)
             _ = Task.Run(ProcessLoop);
+        return true;
     }
 
     public RfFftFrame? TryTakeLatest(ref long seenSequence)
@@ -77,6 +98,8 @@ public sealed class RfFftAnalyzer
         lock (gate)
         {
             epoch++;
+            lastRequest = null;
+            accepted = null;
             pending = null;
             latest = null;
         }

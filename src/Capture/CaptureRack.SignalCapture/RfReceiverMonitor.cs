@@ -83,6 +83,12 @@ public class RfReceiverMonitor : IAsyncDisposable
         return fft.PeekLatest();
     }
 
+    public RfFftFrame? ReadDisplaySpectrum()
+    {
+        if (Latest is { } m) fft.TryRequestLatest(m.A.Trace, m.B?.Trace, m.FullScale, input.HardwareRate, RfFftAnalyzer.DisplayInterval);
+        return fft.PeekLatest();
+    }
+
     internal virtual RfReceiverClip CreateClip(string path) => new(path);
 
     public RfReceiverClip StartClip(string prefix) => StartClip(prefix, createDirectory: false);

@@ -13,6 +13,48 @@ using Windows.Foundation;
 // Both acceptance hosts inspect the rendered control tree through this same fixture.
 internal static class StudioWindowContract
 {
+    internal static string WriteRfSpectrumFixture(string directory)
+    {
+        var path = Path.Combine(directory, "tone_20.000msps.s16");
+        using var stream = new BinaryWriter(File.Create(path));
+        for (int i = 0; i < 131072; i++)
+        {
+            int period = i < 65536 ? 4 : 8;
+            stream.Write((short)Math.Round(16384 * Math.Sin(Math.Tau * i / period)));
+        }
+        return path;
+    }
+
+    internal static bool ShowsRfCarrier(Canvas panel, double fraction, bool iq = false)
+    {
+        var grid = panel.Children.OfType<Canvas>().Single();
+        var labels = grid.Children.OfType<TextBlock>();
+        if (iq ? !labels.Any(label => label.Text.StartsWith('-') && label.Text.EndsWith("kHz", StringComparison.Ordinal))
+               : !labels.Any(label => label.Text == "10 MHz")) return false;
+        var rules = grid.Children.OfType<Microsoft.UI.Xaml.Shapes.Line>().Where(line => line.X1 < line.X2).ToArray();
+        var trace = panel.Children.OfType<Microsoft.UI.Xaml.Shapes.Polyline>()
+            .OrderBy(Canvas.GetZIndex).Last();
+        if (rules.Length < 2 || trace.Points.Count < 2) return false;
+        var peak = trace.Points.MinBy(point => point.Y);
+        var axis = rules[0];
+        double top = rules.Min(line => line.Y1), bottom = rules.Max(line => line.Y1);
+        return Math.Abs((peak.X - axis.X1) / (axis.X2 - axis.X1) - fraction) <= Math.Max(.001, 1 / (axis.X2 - axis.X1)) &&
+            Math.Abs(-120 * (peak.Y - top) / (bottom - top) + 6.02) < .15;
+    }
+
+    internal static async Task CheckRfSpectrumPanelsAsync(Canvas scope, Canvas instrument, Action focus,
+        Action spectrum, Action<long> seek, Func<Func<bool>, string, Task> until)
+    {
+        spectrum();
+        await until(() => ShowsRfCarrier(scope, .5) && ShowsRfCarrier(instrument, .5), "5 MHz at half scale in both FFT panels");
+        focus();
+        seek(65536);
+        spectrum();
+        await until(() => ShowsRfCarrier(scope, .25) && ShowsRfCarrier(instrument, .25), "2.5 MHz after hidden paused seek");
+        seek(0);
+        await until(() => ShowsRfCarrier(scope, .5) && ShowsRfCarrier(instrument, .5), "5 MHz after seeking back");
+    }
+
     internal static void CheckIntermittentPcm(FrameworkElement body, Action<CaptureRack.Audio.StereoLevels?> present, Action reset)
     {
         var trace = (Microsoft.UI.Xaml.Shapes.Polyline)body.FindName("SpectrumTrace");

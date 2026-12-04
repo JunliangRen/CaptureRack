@@ -3,6 +3,7 @@ using CaptureRack.App;
 using CaptureRack.App.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
 using System.Runtime.InteropServices.WindowsRuntime;
+using CaptureRack.Monitoring.Rf;
 using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -67,7 +68,20 @@ public sealed partial class StudioInstrumentDeck : Grid
         SetSubtitle(caption.Subtitle);
     }
 
-    internal void ShowRfInput(bool iq) => SetSubtitle(iq ? "RF · I/Q" : "RF · ADC");
+    private bool ShowsScopeFft => RfStage.Visibility == Visibility.Visible && RfStage.ScopeFft.Visibility == Visibility.Visible;
+    private bool ShowsInstrumentFft => InstrumentsHost.Visibility == Visibility.Visible &&
+        SpectrumBody.Visibility == Visibility.Visible && SpectrumBody.InstrumentFft.Visibility == Visibility.Visible;
+    internal bool ShowsRfSpectrum => ShowsScopeFft || ShowsInstrumentFft;
+
+    internal void PaintRfSpectrum(RfFftFrame frame)
+    {
+        if (ShowsScopeFft) RfStage.ScopeFft.Show(frame);
+        if (ShowsInstrumentFft)
+        {
+            SetSubtitle(frame.IsIq ? "RF · I/Q" : "RF · ADC");
+            SpectrumBody.InstrumentFft.Show(frame);
+        }
+    }
 
     internal void ResetRfAudio(BroadcastMeterControl meter)
     {

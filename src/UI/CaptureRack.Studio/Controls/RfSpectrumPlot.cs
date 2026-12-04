@@ -1,4 +1,5 @@
 using System.Globalization;
+using CaptureRack.Monitoring.Rf;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -18,6 +19,7 @@ public sealed partial class RfSpectrumPlot : Canvas
     private Polyline trace = Line(255, 204, 75);
     private Polyline trail = Line(52, 153, 196);
     private Polyline olderTrail = Line(51, 79, 131);
+    private RfFftFrame? displayedFrame;
     private float[]? lastLevels;
     private int lastLevelCount;
     private double lowHz, highHz;
@@ -84,11 +86,19 @@ public sealed partial class RfSpectrumPlot : Canvas
 
     public void Clear()
     {
+        displayedFrame = null;
         lastLevelCount = 0;
         trace.Points.Clear();
         trail.Points.Clear();
         olderTrail.Points.Clear();
         Rebuild();
+    }
+
+    internal void Show(RfFftFrame spectrum)
+    {
+        if (ReferenceEquals(displayedFrame, spectrum)) return;
+        Show(spectrum.Levels, spectrum.StartHz, spectrum.EndHz);
+        displayedFrame = spectrum;
     }
 
     public void Show(ReadOnlySpan<float> levels, double startHz, double endHz) => Show(levels, startHz, endHz, -120);
@@ -103,6 +113,7 @@ public sealed partial class RfSpectrumPlot : Canvas
             Clear();
             return;
         }
+        displayedFrame = null;
         bool axisChanged = lastLevelCount == 0 || Math.Abs(startHz - lowHz) > 1e-3 || Math.Abs(endHz - highHz) > 1e-3 ||
             floorDbfs != minimumDbfs || levels.Length != lastLevelCount;
         if (lastLevels is null || lastLevels.Length != levels.Length)

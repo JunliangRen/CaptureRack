@@ -141,6 +141,72 @@ public class RfMonitoringTests
     }
 
     [Fact]
+    public async Task DisplayRequestsShareOneCadenceAndResetImmediatelyOnSeek()
+    {
+        var clock = new SpectrumClock();
+        var analyzer = new RfFftAnalyzer(clock);
+        var interval = RfFftAnalyzer.DisplayInterval;
+        int[] trace = [0, 256, 0, -256, 0, 256, 0, -256];
+        bool Submit() => analyzer.TryRequestLatest([.. trace], null, 512, 128000, interval);
+        Assert.Equal(TimeSpan.FromMilliseconds(40), interval);
+        Assert.False(analyzer.TryRequestLatest([], null, 512, 128000, interval));
+        Assert.True(Submit());
+        await analyzer.WhenIdleAsync().WaitAsync(TestContext.Current.CancellationToken);
+        var initial = analyzer.PeekLatest()!;
+        Assert.False(Submit());
+        clock.Milliseconds = 39;
+        Assert.False(Submit());
+        Assert.Same(initial, analyzer.PeekLatest());
+        clock.Milliseconds = 40;
+        Assert.True(Submit());
+        await analyzer.WhenIdleAsync().WaitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(initial.Sequence + 1, analyzer.PeekLatest()!.Sequence);
+        Assert.False(Submit());
+        // An explicit final window bypasses the cadence. It also starts the next interval.
+        clock.Milliseconds = 65;
+        analyzer.Request(trace, null, 512, 128000);
+        await analyzer.WhenIdleAsync().WaitAsync(TestContext.Current.CancellationToken);
+        clock.Milliseconds = 80;
+        Assert.False(Submit());
+        analyzer.Reset();
+        Assert.Null(analyzer.PeekLatest());
+        Assert.True(Submit());
+        await analyzer.WhenIdleAsync().WaitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(initial.Sequence + 3, analyzer.PeekLatest()!.Sequence);
+    }
+
+    [Fact]
+    public async Task ReceiverPaintRetriesTheFinalWindowOnceWhenInputStalls()
+    {
+        var clock = new SpectrumClock();
+        var analyzer = new RfFftAnalyzer(clock);
+        int[] first = [128, 0, -128, 0, 128, 0, -128, 0];
+        int[] final = [128, -128, 128, -128, 128, -128, 128, -128];
+        bool Paint(int[] trace) => analyzer.TryRequestLatest(trace, null, 256, 8000, RfFftAnalyzer.DisplayInterval);
+        Assert.True(Paint(first));
+        clock.Milliseconds = 39;
+        Assert.False(Paint(final));
+        clock.Milliseconds = 40;
+        Assert.True(Paint(final));
+        await analyzer.WhenIdleAsync().WaitAsync(TestContext.Current.CancellationToken);
+        var frame = analyzer.PeekLatest()!;
+        Assert.Equal(RfFftAnalyzer.Compute(final, [], 256, 8000).Levels, frame.Levels);
+        clock.Milliseconds = 80;
+        Assert.False(Paint(final));
+        Assert.Same(frame, analyzer.PeekLatest());
+        analyzer.Reset();
+        Assert.True(Paint(final));
+        await analyzer.WhenIdleAsync().WaitAsync(TestContext.Current.CancellationToken);
+    }
+
+    private sealed class SpectrumClock : TimeProvider
+    {
+        public long Milliseconds { get; set; }
+        public override long TimestampFrequency => 1000;
+        public override long GetTimestamp() => Milliseconds;
+    }
+
+    [Fact]
     public async Task RfFftAnalyzerMeasuresHalfScaleCarrierAndResetsCleanly()
     {
         const int length = 4096;

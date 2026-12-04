@@ -38,6 +38,7 @@ def main():
             stereo_fixture(audio)
         env["CAPTURERACK_WINDOW_RTL_AUDIO"] = str(audio)
         if args.fixture:
+            env["CAPTURERACK_WINDOW_RTL_FIXTURE"] = "1"
             build = scratch / "fixture"
             subprocess.run(["cmake", "-S", tools, "-B", build], check=True)
             subprocess.run(["cmake", "--build", build, "--config", "Release"], check=True)

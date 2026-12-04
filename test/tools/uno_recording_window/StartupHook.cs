@@ -287,6 +287,9 @@ public static partial class StartupHook
             await Until(() => live.Latest.Frames > start + 1_024_000, "one second of I/Q input");
             if (i == 0 && Control<Microsoft.UI.Xaml.Shapes.Polyline>("TraceA").Points.Count < 4)
                 throw new InvalidOperationException("No live I/Q waveform.");
+            if (i == 1 && Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RTL_FIXTURE") == "1")
+                await Until(() => StudioWindowContract.ShowsRfCarrier(Control<Canvas>("InstrumentFft"), .75, iq: true),
+                    "live half-scale positive quarter-rate I/Q carrier on the signed frequency axis");
             if (i == 1 && live.ReadSpectrum(null) == null) throw new InvalidOperationException("No live I/Q spectrum.");
             if (Receiver() != live || Control<ComboBox>("SourceKind").IsEnabled) throw new InvalidOperationException("Receiver identity changed.");
             Press(record);

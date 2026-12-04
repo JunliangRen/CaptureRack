@@ -16,8 +16,6 @@ public sealed class RfFileMonitorSession(RfPlaybackFile file, string? ffmpeg) : 
     private RfFileMonitorSnapshot snapshot = new(0, false, 0, null, null);
     private RfMeasurement? pendingMeter;
     private RfFilePlaybackSegment? played;
-    private RfMeasurement? submittedSpectrum;
-    private long nextSpectrumRequest;
     private bool renderSpectrum = true;
     private bool disposed;
 
@@ -39,11 +37,7 @@ public sealed class RfFileMonitorSession(RfPlaybackFile file, string? ffmpeg) : 
                 if (renderSpectrum == value) return;
                 renderSpectrum = value;
                 if (value) RequestSpectrum();
-                else
-                {
-                    submittedSpectrum = null;
-                    fft.Reset();
-                }
+                else fft.Reset();
             }
         }
     }
@@ -119,8 +113,6 @@ public sealed class RfFileMonitorSession(RfPlaybackFile file, string? ffmpeg) : 
         snapshot = new(position, false, snapshot.Epoch + 1, null, null);
         played = null;
         pendingMeter = null;
-        submittedSpectrum = null;
-        nextSpectrumRequest = 0;
         fft.Reset();
     }
 
@@ -200,13 +192,9 @@ public sealed class RfFileMonitorSession(RfPlaybackFile file, string? ffmpeg) : 
 
     private void RequestSpectrum(bool paced = false)
     {
-        if (!renderSpectrum || (played?.SpectrumWindow ?? snapshot.Measurement) is not { A.Trace.Length: >= 4 } reading ||
-            ReferenceEquals(reading, submittedSpectrum)) return;
-        long now = Environment.TickCount64;
-        if (paced && now < nextSpectrumRequest) return;
-        nextSpectrumRequest = now + (long)MinimumSpectrumInterval.TotalMilliseconds;
-        submittedSpectrum = reading;
-        fft.Request(reading.A.Trace, reading.B?.Trace, reading.FullScale, file.Rate);
+        if (!renderSpectrum || (played?.SpectrumWindow ?? snapshot.Measurement) is not { } reading) return;
+        fft.TryRequestLatest(reading.A.Trace, reading.B?.Trace, reading.FullScale, file.Rate,
+            paced ? MinimumSpectrumInterval : TimeSpan.Zero);
     }
 
     public ValueTask DisposeAsync()
