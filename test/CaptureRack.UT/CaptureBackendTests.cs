@@ -390,6 +390,18 @@ public sealed class CaptureBackendTests
         Assert.Equal(3.0 / 8, VideoScopes.MeasureLumaExcursions(frame));
     }
 
+    [Theory]
+    [InlineData(true, "Access the mapped video frame")]
+    [InlineData(false, "Video buffer StartAccess")]
+    public void WindowsBufferErrorsRetainTheOperationAndHresult(bool mappedScan, string operation)
+    {
+        using var frame = new VideoFrame(Ntsc, false) { Readable = false };
+        var sdk = new CaptureCallback.ComVideoFrame(frame, mappedScan);
+        var failure = Assert.Throws<COMException>(sdk.BeginRead);
+        Assert.Equal(unchecked((int)0x80004005), failure.HResult);
+        Assert.Equal(operation + " failed (0x80004005).", failure.Message);
+    }
+
     private static CaptureCallback CreatePreviewCallback(bool automaticMode) =>
         new(new PreviewFeed(), CapturePixelFormat.V210, CaptureAudioFormat.Pcm16, Ntsc, null, automaticMode);
 

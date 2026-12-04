@@ -17,6 +17,8 @@
     <Compile Include="Capture/CaptureCallback.cs" />
     <Compile Include="Capture/DeckLinkRouting.cs" />
     <Compile Include="Capture/DeckLinkStream.cs" />
+    <Compile Include="Capture/VancScanner.cs" />
+    <Compile Include="Capture/VbiLineEvidence.cs" />
     <Compile Include="Capture/DeckLinkInputPacket.cs" />
     <Compile Include="CaptureStats.cs" />
     <Compile Include="Recording/MovRecording.cs" />

@@ -155,6 +155,42 @@ public static partial class StartupHook
         await Until(() => sessions() == beforeFailure + 1 && input.CanRecord, "manual recovery after failed depth switch");
         Press(preview);
         await Until(() => !input.IsCapturing, "closed recovered DeckLink input");
+        var scenario = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_vanc"));
+        var mappings = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(handle, "fixture_mappings"));
+        video.SelectedIndex = 0;
+        modes.SelectedItem = modes.Items.Cast<object>().Single(item => Equals(item.GetType().GetProperty("Id")?.GetValue(item), 0x6e747363u));
+        var scan = (Button)Part(card, "VancScanButton");
+        var status = (TextBlock)Part(card, "VancScanStatusText");
+        var fields = Enumerable.Range(1, 3).Select(i => (NumberBox)Part(card, $"VancInputLine{i}")).ToArray();
+        async Task<string> Scan(int kind, int[] expected)
+        {
+            scenario(kind);
+            if (!scan.IsEnabled) throw new InvalidDataException("Scan unavailable on idle SDI input.");
+            Press(scan);
+            if (preview.IsEnabled || record.IsEnabled || devices.IsEnabled || !scan.IsEnabled)
+                throw new InvalidDataException("Scan did not reserve the receiver or allow cancellation.");
+            await Until(() => devices.IsEnabled && preview.IsEnabled, "completed ancillary scan");
+            if (!fields.Select(field => (int)field.Value).SequenceEqual(expected) || mappings() != 91011 || route() != 2)
+                throw new InvalidDataException("Unexpected prefill or hardware mapping after scan: " + status.Text);
+            return status.Text;
+        }
+        var direct = await Scan(1, [12, 21, 0]);
+        var mapped = await Scan(2, [21, 0, 0]);
+        if (!direct.Contains("VANC packets — 12") || direct.Contains("15") || !direct.Contains("CEA-608 data — 21") ||
+            !mapped.Contains("Unidentified waveform — 18") || !mapped.Contains("CEA-608 data — 21"))
+            throw new InvalidDataException(direct + Environment.NewLine + mapped);
+        Press(scan);
+        await Until(() => mappings() != 91011, "temporary field mapping applied");
+        Press(scan);
+        await Until(() => preview.IsEnabled && status.Text == "Scan cancelled.", "cancelled ancillary scan");
+        if (mappings() != 91011 || route() != 2 || !devices.IsEnabled) throw new InvalidDataException("Cancelled scan retained device settings.");
+        Press(scan);
+        await Until(() => mappings() != 91011, "mapping active before SDK failure");
+        Marshal.GetDelegateForFunctionPointer<FinishRequest>(NativeLibrary.GetExport(handle, "fixture_fail_mapped_read"))();
+        await Until(() => preview.IsEnabled && devices.IsEnabled, "released scan after unreadable frame");
+        if (mappings() != 91011 || route() != 2 || !status.Text.Contains("Video buffer read"))
+            throw new InvalidDataException("Failed scan did not restore routing and report the SDK error: " + status.Text);
+        File.WriteAllText(Path.Combine(Evidence, "decklink-vanc.json"), JsonSerializer.Serialize(new { direct, mapped }));
         await ChooseSourceAsync(page, "TestSignal");
         File.WriteAllText(Path.Combine(Evidence, "decklink-window.json"), JsonSerializer.Serialize(clips));
     }

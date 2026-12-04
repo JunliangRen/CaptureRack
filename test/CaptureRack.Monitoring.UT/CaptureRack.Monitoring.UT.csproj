@@ -27,6 +27,7 @@
     <Compile Include="../CaptureRack.UT/RfPreviewAudioTests.cs" Link="RfPreviewAudioTests.cs" />
     <Compile Include="../CaptureRack.UT/RfRecordingTests.cs" Link="RfRecordingTests.cs" />
     <Compile Include="../CaptureRack.UT/ValidationEvidence.cs" Link="ValidationEvidence.cs" />
+    <Compile Include="../CaptureRack.UT/VbiLineEvidenceTests.cs" Link="VbiLineEvidenceTests.cs" />
     <Compile Include="../CaptureRack.UT/RfUsbTests.cs" Link="RfUsbTests.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/DeckLinkSettings.cs" Link="DeckLinkSettings.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/DirectShowInspectorSettings.cs" Link="DirectShowInspectorSettings.cs" />

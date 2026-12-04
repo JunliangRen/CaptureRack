@@ -21,7 +21,7 @@ public sealed partial class MonitorWorkspace
         false;
 #endif
 
-    internal bool CameraNeedsClose => cameraFeed != null || camera?.IsFinalizing == true;
+    internal bool CameraNeedsClose => cameraFeed != null || camera?.IsFinalizing == true || camera is DeckLinkMonitorInput { IsScanning: true };
     internal Task StopCameraForCloseAsync() => camera?.StopForCloseAsync() ?? Task.CompletedTask;
 
     internal void SelectCamera(bool selected, DeckLinkMonitorInput? deckLink = null, UIElement? inspectorView = null)

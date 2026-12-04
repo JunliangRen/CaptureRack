@@ -1009,7 +1009,7 @@ public sealed partial class MainWindow : Window
 
     private async Task RefreshDetectedPreviewModeAsync()
     {
-        if (checkingDetectedMode || captureTask is not null || vancScanTask is not null || loading || closing || !IsDeckLinkActive ||
+        if (checkingDetectedMode || captureTask is not null || VancScanTask is not null || loading || closing || !IsDeckLinkActive ||
             deckLinkInspector.SelectedMode is not { Id: null } ||
             deckLinkInspector.SelectedDevice is not { } device ||
             deckLinkInspector.SelectedVideoSource is not { } source)
@@ -1020,7 +1020,7 @@ public sealed partial class MainWindow : Window
         try
         {
             var id = await Task.Run(() => DeckLinkCapture.GetLockedVideoInputMode(device, source.Id));
-            if (!closing && captureTask is null && vancScanTask is null && previewSelection == selection)
+            if (!closing && captureTask is null && VancScanTask is null && previewSelection == selection)
                 UpdateObservedPreviewMode(id is null ? null :
                     source.ModesFor(deckLinkInspector.SelectedVideoFormat).FirstOrDefault(candidate => candidate.Id == id));
         }
@@ -1067,7 +1067,7 @@ public sealed partial class MainWindow : Window
 
     private async Task RefreshDevicesAsync()
     {
-        if (loading || pickingOutput || captureTask is not null || vancScanTask is not null || qcStop is not null)
+        if (loading || pickingOutput || captureTask is not null || VancScanTask is not null || qcStop is not null)
             return;
 
         SavePendingSettings();
@@ -1532,7 +1532,7 @@ public sealed partial class MainWindow : Window
 
     private async Task RunPreviewSessionAsync()
     {
-        if (closing || pickingOutput || captureTask is not null || vancScanTask is not null || !HasLiveCapture ||
+        if (closing || pickingOutput || captureTask is not null || VancScanTask is not null || !HasLiveCapture ||
             (IsDeckLinkActive && !deckLinkInspector.HasCompleteSelection))
             return;
 
@@ -1691,7 +1691,7 @@ public sealed partial class MainWindow : Window
         if (closing)
         {
             e.Cancel = !clipChecks.Completion.IsCompleted || !rfQcTail.IsCompleted || !probingRfFile.IsCompleted || !retiringRfReader.IsCompleted ||
-                captureTask is { IsCompleted: false } || vancScanTask is { IsCompleted: false };
+                captureTask is { IsCompleted: false } || VancScanTask is { IsCompleted: false };
             return;
         }
 
@@ -1703,7 +1703,7 @@ public sealed partial class MainWindow : Window
         rfFileProbe?.Cancel();
         RetireRfFileMonitor();
         StopPreviewClock();
-        var task = (Task?)captureTask ?? vancScanTask;
+        var task = (Task?)captureTask ?? VancScanTask;
         if (!clipChecks.Completion.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, clipChecks.Completion);
         if (!rfQcTail.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, rfQcTail);
         if (!retiringRfReader.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, retiringRfReader);
@@ -1716,7 +1716,7 @@ public sealed partial class MainWindow : Window
 
         e.Cancel = true;
         captureStop?.Cancel();
-        vancScanStop?.Cancel();
+        deckLinkInspector.CancelVancScan();
         UpdateControls();
         try
         {
@@ -2391,7 +2391,7 @@ public sealed partial class MainWindow : Window
     private WorkspaceCommands workspaceCommands;
 
     private bool CanSwitchWorkspaceSource => WorkspaceCommandState.CanSwitch(
-        IsCaptureInputActive || vancScanTask is not null || restartPreviewRequested,
+        IsCaptureInputActive || VancScanTask is not null || restartPreviewRequested,
         IsCaptureRecording, recordingTransition, qcStop is not null);
 
     private WorkspaceCommandState ReadCommandState(ILiveMediaSource? media)
@@ -2409,7 +2409,7 @@ public sealed partial class MainWindow : Window
             FinishingForClose = finishingMediaForClose,
             Loading = loading,
             PickingOutput = pickingOutput,
-            Scanning = vancScanTask is not null,
+            Scanning = VancScanTask is not null,
             RestartingPreview = restartPreviewRequested,
             RecordingTransition = recordingTransition,
             ForegroundQc = qcStop switch

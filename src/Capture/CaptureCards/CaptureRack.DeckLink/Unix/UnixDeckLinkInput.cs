@@ -5,6 +5,21 @@ namespace CaptureRack.DeckLink;
 
 public static class UnixDeckLinkCapture
 {
+    public static VancScanResult ScanVanc(CaptureDevice device, CaptureRouting routing, uint? requestedMode,
+        AnalogInputOptions analog, IProgress<VancScanProgress> progress, CancellationToken stop)
+    {
+        if (!DeckLinkCapture.IsVancScanInput(routing.Video))
+            throw new ArgumentException("VANC/VBI scanning is unavailable on this input.", nameof(routing));
+        stop.ThrowIfCancellationRequested();
+        using var input = new UnixDeckLinkInput(device);
+        if (input.IsBusy == true)
+            throw new InvalidOperationException("The DeckLink is already in use. Stop capture or playback before scanning.");
+        using var route = new DeckLinkCapture.InputRoutingScope(input, routing with { VancInput = null }, analog);
+        var modes = device.VideoSources.FirstOrDefault(source => source.Id == routing.Video)?.TenBitModes
+            ?? throw new InvalidOperationException("The selected DeckLink video input is unavailable.");
+        return DeckLinkCapture.ScanVancInput(input, input, routing.Video, modes, requestedMode, input.HasStatus, progress, stop);
+    }
+
     public static CaptureStats Run(CaptureDevice device, CaptureRouting routing, uint? requestedMode,
         CapturePixelFormat pixelFormat, CaptureAudioFormat audioFormat, uint audioChannels, AnalogInputOptions? analog,
         PreviewFeed preview, PreviewRecorder recorder, SpeakerMonitor? speaker, Action<VideoMode, CaptureStats> progress,
@@ -26,7 +41,7 @@ public static class UnixDeckLinkCapture
 }
 
 // A single worker owns this handle and all changes to routing. Frame callbacks run on the SDK's threads.
-internal sealed class UnixDeckLinkInput : IDeckLinkStreamInput, IInputConfiguration, IDisposable
+internal sealed class UnixDeckLinkInput : IVancScanInput, IInputConfiguration, IDisposable
 {
     private IntPtr handle;
     private DeckLinkNative.Samples? samples;
@@ -38,6 +53,8 @@ internal sealed class UnixDeckLinkInput : IDeckLinkStreamInput, IInputConfigurat
             device.PersistentId.GetValueOrDefault(), out handle), "Open DeckLink input");
     }
 
+    internal bool HasStatus => DeckLinkNative.HasStatus(handle) != 0;
+    internal bool? IsBusy => DeckLinkNative.Busy(handle, out var busy) == 0 ? busy != 0 : null;
     public uint DetectedMode => DeckLinkNative.Detected(handle, out var id) == 0 ? (uint)id : 0;
     public bool? SignalLocked => DeckLinkNative.Lock(handle, out var locked) == 0 ? locked != 0 : null;
     public int EnableVideoInput(uint mode, uint format, uint flags) => DeckLinkNative.EnableVideo(handle, mode, format, flags);
@@ -52,6 +69,13 @@ internal sealed class UnixDeckLinkInput : IDeckLinkStreamInput, IInputConfigurat
     public int StopStreams() => DeckLinkNative.Stop(handle);
     public int DisableAudioInput() => DeckLinkNative.DisableAudio(handle);
     public int DisableVideoInput() => DeckLinkNative.DisableVideo(handle);
+
+    public int SetScanCallback(VancFrameCollector? collector)
+    {
+        if (collector == null) return SetCallback(null);
+        samples = (video, _) => CaptureCallback.ObserveVanc(video, collector);
+        return DeckLinkNative.Callback(handle, samples, null);
+    }
 
     public int SetCallback(CaptureCallback? callback)
     {

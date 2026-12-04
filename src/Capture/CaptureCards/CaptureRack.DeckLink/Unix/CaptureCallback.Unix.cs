@@ -11,6 +11,13 @@ internal sealed partial class CaptureCallback
             audio == IntPtr.Zero ? null : new UnixAudioPacket(audio));
     }
 
+    internal static unsafe void ObserveVanc(IntPtr video, VancFrameCollector collector)
+    {
+        if (video == IntPtr.Zero) return;
+        try { collector.Observe(new UnixVideoFrame(*(VideoRow*)video)); }
+        catch (Exception ex) { collector.Fail(ex); }
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private readonly struct VideoRow
     {
@@ -19,9 +26,27 @@ internal sealed partial class CaptureCallback
         public readonly uint Format, Flags;
     }
 
-    private struct UnixVideoFrame(VideoRow row) : IInputVideoFrame
+    private struct UnixVideoFrame(VideoRow row) : IVancScanFrame
     {
         private IntPtr buffer;
+        public readonly bool ReadPacketLines(Action<uint> add)
+        {
+            if (DeckLinkNative.PacketIterator(row.Frame, out var iterator) != 0 || iterator == 0) return false;
+            try
+            {
+                while (DeckLinkNative.NextVancLine(iterator, out var line) == 0)
+                    if (line is > 0 and <= int.MaxValue) add(line);
+                return true;
+            }
+            finally { DeckLinkNative.EndPackets(iterator); }
+        }
+
+        public readonly bool ReadRawRows(VancRow inspect)
+        {
+            if (DeckLinkNative.Ancillary(row.Frame, out var ancillary, out var format) != 0 || ancillary == 0) return false;
+            try { return DeckLinkCapture.ReadNtscRows(format, line => DeckLinkNative.VbiRow(ancillary, line), inspect); }
+            finally { DeckLinkNative.EndAncillary(ancillary); }
+        }
         public readonly uint GetFlags() => row.Flags;
         public readonly uint GetPixelFormat() => row.Format;
         public readonly int GetWidth() => row.Width;

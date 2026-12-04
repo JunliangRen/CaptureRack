@@ -263,6 +263,18 @@ public sealed partial class MainWindow
             var deckLink = new Views.DeckLinkInspectorView();
             InspectorSlot.Content = deckLink;
             File.WriteAllText(Path.Combine(evidence, "decklink-routing.json"), JsonSerializer.Serialize(deckLink.CheckRouting(L)));
+            // Exercise the formatter on both sides of its move from the window to the shared inspector.
+            const System.Reflection.BindingFlags methods = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            object owner = deckLink.GetType().GetMethod("FormatVancScanResult", methods) == null ? this : deckLink;
+            var formatScan = owner.GetType().GetMethod("FormatVancScanResult", methods)!;
+            var ntsc = new VideoMode(0x6e747363, "NTSC", 720, 486, 1001, 30000, 0);
+            VancScanResult[] scans = [
+                new(ntsc, VancScanMethod.Direct, [], false),
+                new(ntsc, VancScanMethod.Direct, [], true),
+                new(ntsc, VancScanMethod.Mapping, [], true),
+                new(ntsc, VancScanMethod.Mapping, (VancScanLine[])[new(12, VancLineKind.AncPacket), new(18, VancLineKind.Waveform), new(21, VancLineKind.Caption608)], true)];
+            File.WriteAllText(Path.Combine(evidence, "decklink-vanc.json"),
+                JsonSerializer.Serialize(scans.Select(s => (string)formatScan.Invoke(owner, [s])!)));
             File.WriteAllText(Path.Combine(evidence, "window.json"), JsonSerializer.Serialize(new { geometry, responsive, clips }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }

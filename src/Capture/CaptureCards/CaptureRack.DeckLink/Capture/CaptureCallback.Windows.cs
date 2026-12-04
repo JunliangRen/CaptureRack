@@ -95,8 +95,10 @@ internal sealed partial class CaptureCallback : IDeckLinkInputCallback
 
     internal void CountAudio(IDeckLinkAudioInputPacket audio) => CountAudio(new ComAudioPacket(audio));
 
-    private struct ComVideoFrame(IDeckLinkVideoInputFrame frame) : IInputVideoFrame
+    internal struct ComVideoFrame(IDeckLinkVideoInputFrame frame, bool mappedScan = false) : IVancScanFrame
     {
+        public readonly bool ReadPacketLines(Action<uint> add) => DeckLinkCapture.ReadComPackets(frame, add);
+        public readonly bool ReadRawRows(VancRow inspect) => DeckLinkCapture.ReadComRows(frame, inspect);
         private IDeckLinkVideoBuffer? buffer;
         public readonly int GetWidth() => frame.GetWidth();
         public readonly int GetHeight() => frame.GetHeight();
@@ -109,17 +111,17 @@ internal sealed partial class CaptureCallback : IDeckLinkInputCallback
         public void BeginRead()
         {
             buffer = (IDeckLinkVideoBuffer)frame;
-            DeckLinkCapture.Check(buffer.StartAccess(1), "Video buffer StartAccess");
+            DeckLinkCapture.Check(buffer.StartAccess(1), mappedScan ? "Access the mapped video frame" : "Video buffer StartAccess");
         }
 
         public readonly (IntPtr Bytes, ulong Length) GetBuffer()
         {
-            DeckLinkCapture.Check(buffer!.GetBytes(out var bytes), "Video buffer GetBytes");
-            DeckLinkCapture.Check(buffer.GetSize(out var length), "Video buffer GetSize");
+            DeckLinkCapture.Check(buffer!.GetBytes(out var bytes), mappedScan ? "Get the mapped video frame" : "Video buffer GetBytes");
+            DeckLinkCapture.Check(buffer.GetSize(out var length), mappedScan ? "Get the mapped video frame size" : "Video buffer GetSize");
             return (bytes, length);
         }
 
-        public readonly void EndRead() => DeckLinkCapture.Check(buffer!.EndAccess(1), "Video buffer EndAccess");
+        public readonly void EndRead() => DeckLinkCapture.Check(buffer!.EndAccess(1), mappedScan ? "Release the mapped video buffer" : "Video buffer EndAccess");
     }
 
     private readonly struct ComAudioPacket(IDeckLinkAudioInputPacket packet) : IInputAudioPacket

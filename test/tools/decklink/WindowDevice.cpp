@@ -1,6 +1,8 @@
 // Substitute only the vendor factories. Discovery, input routing, callbacks and the writer are production code.
 #include "Packets.cpp"
 #include <chrono>
+#include <cmath>
+#include <vector>
 #include <thread>
 
 namespace {
@@ -24,16 +26,18 @@ protected:
     virtual ~Object() = default;
 };
 
+#include "WindowVanc.h"
+
 class Mode final : public Object<IDeckLinkDisplayMode> {
     BMDDisplayMode id;
 public:
     explicit Mode(BMDDisplayMode id) : id(id) {}
-    HRESULT GetName(Text* value) override { *value = text("Fixture 25p"); return S_OK; }
+    HRESULT GetName(Text* value) override { *value = text(id == bmdModeNTSC ? "Fixture NTSC" : "Fixture 25p"); return S_OK; }
     BMDDisplayMode GetDisplayMode() override { return id; }
-    long GetWidth() override { return 32; }
-    long GetHeight() override { return 8; }
-    HRESULT GetFrameRate(BMDTimeValue* d, BMDTimeScale* s) override { *d = 1; *s = 25; return S_OK; }
-    BMDFieldDominance GetFieldDominance() override { return bmdProgressiveFrame; }
+    long GetWidth() override { return id == bmdModeNTSC ? 720 : 32; }
+    long GetHeight() override { return id == bmdModeNTSC ? 486 : 8; }
+    HRESULT GetFrameRate(BMDTimeValue* d, BMDTimeScale* s) override { *d = id == bmdModeNTSC ? 1001 : 1; *s = id == bmdModeNTSC ? 30000 : 25; return S_OK; }
+    BMDFieldDominance GetFieldDominance() override { return id == bmdModeNTSC ? bmdLowerFieldFirst : bmdProgressiveFrame; }
     BMDDisplayModeFlags GetFlags() override { return 0; }
 };
 
@@ -41,7 +45,8 @@ class Modes final : public Object<IDeckLinkDisplayModeIterator> {
     int position = 0;
 public:
     HRESULT Next(IDeckLinkDisplayMode** out) override {
-        *out = position < 2 ? new Mode(position == 0 ? bmdModePALp : bmdModeHD1080p25) : nullptr;
+        static constexpr BMDDisplayMode modes[] = {bmdModePALp, bmdModeHD1080p25, bmdModeNTSC};
+        *out = position < 3 ? new Mode(modes[position]) : nullptr;
         ++position;
         return *out ? S_OK : S_FALSE;
     }
@@ -78,6 +83,7 @@ class Card final : public IDeckLink, public IDeckLinkInput, public IDeckLinkConf
     std::thread worker;
     BMDPixelFormat activePixel = bmdFormat8BitYUV;
     bool wideAudio = false;
+    BMDDisplayMode activeMode = bmdModeUnknown;
 public:
     HRESULT QueryInterface(REFIID id, LPVOID* out) override {
         if (!std::memcmp(&id, &IID_IDeckLinkInput, sizeof(id))) *out = static_cast<IDeckLinkInput*>(this);
@@ -90,18 +96,20 @@ public:
     ULONG Release() override { auto left = --refs; if (!left) delete this; return left; }
     HRESULT GetModelName(Text* out) override { return GetDisplayName(out); }
     HRESULT GetDisplayName(Text* out) override { *out = text("Studio SDK fixture"); return S_OK; }
-    HRESULT DoesSupportVideoMode(BMDVideoConnection, BMDDisplayMode requested, BMDPixelFormat pixel,
+    HRESULT DoesSupportVideoMode(BMDVideoConnection connection, BMDDisplayMode requested, BMDPixelFormat pixel,
         BMDVideoInputConversionMode, BMDSupportedVideoModeFlags, BMDDisplayMode* mode, bool* ok) override {
         *mode = requested;
-        *ok = (requested == bmdModePALp || requested == bmdModeHD1080p25) &&
+        *ok = (requested == bmdModePALp || requested == bmdModeHD1080p25 ||
+            (requested == bmdModeNTSC && connection == bmdVideoConnectionSDI)) &&
             (pixel == bmdFormat8BitYUV || pixel == bmdFormat10BitYUV);
         return S_OK;
     }
     HRESULT GetDisplayModeIterator(IDeckLinkDisplayModeIterator** out) override { *out = new Modes(); return S_OK; }
     HRESULT EnableVideoInput(BMDDisplayMode mode, BMDPixelFormat pixel, BMDVideoInputFlags) override {
-        if ((mode != bmdModePALp && mode != bmdModeHD1080p25) ||
+        if ((mode != bmdModePALp && mode != bmdModeHD1080p25 && mode != bmdModeNTSC) ||
             (pixel != bmdFormat8BitYUV && pixel != bmdFormat10BitYUV)) return E_FAIL;
         if (failVideoOpen.exchange(false)) return E_FAIL;
+        activeMode = mode;
         activePixel = pixel;
         return S_OK;
     }
@@ -126,9 +134,14 @@ public:
                     Mode nextMode(bmdModeHD1080p25);
                     callback->VideoInputFormatChanged(bmdVideoInputDisplayModeChanged, &nextMode, 0);
                 }
-                Frame frame(i, !signalPresent.load(), failRead.exchange(false), activePixel);
-                Pcm audio(i, wideAudio);
-                callback->VideoInputFrameArrived(&frame, &audio);
+                if (activeMode == bmdModeNTSC) {
+                    ScanFrame frame(i, !signalPresent.load(), failRead.exchange(false));
+                    callback->VideoInputFrameArrived(&frame, nullptr);
+                } else {
+                    Frame frame(i, !signalPresent.load(), failRead.exchange(false), activePixel);
+                    Pcm audio(i, wideAudio);
+                    callback->VideoInputFrameArrived(&frame, &audio);
+                }
                 next += std::chrono::milliseconds(40);
                 std::this_thread::sleep_until(next);
             }
@@ -139,12 +152,17 @@ public:
     HRESULT DisableVideoInput() override { return S_OK; }
     HRESULT DisableAudioInput() override { return S_OK; }
     HRESULT SetInt(uint32_t key, int64_t value) override {
+        if (key >= bmdDeckLinkConfigVANCSourceLine1Mapping && key <= bmdDeckLinkConfigVANCSourceLine3Mapping) {
+            mappings[key - bmdDeckLinkConfigVANCSourceLine1Mapping] = static_cast<int>(value); return S_OK;
+        }
         if (key == bmdDeckLinkConfigAudioInputConnection && value == 1) return S_OK;
         if (key != bmdDeckLinkConfigVideoInputConnection) return E_NOTIMPL;
         videoRoute = static_cast<int>(value); return S_OK;
     }
     HRESULT GetInt(uint32_t key, int64_t* out) override {
-        if (key == bmdDeckLinkConfigVideoInputConnection) *out = videoRoute.load();
+        if (key >= bmdDeckLinkConfigVANCSourceLine1Mapping && key <= bmdDeckLinkConfigVANCSourceLine3Mapping)
+            *out = mappings[key - bmdDeckLinkConfigVANCSourceLine1Mapping].load();
+        else if (key == bmdDeckLinkConfigVideoInputConnection) *out = videoRoute.load();
         else if (key == bmdDeckLinkConfigAudioInputConnection) *out = 1;
         else return E_NOTIMPL;
         return S_OK;
@@ -201,5 +219,8 @@ extern "C" int fixture_sessions() { return sessions.load(); }
 extern "C" int fixture_route() { return videoRoute.load(); }
 extern "C" void fixture_signal(int value) { signalPresent = value; }
 extern "C" void fixture_change_mode() { switchMode = true; }
+extern "C" void fixture_vanc(int scenario) { scanScenario = scenario; videoRoute = bmdVideoConnectionHDMI; }
+extern "C" void fixture_fail_mapped_read() { failMappedRead = true; }
+extern "C" int fixture_mappings() { return mappings[0] * 10000 + mappings[1] * 100 + mappings[2]; }
 extern "C" void fixture_fail_open() { failVideoOpen = true; }
 extern "C" void fixture_fail_read() { failRead = true; }

@@ -41,7 +41,8 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
     private Func<string> tapeLabel = () => "";
     private Func<RecordingEncoding> recordingEncoding = () => new();
     public event EventHandler? StateChanged;
-    public bool CanStart => !IsCapturing && inspector.HasCompleteSelection;
+    internal bool IsScanning => inspector.ActiveVancScan != null;
+    public bool CanStart => !IsCapturing && !IsScanning && inspector.HasCompleteSelection;
     public bool IsCapturing => operation != null;
     public bool IsStopping => stopRequested || operation?.IsStopping == true;
     public bool SupportsRecording => inspector.HasCompleteSelection;
@@ -199,6 +200,11 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
     public async Task StopForCloseAsync()
     {
         restartRequested = false;
+        if (inspector.ActiveVancScan is { } scan)
+        {
+            inspector.CancelVancScan();
+            await scan;
+        }
         if (operation is not { } run) return;
         if (!stopRequested)
         {

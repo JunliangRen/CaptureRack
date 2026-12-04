@@ -414,6 +414,7 @@ public sealed partial class MonitorWorkspace : UserControl
         var commands = new WorkspaceCommandState
         {
             Input = camera is null or DeckLinkMonitorInput ? WorkspaceInputKind.Capture : WorkspaceInputKind.Media,
+            Scanning = camera is DeckLinkMonitorInput { IsScanning: true },
             FinalizingRecording = transition,
             SettingsReady = true,
             SourceReady = camera?.CanStart ?? true,

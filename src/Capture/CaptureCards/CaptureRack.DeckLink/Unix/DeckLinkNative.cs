@@ -13,6 +13,22 @@ internal static partial class DeckLinkNative
     internal static partial int Open(int index, int useId, long id, out IntPtr handle);
     [LibraryImport("CaptureRackDeckLink", EntryPoint = "cr_decklink_close")]
     internal static partial void Close(IntPtr handle);
+    [LibraryImport("CaptureRackDeckLink", EntryPoint = "cr_decklink_has_status")]
+    internal static partial int HasStatus(IntPtr handle);
+    [LibraryImport("CaptureRackDeckLink", EntryPoint = "cr_decklink_busy")]
+    internal static partial int Busy(IntPtr handle, out long value);
+    [LibraryImport("CaptureRackDeckLink", EntryPoint = "cr_decklink_packet_iterator")]
+    internal static partial int PacketIterator(IntPtr frame, out IntPtr iterator);
+    [LibraryImport("CaptureRackDeckLink", EntryPoint = "cr_decklink_next_vanc_line")]
+    internal static partial int NextVancLine(IntPtr iterator, out uint line);
+    [LibraryImport("CaptureRackDeckLink", EntryPoint = "cr_decklink_end_packets")]
+    internal static partial void EndPackets(IntPtr iterator);
+    [LibraryImport("CaptureRackDeckLink", EntryPoint = "cr_decklink_ancillary")]
+    internal static partial int Ancillary(IntPtr frame, out IntPtr ancillary, out CapturePixelFormat format);
+    [LibraryImport("CaptureRackDeckLink", EntryPoint = "cr_decklink_vbi_row")]
+    internal static partial IntPtr VbiRow(IntPtr ancillary, uint line);
+    [LibraryImport("CaptureRackDeckLink", EntryPoint = "cr_decklink_end_ancillary")]
+    internal static partial void EndAncillary(IntPtr ancillary);
     [LibraryImport("CaptureRackDeckLink", EntryPoint = "cr_decklink_detected")]
     internal static partial int Detected(IntPtr handle, out long mode);
     [LibraryImport("CaptureRackDeckLink", EntryPoint = "cr_decklink_lock")]

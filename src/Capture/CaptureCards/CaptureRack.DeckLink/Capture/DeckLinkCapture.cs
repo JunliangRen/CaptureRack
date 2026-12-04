@@ -249,8 +249,10 @@ public static partial class DeckLinkCapture
         public int SetFlag(uint id, int value) => config.SetFlag(id, value);
     }
 
-    private sealed class ComInput(IDeckLinkInput input, IDeckLinkStatus? status) : IDeckLinkStreamInput
+    private sealed class ComInput(IDeckLinkInput input, IDeckLinkStatus? status) : IVancScanInput
     {
+        public int SetScanCallback(VancFrameCollector? collector) =>
+            input.SetCallback(collector == null ? null : new ComVancCallback(collector));
         public uint DetectedMode => status is not null && status.GetInt(DetectedInputMode, out var id) == 0 ? (uint)id : 0;
         public bool? SignalLocked => status is not null && status.GetFlag(VideoInputSignalLocked, out var value) == 0 ? value != 0 : null;
         public int EnableVideoInput(uint mode, uint format, uint flags) => input.EnableVideoInput(mode, format, flags);

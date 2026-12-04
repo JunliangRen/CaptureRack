@@ -20,7 +20,12 @@ public sealed partial class MainPage
         DeckLinkCatalogInspector.Content = DeckLinkInspector;
         deckLinkInput = new(DeckLinkInspector, MonitorContent.SpeakerBackend, () => MonitorContent.SpeakerPreferences.DeviceId,
             () => $"Blackmagic DeckLink API {DeckLinkVersion()}");
-        DeckLinkInspector.SupportsVancScan = false;
+        DeckLinkInspector.VancScanRequested += async (_, _) =>
+        {
+            if (DeckLinkInspector.ActiveVancScan != null ||
+                (DeckLinkReady && !closing && runningQc == null && MonitorContent.CanSwitchSource))
+                await DeckLinkInspector.RunVancScanAsync(UnixDeckLinkCapture.ScanVanc, () => closing, RenderDeckLinkCatalog);
+        };
         DeckLinkInspector.RefreshDevicesRequested += (_, _) => _ = RefreshDeckLinkCatalog();
         void SaveSelection(object? sender, EventArgs args)
         {
@@ -48,7 +53,7 @@ public sealed partial class MainPage
 
     private async Task RefreshDeckLinkCatalog()
     {
-        if (scanningDeckLink || closing || deckLinkInput?.IsCapturing == true) return;
+        if (scanningDeckLink || closing || DeckLinkInspector.ActiveVancScan != null || deckLinkInput?.IsCapturing == true) return;
         scanningDeckLink = true;
         deckLinkStatus = "CheckingDevices";
         RenderDeckLinkCatalog();
@@ -102,7 +107,7 @@ public sealed partial class MainPage
         }
         UpdateMonitorPresentation();
         if (deckLinkInput?.IsCapturing == true) return;
-        DeckLinkInspector.UpdateEnabledState(!scanningDeckLink, false, null);
+        DeckLinkInspector.UpdateEnabledState(!scanningDeckLink && DeckLinkInspector.ActiveVancScan == null, false, null);
         MonitorContent.RefreshDeckLinkSelection();
         var route = DeckLinkInspector.SelectedVideoSource;
         var mode = route?.ModesFor(DeckLinkInspector.SelectedVideoFormat)

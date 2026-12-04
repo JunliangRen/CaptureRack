@@ -3,7 +3,7 @@
 #include <array>
 
 namespace {
-class Frame final : public IDeckLinkVideoInputFrame, public IDeckLinkVideoBuffer {
+class Frame : public IDeckLinkVideoInputFrame, public IDeckLinkVideoBuffer {
     unsigned refs = 1;
     bool reading = false;
     std::array<uint8_t, 128 * 8> data;

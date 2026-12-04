@@ -104,6 +104,10 @@ int cr_decklink_open(int index, int useId, int64_t persistentId, Input** result)
     }
 }
 void cr_decklink_close(Input* h) { delete h; }
+int cr_decklink_has_status(Input* h) { return h->status ? 1 : 0; }
+int cr_decklink_busy(Input* h, int64_t* value) {
+    return h->status ? h->status->GetInt(bmdDeckLinkStatusBusy, value) : E_NOINTERFACE;
+}
 int cr_decklink_detected(Input* h, int64_t* mode) {
     return h->status ? h->status->GetInt(bmdDeckLinkStatusDetectedVideoInputMode, mode) : E_NOINTERFACE;
 }
@@ -163,6 +167,29 @@ int cr_decklink_end_read(IDeckLinkVideoBuffer* buffer) {
     Owned<IDeckLinkVideoBuffer> owned(buffer);
     return buffer->EndAccess(bmdBufferAccessRead);
 }
+int cr_decklink_packet_iterator(IDeckLinkVideoInputFrame* frame, IDeckLinkAncillaryPacketIterator** result) {
+    auto packets = query<IDeckLinkVideoFrameAncillaryPackets>(frame, IID_IDeckLinkVideoFrameAncillaryPackets);
+    return packets ? packets->GetPacketIterator(result) : E_NOINTERFACE;
+}
+int cr_decklink_next_vanc_line(IDeckLinkAncillaryPacketIterator* iterator, uint32_t* line) {
+    IDeckLinkAncillaryPacket* raw = nullptr;
+    auto hr = iterator->Next(&raw);
+    Owned<IDeckLinkAncillaryPacket> packet(raw);
+    if (hr != S_OK || !packet) return hr == S_OK ? S_FALSE : hr;
+    *line = packet->GetDataSpace() == bmdAncillaryDataSpaceVANC ? packet->GetLineNumber() : 0;
+    return S_OK;
+}
+void cr_decklink_end_packets(IDeckLinkAncillaryPacketIterator* iterator) { iterator->Release(); }
+int cr_decklink_ancillary(IDeckLinkVideoInputFrame* frame, IDeckLinkVideoFrameAncillary** result, uint32_t* format) {
+    auto hr = frame->GetAncillaryData(result);
+    if (hr == S_OK && *result) *format = (*result)->GetPixelFormat();
+    return hr;
+}
+void* cr_decklink_vbi_row(IDeckLinkVideoFrameAncillary* ancillary, uint32_t line) {
+    void* bytes = nullptr;
+    return ancillary->GetBufferForVerticalBlankingLine(line, &bytes) == S_OK ? bytes : nullptr;
+}
+void cr_decklink_end_ancillary(IDeckLinkVideoFrameAncillary* ancillary) { ancillary->Release(); }
 int cr_decklink_audio_frames(IDeckLinkAudioInputPacket* packet) { return static_cast<int>(packet->GetSampleFrameCount()); }
 int cr_decklink_audio_time(IDeckLinkAudioInputPacket* packet, int64_t* time, int64_t scale) { return packet->GetPacketTime(time, scale); }
 int cr_decklink_audio_data(IDeckLinkAudioInputPacket* packet, void** data) { return packet->GetBytes(data); }
