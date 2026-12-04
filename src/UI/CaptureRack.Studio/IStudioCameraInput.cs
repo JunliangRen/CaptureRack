@@ -1,11 +1,14 @@
 using CaptureRack.Audio;
 using CaptureRack.Monitoring.Session;
+using CaptureRack.QualityControl;
 using CaptureRack.Recording;
 
 namespace CaptureRack.Studio;
 
 internal interface IStudioMediaInput : ILiveMediaSource
 {
+    // Raised once on the command context after the writer publishes the file, including during close.
+    event Action<string, QcCaptureLog?>? RecordingPublished;
     SpeakerPlaybackState SpeakerState { get; }
     void Bind(Func<string, string> translate);
     void NotifyOutputFolderChanged();

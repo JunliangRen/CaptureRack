@@ -1,0 +1,90 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using Microsoft.UI.Xaml.Controls;
+
+namespace CaptureRack.App;
+
+public sealed partial class MainWindow
+{
+    private async Task<bool> CheckMediaRecordingQcAsync(string evidence, string device, Action<string> press,
+        Func<Func<bool>, string, Task> until)
+    {
+        bool tape = device.StartsWith("simulate:", StringComparison.Ordinal);
+        SelectBackendModule(tape ? "windows.firewire" : "windows.directshow", false);
+        OutputPath.Text = evidence;
+        if (!IsInspectorOpen) ToggleInspector();
+        var input = LiveMediaSource ?? throw new InvalidOperationException("Missing capture source");
+        var picker = tape ? (ComboBox)fireWireView.FindName("DevicePicker") : directShowCapabilitiesView.CheckDevicePicker;
+        object? Device() => picker.Items.Cast<object>().FirstOrDefault(item =>
+            Equals(item.GetType().GetProperty(tape ? "Id" : "Name")?.GetValue(item), device));
+        await until(() => picker.IsEnabled && Device() != null, "find " + device);
+        picker.SelectedItem = Device();
+        await until(() => input.CanStart && StartButton.IsEnabled, "ready " + device);
+        press("StartButton");
+        await until(() => input.DecodedFrames >= 5 && RecordButton.IsEnabled, "live preview");
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var saved = new List<string>();
+        bool foreground = Environment.GetEnvironmentVariable("CAPTURERACK_MEDIA_QC_BASELINE") == "1";
+        if (!foreground)
+            _ = clipChecks.Enqueue(Path.Combine(evidence, "held-qc.mov"), () => hold.Task);
+        try
+        {
+            for (int index = 0; index < (foreground ? 2 : 3); index++)
+            {
+                press("RecordButton");
+                await until(() => input.IsRecording && RecordButton.IsEnabled, "record");
+                long start = input.DecodedFrames;
+                await until(() => input.DecodedFrames >= start + (device.StartsWith("simulate:hdv-", StringComparison.Ordinal) ? 40 : 20), "deliver samples");
+                if (index == 2) break;
+                press("RecordButton");
+                await until(() => !input.IsRecording && !input.IsFinalizing && RecordButton.IsEnabled
+                    && input.SavedPath is { } path && !saved.Contains(path), "clip published");
+                saved.Add(input.SavedPath!);
+                if (foreground)
+                {
+                    await until(() => qcStop == null && qcHistory.Entries.Any(e => e.FilePath == saved[^1]), "previous foreground QC");
+                }
+                else
+                {
+                    var row = qcHistory.Entries.Single(e => e.FilePath == saved[^1]);
+                    if (qcStop != null || row.TitleKey != "ClipQcQueued" || clipChecks.Count != saved.Count + 1)
+                        throw new InvalidDataException("A saved clip opened foreground QC or was queued more than once.");
+                }
+                start = input.DecodedFrames;
+                await until(() => input.IsCapturing && input.DecodedFrames > start, "preview continues after stop");
+            }
+            if (foreground)
+            {
+                press("StartButton");
+                await until(() => !input.IsCapturing, "stop preview");
+            }
+            Closed += (_, _) =>
+            {
+                try
+                {
+                    if (!foreground)
+                        saved.Add(input.SavedPath ?? throw new InvalidDataException("Closing lost the final clip."));
+                    if (clipChecks.Count != 0 || saved.Distinct().Count() != (foreground ? 2 : 3))
+                        throw new InvalidDataException("Window closed before each clip was checked.");
+                    var rows = saved.Select(path =>
+                    {
+                        var entry = qcHistory.Entries.Single(e => e.FilePath == path);
+                        if (!File.Exists(path) || entry.MovResult == null && entry.DvReport == null && entry.TsReport == null)
+                            throw new InvalidDataException("No completed report for " + path);
+                        return new { path, entry.Id, media = entry.MovResult?.DecodedVideoFrames,
+                            dv = entry.DvReport?.Analysis.Frames, packets = entry.TsReport?.Analysis.Packets };
+                    });
+                    File.WriteAllText(Path.Combine(evidence, "published.json"), JsonSerializer.Serialize(rows));
+                }
+                catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }
+            };
+            using var process = Process.GetCurrentProcess();
+            if (!process.CloseMainWindow()) throw new InvalidOperationException("Could not request close.");
+            if (!foreground)
+                await until(() => !input.IsRecording && !input.IsFinalizing && clipChecks.Count == 4, "close publishes third clip");
+            return true;
+        }
+        finally { hold.TrySetResult(); }
+    }
+}

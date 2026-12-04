@@ -10,10 +10,10 @@ import subprocess
 import sys
 
 
-def exercise(checkout, output, background, *, rf=False, card=None, firewire=False):
+def exercise(checkout, output, background, *, rf=False, card=None, firewire=False, media_device=None, media_baseline=False):
     output.mkdir()
     firewire = firewire or os.environ.get('CAPTURERACK_WINDOW_FIREWIRE') == '1'
-    if not rf and not card and not firewire:
+    if not rf and not card and not firewire and not media_device:
         subprocess.run([sys.executable, Path(__file__).resolve().parents[1] / "create_uno_qc_fixtures.py", output / "fixtures"], check=True)
     binary = output / "app"
     targets = Path(__file__).with_name("Fixture.targets").resolve()
@@ -26,10 +26,17 @@ def exercise(checkout, output, background, *, rf=False, card=None, firewire=Fals
     subprocess.run(["dotnet", "publish", checkout / "src/UI/CaptureRack.App", "-c", "Release",
                     "-p:Platform=x64", "-r", "win-x64", "--self-contained", "-o", binary,
                     *(["-p:StudioCardCheck=true"] if card else []),
+                    *(["-p:StudioMediaQcCheck=true"] if media_device else []),
                     f"-p:StudioWindowFixtureSource={fixture_source}", f"-p:CustomAfterMicrosoftCommonTargets={targets}"], check=True)
+    if media_device and not media_device.startswith("simulate:"):
+        subprocess.run(["dotnet", "publish", checkout / "src/CaptureRack.Probe", "-c", "Release",
+                        "-p:Platform=x64", "-r", "win-x64", "--self-contained", "-o", output / "Probe"], check=True)
     env = dict(os.environ, CAPTURERACK_STUDIO_CHECK=str(output),
                CAPTURERACK_EXPECT_BACKGROUND="1" if background else "0",
                CAPTURERACK_STUDIO_RF="1" if rf else "0")
+    if media_device:
+        env["CAPTURERACK_WINDOW_MEDIA_QC"] = media_device
+        env["CAPTURERACK_MEDIA_QC_BASELINE"] = "1" if media_baseline else "0"
     if firewire:
         env["CAPTURERACK_WINDOW_FIREWIRE"] = "1"
     if card:
@@ -39,6 +46,21 @@ def exercise(checkout, output, background, *, rf=False, card=None, firewire=Fals
     subprocess.run([binary / "CaptureRack.App.exe"], env=env, timeout=180, check=True)
     if (error := output / "error.txt").exists():
         raise AssertionError(error.read_text(encoding="utf-8-sig"))
+    if media_device:
+        rows = json.loads((output / "published.json").read_bytes())
+        assert len({row["Id"] for row in rows}) == len(rows) == (2 if media_baseline else 3)
+        for row in rows:
+            path = Path(row["path"])
+            assert path.parent == output
+            probe = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
+                               "-show_entries", "stream=nb_read_frames", "-of", "json", path]))
+            decoded = int(probe["streams"][0]["nb_read_frames"])
+            assert decoded > 0
+            if row["packets"] is not None:
+                assert row["packets"] * (192 if media_device.endswith("192") else 188) == path.stat().st_size
+            else:
+                assert decoded == (row["dv"] if row["dv"] is not None else row["media"])
+        return rows
     if env.get("CAPTURERACK_WINDOW_FIREWIRE") == "1":
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "uno_recording_window"))
         from verify_firewire import check_clips
@@ -74,6 +96,16 @@ def compare(before, after):
 
 if __name__ == "__main__":
     import argparse
+    if sys.argv[1:2] == ["--media-qc"]:
+        media = argparse.ArgumentParser(description="Check background recording QC and close on a named camera or simulated tape.")
+        media.add_argument("--media-qc", required=True)
+        media.add_argument("--foreground-baseline", action="store_true", help="exercise two clips on the previous foreground-QC host")
+        media.add_argument("checkout", type=Path)
+        media.add_argument("evidence", type=Path)
+        args = media.parse_args()
+        print(exercise(args.checkout.resolve(), args.evidence.resolve(), True, media_device=args.media_qc,
+                       media_baseline=args.foreground_baseline))
+        sys.exit(0)
     if sys.argv[1:2] == ["--decklink-device"]:
         hardware = argparse.ArgumentParser(description="Check consecutive native DeckLink recordings and closing during a third clip.")
         hardware.add_argument("--decklink-device", required=True)

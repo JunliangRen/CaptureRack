@@ -3,6 +3,7 @@ using CaptureRack.Audio;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.Monitoring.Video;
+using CaptureRack.QualityControl;
 using CaptureRack.Studio;
 using Microsoft.UI.Xaml;
 
@@ -14,8 +15,7 @@ public sealed partial class MonitorWorkspace
     private StudioSource? mediaSource;
     private bool FireWireSelected => mediaSource == StudioSourceCatalog.FireWire;
     private PreviewFeed? cameraFeed;
-    private string? reportedCameraPath;
-    internal event Action<string, global::CaptureRack.QualityControl.QcCaptureLog?>? CameraRecordingPublished;
+    internal event Action<string, QcCaptureLog?>? CameraRecordingPublished;
 
     internal static bool CameraAvailable =>
 #if WINDOWS_CAPTURE
@@ -37,12 +37,15 @@ public sealed partial class MonitorWorkspace
     internal void SelectMediaInput(StudioSource? source, DeckLinkMonitorInput? deckLink = null, UIElement? inspectorView = null)
     {
         if (source == mediaSource && ReferenceEquals(camera as DeckLinkMonitorInput, deckLink)) return;
-        if (camera != null) camera.StateChanged -= CameraChanged;
+        if (camera != null)
+        {
+            camera.StateChanged -= CameraChanged;
+            camera.RecordingPublished -= OnCameraRecordingPublished;
+        }
         (camera as IDisposable)?.Dispose();
         CameraInspector.Content = null;
         camera = deckLink;
         mediaSource = source;
-        reportedCameraPath = null;
         if (FireWireSelected && FireWireAvailable)
         {
             var view = new global::CaptureRack.App.Views.FireWireCaptureView();
@@ -93,6 +96,7 @@ public sealed partial class MonitorWorkspace
                 configurable.SetRecordingTarget(() => OutputDirectory.Text.Trim(), () => OutputCard.RecordingLabelBox.Text,
                     () => SelectedEncoding().Encoding, () => SelectedEncoding().Encoding);
             if (!FireWireSelected) camera.Bind(StudioLabels.Get);
+            camera.RecordingPublished += OnCameraRecordingPublished;
             camera.StateChanged += CameraChanged;
         }
         CameraInspector.Content = inspectorView ?? (camera is DesktopCameraInspector desktop ? desktop.Card : camera as UIElement);
@@ -137,6 +141,9 @@ public sealed partial class MonitorWorkspace
 
     internal void ApplyCameraLanguage() => camera?.Bind(StudioLabels.Get);
 
+    private void OnCameraRecordingPublished(string path, QcCaptureLog? log) =>
+        CameraRecordingPublished?.Invoke(path, log);
+
     private void CameraChanged(object? sender, EventArgs args)
     {
         if (camera is not { } input || !ReferenceEquals(sender, input) || closed) return;
@@ -145,11 +152,6 @@ public sealed partial class MonitorWorkspace
         RefreshLayout();
         UpdateSpeakerRoutes();
         UpdateClock();
-        if (input.SavedPath is { } saved && saved != reportedCameraPath)
-        {
-            reportedCameraPath = saved;
-            CameraRecordingPublished?.Invoke(saved, (input as DeckLinkMonitorInput)?.CaptureLog);
-        }
         if (input.RecordingDetail is { } detail) ShowClipStatus(detail, path: input.SavedPath);
         if (input.PreviewFailure is { } error) ShowClipStatus(StudioLabels.Get("PreviewFailed"), error);
     }

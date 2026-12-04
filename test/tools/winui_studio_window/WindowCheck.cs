@@ -58,6 +58,13 @@ public sealed partial class MainWindow
         try
         {
             await Until(() => settingsReady && IsTestSignalActive && RootShell.ActualWidth > 0, "configured test source");
+#if STUDIO_MEDIA_QC_CHECK
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_MEDIA_QC") is { Length: > 0 } mediaDevice)
+            {
+                closeRequested = await CheckMediaRecordingQcAsync(evidence, mediaDevice, Press, Until);
+                return;
+            }
+#endif
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_FIREWIRE") == "1")
             {
                 SelectBackendModule("windows.firewire", false);

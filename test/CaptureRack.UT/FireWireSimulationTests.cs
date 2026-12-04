@@ -82,6 +82,7 @@ public sealed class FireWireSimulationTests
             Assert.Null(clip.Error);
             Assert.Equal(expected.ToArray(), await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
             Assert.Equal(0, clip.Bytes % unitBytes);
+            var savedQc = await new OfflineFileQc(path).RunAfterRecordingAsync(cancellation: TestContext.Current.CancellationToken);
             if (device.IsDv)
             {
                 Assert.NotNull(dv?.LastFrame);
@@ -100,6 +101,7 @@ public sealed class FireWireSimulationTests
                 Assert.Equal(encoding switch { DvEncoding.DvcproHd => 8, DvEncoding.Dvcpro50 => 4, _ => 2 },
                     dv.LastFrame.AudioChannels);
                 var report = DvFile.Analyze(path, cancellation: TestContext.Current.CancellationToken);
+                Assert.Equal(report.ToJson(), Assert.IsType<OfflineQcResult.Dv>(savedQc).Report.ToJson());
                 Assert.True(report.Analysis.Success);
                 Assert.Equal(encoding, report.Analysis.LastFrame?.Encoding);
             }
@@ -110,6 +112,7 @@ public sealed class FireWireSimulationTests
                 Assert.Contains(ts.Programs.SelectMany(program => program.Tracks), track => track.StreamType is 3 or 4);
                 var report = TsFile.Analyze(path, cancellation: TestContext.Current.CancellationToken);
                 Assert.Equal($"ts{unitBytes}", report.Format);
+                Assert.Equal(report.ToJson(), Assert.IsType<OfflineQcResult.TransportStream>(savedQc).Report.ToJson());
                 Assert.True(report.Success);
             }
         }

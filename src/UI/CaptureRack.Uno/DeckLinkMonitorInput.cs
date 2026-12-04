@@ -39,6 +39,7 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
     private Func<string> outputFolder = () => "";
     private Func<string> tapeLabel = () => "";
     private Func<RecordingEncoding> recordingEncoding = () => new();
+    public event Action<string, QcCaptureLog?>? RecordingPublished;
     public event EventHandler? StateChanged;
     internal bool IsScanning => inspector.ActiveVancScan != null;
     public bool CanStart => !IsCapturing && !IsScanning && inspector.HasCompleteSelection;
@@ -70,7 +71,6 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
     public string? SavedPath { get; private set; }
     public string? RecordingReportPath => SavedPath is { } path && File.Exists(path + ".encoding.json") ? path + ".encoding.json" : null;
     public string? RecordingDetail { get; private set; }
-    internal QcCaptureLog? CaptureLog { get; private set; }
     public SpeakerPlaybackState SpeakerState => speaker?.State ?? SpeakerPlaybackState.Off;
 
     public void Bind(Func<string, string> translate) => inspector.ApplyLanguage(translate, StudioLabels.Culture, true);
@@ -100,7 +100,6 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
         speaker = monitor;
         var writer = recorder = new PreviewRecorder { ReadAudioFromUi = true };
         PreviewFailure = RecordingDetail = SavedPath = null;
-        CaptureLog = null;
         try
         {
             Changed();
@@ -156,8 +155,8 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
                 await clips.FinishAsync(error, Changed, (path, log) =>
                 {
                     SavedPath = path;
-                    CaptureLog = log;
                     RecordingDetail = log.CaptureError ?? path;
+                    RecordingPublished?.Invoke(path, log);
                     return Task.CompletedTask;
                 });
                 return;
@@ -177,7 +176,6 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
                 var encoding = recordingEncoding();
                 var now = DateTime.Now;
                 SavedPath = RecordingDetail = null;
-                CaptureLog = null;
                 return Task.Run(() => DeckLinkClip.Start(writer, folder, label, now, pixel, audio, channels, encoding, source));
             });
         }

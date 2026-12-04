@@ -9,6 +9,8 @@ namespace CaptureRack.App.Views;
 
 public sealed partial class DirectShowCapabilitiesView
 {
+    internal ComboBox CheckDevicePicker => DevicePicker;
+
     internal async Task<object> CheckFormats(Func<string, string> localize, Action mount)
     {
         populated = true;

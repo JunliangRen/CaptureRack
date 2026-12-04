@@ -27,6 +27,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     private Func<string> label = () => "";
     private Func<RecordingEncoding> encoding = () => new();
 
+    public event Action<string, QcCaptureLog?>? RecordingPublished;
     public event EventHandler? StateChanged;
     public bool IsCapturing => capture != null;
     public bool IsStopping => capture?.IsStopping == true;
@@ -271,6 +272,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             var report = profile.IsSoftware ? SavedPath + ".encoding.json" : NativeCaptureReport.PathFor(SavedPath);
             RecordingReportPath = File.Exists(report) ? report : null;
             RecordingDetail = target.ReportError ?? SavedPath;
+            RecordingPublished?.Invoke(SavedPath, null);
         }
         catch (Exception ex)
         {

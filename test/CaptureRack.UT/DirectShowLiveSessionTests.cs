@@ -211,6 +211,61 @@ public sealed class DirectShowLiveSessionTests
         }
     }
 
+    [Fact]
+    public async Task ClosePublishesTheLastClipWhileEarlierFileChecksAreWaiting()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var graph = new GraphFixture();
+        using var feed = new PreviewFeed();
+        var folder = Directory.CreateTempSubdirectory();
+        var session = graph.Session;
+        var queue = new RecordedClipQcQueue();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var published = new List<string>();
+        var counts = new List<long>();
+        var source = session.RunPreviewAsync(graph.Request, feed, () => { }, (_, _, _) => { });
+        try
+        {
+            await graph.Ready.Task.WaitAsync(Timeout, token);
+            graph.SendFrame();
+            await graph.WaitDecoded(1, token);
+            for (int index = 0; index < 3; index++)
+            {
+                string path = Path.Combine(folder.FullName, $"clip-{index}.mkv");
+                var recording = session.RecordAsync(path, default, null, new(), null, () => { }, clip =>
+                {
+                    Assert.Null(clip.Error);
+                    Assert.Equal(path, clip.PublishedPath);
+                    published.Add(path);
+                    _ = queue.Enqueue(path, async () =>
+                    {
+                        await release.Task;
+                        using var json = JsonDocument.Parse(await File.ReadAllBytesAsync(clip.ReportPath!, token));
+                        counts.Add(json.RootElement.GetProperty("expectedVideoFrames").GetInt64());
+                    });
+                });
+                for (int frame = 0; frame <= index; frame++) graph.SendFrame();
+                var stop = index == 2 ? session.StopForCloseAsync() : session.StopRecordingAsync();
+                await Task.WhenAll(recording, stop).WaitAsync(Timeout, token);
+                Assert.Equal(index + 1, queue.Count);
+                Assert.Equal(index + 1, published.Count);
+                Assert.Empty(counts);
+            }
+            release.SetResult();
+            await queue.Completion.WaitAsync(Timeout, token);
+            Assert.Equal(new long[] { 1, 2, 3 }, counts);
+            Assert.Equal(3, published.Distinct().Count());
+            Assert.Equal(1, graph.Opens);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await session.StopForCloseAsync().WaitAsync(Timeout, CancellationToken.None);
+            await Task.WhenAll(source, queue.Completion).WaitAsync(Timeout, CancellationToken.None);
+            folder.Delete(true);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

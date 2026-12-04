@@ -107,6 +107,7 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
         ? string.Format(L("FwRecordingProgress"), writer.WrittenBytes / 1048576d)
         : recordingDetail;
     private string? recordingDetail;
+    public event Action<string, QcCaptureLog?>? RecordingPublished;
     public event EventHandler? StateChanged;
     public event EventHandler? SettingsPersistenceRequested;
 
@@ -537,6 +538,7 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
                 recordingDetail = clip.DvAnalysis is { } dv
                     ? string.Format(L("FwSavedDvRecording"), clip.Path, dv.Frames)
                     : string.Format(L("FwSavedRecording"), clip.Path, clip.Analysis?.Packets ?? 0);
+                RecordingPublished?.Invoke(clip.Path, null);
             }
         }
         catch (Exception error)

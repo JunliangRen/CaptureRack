@@ -70,6 +70,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           dotnet publish src/UI/CaptureRack.Uno -c Release -r win-x64 --self-contained -o bin/publish/Uno
           python -B test/tools/winui_studio_window/compare_hosts.py . bin/publish/Uno/CaptureRack.Uno.exe bin/studio-parity
+      - name: Verify native recording during FireWire QC and close
+        if: matrix.arch == 'x64'
+        run: python -B test/tools/winui_studio_window/verify.py --media-qc simulate:dv-pal . bin/native-firewire-qc
       - name: Verify Windows Uno FireWire DV and transport stream recordings
         if: matrix.arch == 'x64'
         env:

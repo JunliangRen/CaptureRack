@@ -67,7 +67,17 @@ internal static class FireWireWindowContract
                 clipPublished?.Invoke(deviceId, input.SavedPath!);
                 start = input.DecodedFrames;
                 shown = displayed?.Invoke() ?? 0;
-                await until(() => input.IsCapturing && input.DecodedFrames >= start + 3 && (displayed == null || displayed() > shown) && canRecord(), "preview after stop " + deviceId);
+                try
+                {
+                    await until(() => input.IsCapturing && input.DecodedFrames >= start + 3 &&
+                        (displayed == null || displayed() > shown) && canRecord(), "preview after stop " + deviceId);
+                }
+                catch (TimeoutException error)
+                {
+                    throw new TimeoutException($"{deviceId}, clip {index + 1}: capturing={input.IsCapturing}, " +
+                        $"received={input.ReceivedUnits}, decoded={start}->{input.DecodedFrames}, displayed={shown}->{displayed?.Invoke()}, " +
+                        $"recordEnabled={canRecord()}, finalizing={input.IsFinalizing}, previewError={input.PreviewFailure}", error);
+                }
             }
             preview();
             await until(() => !input.IsCapturing && devices.IsEnabled, "release " + deviceId);

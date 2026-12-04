@@ -10,6 +10,8 @@ namespace CaptureRack.App.Views;
 
 public sealed partial class DirectShowCapabilitiesView
 {
+    public event Action<string, QcCaptureLog?>? RecordingPublished;
+
     private Func<string> outputDirectory = () => "";
     private Func<string> recordingLabel = () => "";
     private Func<RecordingEncoding> recordingEncoding = () => new();
@@ -177,6 +179,8 @@ public sealed partial class DirectShowCapabilitiesView
                 ? string.Format(L("DsReportWriteFailed"), savedMediaPath, reportError)
                 : string.Format(L("DsRecordSaved"), savedMediaPath);
         }
+        if (result.PublishedPath is { } published)
+            RecordingPublished?.Invoke(published, null);
         RenderEvidence();
     }
 }

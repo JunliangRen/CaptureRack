@@ -173,9 +173,7 @@ public sealed partial class MainWindow
         await recording;
         if (wasRecording || finishingMediaForClose || closing)
             return;
-        if (media.SavedPath is { } path && path != previousFile)
-            await RunMediaQcFileAsync(path);
-        else if (!string.IsNullOrEmpty(media.RecordingDetail))
+        if ((media.SavedPath is null || media.SavedPath == previousFile) && !string.IsNullOrEmpty(media.RecordingDetail))
             SetStatus("RecordingFailed", () => media.RecordingDetail!, InfoBarSeverity.Error);
         CloseAfterRecordingIfRequested();
     }

@@ -1,9 +1,13 @@
 <Project>
+  <PropertyGroup Condition="'$(StudioMediaQcCheck)' == 'true'">
+    <DefineConstants>$(DefineConstants);STUDIO_MEDIA_QC_CHECK</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(StudioCardCheck)' == 'true'">
     <DefineConstants>$(DefineConstants);STUDIO_CARD_CHECK</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'CaptureRack.App'">
     <Compile Remove="App.xaml.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)MediaQcWindowCheck.cs" Condition="'$(StudioMediaQcCheck)' == 'true'" />
     <Compile Include="$(MSBuildThisFileDirectory)DeckLinkHardwareCheck.cs" Condition="'$(StudioCardCheck)' == 'true'" />
     <Compile Remove="MainWindow.xaml.cs" Condition="'$(StudioWindowFixtureSource)' != ''" />
     <Compile Include="$(StudioWindowFixtureSource)" Link="MainWindow.xaml.cs" Condition="'$(StudioWindowFixtureSource)' != ''" />

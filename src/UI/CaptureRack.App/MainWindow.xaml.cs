@@ -398,8 +398,10 @@ public sealed partial class MainWindow : Window
 
     private void WireModularViews()
     {
+        directShowCapabilitiesView.RecordingPublished += OnRecordingPublished;
         directShowCapabilitiesView.StateChanged += DecodedMediaStateChanged;
         directShowCapabilitiesView.SettingsPersistenceRequested += (_, _) => SettingsChanged();
+        fireWireView.RecordingPublished += OnRecordingPublished;
         fireWireView.StateChanged += DecodedMediaStateChanged;
         fireWireView.SettingsPersistenceRequested += (_, _) => SettingsChanged();
         testSignalInspector.ScenarioChanged += (_, _) =>
@@ -1446,9 +1448,7 @@ public sealed partial class MainWindow : Window
                 UpdateControls();
             }, (published, log) =>
             {
-                statusFilePath = published;
-                SetStatus("RecordingSaved", () => published);
-                _ = QueueRecordingQcAsync(published, log);
+                OnRecordingPublished(published, log);
                 return Task.CompletedTask;
             });
         }
@@ -1474,6 +1474,11 @@ public sealed partial class MainWindow : Window
             return;
 
         closeAfterQc = false;
+        RequestWindowClose();
+    }
+
+    private void RequestWindowClose()
+    {
         // Resume the regular closing handler so preview, device callbacks and background QC drain first.
         const uint wmClose = 0x0010;
         if (PostCloseMessage(WinRT.Interop.WindowNative.GetWindowHandle(this), wmClose, 0, 0) == 0)
@@ -1615,19 +1620,19 @@ public sealed partial class MainWindow : Window
         }
         if (previewFullscreen)
         {
-            var willDeferClose = LiveMediaSource is { IsCapturing: true } or { IsRecording: true } ||
+            var willDeferClose = LiveMediaSource is { IsCapturing: true } or { IsRecording: true } or { IsFinalizing: true } ||
                 qcStop is not null || recordingTransition || recordingSession || closing;
             CloseFullscreenPreviewWindow(suppressRestore: !willDeferClose);
         }
 
-        if (LiveMediaSource is { IsCapturing: true } or { IsRecording: true })
+        if (LiveMediaSource is { IsCapturing: true } or { IsRecording: true } or { IsFinalizing: true })
         {
             e.Cancel = true;
             if (!finishingMediaForClose)
             {
                 finishingMediaForClose = true;
                 await LiveMediaSource!.StopForCloseAsync();
-                DispatcherQueue.TryEnqueue(() => Close());
+                RequestWindowClose();
             }
             return;
         }
@@ -1813,7 +1818,14 @@ public sealed partial class MainWindow : Window
     private int BackgroundQcPendingCount => rfQcPendingCount + clipChecks.Count;
     private string BackgroundQcLabel => LocalFormat(clipChecks.Count == 0 ? "RfQcQueueRunning" : "ClipQcQueueRunning", BackgroundQcPendingCount);
 
-    private async Task QueueRecordingQcAsync(string path, QcCaptureLog log)
+    private void OnRecordingPublished(string path, QcCaptureLog? log)
+    {
+        statusFilePath = path;
+        SetStatus("RecordingSaved", () => path);
+        _ = QueueRecordingQcAsync(path, log);
+    }
+
+    private async Task QueueRecordingQcAsync(string path, QcCaptureLog? log)
     {
         var entry = QcSessionHistoryEntry.ForPublishedRecording(path, log);
         var completed = clipChecks.Enqueue(path, CheckAsync);
