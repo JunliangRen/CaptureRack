@@ -1,0 +1,92 @@
+using CaptureRack.Core;
+using CaptureRack.Monitoring.Video;
+using CaptureRack.QualityControl;
+using CaptureRack.Recording;
+using Xunit;
+
+namespace CaptureRack.Monitoring.UT;
+
+public sealed class CameraStreamRecordingTests
+{
+    private static readonly System.Text.Json.JsonSerializerOptions ReportOptions = new(System.Text.Json.JsonSerializerDefaults.Web)
+    {
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+    };
+
+    [Theory]
+    [InlineData("YUY2")]
+    [InlineData("UYVY")]
+    public void ExplicitPitchPreservesBothRowsWithoutRequiringPaddingAfterLastPixel(string tag)
+    {
+        byte[] tight = tag == "YUY2" ? [16, 128, 16, 128, 235, 128, 235, 128] :
+            [128, 16, 128, 16, 128, 235, 128, 235];
+        byte[] padded = [.. tight[..4], 31, 32, 33, 34, .. tight[4..]];
+        var output = new byte[16];
+        Assert.True(CameraPreviewPixels.TryConvert(2, 2, null, false, false, tag, padded, output, 2, 2, 8));
+        Assert.Equal(new byte[] { 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255 }, output);
+        var native = new byte[16];
+        Assert.True(CameraPreviewPixels.TryConvert(2, 2, null, false, false, tag, tight, native, 2, 2));
+        Assert.Equal(output, native);
+        Assert.False(CameraPreviewPixels.TryConvert(2, 2, null, false, false, tag, padded.AsSpan(0, 11), output, 2, 2, 8));
+        Assert.False(CameraPreviewPixels.TryConvert(2, 2, null, false, false, tag, padded, output, 2, 2, 3));
+        Assert.False(CameraPreviewPixels.TryConvert(2, 2, null, false, false, tag, padded, output, 2, 2, int.MaxValue));
+    }
+
+    [Theory]
+    [InlineData("YUY2", 0u)]
+    [InlineData("UYVY", 1u)]
+    [InlineData("MJPG", 6u)]
+    public async Task EachClipReportsOnlyItsOwnPacketsAndChosenTrack(string encoding, uint order)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            for (int clip = 1; clip <= 2; clip++)
+            {
+                var writer = CameraPacketRecording.StartPackedVideo(Path.Combine(folder.FullName, clip + ".mkv"),
+                    "V4L2", "fixture", encoding, 2, 2, 400000, order, new RecordingEncoding(), default);
+                byte[] bytes = [16, 128, 16, 128, 16, 128, 16, 128];
+                for (int i = 0; i < 2 * clip; i++)
+                    writer.Accept(true, new CaptureSample(bytes, i == 1, TimeSpan.FromMilliseconds(2000 + i * 40)));
+                writer.Complete();
+                var path = await writer.Completion.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+                var json = await File.ReadAllTextAsync(NativeCaptureReport.PathFor(path), TestContext.Current.CancellationToken);
+                var report = System.Text.Json.JsonSerializer.Deserialize<NativeCaptureReport>(json, ReportOptions);
+                Assert.NotNull(report);
+                Assert.Equal(encoding, report.Video.Encoding);
+                Assert.Null(report.Audio);
+                Assert.Equal(2 * clip, report.VideoCounts.WrittenPackets);
+                Assert.Equal(16 * clip, report.VideoCounts.WrittenBytes);
+                Assert.Equal(1, report.VideoCounts.Discontinuities);
+                Assert.Equal(0, report.WriterRejectedPackets);
+                Assert.Equal(400000, report.Video.FrameInterval100ns);
+                Assert.Equal(order switch { 0 => "progressive", 1 => "top-first", _ => "bottom-first" }, report.Video.FieldOrder);
+            }
+        }
+        finally { folder.Delete(true); }
+    }
+
+    public static bool Linux => OperatingSystem.IsLinux();
+    [Fact(Skip = "Uses Linux hard-link publication.", SkipUnless = nameof(Linux))]
+    public async Task HardLinkPublicationClaimsOneDestinationWithoutOverwritingEitherLoser()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var dest = Path.Combine(folder.FullName, "final");
+            var tasks = Enumerable.Range(1, 4).Select(i => Task.Run(() =>
+            {
+                string source = Path.Combine(folder.FullName, i.ToString());
+                File.WriteAllText(source, i.ToString());
+                try { RecordingFile.PublishWithLink(source, dest); return (i, true); }
+                catch (IOException) { return (i, false); }
+            }, TestContext.Current.CancellationToken)).ToArray();
+            var results = await Task.WhenAll(tasks);
+            var winner = Assert.Single(results, r => r.Item2).i;
+            Assert.Equal(winner.ToString(), File.ReadAllText(dest));
+            foreach (var (i, won) in results)
+                Assert.Equal(!won, File.Exists(Path.Combine(folder.FullName, i.ToString())));
+        }
+        finally { folder.Delete(true); }
+    }
+}

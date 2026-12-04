@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace CaptureRack.Uno;
 
-internal sealed class V4l2Inspector : IDisposable
+internal sealed partial class V4l2Inspector : IDisposable
 {
     internal StudioCameraSourceCard Card { get; } = new();
     private CancellationTokenSource? operation;
@@ -30,11 +30,21 @@ internal sealed class V4l2Inspector : IDisposable
         };
         Card.FormatChanged += (sender, _) =>
         {
-            if (!updating && !disposed) SelectFormat((ComboBox)sender);
+            if (!updating && !disposed)
+            {
+                SelectFormat((ComboBox)sender);
+                StateChanged?.Invoke(this, EventArgs.Empty);
+            }
         };
     }
 
-    internal void Refresh() => _ = LoadAsync(true);
+    private string deviceDirectory = "/dev";
+
+    internal void Refresh(string? directory = null)
+    {
+        if (directory != null) deviceDirectory = directory;
+        _ = LoadAsync(true);
+    }
 
     internal void Localize()
     {
@@ -117,7 +127,7 @@ internal sealed class V4l2Inspector : IDisposable
         {
             if (refresh)
             {
-                var found = await Task.Run(() => OperatingSystem.IsLinux() ? V4l2Camera.Discover(token) : throw new PlatformNotSupportedException(), token);
+                var found = await Task.Run(() => OperatingSystem.IsLinux() ? V4l2Camera.Discover(deviceDirectory, token) : throw new PlatformNotSupportedException(), token);
                 token.ThrowIfCancellationRequested();
                 discoveryErrors = found.Errors;
                 updating = true;
@@ -168,6 +178,7 @@ internal sealed class V4l2Inspector : IDisposable
                 operation = null;
                 Card.BusyBar.Visibility = Visibility.Collapsed;
                 DisplayNotice();
+                StateChanged?.Invoke(this, EventArgs.Empty);
             }
         }
     }

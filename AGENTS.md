@@ -36,7 +36,7 @@ The shared studio controls also own the preview image and guide layers, bipolar 
 
 The desktop monitor options, RF source and tuning cards, status footer, recording clock, waveform and spectrum controls use shared Studio views. Check the Chinese capture workspace at 1024 × 640 and 1280 × 800 with the same input and compare the preview menu, recording, completed QC and loss of signal. The native RF window comparison also checks that the toolbar stays on one row when all controls fit.
 
-The Linux V4L2 inspector uses the shared StudioCameraSourceCard and preserves driver-reported frame intervals as fractions of a second. The Linux window test covers an empty catalog and an ioctl fixture built from the Linux UAPI headers, including access errors, metadata-only nodes and stepped formats. Physical Linux camera capture requires separate verification.
+The Linux V4L2 inspector uses the shared StudioCameraSourceCard and preserves driver-reported frame intervals as fractions of a second. The Linux window test covers an empty catalog and an ioctl fixture built from the Linux UAPI headers, including access errors, metadata-only nodes and stepped formats. Linux Uno uses the shared camera pixel converter and packet writer for MJPEG and packed YUYV/UYVY. Its X11 window test checks each original packet across consecutive clips and decodes a video-only FFV1 recording after closing the window mid-clip. The simulated source uses real memory mappings and Linux UAPI structures. Physical Linux camera capture requires separate verification.
 
 ## Platform boundaries and sample flow
 

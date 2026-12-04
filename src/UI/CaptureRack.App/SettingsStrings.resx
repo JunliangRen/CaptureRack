@@ -1981,7 +1981,7 @@
     <value>V4L2 capture device</value>
   </data>
   <data name="V4l2CameraDescription" xml:space="preserve">
-    <value>Inspect the capture formats reported by Linux video devices.</value>
+    <value>Preview and record video from Linux V4L2 capture devices.</value>
   </data>
   <data name="CameraDiscovery" xml:space="preserve">
     <value>Device inspection</value>

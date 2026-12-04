@@ -6,6 +6,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../CaptureRack.Core/CaptureRack.Core.csproj" />
     <InternalsVisibleTo Include="CaptureRack.Monitoring.UT" />
   </ItemGroup>
 </Project>

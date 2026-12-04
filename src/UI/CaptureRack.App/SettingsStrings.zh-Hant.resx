@@ -1981,7 +1981,7 @@
     <value>V4L2 擷取裝置</value>
   </data>
   <data name="V4l2CameraDescription" xml:space="preserve">
-    <value>查看 Linux 視訊裝置回報的擷取格式。</value>
+    <value>預覽及錄製 Linux V4L2 擷取裝置的視訊。</value>
   </data>
   <data name="CameraDiscovery" xml:space="preserve">
     <value>裝置檢測</value>

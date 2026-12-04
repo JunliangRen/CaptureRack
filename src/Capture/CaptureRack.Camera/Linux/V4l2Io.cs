@@ -76,16 +76,16 @@ internal static partial class V4l2Io
         (readOnly ? 0x80000000u : 0xc0000000u) | ((uint)Unsafe.SizeOf<T>() << 16) | (0x56u << 8) | number;
 
     [LibraryImport("libc", EntryPoint = "ioctl", SetLastError = true)]
-    private static unsafe partial int Ioctl(SafeFileHandle fd, nuint request, void* value);
+    internal static unsafe partial int Ioctl(SafeFileHandle fd, nuint request, void* value);
 
     [LibraryImport("libc", EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int Open(string path, int flags);
 
     [SupportedOSPlatform("linux")]
-    internal static SafeFileHandle OpenNode(string path)
+    internal static SafeFileHandle OpenNode(string path, bool writable = false)
     {
         int fd;
-        do { fd = Open(path, 0x80800); } while (fd < 0 && Marshal.GetLastPInvokeError() == 4);
+        do { fd = Open(path, 0x80800 | (writable ? 2 : 0)); } while (fd < 0 && Marshal.GetLastPInvokeError() == 4);
         if (fd < 0) throw new Win32Exception(Marshal.GetLastPInvokeError());
         return new SafeFileHandle(fd, ownsHandle: true);
     }

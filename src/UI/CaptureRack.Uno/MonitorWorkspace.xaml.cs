@@ -709,6 +709,8 @@ public sealed partial class MonitorWorkspace : UserControl
     internal void Close()
     {
         closed = true;
+        if (camera != null) camera.StateChanged -= CameraChanged;
+        (camera as IDisposable)?.Dispose();
         spaceTimer.Stop();
         space.Clear();
         clock.Stop();

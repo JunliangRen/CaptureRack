@@ -26,11 +26,14 @@ public sealed class V4l2Camera : IDisposable
     public void Dispose() => fd.Dispose();
 
     [SupportedOSPlatform("linux")]
-    public static CameraDiscovery Discover(CancellationToken cancellation = default)
+    public static CameraDiscovery Discover(CancellationToken cancellation = default) => Discover("/dev", cancellation);
+
+    [SupportedOSPlatform("linux")]
+    public static CameraDiscovery Discover(string deviceDirectory, CancellationToken cancellation)
     {
         List<CameraNode> devices = [];
         List<CameraNodeError> errors = [];
-        foreach (var path in Directory.EnumerateFiles("/dev", "video*").Order(StringComparer.Ordinal))
+        foreach (var path in Directory.EnumerateFiles(deviceDirectory, "video*").Order(StringComparer.Ordinal))
         {
             if (!uint.TryParse(Path.GetFileName(path).AsSpan(5), System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture, out _)) continue;

@@ -9,15 +9,22 @@
 #include <sys/sysmacros.h>
 #include <unistd.h>
 
+int stream_open(const char *, int, ...);
+int stream_ioctl(int, unsigned long, void *);
+
 int open(const char *path, int flags, ...)
 {
+    const char *name = strrchr(path, '/');
+    if (!name) { errno = ENOENT; return -1; }
+    if (!strcmp(name, "/video199") && (flags & O_ACCMODE) == O_RDWR)
+        return stream_open("fixture/window", flags);
     if ((flags & O_ACCMODE) != O_RDONLY || !(flags & O_NONBLOCK) || !(flags & O_CLOEXEC)) {
         errno = EINVAL;
         return -1;
     }
-    if (strcmp(path, "/dev/video197") == 0) { errno = EACCES; return -1; }
-    if (strcmp(path, "/dev/video199") == 0) return (int)syscall(SYS_openat, AT_FDCWD, "/dev/null", flags, 0);
-    if (strcmp(path, "/dev/video198") == 0) return (int)syscall(SYS_openat, AT_FDCWD, "/dev/zero", flags, 0);
+    if (strcmp(name, "/video197") == 0) { errno = EACCES; return -1; }
+    if (strcmp(name, "/video199") == 0) return (int)syscall(SYS_openat, AT_FDCWD, "/dev/null", flags, 0);
+    if (strcmp(name, "/video198") == 0) return (int)syscall(SYS_openat, AT_FDCWD, "/dev/zero", flags, 0);
     errno = ENOENT;
     return -1;
 }
@@ -28,6 +35,7 @@ int ioctl(int fd, unsigned long request, void *arg)
 {
     struct stat st;
     if (fstat(fd, &st) < 0) return -1;
+    if (S_ISREG(st.st_mode)) return stream_ioctl(fd, request, arg);
     switch (request) {
     case VIDIOC_QUERYCAP: {
         struct v4l2_capability *cap = arg;

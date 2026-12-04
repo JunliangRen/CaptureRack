@@ -1981,7 +1981,7 @@
     <value>V4L2 采集设备</value>
   </data>
   <data name="V4l2CameraDescription" xml:space="preserve">
-    <value>查看 Linux 视频设备报告的采集格式。</value>
+    <value>预览和录制 Linux V4L2 采集设备的视频。</value>
   </data>
   <data name="CameraDiscovery" xml:space="preserve">
     <value>设备检测</value>

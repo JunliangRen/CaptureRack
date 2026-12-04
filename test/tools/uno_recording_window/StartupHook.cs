@@ -340,7 +340,7 @@ public static partial class StartupHook
                     Button? Row() => Descendants(rack).OfType<Button>().FirstOrDefault(b => Equals(b.Tag, id));
                     await Until(() => Row() != null, "source information " + id);
                     Press(Row()!);
-                    if (id == "windows.directshow" && OperatingSystem.IsWindows())
+                    if (id == "linux.v4l2" || id == "windows.directshow" && OperatingSystem.IsWindows())
                     {
                         await Until(() => StudioWindowContract.FindVisible(page, "DevicePicker") is ComboBox, "camera device inspector");
                         await ChooseSourceAsync(page, "TestSignal");
@@ -348,9 +348,6 @@ public static partial class StartupHook
                     }
                     await Until(() => StudioWindowContract.FindVisible(page, "BackendTitle") is TextBlock title &&
                         title.Text == ((TextBlock)header.FindName("ConfigurationSummary")).Text, "shared source information");
-                    if (id == "linux.v4l2")
-                        await Until(() => StudioWindowContract.FindVisible(page, "DevicePicker") is ComboBox &&
-                            StudioWindowContract.FindVisible(page, "BusyBar") == null, "V4L2 discovery card");
                     if (StudioWindowContract.FindVisible(page, "RecordButton") != null)
                         throw new InvalidDataException("Unsupported source offered recording.");
                     Press((Button)StudioWindowContract.FindVisible(page, "SwitchToDeckLinkButton")!);

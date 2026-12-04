@@ -68,9 +68,13 @@ public static class QcReports
         Action<string>? progress = null, CancellationToken cancellation = default, Action<QcStage>? stageChanged = null) =>
         RunWithToolsAsync(inputPath, capture, progress, null, stageChanged, cancellation);
 
+    public static Task<QcResult> RunRecordedMediaAsync(string path, CancellationToken cancellation = default) =>
+        RunWithToolsAsync(path, null, null, null, null, cancellation, background: true);
+
     internal static async Task<QcResult> RunWithToolsAsync(string inputPath, QcCaptureLog? capture, Action<string>? progress,
-        (string? Ffmpeg, string? Ffprobe)? mediaTools, Action<QcStage>? stageChanged, CancellationToken cancellation)
+        (string? Ffmpeg, string? Ffprobe)? mediaTools, Action<QcStage>? stageChanged, CancellationToken cancellation, bool background = false)
     {
+        background |= capture != null;
         var path = Path.GetFullPath(inputPath);
         if (!SupportsFile(path))
             throw new ArgumentException("Select a MOV, MP4 or MKV file.", nameof(inputPath));
@@ -147,7 +151,7 @@ public static class QcReports
                 stageChanged?.Invoke(stage);
                 progress?.Invoke(StageDescription(stage));
                 counts = await WriteAtomicallyAsync(output.FrameMd5, stream =>
-                    DecodeAndHashAsync(ffmpeg, path, media, stream, cancellation, native is not null || encoded || !isMov, capture is not null));
+                    DecodeAndHashAsync(ffmpeg, path, media, stream, cancellation, native is not null || encoded || !isMov, background));
                 hashesPath = output.FrameMd5;
                 var tailPadding = encoded ? await UpdateEncodingReportAsync(path, counts, status, began, warnings) : 0;
 
@@ -162,7 +166,7 @@ public static class QcReports
                 stageChanged?.Invoke(stage);
                 progress?.Invoke(StageDescription(stage));
                 scopeCounts = await WriteAtomicallyAsync(output.QcTools, stream =>
-                    WriteQcToolsAsync(ffprobe, path, metadata, media, stream, cancellation, capture is not null));
+                    WriteQcToolsAsync(ffprobe, path, metadata, media, stream, cancellation, background));
                 scopesPath = output.QcTools;
 
                 Compare("QCTools video frames", scopeCounts.VideoFrames, counts.VideoFrames, problems);

@@ -50,7 +50,7 @@ FireWire / i.LINK and general DirectShow devices are separate capture sources. T
 
 ### Linux camera discovery
 
-Select the V4L2 camera source in Uno Desktop to inspect capture nodes, resolutions, pixel formats and frame intervals. The inspector shows the current driver format separately from the selected combination. Linux live camera preview and recording are pending.
+Select the V4L2 camera source in Uno Desktop to inspect capture nodes, resolutions, pixel formats and frame intervals. The inspector shows the current driver format separately from the selected combination. Linux Uno can preview single-plane YUYV, UYVY and MJPEG video. With a negotiated frame interval, MJPEG and tightly packed YUYV/UYVY can be recorded directly or through the shared software encoder. Each completed clip is queued for background QC while preview continues. Linux camera audio capture is pending.
 
 ### DirectShow camera controls
 

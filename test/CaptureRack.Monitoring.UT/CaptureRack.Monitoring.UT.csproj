@@ -20,6 +20,7 @@
     <ProjectReference Include="../../src/Capture/CaptureRack.Camera/CaptureRack.Camera.csproj" />
     <ProjectReference Include="../../src/Capture/CaptureRack.SignalCapture/CaptureRack.SignalCapture.csproj" />
     <ProjectReference Include="../../src/Processing/CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
+    <Compile Include="../tools/v4l2/V4l2StreamTests.cs" Condition="'$(TestV4l2Stream)' == 'true'" />
     <Compile Include="../tools/domesday/LibUsbCancellationTests.cs" Condition="'$(TestDomesdayLibUsb)' == 'true'" />
     <Compile Include="../CaptureRack.UT/RfPackagedPreviewTests.cs" Link="RfPackagedPreviewTests.cs" />
     <Compile Include="../CaptureRack.UT/RfPreviewAudioTests.cs" Link="RfPreviewAudioTests.cs" />

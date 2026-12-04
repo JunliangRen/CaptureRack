@@ -11,6 +11,8 @@ public sealed partial class MonitorWorkspace
 {
     private IStudioCameraInput? camera;
     private PreviewFeed? cameraFeed;
+    private string? reportedCameraPath;
+    internal event Action<string>? CameraRecordingPublished;
 
     internal static bool CameraAvailable =>
 #if WINDOWS_CAPTURE
@@ -26,7 +28,9 @@ public sealed partial class MonitorWorkspace
     {
         if (selected == (camera != null)) return;
         if (camera != null) camera.StateChanged -= CameraChanged;
+        (camera as IDisposable)?.Dispose();
         camera = null;
+        reportedCameraPath = null;
 #if WINDOWS_CAPTURE
         if (selected && OperatingSystem.IsWindows())
         {
@@ -39,16 +43,21 @@ public sealed partial class MonitorWorkspace
                 SaveSpeakerPreferences();
             };
             camera = view;
-            view.SetRecordingTarget(() => OutputDirectory.Text.Trim(), () => OutputCard.RecordingLabelBox.Text,
-                () => SelectedEncoding().Encoding, () => SelectedEncoding().Encoding);
-            view.Bind(StudioLabels.Get);
-            view.StateChanged += CameraChanged;
             PlaybackDevices.SelectedId = SpeakerPreferences.DeviceId;
         }
 #endif
-        CameraInspector.Content = camera;
+        if (selected && OperatingSystem.IsLinux()) camera = new V4l2Inspector();
+        if (camera != null)
+        {
+            camera.SetRecordingTarget(() => OutputDirectory.Text.Trim(), () => OutputCard.RecordingLabelBox.Text,
+                () => SelectedEncoding().Encoding, () => SelectedEncoding().Encoding);
+            camera.Bind(StudioLabels.Get);
+            camera.StateChanged += CameraChanged;
+        }
+        CameraInspector.Content = camera is V4l2Inspector linux ? linux.Card : camera;
         CameraInspector.Visibility = camera is null ? Visibility.Collapsed : Visibility.Visible;
         TestInspector.Visibility = camera is null ? Visibility.Visible : Visibility.Collapsed;
+        if (camera is V4l2Inspector v4l2) v4l2.Refresh();
         ClearPreview();
         SetCameraControls();
         UpdateSpeakerRoutes();
@@ -79,6 +88,11 @@ public sealed partial class MonitorWorkspace
         RefreshLayout();
         UpdateSpeakerRoutes();
         UpdateClock();
+        if (input.SavedPath is { } saved && saved != reportedCameraPath)
+        {
+            reportedCameraPath = saved;
+            CameraRecordingPublished?.Invoke(saved);
+        }
         if (input.RecordingDetail is { } detail) ShowClipStatus(detail, path: input.SavedPath);
         if (input.PreviewFailure is { } error) ShowClipStatus(StudioLabels.Get("PreviewFailed"), error);
     }

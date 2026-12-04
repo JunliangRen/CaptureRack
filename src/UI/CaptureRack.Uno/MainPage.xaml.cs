@@ -23,6 +23,7 @@ public sealed partial class MainPage : Page
     private bool savingReport;
 
     private readonly List<(Task<TestSignalRecording> Opening, Task Check)> clipChecks = [];
+    private readonly Dictionary<string, Task> cameraChecks = [];
     private readonly CancellationTokenSource clipQcCancellation = new();
     private readonly SemaphoreSlim clipQcSlot = new(1);
     private bool monitoring;
@@ -38,9 +39,8 @@ public sealed partial class MainPage : Page
     private static readonly IReadOnlyList<StudioSource> Sources = OperatingSystem.IsLinux()
         ? StudioSourceCatalog.All.Select(s => s == StudioSourceCatalog.DirectShow ? LinuxCamera : s).ToArray()
         : StudioSourceCatalog.All;
-    private V4l2Inspector? linuxInspector;
     private bool rfSelected => selectedSource == StudioSourceCatalog.Rf;
-    private bool SourceHasMonitor => selectedSource.Support == StudioSourceSupport.Shared ||
+    private bool SourceHasMonitor => selectedSource == LinuxCamera || selectedSource.Support == StudioSourceSupport.Shared ||
         selectedSource == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable;
     private readonly StudioInspectorState inspector;
 
@@ -109,6 +109,7 @@ public sealed partial class MainPage : Page
         ConfigureReports();
         ShowWorkspace(true);
         RfContent.ClipChanged += UpdateRfClip;
+        MonitorContent.CameraRecordingPublished += QueueCameraQc;
         MonitorContent.RecordingStarted += ObserveNewRecording;
         MonitorContent.SourceAvailabilityChanged += UpdateSourceAvailability;
         RfContent.SourceAvailabilityChanged += UpdateSourceAvailability;
@@ -273,6 +274,39 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private void QueueCameraQc(string path)
+    {
+        var dispatcher = DispatcherQueue;
+        foreach (var key in cameraChecks.Where(pair => pair.Value.IsCompleted).Select(pair => pair.Key).ToArray())
+            cameraChecks.Remove(key);
+        var entry = QcSessionHistoryEntry.ForRecording(Guid.NewGuid(), path, "ClipQcQueued", "", TelemetrySeverity.Info);
+        PublishBackground(entry);
+        cameraChecks[path] = Task.Run(async () =>
+        {
+            await clipQcSlot.WaitAsync();
+            try
+            {
+                dispatcher.TryEnqueue(() => { if (!closing) PublishBackground(entry with { TitleKey = "QcChecking" }); });
+                var kind = OfflineFileQc.Identify(path);
+                var result = kind == OfflineFileKind.Media
+                    ? new OfflineQcResult.Media(await QcReports.RunRecordedMediaAsync(path, clipQcCancellation.Token))
+                    : await new OfflineFileQc(path).RunAsync(cancellation: clipQcCancellation.Token);
+                dispatcher.TryEnqueue(() =>
+                {
+                    if (!closing) PublishBackground(QcSessionHistoryEntry.FromResult(path,
+                        kind == OfflineFileKind.TransportStream ? QcEntryKind.TransportStream : QcEntryKind.Mov,
+                        result, null, null, StudioLabels.Get, StudioLabels.Culture) with { Id = entry.Id });
+                });
+            }
+            catch (Exception ex)
+            {
+                dispatcher.TryEnqueue(() => { if (!closing) PublishBackground(entry with
+                    { TitleKey = "RecordingFailed", Severity = TelemetrySeverity.Danger, Summary = ex.Message }); });
+            }
+            finally { clipQcSlot.Release(); }
+        });
+    }
+
     private void ObserveNewRecording(Task<TestSignalRecording> opening)
     {
         var dispatcher = DispatcherQueue;
@@ -341,19 +375,7 @@ public sealed partial class MainPage : Page
         if (!CanSwitchSource) return;
         var source = Sources.FirstOrDefault(s => s.Id == id);
         if (source == null) return;
-        MonitorContent.SelectCamera(source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable);
-        if (source != selectedSource)
-        {
-            linuxInspector?.Dispose();
-            linuxInspector = null;
-            CameraDiscoveryInspector.Content = null;
-            if (source == LinuxCamera && OperatingSystem.IsLinux())
-            {
-                linuxInspector = new V4l2Inspector();
-                CameraDiscoveryInspector.Content = linuxInspector.Card;
-                linuxInspector.Refresh();
-            }
-        }
+        MonitorContent.SelectCamera(source == LinuxCamera || source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable);
         selectedSource = source;
         ShowWorkspace(true);
         UpdateSourceHeader();
@@ -367,14 +389,10 @@ public sealed partial class MainPage : Page
         if (!SourceHasMonitor)
         {
             bool planned = selected.Support == StudioSourceSupport.Planned;
-            bool cameraDiscovery = selected == LinuxCamera;
-            SourceInfoInspector.Visibility = VisibleWhen(!cameraDiscovery);
-            CameraDiscoveryInspector.Visibility = VisibleWhen(cameraDiscovery);
-            linuxInspector?.Localize();
-            string status = cameraDiscovery ? "CameraDiscovery" : planned ? "SourceStatusPlanned" : "StudioNativeSource";
-            SourceInfoStage.Bind(selected, Label, status, cameraDiscovery ? WorkspaceCapabilities.DecodedMedia.WithDecodedTracks(false, false) : planned ? WorkspaceCapabilities.PlannedAudio :
+            string status = planned ? "SourceStatusPlanned" : "StudioNativeSource";
+            SourceInfoStage.Bind(selected, Label, status, planned ? WorkspaceCapabilities.PlannedAudio :
                 selected == StudioSourceCatalog.DeckLink ? WorkspaceCapabilities.DeckLink : WorkspaceCapabilities.DecodedMedia,
-                null, cameraDiscovery ? "CameraDiscoveryHint" : planned ? "PlannedBackendStageNotice" : "StudioNativeSourceHint", "StudioReturnTestSignal");
+                null, planned ? "PlannedBackendStageNotice" : "StudioNativeSourceHint", "StudioReturnTestSignal");
             SourceInfoInspector.Bind(selected, Label, status, planned ? "PlannedInspectorHint" : "StudioNativeSourceHint");
         }
         header.ConfigurationSummary.Text = Label(selected.Name);
@@ -446,8 +464,8 @@ public sealed partial class MainPage : Page
     internal void Close()
     {
         closing = true;
-        linuxInspector?.Dispose();
         RfContent.ClipChanged -= UpdateRfClip;
+        MonitorContent.CameraRecordingPublished -= QueueCameraQc;
         MonitorContent.RecordingStarted -= ObserveNewRecording;
         MonitorContent.SourceAvailabilityChanged -= UpdateSourceAvailability;
         RfContent.SourceAvailabilityChanged -= UpdateSourceAvailability;
@@ -456,7 +474,7 @@ public sealed partial class MainPage : Page
         clipQcCancellation.Cancel();
         MonitorContent.Close();
         // QC writes a terminal report even for a cancelled check. It never awaits the UI dispatcher.
-        Task.WhenAll(clipChecks.Select(work => work.Check)).GetAwaiter().GetResult();
+        Task.WhenAll(clipChecks.Select(work => work.Check).Concat(cameraChecks.Values)).GetAwaiter().GetResult();
         clipQcCancellation.Dispose();
         clipQcSlot.Dispose();
     }
@@ -587,6 +605,18 @@ public sealed partial class MainPage : Page
     private async Task<bool> ShowPendingRecordingAsync(string selectedPath)
     {
         var pending = QcRecordingPathMatch.Independent;
+        foreach (var pair in cameraChecks.Where(pair => !pair.Value.IsCompleted).ToArray())
+        {
+            var match = await QcRecordingPaths.CompareAsync(selectedPath, pair.Key, pair.Key);
+            if (closing) return true;
+            if (match == QcRecordingPathMatch.PublishedMedia)
+            {
+                ShowStatus(StudioLabels.Get("StudioRecordedClip"), StudioLabels.Get("QcChecking"));
+                return true;
+            }
+            if (!pair.Value.IsCompleted && match != QcRecordingPathMatch.Independent)
+                pending = match;
+        }
         foreach (var work in clipChecks.Where(work => !work.Check.IsCompleted && work.Opening.IsCompletedSuccessfully).ToArray())
         {
             var handle = work.Opening.Result;
