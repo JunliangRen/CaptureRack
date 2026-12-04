@@ -90,7 +90,7 @@ jobs:
           xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
             python3 -B test/tools/uno_recording_window/rf_decode.py bin/uno-linux-app/CaptureRack.Uno bin/uno-linux-rf-decode
           cc -Wall -Wextra -Werror -shared -O2 -fPIC test/tools/v4l2/stream.c -o "$RUNNER_TEMP/v4l2-stream.so"
-          CAPTURERACK_V4L2_STREAM_FIXTURE="$RUNNER_TEMP/v4l2-stream.so" dotnet test test/CaptureRack.Monitoring.UT -c Release -p:TestV4l2Stream=true --filter FullyQualifiedName~V4l2StreamTests
+          CAPTURERACK_V4L2_STREAM_FIXTURE="$RUNNER_TEMP/v4l2-stream.so" dotnet test test/CaptureRack.Monitoring.UT -c Release -p:TestV4l2Stream=true --filter "FullyQualifiedName~V4l2StreamTests|FullyQualifiedName~HardLinkPublicationClaimsOneDestination"
           cc -shared -O2 -fPIC $(pkg-config --cflags libusb-1.0) test/tools/domesday/fixture.c -o "$RUNNER_TEMP/ddd-fixture.so"
           CAPTURERACK_DOMESDAY_LIBUSB="$RUNNER_TEMP/ddd-fixture.so" CAPTURERACK_DDD_CANCEL_TEST=1 dotnet test test/CaptureRack.Monitoring.UT -c Release -p:TestDomesdayLibUsb=true --filter FullyQualifiedName~LibUsbCancellationTests
           for width in 1024 1280; do

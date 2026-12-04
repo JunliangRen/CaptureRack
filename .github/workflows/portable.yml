@@ -100,7 +100,7 @@ jobs:
         env:
           CAPTURERACK_TEST_SIGNAL_QC: '1'
           CAPTURERACK_VALIDATION_OUTPUT: ${{ github.workspace }}/bin/portable-recording
-        run: dotnet test test/CaptureRack.Monitoring.UT -c Release --filter "Category!=PrivateRfFixture&Category!=MacCameraCatalog" --logger "trx;LogFileName=monitoring.trx" --results-directory bin/portable-results -- xUnit.Culture=invariant
+        run: dotnet test test/CaptureRack.Monitoring.UT -c Release --filter "Category!=PrivateRfFixture&Category!=PlatformIntegration" --logger "trx;LogFileName=monitoring.trx" --results-directory bin/portable-results -- xUnit.Culture=invariant
       - name: Compare recorded packets with native Windows
         run: python test/tools/verify_test_signal_movies.py bin/portable-recording/test-signal-recording --output bin/portable-results/recording.json
       - name: Compare decoded FFV1 frames and PCM with native Windows

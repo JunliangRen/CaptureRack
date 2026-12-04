@@ -66,9 +66,17 @@ public sealed class CameraStreamRecordingTests
         finally { folder.Delete(true); }
     }
 
+    [Fact]
+    public Task FinalPublicationKeepsTheWinningFileAndEveryOtherSource() =>
+        CheckExclusivePublicationAsync(RecordingFile.Publish);
+
     public static bool Linux => OperatingSystem.IsLinux();
+    [Trait("Category", "PlatformIntegration")]
     [Fact(Skip = "Uses Linux hard-link publication.", SkipUnless = nameof(Linux))]
-    public async Task HardLinkPublicationClaimsOneDestinationWithoutOverwritingEitherLoser()
+    public Task HardLinkPublicationClaimsOneDestinationWithoutOverwritingEitherLoser() =>
+        CheckExclusivePublicationAsync(RecordingFile.PublishWithLink);
+
+    private static async Task CheckExclusivePublicationAsync(Action<string, string> publish)
     {
         var folder = Directory.CreateTempSubdirectory();
         try
@@ -78,7 +86,7 @@ public sealed class CameraStreamRecordingTests
             {
                 string source = Path.Combine(folder.FullName, i.ToString());
                 File.WriteAllText(source, i.ToString());
-                try { RecordingFile.PublishWithLink(source, dest); return (i, true); }
+                try { publish(source, dest); return (i, true); }
                 catch (IOException) { return (i, false); }
             }, TestContext.Current.CancellationToken)).ToArray();
             var results = await Task.WhenAll(tasks);

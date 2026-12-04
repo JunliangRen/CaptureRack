@@ -112,7 +112,7 @@ public sealed class AvCameraTests
 
     public static bool Mac => OperatingSystem.IsMacOS();
 
-    [Trait("Category", "MacCameraCatalog")]
+    [Trait("Category", "PlatformIntegration")]
     [Fact(Skip = "Reads AVFoundation from the macOS SDK.", SkipUnless = nameof(Mac))]
     public void ReadsActualMacCatalogWithoutRequestingCameraAccess()
     {
