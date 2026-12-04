@@ -12,6 +12,7 @@ on:
       - 'src/Capture/CaptureRack.Core/**'
       - 'src/Capture/CaptureRack.SignalCapture/**'
       - 'src/Capture/CaptureRack.Camera/**'
+      - 'src/Capture/CaptureCards/CaptureRack.DeckLink/**'
       - 'RtlSdrAssets.props'
       - 'RealtimePreview.props'
       - 'src/Processing/CaptureRack.RfPreview/**'

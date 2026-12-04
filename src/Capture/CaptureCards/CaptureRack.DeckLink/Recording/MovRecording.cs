@@ -55,7 +55,7 @@ internal sealed class MovRecording : IDisposable
         this.audioFormat = audioFormat;
         this.audioChannels = audioChannels;
         audioFrameBytes = CaptureAudio.BytesPerFrame(audioFormat, audioChannels);
-        rowBytes = StoredRowBytes(mode.Width, format);
+        rowBytes = DeckLinkCapture.StoredRowBytes(mode.Width, format);
         stagingPath = Path.Combine(Path.GetDirectoryName(path)!, $".capturerack-{Guid.NewGuid():N}.partial");
 
         try
@@ -80,10 +80,6 @@ internal sealed class MovRecording : IDisposable
             throw;
         }
     }
-
-    internal static int StoredRowBytes(int width, CapturePixelFormat format) => format == CapturePixelFormat.V210
-        ? checked(((width + 47) / 48) * 128)
-        : checked(width * 2);
 
     public void SubmitVideo(IntPtr bytes, int width, int height, int stride, long time, long duration, VideoSignal signal = VideoSignal.Unknown)
     {

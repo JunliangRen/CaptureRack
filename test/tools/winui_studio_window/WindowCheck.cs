@@ -260,6 +260,9 @@ public sealed partial class MainWindow
             var camera = new Views.DirectShowCapabilitiesView();
             var cameraEvidence = camera.CheckFormats(L, () => InspectorSlot.Content = camera);
             File.WriteAllText(Path.Combine(evidence, "camera-formats.json"), JsonSerializer.Serialize(cameraEvidence));
+            var deckLink = new Views.DeckLinkInspectorView();
+            InspectorSlot.Content = deckLink;
+            File.WriteAllText(Path.Combine(evidence, "decklink-routing.json"), JsonSerializer.Serialize(deckLink.CheckRouting(L)));
             File.WriteAllText(Path.Combine(evidence, "window.json"), JsonSerializer.Serialize(new { geometry, responsive, clips }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }

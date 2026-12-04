@@ -402,7 +402,7 @@ internal sealed class CaptureCallback(PreviewFeed? preview, CapturePixelFormat p
 
             var width = video.GetWidth();
             hasRecordableFrame = width == mode.Width && height == mode.Height &&
-                rowBytes >= MovRecording.StoredRowBytes(mode.Width, pixelFormat);
+                rowBytes >= DeckLinkCapture.StoredRowBytes(mode.Width, pixelFormat);
             if (noInput && recording is not null && !hasRecordableFrame)
                 throw new InvalidOperationException("No-input frame has no writable buffer for this mode.");
             if (recording is { } active && recordingError is null)

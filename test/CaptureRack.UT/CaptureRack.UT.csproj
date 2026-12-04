@@ -31,6 +31,7 @@
     <Compile Include="../../src/UI/CaptureRack.App/Architecture/CaptureQcLog.cs" Link="CaptureQcLog.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/DesktopQc.cs" Link="DesktopQc.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/Controls/WrapLayoutCalculator.cs" Link="WrapLayoutCalculator.cs" />
+    <Compile Include="../../src/UI/CaptureRack.Studio/AnalogInputOptionsBuilder.cs" Link="AnalogInputOptionsBuilder.cs" />
     <Compile Include="../../src/UI/CaptureRack.App/Architecture/WorkspaceContracts.cs" Link="WorkspaceContracts.cs" />
   </ItemGroup>
   <PropertyGroup Condition="'$(TestRealtimeRf)' == 'true'">

@@ -395,9 +395,9 @@ public sealed class CaptureBackendTests
 
     private sealed class VideoFrame(VideoMode mode, bool noInput) : IDeckLinkVideoInputFrame, IDeckLinkVideoBuffer, IDisposable
     {
-        private readonly int stride = MovRecording.StoredRowBytes(mode.Width, CapturePixelFormat.V210);
+        private readonly int stride = DeckLinkCapture.StoredRowBytes(mode.Width, CapturePixelFormat.V210);
         private GCHandle data = GCHandle.Alloc(
-            new byte[MovRecording.StoredRowBytes(mode.Width, CapturePixelFormat.V210) * mode.Height], GCHandleType.Pinned);
+            new byte[DeckLinkCapture.StoredRowBytes(mode.Width, CapturePixelFormat.V210) * mode.Height], GCHandleType.Pinned);
 
         public bool Readable { get; set; } = true;
         public int GetWidth() => mode.Width;

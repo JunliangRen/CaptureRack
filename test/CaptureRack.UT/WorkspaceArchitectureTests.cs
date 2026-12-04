@@ -890,7 +890,7 @@ public sealed class WorkspaceArchitectureTests
     public void QuickTimeMovieUsesLpcmV2ForMultiChannelPcm16AndSowtForStereoPcm16()
     {
         var mode = new VideoMode(0x6E747363, "525i59.94 NTSC", 8, 4, 1001, 30000, 0x6C6F7772);
-        var videoBytes = new byte[MovRecording.StoredRowBytes(mode.Width, CapturePixelFormat.Uyvy) * mode.Height];
+        var videoBytes = new byte[DeckLinkCapture.StoredRowBytes(mode.Width, CapturePixelFormat.Uyvy) * mode.Height];
 
         using var stereoStream = new MemoryStream();
         var stereoMov = new QuickTimeMovie(stereoStream, mode.ToMovieFormat(CapturePixelFormat.Uyvy, videoBytes.Length), 16, audioChannels: 2);

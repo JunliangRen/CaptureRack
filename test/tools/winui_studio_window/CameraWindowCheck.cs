@@ -1,4 +1,6 @@
 using CaptureRack.DirectShow.Windows.Capture;
+using CaptureRack.Audio;
+using CaptureRack.DeckLink;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Foundation;
@@ -62,6 +64,60 @@ public sealed partial class DirectShowCapabilitiesView
         Snapshot(6);
         resolutionPicker.SelectedIndex = 0;
         Snapshot(2);
+        return result;
+    }
+}
+
+public sealed partial class DeckLinkInspectorView
+{
+    internal object CheckRouting(Func<string, string> localize)
+    {
+        VideoMode sd = new(1, "SD", 720, 576, 1, 25, 0);
+        VideoMode hd = new(2, "HD", 1920, 1080, 1001, 30000, 0);
+        VideoInputSource[] videoInputs =
+        [
+            new(1, "SDI", new[] { sd, hd }, new[] { sd }),
+            new(2, "HDMI", new[] { hd }, new[] { hd })
+        ];
+        AudioInputSource[] audioInputs = [new(1, "Embedded"), new(16, "Analog RCA")];
+        var device = new CaptureDevice(0, "Fixture", "SDI", "Embedded", new[] { sd }, true, true,
+            videoInputs, audioInputs, false) { PersistentId = 42, MaxAudioChannels = 16 };
+        var result = new List<object>();
+        void Snapshot()
+        {
+            UpdateLayout();
+            object Bounds(Control element)
+            {
+                var position = element.TransformToVisual(this).TransformPoint(new Point());
+                return new { position.X, position.Y, element.ActualWidth, element.ActualHeight, element.IsEnabled };
+            }
+            result.Add(new { device = SelectedDevice?.PersistentId, video = SelectedVideoSource?.Id,
+                audio = SelectedAudioSource?.Id, mode = SelectedMode?.Id, SelectedVideoFormat, SelectedAudioChannels,
+                modes = ModePicker.Items.Cast<DeckLinkModeOption>().Select(m => m.Label).ToArray(),
+                channels = new[] { AudioChannels2Button.IsEnabled, AudioChannels8Button.IsEnabled, AudioChannels16Button.IsEnabled },
+                bounds = new[] { Bounds(DevicePicker), Bounds(VideoInputPicker), Bounds(AudioInputPicker), Bounds(ModePicker) } });
+        }
+        ApplyLanguage(localize, System.Globalization.CultureInfo.InvariantCulture, false);
+        SetDevices(new[] { device }, 42, null, 1, 1, true, 2);
+        SetFormats((uint)CapturePixelFormat.V210, (uint)CaptureAudioFormat.Pcm32, 16);
+        UpdateEnabledState(true, false, null);
+        if (SelectedMode?.Id != 2 || SelectedAudioChannels != 16 || !AudioChannels16Button.IsEnabled)
+            throw new InvalidOperationException("DeckLink could not restore the SDI routing.");
+        Snapshot();
+        AudioInputPicker.SelectedIndex = 1;
+        UpdateEnabledState(true, false, null);
+        if (SelectedAudioChannels != 2 || AudioChannels8Button.IsEnabled)
+            throw new InvalidOperationException("Analog input did not constrain PCM channels.");
+        Snapshot();
+        VideoInputPicker.SelectedIndex = 1;
+        UpdateEnabledState(false, false, CaptureAudioFormat.Pcm16);
+        if (DevicePicker.IsEnabled || ModePicker.IsEnabled || SelectedVideoSource?.Id != 2)
+            throw new InvalidOperationException("DeckLink changed routing during preview.");
+        Snapshot();
+        SetDevices(Array.Empty<CaptureDevice>(), null, null, null, null, false, null);
+        UpdateEnabledState(true, false, null);
+        if (DevicePicker.IsEnabled || HasCompleteSelection) throw new InvalidOperationException("Empty DeckLink catalog.");
+        Snapshot();
         return result;
     }
 }

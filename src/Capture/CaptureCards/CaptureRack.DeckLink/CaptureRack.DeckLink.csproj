@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net11.0-windows</TargetFramework>
+    <TargetFrameworks>net11.0-windows;net11.0</TargetFrameworks>
+    <EnableDefaultCompileItems Condition="'$(TargetFramework)' == 'net11.0'">false</EnableDefaultCompileItems>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -11,5 +12,8 @@
     <ProjectReference Include="../../CaptureRack.Core/CaptureRack.Core.csproj" />
     <ProjectReference Include="../../../Processing/CaptureRack.Recording/CaptureRack.Recording.csproj" />
     <InternalsVisibleTo Include="CaptureRack.UT" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <Compile Include="Capture/DeckLinkFormats.cs" />
   </ItemGroup>
 </Project>

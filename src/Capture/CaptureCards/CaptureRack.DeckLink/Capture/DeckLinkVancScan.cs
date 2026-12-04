@@ -2,20 +2,11 @@ using System.Runtime.InteropServices;
 
 namespace CaptureRack.DeckLink;
 
-public enum VancScanMethod { Direct, Mapping }
-public enum VancLineKind { Waveform, Caption608, AncPacket }
-public sealed record VancScanLine(int Line, VancLineKind Kind);
-public sealed record VancScanResult(VideoMode Mode, VancScanMethod Method, IReadOnlyList<VancScanLine> Lines,
-    bool Readable);
-public readonly record struct VancScanProgress(int LinesScanned, int TotalLines);
-
 public static partial class DeckLinkCapture
 {
     private const uint DeviceBusyStatus = 0x62757379; // busy
     private const int LastNtscScanLine = 30;
     private static readonly TimeSpan ScanFrameTimeout = TimeSpan.FromSeconds(2);
-
-    public static bool IsVancScanInput(uint connection) => connection is 1 or 4 or 8 or 16 or 32;
 
     public static VancScanResult ScanVanc(CaptureDevice selected, CaptureRouting routing, uint? requestedMode,
         AnalogInputOptions analogOptions, IProgress<VancScanProgress> progress, CancellationToken stop)

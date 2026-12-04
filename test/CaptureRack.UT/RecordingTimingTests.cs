@@ -11,7 +11,7 @@ public sealed class RecordingTimingTests
 {
     private static readonly VideoMode Mode = new(1, "Synthetic", 48, 32, 1_001, 30_000, 0);
     private const int PcmBytesPerFrame = 4;
-    private static readonly int Stride = MovRecording.StoredRowBytes(Mode.Width, CapturePixelFormat.V210);
+    private static readonly int Stride = DeckLinkCapture.StoredRowBytes(Mode.Width, CapturePixelFormat.V210);
     private static readonly int VideoBytes = Stride * Mode.Height;
 
     [Fact]
