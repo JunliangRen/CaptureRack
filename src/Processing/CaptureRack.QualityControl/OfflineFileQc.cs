@@ -59,8 +59,15 @@ public sealed class OfflineFileQc(string path)
 
     // Stage notifications return to the initiating context. Queued notifications expire when
     // this run completes or is cancelled, including when the caller immediately starts the next file.
-    public async Task<OfflineQcResult> RunAsync(QcCaptureLog? capture = null, Action<QcStage>? stageChanged = null,
-        CancellationToken cancellation = default)
+    public Task<OfflineQcResult> RunAsync(QcCaptureLog? capture = null, Action<QcStage>? stageChanged = null,
+        CancellationToken cancellation = default) => RunCoreAsync(capture, stageChanged, background: false, cancellation);
+
+    /// <summary>Checks a finalized recording with background decoder limits even when no capture log is available.</summary>
+    public Task<OfflineQcResult> RunAfterRecordingAsync(QcCaptureLog? capture = null, CancellationToken cancellation = default) =>
+        RunCoreAsync(capture, null, background: true, cancellation);
+
+    private async Task<OfflineQcResult> RunCoreAsync(QcCaptureLog? capture, Action<QcStage>? stageChanged,
+        bool background, CancellationToken cancellation)
     {
         if (Kind == OfflineFileKind.Media)
         {
@@ -82,7 +89,7 @@ public sealed class OfflineFileQc(string path)
             {
                 // The media engine writes a cancellation report even if cancelled before its first stage.
                 var result = await Task.Run(() => QcReports.RunWithToolsAsync(path, capture, null, mediaTools,
-                    stageChanged is null ? null : ReportStage, cancellation), CancellationToken.None);
+                    stageChanged is null ? null : ReportStage, cancellation, background), CancellationToken.None);
                 return new OfflineQcResult.Media(result);
             }
             finally { Volatile.Write(ref active, false); }

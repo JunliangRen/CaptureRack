@@ -16,7 +16,25 @@ public static partial class StartupHook
             var entry = report.GetType().GetProperty("DisplayedEntry")!.GetValue(report)!;
             string? Get(string property) => entry.GetType().GetProperty(property)!.GetValue(entry)?.ToString();
             if (Get("FileName") != file || Get("TitleKey") != title) throw new InvalidDataException(file);
-            outcomes.Add(new { file, title, severity = Get("Severity"), summary = Get("Summary") });
+            var banner = (Border)Part(report, "QcOutcomeBanner");
+            var titleText = ((TextBlock)Part(report, "QcOutcome")).Text;
+            var warnings = (IReadOnlyList<string>)entry.GetType().GetProperty("Warnings")!.GetValue(entry)!;
+            string? resultLabel = null;
+            foreach (var workspace in new[] { "MonitorContent", "RfContent" })
+            {
+                var footer = Part(Part(page, workspace), "Footer");
+                var badge = (Button)Part(footer, "QcResultsButton");
+                var dot = (Microsoft.UI.Xaml.Shapes.Rectangle)Part(footer, "QcResultsDot");
+                var label = ((TextBlock)Part(footer, "QcResultsLabel")).Text;
+                static Windows.UI.Color Color(Microsoft.UI.Xaml.Media.Brush brush) =>
+                    ((Microsoft.UI.Xaml.Media.SolidColorBrush)brush).Color;
+                if (Color(dot.Fill) != Color(banner.BorderBrush) || Color(badge.BorderBrush) != Color(banner.BorderBrush)
+                    || Color(badge.Background) != Color(banner.Background) || string.IsNullOrWhiteSpace(label)
+                    || (warnings.Count == 0 && label != titleText) || (resultLabel != null && resultLabel != label))
+                    throw new InvalidDataException($"{workspace} QC result for {file}: {label}");
+                resultLabel = label;
+            }
+            outcomes.Add(new { file, title, severity = Get("Severity"), summary = Get("Summary"), resultLabel });
         }
         var settings = (Button)Header(page).FindName("OpenSettingsButton");
         Press(settings);

@@ -51,6 +51,17 @@ public sealed partial class StudioStatusFooter : UserControl
         RefreshResultButton();
     }
 
+    internal void ShowQcResult(QcSessionHistoryEntry? entry, Func<string, string> label, IFormatProvider culture)
+    {
+        QcResultsLabel.Text = entry?.ResultLabel(label, culture) ?? label("QcResults");
+        if (entry is null) return;
+        var (soft, solid, _) = entry.ResultStyle;
+        var accent = StudioBrushes.Resolve(this, solid);
+        QcResultsDot.Fill = accent;
+        QcResultsButton.BorderBrush = accent;
+        QcResultsButton.Background = StudioBrushes.Resolve(this, soft);
+    }
+
     private void RefreshResultButton() =>
         QcResultsButton.Visibility = StudioFooterPresentation.ShowResult(FooterQcActiveSpinner.IsActive, hasQcResult, changingRecording)
             ? Visibility.Visible : Visibility.Collapsed;

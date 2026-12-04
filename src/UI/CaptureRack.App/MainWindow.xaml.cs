@@ -122,9 +122,6 @@ public sealed partial class MainWindow : Window
     private Border FooterQcActivePill => FooterRightCluster.FooterQcActivePill;
     private TextBlock FooterQcStageText => FooterRightCluster.FooterQcStageText;
     private Button CancelQcButton => FooterRightCluster.CancelQcButton;
-    private Button QcResultsButton => FooterRightCluster.QcResultsButton;
-    private Microsoft.UI.Xaml.Shapes.Rectangle QcResultsDot => FooterRightCluster.QcResultsDot;
-    private TextBlock QcResultsLabel => FooterRightCluster.QcResultsLabel;
     private TextBlock StatusTitleText => FooterRightCluster.StatusTitleText;
     private InfoBar SignalStatus => FooterRightCluster.SignalStatus;
     private TextBlock LivePreviewStatus => FooterRightCluster.LivePreviewStatus;
@@ -1831,8 +1828,8 @@ public sealed partial class MainWindow : Window
             {
                 PublishBackgroundQcEntry(entry with { TitleKey = "QcChecking" });
                 var check = new OfflineFileQc(path);
-                var result = (OfflineQcResult.Media)await check.RunAsync(log);
-                entry = entry.WithResult(QcEntryKind.Mov, result, L, settingsCulture);
+                var result = await check.RunAfterRecordingAsync(log);
+                entry = entry.WithResult(QcSessionHistoryEntry.KindFor(check.Kind), result, L, settingsCulture);
             }
             catch (Exception ex)
             {

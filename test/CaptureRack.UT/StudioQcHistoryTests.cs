@@ -51,6 +51,24 @@ public sealed class StudioQcHistoryTests
     }
 
     [Theory]
+    [InlineData(TelemetrySeverity.Normal, 0, "QcPassed", "SignalLock")]
+    [InlineData(TelemetrySeverity.Info, 0, "QcChecking", "Info")]
+    [InlineData(TelemetrySeverity.Caution, 1, "QcOneWarning", "Caution")]
+    [InlineData(TelemetrySeverity.Danger, 2, "2 warnings", "Danger")]
+    public void ResultSummaryShowsWarningCountAndKeepsSeverityIndependent(TelemetrySeverity severity,
+        int count, string expected, string color)
+    {
+        var entry = QcSessionHistoryEntry.ForRecording(Guid.NewGuid(), "clip.mov",
+            severity == TelemetrySeverity.Info ? "QcChecking" : "QcPassed", "", severity) with
+        {
+            Warnings = [.. Enumerable.Repeat("warning", count)]
+        };
+        Assert.Equal(expected, entry.ResultLabel(k => k == "QcWarningCount" ? "{0} warnings" : k, CultureInfo.InvariantCulture));
+        Assert.Equal("Studio" + color + "SoftBrush", entry.ResultStyle.Soft);
+        Assert.Equal("Studio" + color + "Brush", entry.ResultStyle.Solid);
+    }
+
+    [Theory]
     [InlineData("final.mov", QcEntryKind.Mov)]
     [InlineData("final.mp4", QcEntryKind.Mov)]
     [InlineData("final.mkv", QcEntryKind.Mov)]

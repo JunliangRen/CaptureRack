@@ -182,29 +182,7 @@ public sealed partial class MainWindow
         TelemetryStrip.Show(metrics);
     }
 
-    private void RenderQcSummaryBadge()
-    {
-        QcResultsLabel.Text = L("QcResults");
-        if (latestQcEntry is not { } entry)
-            return;
-
-        if (entry.Warnings.Count > 0)
-            QcResultsLabel.Text = entry.Warnings.Count == 1 ? L("QcOneWarning") : LocalFormat("QcWarningCount", entry.Warnings.Count);
-        else
-            QcResultsLabel.Text = L(entry.TitleKey);
-
-        var (toneSoft, toneSolid) = entry.Severity switch
-        {
-            TelemetrySeverity.Normal => ("StudioSignalLockSoftBrush", "StudioSignalLockBrush"),
-            TelemetrySeverity.Info => ("StudioInfoSoftBrush", "StudioInfoBrush"),
-            TelemetrySeverity.Caution => ("StudioCautionSoftBrush", "StudioCautionBrush"),
-            _ => ("StudioDangerSoftBrush", "StudioDangerBrush")
-        };
-
-        QcResultsDot.Fill = ThemeBrush(toneSolid);
-        QcResultsButton.Background = ThemeBrush(toneSoft);
-        QcResultsButton.BorderBrush = ThemeBrush(toneSolid);
-    }
+    private void RenderQcSummaryBadge() => FooterRightCluster.ShowQcResult(latestQcEntry, L, settingsCulture);
 
     private readonly record struct PreviewCaption(bool NoInput, int Width, int Height, string Format, PreviewScanMode ScanMode, long Frames);
 }

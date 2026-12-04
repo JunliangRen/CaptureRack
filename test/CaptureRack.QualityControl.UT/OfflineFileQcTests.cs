@@ -72,6 +72,8 @@ public sealed class OfflineFileQcTests : IDisposable
         Assert.Equal(warning ? 70L : null, result.Report.Analysis.FirstTeiPacket);
         Assert.Equal(truncated ? stride - 1 : 0, result.Report.Analysis.TrailingBytes);
         Assert.Equal(baseline.ToJson(indented: true), result.Report.ToJson(indented: true));
+        var saved = Assert.IsType<OfflineQcResult.TransportStream>(await new OfflineFileQc(path).RunAfterRecordingAsync(cancellation: Token));
+        Assert.Equal(result.Report.ToJson(indented: true), saved.Report.ToJson(indented: true));
     }
 
     [Theory]
@@ -88,6 +90,8 @@ public sealed class OfflineFileQcTests : IDisposable
         Assert.Equal(2, result.Report.Analysis.Frames);
         Assert.Equal(trailingBytes, result.Report.Analysis.TrailingBytes);
         Assert.Equal(baseline.ToJson(), result.Report.ToJson());
+        var saved = Assert.IsType<OfflineQcResult.Dv>(await new OfflineFileQc(path).RunAfterRecordingAsync(cancellation: Token));
+        Assert.Equal(result.Report.ToJson(), saved.Report.ToJson());
     }
 
     [Theory]
@@ -235,7 +239,12 @@ public sealed class OfflineFileQcTests : IDisposable
         Assert.Equal(expectedScopes, await ReadScopesAsync(result.Report.QcToolsReport!));
         var capture = new QcCaptureLog("Fixture", "", "", "", "", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch,
             new QcExpectedMedia(3, 0, "progressive", 0, "FFV1", 64, 48), 3, 0, 0, 0, 0, null, null, []);
-        var background = await QcReports.RunAsync(path, capture, cancellation: Token);
+        var recording = new OfflineFileQc(path);
+        var withoutLog = Assert.IsType<OfflineQcResult.Media>(await recording.RunAfterRecordingAsync(cancellation: Token));
+        Assert.Equal(result.Status, withoutLog.Status);
+        Assert.Equal(expectedMd5, await File.ReadAllTextAsync(withoutLog.Report.FrameMd5!, Token));
+        Assert.Equal(expectedScopes, await ReadScopesAsync(withoutLog.Report.QcToolsReport!));
+        var background = Assert.IsType<OfflineQcResult.Media>(await recording.RunAfterRecordingAsync(capture, Token)).Report;
         Assert.Equal(result.Status, background.Status);
         Assert.Equal(result.Report.DecodedVideoFrames, background.DecodedVideoFrames);
         Assert.Equal(result.Report.DecodedAudioSampleFrames, background.DecodedAudioSampleFrames);

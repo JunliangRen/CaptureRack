@@ -306,7 +306,7 @@ public sealed partial class MainPage : Page
             footer.ShowQc(checking, runningQc != null, latest != null);
             footer.FooterQcStageText.Text = runningQc != null ? StudioLabels.Get("QcChecking")
                 : string.Format(StudioLabels.Culture, StudioLabels.Get("ClipQcQueueRunning"), pending);
-            if (latest != null) footer.QcResultsLabel.Text = StudioLabels.Get(latest.TitleKey);
+            footer.ShowQcResult(latest, StudioLabels.Get, StudioLabels.Culture);
         }
     }
 
@@ -321,10 +321,7 @@ public sealed partial class MainPage : Page
             {
                 dispatcher.TryEnqueue(() => { if (!closing) PublishBackground(entry with { TitleKey = "QcChecking" }); });
                 var check = new OfflineFileQc(path);
-                var result = check.Kind == OfflineFileKind.Media
-                    ? new OfflineQcResult.Media(capture == null ? await QcReports.RunRecordedMediaAsync(path)
-                        : await QcReports.RunAsync(path, capture))
-                    : await check.RunAsync();
+                var result = await check.RunAfterRecordingAsync(capture);
                 dispatcher.TryEnqueue(() =>
                 {
                     if (!closing) PublishBackground(entry.WithResult(QcSessionHistoryEntry.KindFor(check.Kind), result,

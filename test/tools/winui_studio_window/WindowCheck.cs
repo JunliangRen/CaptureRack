@@ -263,7 +263,13 @@ public sealed partial class MainWindow
                 await RunMediaQcFileAsync(path);
                 var entry = QcCenterPage.DisplayedEntry ?? throw new InvalidOperationException(file);
                 if (entry.FilePath != path || qcHistory.Find(entry.Id) == null) throw new InvalidOperationException(file);
-                reports.Add(new { file, entry.TitleKey, entry.Summary, entry.Severity, entry.Warnings, entry.Kind,
+                var footer = FooterRightCluster;
+                var badge = footer.QcResultsButton;
+                var qcBadge = new { label = footer.QcResultsLabel.Text,
+                    fill = ((SolidColorBrush)footer.QcResultsDot.Fill).Color.ToString(),
+                    background = ((SolidColorBrush)badge.Background).Color.ToString(),
+                    border = ((SolidColorBrush)badge.BorderBrush).Color.ToString() };
+                reports.Add(new { file, qcBadge, entry.TitleKey, entry.Summary, entry.Severity, entry.Warnings, entry.Kind,
                     frames = entry.MovResult?.DecodedVideoFrames, samples = entry.MovResult?.DecodedAudioSampleFrames,
                     ts = entry.TsReport?.Analysis, dv = entry.DvReport?.Analysis,
                     canCheck = QcCenterPage.CanCheckFile, cancel = QcCenterPage.IsCancelVisible });

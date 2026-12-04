@@ -169,13 +169,7 @@ public sealed partial class QcCenterView : UserControl
         QcInlineLogText.Visibility = Visibility.Collapsed;
         QcToggleInlineLogLabel.Text = localize("QcViewInlineLog");
 
-        var (toneSoft, toneSolid, glyph) = entry.Severity switch
-        {
-            TelemetrySeverity.Normal => ("StudioSignalLockSoftBrush", "StudioSignalLockBrush", "\uE73E"),
-            TelemetrySeverity.Info => ("StudioInfoSoftBrush", "StudioInfoBrush", "\uE946"),
-            TelemetrySeverity.Caution => ("StudioCautionSoftBrush", "StudioCautionBrush", "\uE7BA"),
-            _ => ("StudioDangerSoftBrush", "StudioDangerBrush", "\uE783")
-        };
+        var (toneSoft, toneSolid, glyph) = entry.ResultStyle;
 
         QcOutcomeBanner.Visibility = Visibility.Visible;
         QcOutcomeBanner.Background = StudioBrushes.Resolve(this, toneSoft);
