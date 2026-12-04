@@ -48,6 +48,10 @@ Capture backends that call a capture-card vendor SDK live under `src/Capture/Cap
 
 FireWire / i.LINK and general DirectShow devices are separate capture sources. The Windows MSTape implementation lives under `CaptureRack.DirectShow/Windows/FireWire/MsTape/`. Reusable COM bindings and DirectShow media-type structures live in `CaptureRack.DirectShow/Windows/Interop/`. The general DirectShow probe uses the same COM bindings and managed sink.
 
+### Linux camera discovery
+
+Select the V4L2 camera source in Uno Desktop to inspect capture nodes, resolutions, pixel formats and frame intervals. The inspector shows the current driver format separately from the selected combination. Linux live camera preview and recording are pending.
+
 ### DirectShow camera controls
 
 Expand **Camera controls** in the DirectShow inspector to read the selected device's settings. The panel uses the driver's legal values and automatic/manual modes, highlights unapplied modifications, and offers **Default** to restore driver defaults when reported. **Apply** writes the selected setting and reads the device back. With preview running, requests use the active capture filter. Camera changes are unavailable while recording.

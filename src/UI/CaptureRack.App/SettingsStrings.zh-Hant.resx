@@ -1977,4 +1977,25 @@
   <data name="StudioQcRetry" xml:space="preserve"><value>請在錄製品管完成後重新開啟此檔案。</value></data>
   <data name="StudioNativeSourceHint" xml:space="preserve"><value>此擷取源可在原生 Windows 版 CaptureRack 中預覽和錄製。</value></data>
   <data name="StudioReturnTestSignal" xml:space="preserve"><value>返回測試訊號</value></data>
+  <data name="V4l2CameraName" xml:space="preserve">
+    <value>V4L2 擷取裝置</value>
+  </data>
+  <data name="V4l2CameraDescription" xml:space="preserve">
+    <value>查看 Linux 視訊裝置回報的擷取格式。</value>
+  </data>
+  <data name="CameraDiscovery" xml:space="preserve">
+    <value>裝置檢測</value>
+  </data>
+  <data name="CameraDiscoveryHint" xml:space="preserve">
+    <value>選擇裝置可查看其支援的格式。即時擷取尚未接入。</value>
+  </data>
+  <data name="V4l2NoDevices" xml:space="preserve">
+    <value>找不到 V4L2 視訊擷取裝置。</value>
+  </data>
+  <data name="CameraInspectionFailed" xml:space="preserve">
+    <value>部分視訊裝置檢測失敗。</value>
+  </data>
+  <data name="CameraCurrent" xml:space="preserve"><value>裝置目前格式</value></data>
+  <data name="CameraInterval" xml:space="preserve"><value>影格間隔</value></data>
+  <data name="CameraStep" xml:space="preserve"><value>步長</value></data>
 </root>

@@ -33,6 +33,12 @@ public sealed partial class MainPage : Page
     private Studio.StudioNavigation Navigation => StudioHeader.Navigation;
     private Button StudioSettingsButton => StudioHeader.OpenSettingsButton;
     private StudioSource selectedSource = StudioSourceCatalog.TestSignal;
+    private static readonly StudioSource LinuxCamera = StudioSourceCatalog.DirectShow with
+        { Id = "linux.v4l2", Name = "V4l2CameraName", Description = "V4l2CameraDescription" };
+    private static readonly IReadOnlyList<StudioSource> Sources = OperatingSystem.IsLinux()
+        ? StudioSourceCatalog.All.Select(s => s == StudioSourceCatalog.DirectShow ? LinuxCamera : s).ToArray()
+        : StudioSourceCatalog.All;
+    private V4l2Inspector? linuxInspector;
     private bool rfSelected => selectedSource == StudioSourceCatalog.Rf;
     private bool SourceHasMonitor => selectedSource.Support == StudioSourceSupport.Shared ||
         selectedSource == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable;
@@ -333,9 +339,21 @@ public sealed partial class MainPage : Page
     private void SelectSource(string id)
     {
         if (!CanSwitchSource) return;
-        var source = StudioSourceCatalog.All.FirstOrDefault(s => s.Id == id);
+        var source = Sources.FirstOrDefault(s => s.Id == id);
         if (source == null) return;
         MonitorContent.SelectCamera(source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable);
+        if (source != selectedSource)
+        {
+            linuxInspector?.Dispose();
+            linuxInspector = null;
+            CameraDiscoveryInspector.Content = null;
+            if (source == LinuxCamera && OperatingSystem.IsLinux())
+            {
+                linuxInspector = new V4l2Inspector();
+                CameraDiscoveryInspector.Content = linuxInspector.Card;
+                linuxInspector.Refresh();
+            }
+        }
         selectedSource = source;
         ShowWorkspace(true);
         UpdateSourceHeader();
@@ -349,21 +367,26 @@ public sealed partial class MainPage : Page
         if (!SourceHasMonitor)
         {
             bool planned = selected.Support == StudioSourceSupport.Planned;
-            string status = planned ? "SourceStatusPlanned" : "StudioNativeSource";
-            SourceInfoStage.Bind(selected, Label, status, planned ? WorkspaceCapabilities.PlannedAudio :
+            bool cameraDiscovery = selected == LinuxCamera;
+            SourceInfoInspector.Visibility = VisibleWhen(!cameraDiscovery);
+            CameraDiscoveryInspector.Visibility = VisibleWhen(cameraDiscovery);
+            linuxInspector?.Localize();
+            string status = cameraDiscovery ? "CameraDiscovery" : planned ? "SourceStatusPlanned" : "StudioNativeSource";
+            SourceInfoStage.Bind(selected, Label, status, cameraDiscovery ? WorkspaceCapabilities.DecodedMedia.WithDecodedTracks(false, false) : planned ? WorkspaceCapabilities.PlannedAudio :
                 selected == StudioSourceCatalog.DeckLink ? WorkspaceCapabilities.DeckLink : WorkspaceCapabilities.DecodedMedia,
-                null, planned ? "PlannedBackendStageNotice" : "StudioNativeSourceHint", "StudioReturnTestSignal");
+                null, cameraDiscovery ? "CameraDiscoveryHint" : planned ? "PlannedBackendStageNotice" : "StudioNativeSourceHint", "StudioReturnTestSignal");
             SourceInfoInspector.Bind(selected, Label, status, planned ? "PlannedInspectorHint" : "StudioNativeSourceHint");
         }
         header.ConfigurationSummary.Text = Label(selected.Name);
         header.QuickSourceIcon.Glyph = selected.Icon;
         header.SourceRackHeading.Text = Label("SourceRackHeading");
-        header.SourceRackList.ItemsSource = StudioSourceCatalog.All.Select(source =>
+        header.SourceRackList.ItemsSource = Sources.Select(source =>
         {
             var active = source.Id == selected.Id;
             bool writing = active && (rfSelected ? RfContent.WritingClip : MonitorContent.WritingClip);
             var badge = writing ? "RecordingClock" : source.Support switch
             {
+                StudioSourceSupport.Native when source == LinuxCamera => null,
                 StudioSourceSupport.Native when source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable => null,
                 StudioSourceSupport.Native => "StudioNativeSource",
                 StudioSourceSupport.Planned => "SourceStatusPlanned",
@@ -423,6 +446,7 @@ public sealed partial class MainPage : Page
     internal void Close()
     {
         closing = true;
+        linuxInspector?.Dispose();
         RfContent.ClipChanged -= UpdateRfClip;
         MonitorContent.RecordingStarted -= ObserveNewRecording;
         MonitorContent.SourceAvailabilityChanged -= UpdateSourceAvailability;

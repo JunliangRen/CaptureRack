@@ -17,6 +17,7 @@
     <EmbeddedResource Include="../CaptureRack.App/SettingsStrings.zh-Hant.resx" LogicalName="CaptureRack.Studio.Labels.zh-Hant.resources" />
     <EmbeddedResource Include="../CaptureRack.App/SettingsStrings.ja.resx" LogicalName="CaptureRack.Studio.Labels.ja.resources" />
     <UnoIcon Include="Assets/qc_icon.png" />
+    <ProjectReference Include="../../Capture/CaptureRack.Camera/CaptureRack.Camera.csproj" />
     <ProjectReference Include="../../Capture/CaptureRack.Audio/CaptureRack.Audio.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.RfPreview/CaptureRack.RfPreview.csproj" />

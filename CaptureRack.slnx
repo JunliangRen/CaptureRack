@@ -10,6 +10,7 @@
     <Project Path="src/Capture/CaptureRack.Core/CaptureRack.Core.csproj" />
     <Project Path="src/Capture/CaptureRack.DirectShow/CaptureRack.DirectShow.csproj" />
     <Project Path="src/Capture/CaptureRack.SignalCapture/CaptureRack.SignalCapture.csproj" />
+    <Project Path="src/Capture/CaptureRack.Camera/CaptureRack.Camera.csproj" />
     <Project Path="src/Capture/CaptureRack.Audio/CaptureRack.Audio.csproj" />
   </Folder>
   <Folder Name="/UI/">

@@ -1976,4 +1976,25 @@
   <data name="StudioQcRetry" xml:space="preserve"><value>録画の QC 完了後に再度開いてください。</value></data>
   <data name="StudioNativeSourceHint" xml:space="preserve"><value>この入力のプレビューと録画には Windows ネイティブ版 CaptureRack を使用してください。</value></data>
   <data name="StudioReturnTestSignal" xml:space="preserve"><value>テスト信号に戻る</value></data>
+  <data name="V4l2CameraName" xml:space="preserve">
+    <value>V4L2 キャプチャデバイス</value>
+  </data>
+  <data name="V4l2CameraDescription" xml:space="preserve">
+    <value>Linux ビデオデバイスが対応するキャプチャ形式を確認します。</value>
+  </data>
+  <data name="CameraDiscovery" xml:space="preserve">
+    <value>デバイスの確認</value>
+  </data>
+  <data name="CameraDiscoveryHint" xml:space="preserve">
+    <value>デバイスを選択して対応形式を確認できます。ライブキャプチャはまだ利用できません。</value>
+  </data>
+  <data name="V4l2NoDevices" xml:space="preserve">
+    <value>V4L2 ビデオキャプチャデバイスが見つかりません。</value>
+  </data>
+  <data name="CameraInspectionFailed" xml:space="preserve">
+    <value>一部のビデオデバイスを確認できませんでした。</value>
+  </data>
+  <data name="CameraCurrent" xml:space="preserve"><value>デバイスの現在の形式</value></data>
+  <data name="CameraInterval" xml:space="preserve"><value>フレーム間隔</value></data>
+  <data name="CameraStep" xml:space="preserve"><value>刻み</value></data>
 </root>

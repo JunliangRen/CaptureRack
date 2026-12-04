@@ -63,6 +63,9 @@
                 </StackPanel>
             </StackPanel>
 
+            <TextBlock x:FieldModifier="internal" x:Name="ReportedFormatText" Visibility="Collapsed"
+                       TextWrapping="Wrap" IsTextSelectionEnabled="True" Style="{StaticResource StudioFieldLabelStyle}" />
+
             <Border x:FieldModifier="internal" x:Name="PreviewUnavailableBanner" Visibility="Collapsed" CornerRadius="3" Padding="9,7"
                     Background="{ThemeResource StudioCautionSoftBrush}"
                     BorderBrush="{ThemeResource StudioCautionBrush}" BorderThickness="1">

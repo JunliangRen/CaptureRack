@@ -314,6 +314,11 @@ public static partial class StartupHook
             var page = (FrameworkElement)window.Content!;
             await Until(() => page.ActualHeight > 0, "initial layout");
             Navigate(page, "CaptureModeButton");
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_V4L2") is { } v4l2)
+            {
+                await ExerciseV4l2Async(page, v4l2);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_CAMERA_DEVICE") is { Length: > 0 } cameraName)
             {
                 await ExerciseCameraAsync(page, cameraName);
@@ -329,7 +334,7 @@ public static partial class StartupHook
                 var header = Header(page);
                 var rack = (ItemsControl)header.FindName("SourceRackList");
                 var opener = (Button)header.FindName("QuickSourceButton");
-                foreach (var id in new[] { "blackmagic.decklink", "windows.directshow", "windows.firewire", "windows.audio" })
+                foreach (var id in new[] { "blackmagic.decklink", OperatingSystem.IsLinux() ? "linux.v4l2" : "windows.directshow", "windows.firewire", "windows.audio" })
                 {
                     opener.Flyout.ShowAt(opener);
                     Button? Row() => Descendants(rack).OfType<Button>().FirstOrDefault(b => Equals(b.Tag, id));
@@ -343,6 +348,9 @@ public static partial class StartupHook
                     }
                     await Until(() => StudioWindowContract.FindVisible(page, "BackendTitle") is TextBlock title &&
                         title.Text == ((TextBlock)header.FindName("ConfigurationSummary")).Text, "shared source information");
+                    if (id == "linux.v4l2")
+                        await Until(() => StudioWindowContract.FindVisible(page, "DevicePicker") is ComboBox &&
+                            StudioWindowContract.FindVisible(page, "BusyBar") == null, "V4L2 discovery card");
                     if (StudioWindowContract.FindVisible(page, "RecordButton") != null)
                         throw new InvalidDataException("Unsupported source offered recording.");
                     Press((Button)StudioWindowContract.FindVisible(page, "SwitchToDeckLinkButton")!);

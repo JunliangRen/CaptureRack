@@ -17,6 +17,7 @@
     <Compile Include="../tools/uno_recording_window/CompositeFixture.cs" Link="CompositeFixture.cs" />
     <ProjectReference Include="../../src/Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
     <ProjectReference Include="../../src/Processing/CaptureRack.RfPreview/CaptureRack.RfPreview.csproj" />
+    <ProjectReference Include="../../src/Capture/CaptureRack.Camera/CaptureRack.Camera.csproj" />
     <ProjectReference Include="../../src/Capture/CaptureRack.SignalCapture/CaptureRack.SignalCapture.csproj" />
     <ProjectReference Include="../../src/Processing/CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
     <Compile Include="../tools/domesday/LibUsbCancellationTests.cs" Condition="'$(TestDomesdayLibUsb)' == 'true'" />

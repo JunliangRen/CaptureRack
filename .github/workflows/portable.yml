@@ -6,6 +6,7 @@ on:
     paths: &portable-paths
       - 'src/Capture/CaptureRack.Core/**'
       - 'src/Capture/CaptureRack.SignalCapture/**'
+      - 'src/Capture/CaptureRack.Camera/**'
       - 'RtlSdrAssets.props'
       - 'RealtimePreview.props'
       - 'src/Processing/CaptureRack.RfPreview/**'
