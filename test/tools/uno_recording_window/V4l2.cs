@@ -80,6 +80,7 @@ public static partial class StartupHook
                     Press(preview);
                     await Until(() => source.DecodedFrames >= 3 && Displayed() >= 2 && record.IsEnabled,
                         "live V4L2 picture and recording readiness: " + resolution);
+                    if (resolution == "1280 × 720") await CheckCameraFullscreenAsync(monitor, Displayed);
                     for (int i = 0; i < 2; i++)
                     {
                         Press(record);

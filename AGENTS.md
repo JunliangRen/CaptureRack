@@ -68,6 +68,8 @@ RF decoder tuning, signed scanline levels and head-switch coordinates are shared
 
 Paused RF navigation and field rendering live in CaptureRack.RfPreview. Both desktop frontends use the same timestamp-to-sample rounding and field pairing. A paused seek may have no locked pair. Superseded inspections must leave the current picture, signal line, audio and playhead intact. Layout and fullscreen changes reuse the active file or receiver session.
 
+Uno routes fullscreen to the active RF or camera/test-signal workspace. The Linux X11 camera window check enters fullscreen from the picture, verifies continuing frames, exits through the shared command bar and records consecutive clips on the original session.
+
 The Uno test-signal PCM spectrum uses the selected monitor pair or downmix before speaker gain. A routing change starts a fresh FFT window. The events view reads the capture timeline and displays preview skips separately from suspected input drops. Switching views, muting the speakers and opening QC must leave recording and its per-clip counters independent.
 
 The desktop hosts share the RF source and tuning cards, preview and audio options, fullscreen commands, telemetry chips, recording clock, waveform axes, vectorscope, PCM spectrum and event controls. The RF device list includes file playback even when receiver discovery fails. Native and Uno window checks compare the same viewport and layout. Set CAPTURERACK_CAPTURE_LANGUAGE=zh-Hans with CAPTURERACK_CAPTURE_LAYOUT=1 to inspect the preview menu and capture idle, preview, recording, completed QC, simulated signal loss and relock. Keep the generated images, recordings and machine-specific results outside Git.

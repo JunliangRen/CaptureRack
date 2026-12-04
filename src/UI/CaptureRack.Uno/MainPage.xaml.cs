@@ -131,7 +131,7 @@ public sealed partial class MainPage : Page
             fullscreen = full;
             fullDisplayAvailable = full && displayHost.CanSwitch;
             RfContent.SetFullscreen(full && rfSelected);
-            MonitorContent.SetFullscreen(full && selectedSource == StudioSourceCatalog.TestSignal);
+            MonitorContent.SetFullscreen(full && SourceHasMonitor && !rfSelected);
             ArrangeInspector();
         }
         MonitorContent.ToggleFullscreen = RfContent.ToggleFullscreen = displayHost.Toggle;

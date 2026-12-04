@@ -110,6 +110,7 @@ public static partial class StartupHook
         int before = opens();
         Press(preview);
         await Until(() => Displayed() >= 2 && record.IsEnabled && (!withAudio || input.AudioInfo?.Channels == 2), "live AVFoundation preview");
+        if (!withAudio) await CheckCameraFullscreenAsync(monitor, Displayed);
         bool holding = true;
         await slot.WaitAsync();
         try

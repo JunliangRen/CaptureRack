@@ -18,6 +18,23 @@ public static partial class StartupHook
         Descendants(owner).OfType<FrameworkElement>().FirstOrDefault(e => e.Name == name) ??
         throw new InvalidOperationException($"Missing {owner.Name}.{name}");
 
+    private static async Task CheckCameraFullscreenAsync(FrameworkElement monitor, Func<long> displayed)
+    {
+        var picture = Part(Part(monitor, "MonitorViewport"), "MonitorPicture");
+        var enter = (Button)Part(picture, "PreviewFullscreenButton");
+        var toolbar = Part(monitor, "Toolbar");
+        var footer = Part(monitor, "TransportFooter");
+        var bar = Part(monitor, "FullscreenBar");
+        Press(enter);
+        await Until(() => toolbar.Visibility == Visibility.Collapsed && footer.Visibility == Visibility.Collapsed &&
+            bar.Visibility == Visibility.Visible, "camera fullscreen picture and controls");
+        long first = displayed();
+        await Until(() => displayed() >= first + 3, "camera pictures advance in fullscreen");
+        Press((Button)Part(Part(monitor, "FullCommands"), "ExitButton"));
+        await Until(() => toolbar.Visibility == Visibility.Visible && footer.Visibility == Visibility.Visible &&
+            bar.Visibility == Visibility.Collapsed, "restored camera workspace");
+    }
+
     private static T RfPart<T>(UserControl workspace, string name) where T : FrameworkElement
     {
         FrameworkElement Scope(string id) => Part(workspace, id);
