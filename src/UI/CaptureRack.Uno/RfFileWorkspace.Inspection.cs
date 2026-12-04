@@ -22,7 +22,8 @@ public sealed partial class RfFileWorkspace
     {
         playGeneration++;
         var mode = selectedMode;
-        var pair = selectedLayout is WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split ? decodedFrame?.SourceTag as RfPreviewDecoder.FieldPair : null;
+        var pair = !pictureContinuity.AwaitingReplacement && selectedLayout is (WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split)
+            ? decodedFrame?.SourceTag as RfPreviewDecoder.FieldPair : null;
         await active.PauseAsync();
         if (active != session || closed) return;
         RetireDecoder(clearPicture: false);

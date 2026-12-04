@@ -127,7 +127,7 @@ public sealed partial class RfFileWorkspace
 
     private void ReloadDecoder()
     {
-        if (receiver != null || session?.Snapshot.IsPlaying == true) ReplaceDecoder();
+        if (receiver != null || session?.Snapshot.IsPlaying == true) ReplaceDecoder(switching: true);
         else
         {
             RetireDecoder();
@@ -135,9 +135,12 @@ public sealed partial class RfFileWorkspace
         }
     }
 
-    private void ReplaceDecoder()
+    private void ReplaceDecoder(bool switching = false)
     {
-        RetireDecoder();
+        bool keepPicture = pictureContinuity.BeginDecoder(switching, DecoderToolbar.PreviewType,
+            selectedMode != null && decodedFrame != null, Environment.TickCount64);
+        RetireDecoder(clearPicture: !keepPicture);
+        decodedPictures = 0;
         if (closed || selectedMode is not { Options: var options } || (!receiverMode && session == null)) return;
         if (options.AudioTrack != PreviewAudioTrack.None)
         {
@@ -243,7 +246,7 @@ public sealed partial class RfFileWorkspace
                 Math.Min(vector.ActualWidth, vector.ActualHeight), XamlRoot?.RasterizationScale ?? 1);
         }
         DrawDecodedFrame(active, playing: true);
-        if (feed.RenderScopes && decodedFrame != null) feed.VisitScopes(PaintVideoScopes);
+        if (feed.RenderScopes && decodedFrame != null && !pictureContinuity.AwaitingReplacement) feed.VisitScopes(PaintVideoScopes);
         if (decodedAudio is { } audio)
             InstrumentDeck.PaintRfAudio(audio, AudioMeter, ShowPcm, StudioLabels.Get("RfWaitingAudio"),
                 System.Globalization.CultureInfo.CurrentCulture, StudioLabels.Culture);
@@ -252,20 +255,24 @@ public sealed partial class RfFileWorkspace
     private void DrawDecodedFrame(RfPreviewDecoder active, bool playing)
     {
         var previous = decodedFrame?.SourceTag;
-        var fresh = active.ScopeFeed.TryTakeLatest(ref decodedFrame);
+        // A pending BWDIF second field can only be presented by the feed that produced it.
+        var incoming = pictureContinuity.AwaitingReplacement ? null : decodedFrame;
+        var fresh = active.ScopeFeed.TryTakeLatest(ref incoming);
         if (fresh)
         {
+            decodedFrame = incoming;
+            pictureContinuity.Presented(Environment.TickCount64);
             decodedPictures++;
             if (IdlePreview.Visibility == Visibility.Visible) IdlePreview.SetStatus(false, false);
         }
         string flags = active.Locks is { } locks
             ? string.Join(" · ", new[] { Flag("H", locks.HorizontalLocked), Flag("V", locks.VerticalLocked),
                 Flag("C", locks.ColorLocked) }.Where(s => s != null)) : "";
-        string status = active.Error ?? decodedFrame?.FilterError ?? $"{StudioLabels.Get("RfFieldFrame")} {decodedPictures}  {flags}";
+        string status = active.Error ?? incoming?.FilterError ?? $"{StudioLabels.Get("RfFieldFrame")} {decodedPictures}  {flags}";
         if (DecoderStatus.Text != status) DecoderStatus.Text = status;
         static string? Flag(string label, bool? value) => value.HasValue ? $"{label} {(value.Value ? "✓" : "–")}" : null;
         if (decodedFrame is not { } frame) return;
-        if (playing && !fresh && RfPreviewDecoder.PictureExpired(lastDecodedAt, Environment.TickCount64))
+        if (!fresh && pictureContinuity.ShouldClear(playing, Environment.TickCount64))
         {
             ClearInspection(status);
             return;
@@ -277,7 +284,6 @@ public sealed partial class RfFileWorkspace
             PictureHud.Show(frame.NoInput, frame.SignalWidth, frame.SignalHeight, frame.SignalFormat ?? "—", frame.SignalScanMode,
                 decodedPictures, StudioLabels.Get, StudioLabels.Culture, frame.FilterError);
             if (instrumentLayout.ShowsPreview || externalPreview != null) MonitorWorkspace.PaintPixels(DecodedPicture, frame.Pixels, frame.Width, frame.Height);
-            lastDecodedAt = Environment.TickCount64;
             displayFirstField = frame.IsInterlaced && display.Deinterlace == PreviewDeinterlaceMode.BobWeave2x &&
                 !ReferenceEquals(previous, frame.SourceTag);
             DrawSignalLine();
@@ -286,7 +292,7 @@ public sealed partial class RfFileWorkspace
     }
 
     private bool displayFirstField;
-    private long lastDecodedAt;
+    private readonly RfPictureContinuity pictureContinuity = new();
 
     private void DrawSignalLine()
     {

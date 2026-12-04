@@ -425,6 +425,8 @@ public static partial class StartupHook
         await Until(() => gapPicture.Source != null && gapTrace.Points.Count > 0 &&
             gapWaveform.Source != null && gapVector.Source != null, "RF picture and scopes before dropout");
         long beforeGap = gapSession.Snapshot.Position;
+        await StudioWindowContract.SwitchDecoderDuringDropoutAsync(Control<NumberBox>("Threads"),
+            () => gapSession.Snapshot.Position, () => gapPicture.Source, () => gapTrace.Points.Count > 0, Until);
         await Until(() => gapPicture.Source == null && gapTrace.Points.Count == 0 && gapWaveform.Source == null &&
             gapVector.Source == null && placeholder.Visibility == Visibility.Visible && gapSession.Snapshot.IsPlaying,
             "RF dropout clears picture and both decoded scopes");
@@ -435,6 +437,10 @@ public static partial class StartupHook
         if (gapSessionField.GetValue(workspace) != gapSession || !(beforeGap < duringGap && duringGap < recovered))
             throw new InvalidDataException("The RF reader did not advance continuously across the dropout.");
         File.WriteAllText(Path.Combine(Evidence, "rf-dropout.json"), JsonSerializer.Serialize(new { beforeGap, duringGap, recovered }));
+        await StudioWindowContract.CheckRfNonVideoSwitchesAsync(Control<ComboBox>("Family"), () => Control<ComboBox>("Profile"),
+            () => (bool)workspace.GetType().GetProperty("HasDecodedAudio", Members)!.GetValue(workspace)!,
+            () => gapPicture.Source != null, () => gapWaveform.Source == null && gapVector.Source == null,
+            () => gapSessionField.GetValue(workspace) == gapSession && gapSession.Snapshot.IsPlaying, Until);
         var heldField = workspace.GetType().GetField("held", Members)!;
         await Until(() => gapSession.Snapshot.Position == gapSession.File.Samples && !gapSession.Snapshot.IsPlaying &&
             heldField.GetValue(workspace) != null, "last decoded field at end of file");

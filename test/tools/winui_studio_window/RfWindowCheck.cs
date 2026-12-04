@@ -18,8 +18,9 @@ public sealed partial class MainWindow
 
     internal async void CheckRfWindow(string evidence)
     {
-        static async Task Until(Func<bool> ready, string stage)
+        async Task Until(Func<bool> ready, string stage)
         {
+            File.AppendAllText(Path.Combine(evidence, "rf-steps.log"), stage + Environment.NewLine);
             var time = Stopwatch.StartNew();
             while (!ready())
             {
@@ -194,9 +195,14 @@ public sealed partial class MainWindow
             Press(RfPlayPauseButton);
             await Until(() => rfSession.PreviewActive && previewBitmap != null && RfTraceA.Points.Count > 0, "RF picture before dropout");
             var gapSession = rfFileMonitor!;
+            await StudioWindowContract.SwitchDecoderDuringDropoutAsync(options.DecoderMenu.ThreadBudgetPart,
+                () => gapSession.Snapshot.Position, () => PreviewImage.Source, () => RfTraceA.Points.Count > 0, Until);
             await Until(() => previewBitmap == null && PreviewImage.Source == null && RfTraceA.Points.Count == 0 &&
                 WaveformPlot.Source == null && VectorPlot.Source == null && rfSession.PreviewActive, "expired picture and scopes");
             await Until(() => previewBitmap != null && RfTraceA.Points.Count > 0 && rfSession.PreviewActive, "RF picture after dropout");
+            await StudioWindowContract.CheckRfNonVideoSwitchesAsync(family, () => (ComboBox)selectors.FindName("VhsProfile"),
+                () => RfHasAudio, () => PreviewImage.Source != null, () => WaveformPlot.Source == null && VectorPlot.Source == null,
+                () => rfFileMonitor == gapSession && rfSession.PreviewActive, Until);
             if (rfFileMonitor != gapSession) throw new InvalidDataException("RF dropout replaced the reader.");
             Press(RfPlayPauseButton);
             await Until(() => !rfSession.PreviewActive, "pause recovered RF preview");

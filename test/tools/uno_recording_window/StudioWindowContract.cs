@@ -126,6 +126,35 @@ internal static class StudioWindowContract
         await CheckIqAsync();
     }
 
+    internal static async Task SwitchDecoderDuringDropoutAsync(NumberBox threads, Func<long> position,
+        Func<object?> bitmap, Func<bool> hasTrace, Func<Func<bool>, string, Task> until)
+    {
+        // The fixture contains 1.92 seconds of valid PAL before three seconds of silence.
+        await until(() => position() >= 40_000_000 && bitmap() != null && hasTrace(), "PAL picture at start of gap");
+        var retained = bitmap();
+        threads.Value = threads.Value == 2 ? 3 : 2;
+        await Task.Delay(75);
+        if (!ReferenceEquals(bitmap(), retained) || !hasTrace())
+            throw new InvalidDataException("Switching video decoder blanked the last picture or its waveform before lock timed out.");
+    }
+
+    internal static async Task CheckRfNonVideoSwitchesAsync(ComboBox family, Func<ComboBox> vhsProfile,
+        Func<bool> hasAudio, Func<bool> hasPicture, Func<bool> decodedScopesCleared, Func<bool> stillPlaying,
+        Func<Func<bool>, string, Task> until)
+    {
+        foreach (bool audioOnly in new[] { true, false })
+        {
+            family.SelectedIndex = audioOnly ? 4 : 0;
+            if (audioOnly) vhsProfile().SelectedIndex = 2;
+            // Native WinUI applies a new decoder on the next UI turn so the selector can close.
+            await Task.Delay(75);
+            if (hasAudio() != audioOnly || hasPicture() || !decodedScopesCleared() || !stillPlaying())
+                throw new InvalidDataException($"Stale decoded output or stopped playback after selecting {(audioOnly ? "VHS Hi-Fi" : "RF only")}.");
+            family.SelectedIndex = 1;
+            await until(() => hasPicture() && stillPlaying(), "CVBS relock on the same reader after leaving non-video mode");
+        }
+    }
+
     internal static string WritePalWithDropout(string folder)
     {
         string path = Path.Combine(folder, "pal_gap_20msps.s16");
@@ -133,7 +162,7 @@ internal static class StudioWindowContract
         var block = MemoryMarshal.AsBytes(CompositeFixture.Generate(true).AsSpan());
         for (int i = 0; i < 12; i++) stream.Write(block);
         stream.Seek(3L * 20_000_000 * sizeof(short), SeekOrigin.Current);
-        for (int i = 0; i < 16; i++) stream.Write(block);
+        for (int i = 0; i < 32; i++) stream.Write(block);
         return path;
     }
 

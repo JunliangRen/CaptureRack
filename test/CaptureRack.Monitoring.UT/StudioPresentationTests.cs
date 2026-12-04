@@ -3,6 +3,7 @@ using CaptureRack.App;
 using CaptureRack.Core.Settings;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Video;
+using CaptureRack.Monitoring.Rf;
 using CaptureRack.SignalCapture;
 using Xunit;
 
@@ -87,7 +88,34 @@ public sealed class StudioPresentationTests
     public void RunningRfPictureExpiresOnlyAfterAFullSecondWithoutAField(long elapsed, bool expected)
     {
         const long lastField = (long)int.MaxValue - 100;
-        Assert.Equal(expected, RfPreviewDecoder.PictureExpired(lastField, lastField + elapsed));
+        var continuity = new RfPictureContinuity();
+        continuity.Presented(lastField);
+        Assert.Equal(expected, continuity.ShouldClear(true, lastField + elapsed));
+        Assert.False(continuity.ShouldClear(false, lastField + elapsed));
+    }
+
+    [Theory]
+    [InlineData(true, RfPreviewType.VideoOnly, true, true)]
+    [InlineData(true, RfPreviewType.LaserDisc, true, true)]
+    [InlineData(true, RfPreviewType.BetamaxHifi, true, true)]
+    [InlineData(true, RfPreviewType.VhsHifi, true, false)]
+    [InlineData(true, RfPreviewType.RfOnly, true, false)]
+    [InlineData(true, RfPreviewType.Vhs, false, false)]
+    [InlineData(false, RfPreviewType.Vhs, true, false)]
+    public void DecoderChangeOnlyRetainsAnExistingPictureForAnotherVideoDecoder(
+        bool switching, RfPreviewType mode, bool picture, bool retained)
+    {
+        var continuity = new RfPictureContinuity();
+        continuity.Presented(10);
+        Assert.Equal(retained, continuity.BeginDecoder(switching, mode, picture, 900));
+        Assert.Equal(retained, continuity.AwaitingReplacement);
+        Assert.Equal(retained, continuity.ShouldClear(false, 901));
+        Assert.False(continuity.ShouldClear(true, 1900));
+        Assert.True(continuity.ShouldClear(true, 1901));
+        continuity.Presented(2000);
+        Assert.False(continuity.AwaitingReplacement);
+        Assert.False(continuity.ShouldClear(false, 3100));
+        Assert.False(continuity.ShouldClear(true, 3000));
     }
 
     private sealed record Settings : DesktopPreferences;

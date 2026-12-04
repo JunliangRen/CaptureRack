@@ -814,7 +814,7 @@ public sealed partial class MainWindow
         Task retiring = Task.CompletedTask;
         bool reachedEnd = false;
         long presented = 0;
-        long lastField = 0;
+        var pictureContinuity = new RfPictureContinuity();
         string? decoderError = null;
 #endif
         TimeSpan DesiredTimerInterval() => TimeSpan.FromMilliseconds(
@@ -851,9 +851,9 @@ public sealed partial class MainWindow
                         heldPair = pair;
                         PaintSignalScope(pair, firstField: firstField);
                     }
-                    lastField = Environment.TickCount64;
+                    pictureContinuity.Presented(Environment.TickCount64);
                 }
-                else if (previewBitmap is not null && RfPreviewDecoder.PictureExpired(lastField, Environment.TickCount64))
+                else if (previewBitmap is not null && pictureContinuity.ShouldClear(true, Environment.TickCount64))
                 {
                     DiscardRfInspection();
                     ResetPreview(null);
@@ -903,7 +903,7 @@ public sealed partial class MainWindow
                     var type = rfInspector.PreviewOptions.PreviewType;
                     timer.Interval = DesiredTimerInterval();
                     presented = 0;
-                    bool keepVideoFrame = preservePreview && type.HasPicture() && previewBitmap is not null;
+                    bool keepVideoFrame = pictureContinuity.BeginDecoder(preservePreview, type, previewBitmap is not null, Environment.TickCount64);
                     if (!keepVideoFrame)
                     {
                         rfGuide = null;
@@ -916,7 +916,8 @@ public sealed partial class MainWindow
                         fieldRenders.Cancel();
                         heldPair = null;
                         heldOptions = null;
-                        lastField = Environment.TickCount64;
+                        // Keep the painted bitmap. A pending second field belongs to the retired feed.
+                        previewFrame = null;
                     }
                     if (RfHasAudio || rfAudio is not null)
                         ConfigureRfAudioMeter(newSession: true);
