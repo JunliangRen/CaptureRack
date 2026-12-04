@@ -102,21 +102,16 @@ public static partial class StartupHook
             throw new InvalidDataException("Active camera diagnostics lost the actual stream.");
     }
 
+    private static void InstallV4l2Fixture()
+    {
+        var handle = NativeLibrary.Load(Path.Combine(Evidence, "catalog.so"));
+        NativeLibrary.SetDllImportResolver(Assembly.Load("CaptureRack.Camera"),
+            (name, _, _) => name == "libc" ? handle : IntPtr.Zero);
+    }
+
     private static async Task ExerciseV4l2Async(FrameworkElement page, string mode)
     {
-        if (mode is "fixture" or "restore")
-        {
-            var handle = NativeLibrary.Load(Path.Combine(Evidence, "catalog.so"));
-            NativeLibrary.SetDllImportResolver(Assembly.Load("CaptureRack.Camera"),
-                (name, _, _) => name == "libc" ? handle : IntPtr.Zero);
-        }
-        var header = Header(page);
-        var opener = (Button)header.FindName("QuickSourceButton");
-        opener.Flyout.ShowAt(opener);
-        var rack = (ItemsControl)header.FindName("SourceRackList");
-        Button? Source() => Descendants(rack).OfType<Button>().FirstOrDefault(b => Equals(b.Tag, "linux.v4l2"));
-        await Until(() => Source() != null, "open Linux camera source");
-        Press(Source()!);
+        if (mode != "restore") await ChooseSourceAsync(page, "V4L2");
         var monitor = (FrameworkElement)Part(page, "MonitorContent");
         var card = (FrameworkElement)((ContentPresenter)Part(monitor, "CameraInspector")).Content;
         var input = monitor.GetType().GetField("camera", Members)!.GetValue(monitor)!;

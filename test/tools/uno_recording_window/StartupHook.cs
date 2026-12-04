@@ -99,8 +99,13 @@ public static partial class StartupHook
 
     public static void Initialize()
     {
-        if (!Environment.GetCommandLineArgs().Contains("inspect-worker"))
-            _ = Task.Run(AttachAsync);
+        if (Environment.GetCommandLineArgs().Contains("inspect-worker")) return;
+        // Persisted camera sources may enumerate during MainPage construction.
+        if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_AVCAMERA") is { } fixture)
+            InstallAvCameraFixture(fixture);
+        else if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_V4L2") is "fixture" or "restore")
+            InstallV4l2Fixture();
+        _ = Task.Run(AttachAsync);
     }
 
     private static async Task AttachAsync()
@@ -458,9 +463,9 @@ public static partial class StartupHook
                 await ExerciseDeckLinkAsync(page, sdkFixture);
                 return;
             }
-            if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_AVCAMERA") is { } appleFixture)
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_AVCAMERA") != null)
             {
-                await ExerciseAvCameraAsync(page, appleFixture);
+                await ExerciseAvCameraAsync(page);
                 return;
             }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_V4L2") is { } v4l2)

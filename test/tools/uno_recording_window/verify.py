@@ -272,7 +272,8 @@ def main(app, evidence, *, firewire_device=None):
                                    CAPTURERACK_WINDOW_AVCAMERA=str(library), CAPTURERACK_UNO_PREFERENCES=str(prefs)),
                                    stdout=log, stderr=subprocess.STDOUT, timeout=180, check=True)
                 subprocess.run([sys.executable, fixture.with_name("verify_camera_clips.py"), case], check=True)
-                assert json.loads(prefs.read_bytes())["Camera"]["AudioDeviceId"] == "mic-B"
+                saved = json.loads(prefs.read_bytes())
+                assert saved["CaptureBackendId"] == "macos.avfoundation" and saved["Camera"]["AudioDeviceId"] == "mic-B", saved
                 with (case / "cold-camera.log").open("wb") as log:
                     subprocess.run([app], env=dict(env, CAPTURERACK_WINDOW_CHECK=str(case), CAPTURERACK_CAMERA_RESTORE="1",
                                    CAPTURERACK_WINDOW_AVCAMERA=str(library), CAPTURERACK_UNO_PREFERENCES=str(prefs)),

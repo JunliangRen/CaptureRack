@@ -11,20 +11,26 @@ public static partial class StartupHook
     private delegate void FinishRequest();
     private delegate void SetCatalog(int state);
 
-    private static async Task ExerciseAvCameraAsync(FrameworkElement page, string fixture)
+    private static IntPtr avCameraFixture;
+    private static void InstallAvCameraFixture(string fixture)
     {
-        var handle = NativeLibrary.Load(fixture);
+        var handle = avCameraFixture = NativeLibrary.Load(fixture);
         NativeLibrary.SetDllImportResolver(Assembly.Load("CaptureRack.Camera"),
             (name, _, _) => name == "CaptureRackAvCamera" ? handle : IntPtr.Zero);
+        if (Environment.GetEnvironmentVariable("CAPTURERACK_CAMERA_RESTORE") == "1")
+        {
+            Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_camera_set"))(4);
+            Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_audio_set"))(3);
+        }
+    }
+
+    private static async Task ExerciseAvCameraAsync(FrameworkElement page)
+    {
+        var handle = avCameraFixture;
         var count = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(handle, "fixture_camera_requests"));
         var set = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_camera_set"));
         bool restore = Environment.GetEnvironmentVariable("CAPTURERACK_CAMERA_RESTORE") == "1";
-        if (restore)
-        {
-            set(4);
-            Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_audio_set"))(3);
-        }
-        await ChooseSourceAsync(page, "AvFoundation");
+        if (!restore) await ChooseSourceAsync(page, "AvFoundation");
         var monitor = Part(page, "MonitorContent");
         var card = (FrameworkElement)((ContentPresenter)Part(monitor, "CameraInspector")).Content;
         var busy = Part(card, "BusyBar");
@@ -125,7 +131,6 @@ public static partial class StartupHook
         await Until(() => ((TextBlock)Part(newCard, "NoticeTitle")).Text.StartsWith("Allow CaptureRack") &&
             Part(newCard, "BusyBar").Visibility == Visibility.Collapsed, "independent inspector after late permission callback");
         if (count() != 2) throw new InvalidOperationException("Reopening the inspector requested access.");
-        await ChooseSourceAsync(page, "TestSignal");
         File.WriteAllText(Path.Combine(Evidence, "camera-catalog.json"), JsonSerializer.Serialize(new { requests = count(), cameras = 2 }));
     }
 

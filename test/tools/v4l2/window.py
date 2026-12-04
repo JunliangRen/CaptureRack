@@ -212,9 +212,7 @@ def main(app, evidence, hook=None):
                 if mode == "fixture" and completed.returncode == 0 and not (case / "error.txt").exists():
                     saved = json.loads((case / "settings.json").read_bytes())
                     assert saved["Camera"]["AudioDeviceId"] == "CaptureRackB.monitor" and saved["Camera"]["VideoInputIndex"] == 1, saved
-                    # Install the test ioctl provider before selecting the camera in the new process.
-                    saved["CaptureBackendId"] = "builtin.test-signal"
-                    (case / "settings.json").write_text(json.dumps(saved))
+                    assert saved["CaptureBackendId"] == "linux.v4l2", saved
                     completed = subprocess.run(cmd, env=dict(env, CAPTURERACK_WINDOW_V4L2="restore"),
                                                stdout=log, stderr=subprocess.STDOUT, timeout=90)
             finally:
