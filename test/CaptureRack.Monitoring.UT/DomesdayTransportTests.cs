@@ -93,11 +93,10 @@ public sealed class DomesdayTransportTests
                 {
                     var clip = receiver.StartClip(prefix);
                     await clip.Ready.WaitAsync(deadline.Token);
-                    long before = receiver.Latest.Frames;
-                    while (receiver.Latest.Frames <= before) await Task.Delay(5, deadline.Token);
+                    while (clip.InputSamples == 0) await Task.Delay(5, deadline.Token);
                     await clip.StopAsync().WaitAsync(deadline.Token);
                     await clip.Completion.WaitAsync(deadline.Token);
-                    Assert.True(new FileInfo(clip.Path).Length > 0);
+                    Assert.Equal(clip.InputSamples * sizeof(short), new FileInfo(clip.Path).Length);
                 }
                 else
                 {

@@ -578,11 +578,7 @@ public sealed class LiveEncodingTests
             using var session = new TestSignal.Session(TestSignalScenario.Normal, new PreviewFeed(), recorder);
             session.Emit(0);
             var started = recorder.Start(path, encoding: new(output, Deinterlace: deinterlace, AudioCodec: audioCodec));
-            for (var i = 1; i <= 45; i++)
-            {
-                await Task.Delay(34, TestContext.Current.CancellationToken);
-                session.Emit(i);
-            }
+            await EmitClip(session, recorder);
             var stats = recorder.Finish();
             path = stats.Recording!.Path;
             Assert.Equal(45, stats.Recording!.VideoFrames);
@@ -635,11 +631,7 @@ public sealed class LiveEncodingTests
                 using var native = new TestSignal.Session(TestSignalScenario.Normal, new PreviewFeed(), nativeRecorder);
                 native.Emit(0);
                 nativeRecorder.Start(nativePath);
-                for (var i = 1; i <= 45; i++)
-                {
-                    await Task.Delay(34, TestContext.Current.CancellationToken);
-                    native.Emit(i);
-                }
+                await EmitClip(native, nativeRecorder);
                 nativeRecorder.Finish();
                 Assert.Equal(await HashDecoded(ffmpeg, nativePath), await HashDecoded(ffmpeg, path));
 
@@ -651,6 +643,18 @@ public sealed class LiveEncodingTests
             }
         }
         finally { folder.Delete(recursive: true); }
+    }
+
+    private static async Task EmitClip(TestSignal.Session session, PreviewRecorder recorder)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(45));
+        for (int frame = 1; frame <= 45; frame++)
+        {
+            while (recorder.PendingPackets > 4)
+                await Task.Delay(5, deadline.Token);
+            session.Emit(frame);
+        }
     }
 
     private static async Task<string> Probe(string executable, string path)

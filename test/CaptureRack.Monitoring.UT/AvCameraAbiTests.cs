@@ -7,6 +7,7 @@ using Xunit;
 
 namespace CaptureRack.Monitoring.UT;
 
+[Trait("Category", "PlatformIntegration")]
 public sealed class AvCameraAbiTests
 {
     public static bool Simulated => OperatingSystem.IsLinux() &&
