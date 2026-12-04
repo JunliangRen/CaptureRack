@@ -22,12 +22,31 @@ static void checkFrame(void *context, const uint8_t *bytes, size_t length, int o
     ++check->frames;
 }
 
+static void releaseRows(void *unused, const void *rows)
+{
+    (void)unused;
+    free((void *)rows);
+}
+
 static void exercise(OSType subtype, size_t bytesPerPixel)
 {
-    const size_t width = 14, height = 8;
+    const size_t width = bytesPerPixel > 2 ? 14 : 16, height = 8;
+    fprintf(stderr, "Checking Core Video subtype 0x%08x\n", (unsigned)subtype);
     CVPixelBufferRef pixels = NULL;
     NSDictionary *attributes = @{(__bridge NSString *)kCVPixelBufferBytesPerRowAlignmentKey: @64};
-    assert(CVPixelBufferCreate(NULL, width, height, subtype, (__bridge CFDictionaryRef)attributes, &pixels) == 0);
+    CVReturn result;
+    if (bytesPerPixel > 2) {
+        const size_t pitch = 64;
+        void *rows = calloc(height, pitch);
+        assert(rows);
+        result = CVPixelBufferCreateWithBytes(NULL, width, height, subtype, rows, pitch,
+                                             releaseRows, NULL, NULL, &pixels);
+        if (result != kCVReturnSuccess) free(rows);
+    } else {
+        result = CVPixelBufferCreate(NULL, width, height, subtype, (__bridge CFDictionaryRef)attributes, &pixels);
+    }
+    if (result != kCVReturnSuccess) fprintf(stderr, "Core Video creation returned %d\n", (int)result);
+    assert(result == kCVReturnSuccess);
     assert(CVPixelBufferLockBaseAddress(pixels, 0) == 0);
     size_t offset = 0;
     size_t planes = CVPixelBufferGetPlaneCount(pixels);
