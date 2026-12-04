@@ -21,7 +21,7 @@ public static partial class DeckLinkCapture
         try
         {
             Check(api.GetInt(0x76657273, out var version), "BMDDeckLinkAPIVersion");
-            return $"{version >> 24}.{(version >> 16) & 255}.{(version >> 8) & 255}";
+            return FormatApiVersion(version);
         }
         finally
         {

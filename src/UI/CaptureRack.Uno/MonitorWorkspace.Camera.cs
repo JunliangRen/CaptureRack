@@ -12,7 +12,7 @@ public sealed partial class MonitorWorkspace
     private IStudioCameraInput? camera;
     private PreviewFeed? cameraFeed;
     private string? reportedCameraPath;
-    internal event Action<string>? CameraRecordingPublished;
+    internal event Action<string, global::CaptureRack.QualityControl.QcCaptureLog?>? CameraRecordingPublished;
 
     internal static bool CameraAvailable =>
 #if WINDOWS_CAPTURE
@@ -24,15 +24,16 @@ public sealed partial class MonitorWorkspace
     internal bool CameraNeedsClose => cameraFeed != null || camera?.IsFinalizing == true;
     internal Task StopCameraForCloseAsync() => camera?.StopForCloseAsync() ?? Task.CompletedTask;
 
-    internal void SelectCamera(bool selected)
+    internal void SelectCamera(bool selected, DeckLinkMonitorInput? deckLink = null, UIElement? inspectorView = null)
     {
-        if (selected == (camera != null)) return;
+        if (selected == (camera != null) && ReferenceEquals(camera as DeckLinkMonitorInput, deckLink)) return;
         if (camera != null) camera.StateChanged -= CameraChanged;
         (camera as IDisposable)?.Dispose();
-        camera = null;
+        CameraInspector.Content = null;
+        camera = deckLink;
         reportedCameraPath = null;
 #if WINDOWS_CAPTURE
-        if (selected && OperatingSystem.IsWindows())
+        if (selected && deckLink == null && OperatingSystem.IsWindows())
         {
             var view = new global::CaptureRack.App.Views.DirectShowCapabilitiesView();
             view.RestoreSettings(SpeakerPreferences.Camera ?? new());
@@ -46,7 +47,7 @@ public sealed partial class MonitorWorkspace
             PlaybackDevices.SelectedId = SpeakerPreferences.DeviceId;
         }
 #endif
-        if (selected && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())) camera = new DesktopCameraInspector(SpeakerBackend, () => SpeakerPreferences.DeviceId);
+        if (selected && deckLink == null && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())) camera = new DesktopCameraInspector(SpeakerBackend, () => SpeakerPreferences.DeviceId);
         if (camera != null)
         {
             camera.SetRecordingTarget(() => OutputDirectory.Text.Trim(), () => OutputCard.RecordingLabelBox.Text,
@@ -54,7 +55,7 @@ public sealed partial class MonitorWorkspace
             camera.Bind(StudioLabels.Get);
             camera.StateChanged += CameraChanged;
         }
-        CameraInspector.Content = camera is DesktopCameraInspector desktop ? desktop.Card : camera;
+        CameraInspector.Content = inspectorView ?? (camera is DesktopCameraInspector desktop ? desktop.Card : camera as UIElement);
         CameraInspector.Visibility = camera is null ? Visibility.Collapsed : Visibility.Visible;
         TestInspector.Visibility = camera is null ? Visibility.Visible : Visibility.Collapsed;
         if (camera is DesktopCameraInspector inspector) inspector.Refresh();
@@ -65,12 +66,19 @@ public sealed partial class MonitorWorkspace
         UpdateCommands();
     }
 
+    private bool ShowNtscGuide => camera is null || camera is DeckLinkMonitorInput { HasNtscGuide: true };
+
+    internal void RefreshDeckLinkSelection()
+    {
+        if (camera is DeckLinkMonitorInput input) CameraChanged(input, EventArgs.Empty);
+    }
+
     private void SetCameraControls()
     {
         var caps = CurrentCapabilities;
-        MonitorOptions.ApplyCapabilities(caps, camera?.HasDeinterlace ?? true, camera is null, false);
-        MonitorOptions.SetNtscGuideAvailable(camera is null);
-        MonitorOptions.SetCropLines(camera is null ? PreviewRaster.Ntsc486Reference.Crop : null);
+        MonitorOptions.ApplyCapabilities(caps, camera?.HasDeinterlace ?? true, ShowNtscGuide, false);
+        MonitorOptions.SetNtscGuideAvailable(ShowNtscGuide);
+        MonitorOptions.SetCropLines(ShowNtscGuide ? PreviewRaster.Ntsc486Reference.Crop : null);
         LayoutStrip.ShowAvailable(Presentation);
         SplitRightSwitcher.SplitSpectrumBtn.Visibility = Presentation.OffersSplitSpectrum ? Visibility.Visible : Visibility.Collapsed;
         SplitRightSwitcher.SplitEventsBtn.Visibility = caps.SupportsEvents ? Visibility.Visible : Visibility.Collapsed;
@@ -91,7 +99,7 @@ public sealed partial class MonitorWorkspace
         if (input.SavedPath is { } saved && saved != reportedCameraPath)
         {
             reportedCameraPath = saved;
-            CameraRecordingPublished?.Invoke(saved);
+            CameraRecordingPublished?.Invoke(saved, (input as DeckLinkMonitorInput)?.CaptureLog);
         }
         if (input.RecordingDetail is { } detail) ShowClipStatus(detail, path: input.SavedPath);
         if (input.PreviewFailure is { } error) ShowClipStatus(StudioLabels.Get("PreviewFailed"), error);
@@ -141,6 +149,10 @@ public sealed partial class MonitorWorkspace
                 PictureHud.ShowAudio(displayedAudio, StudioLabels.Get, StudioLabels.Culture);
             }
             Metrics.Show(input.BuildLiveTelemetry(feed.SkippedFrames, StudioLabels.Get, StudioLabels.Culture));
+            if (input is DeckLinkMonitorInput deckLink && EventRows.Visibility == Visibility.Visible &&
+                deckLink.ReadEvents(feed.SkippedFrames) is { } events)
+                PaintEvents(events);
+            UpdateSpeakerStatus();
             nextMetricsUpdate = now + 250;
         }
         if (canRecord != input.CanRecord) UpdateCommands();

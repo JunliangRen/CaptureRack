@@ -53,6 +53,7 @@ public sealed partial class MonitorWorkspace
         SpeakerPreferences = SpeakerPreferences with { DeviceId = device.Id, DeviceName = device.Name };
         speaker?.DeviceId = device.Id;
         if (camera is DesktopCameraInspector desktop) desktop.UpdateSpeakerDevice();
+        if (camera is DeckLinkMonitorInput deckLink) deckLink.UpdateSpeakerDevice();
         if (OperatingSystem.IsWindows()) PlaybackDevices.SelectedId = device.Id;
         SaveSpeakerPreferences();
     }
@@ -115,7 +116,7 @@ public sealed partial class MonitorWorkspace
 
     private void UpdateSpeakerStatus()
     {
-        var state = speaker?.State ?? SpeakerPlaybackState.Off;
+        var state = (camera as DeckLinkMonitorInput)?.SpeakerState ?? speaker?.State ?? SpeakerPlaybackState.Off;
         if (state == displayedSpeakerState) return;
         displayedSpeakerState = state;
         var text = state switch

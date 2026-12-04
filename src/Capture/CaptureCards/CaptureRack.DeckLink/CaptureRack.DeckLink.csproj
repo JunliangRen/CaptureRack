@@ -21,6 +21,8 @@
     <Compile Include="CaptureStats.cs" />
     <Compile Include="Recording/MovRecording.cs" />
     <Compile Include="Recording/PreviewRecorder.cs" />
+    <Compile Include="Recording/DeckLinkClip.cs" />
+    <Compile Include="Recording/CaptureQcLog.cs" />
     <Compile Include="Capture/DeckLinkFormats.cs" />
     <Compile Include="Unix/*.cs" />
     <InternalsVisibleTo Include="CaptureRack.Monitoring.UT" />

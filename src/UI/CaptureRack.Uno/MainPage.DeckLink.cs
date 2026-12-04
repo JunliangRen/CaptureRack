@@ -7,12 +7,19 @@ namespace CaptureRack.Uno;
 public sealed partial class MainPage
 {
     private static bool UnixDeckLinkAvailable => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+    private readonly global::CaptureRack.App.Views.DeckLinkInspectorView DeckLinkInspector = new();
+    private DeckLinkMonitorInput? deckLinkInput;
     private UnixDeckLinkCatalog? deckLinkCatalog;
+    private bool DeckLinkReady => selectedSource == StudioSourceCatalog.DeckLink && UnixDeckLinkAvailable &&
+        !scanningDeckLink && DeckLinkInspector.SelectedDevice != null;
     private string deckLinkStatus = "CheckingDevices";
     private bool scanningDeckLink;
 
     private void BindDeckLinkInspector()
     {
+        DeckLinkCatalogInspector.Content = DeckLinkInspector;
+        deckLinkInput = new(DeckLinkInspector, MonitorContent.SpeakerBackend, () => MonitorContent.SpeakerPreferences.DeviceId,
+            () => $"Blackmagic DeckLink API {DeckLinkVersion()}");
         DeckLinkInspector.SupportsVancScan = false;
         DeckLinkInspector.RefreshDevicesRequested += (_, _) => _ = RefreshDeckLinkCatalog();
         void SaveSelection(object? sender, EventArgs args)
@@ -32,9 +39,12 @@ public sealed partial class MainPage
         DeckLinkInspector.VancSettingsChanged += SaveSelection;
     }
 
+    private string DeckLinkVersion() => deckLinkCatalog?.ApiVersion is { } v
+        ? DeckLinkCapture.FormatApiVersion(v) : "";
+
     private async Task RefreshDeckLinkCatalog()
     {
-        if (scanningDeckLink || closing) return;
+        if (scanningDeckLink || closing || deckLinkInput?.IsCapturing == true) return;
         scanningDeckLink = true;
         deckLinkStatus = "CheckingDevices";
         RenderDeckLinkCatalog();
@@ -76,7 +86,20 @@ public sealed partial class MainPage
     private void RenderDeckLinkCatalog()
     {
         if (selectedSource != StudioSourceCatalog.DeckLink || !UnixDeckLinkAvailable) return;
+        if (DeckLinkReady)
+        {
+            DeckLinkCatalogInspector.Content = null;
+            MonitorContent.SelectCamera(true, deckLinkInput, DeckLinkInspector);
+        }
+        else
+        {
+            MonitorContent.SelectCamera(false);
+            DeckLinkCatalogInspector.Content = DeckLinkInspector;
+        }
+        UpdateMonitorPresentation();
+        if (deckLinkInput?.IsCapturing == true) return;
         DeckLinkInspector.UpdateEnabledState(!scanningDeckLink, false, null);
+        MonitorContent.RefreshDeckLinkSelection();
         var route = DeckLinkInspector.SelectedVideoSource;
         var mode = route?.ModesFor(DeckLinkInspector.SelectedVideoFormat)
             .FirstOrDefault(m => m.Id == DeckLinkInspector.SelectedMode?.Id);

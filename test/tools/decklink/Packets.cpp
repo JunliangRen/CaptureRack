@@ -9,8 +9,9 @@ class Frame final : public IDeckLinkVideoInputFrame, public IDeckLinkVideoBuffer
     std::array<uint8_t, 64 * 8> data;
     int index;
     bool noInput;
+    bool failRead;
 public:
-    Frame(int index, bool noInput) : index(index), noInput(noInput) { data.fill(static_cast<uint8_t>(index)); }
+    Frame(int index, bool noInput, bool failRead = false) : index(index), noInput(noInput), failRead(failRead) { data.fill(static_cast<uint8_t>(index)); }
     bool released() const { return !reading && refs == 1; }
     HRESULT QueryInterface(REFIID id, LPVOID* out) override {
         *out = nullptr;
@@ -31,7 +32,7 @@ public:
         *time = index * *duration;
         return S_OK;
     }
-    HRESULT GetBytes(void** value) override { *value = data.data(); return reading ? S_OK : E_FAIL; }
+    HRESULT GetBytes(void** value) override { *value = data.data(); return reading && !failRead ? S_OK : E_FAIL; }
     HRESULT GetSize(uint64_t* size) override { *size = data.size(); return reading ? S_OK : E_FAIL; }
     HRESULT StartAccess(BMDBufferAccessFlags flags) override {
         if (reading || flags != bmdBufferAccessRead) return E_FAIL;

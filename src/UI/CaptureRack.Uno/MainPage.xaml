@@ -20,7 +20,7 @@
                 <studio:StudioCaptureWorkbench.Inspector>
                     <Grid>
                         <views:PlannedBackendInspectorView x:Name="SourceInfoInspector" />
-                        <views:DeckLinkInspectorView x:Name="DeckLinkInspector" Visibility="Collapsed" />
+                        <ContentPresenter x:Name="DeckLinkCatalogInspector" />
                     </Grid>
                 </studio:StudioCaptureWorkbench.Inspector>
             </studio:StudioCaptureWorkbench>

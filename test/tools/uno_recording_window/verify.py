@@ -77,6 +77,60 @@ def check_clip(movie, *, prores=False):
                 rejected_packets=encoding["queueRejectedPackets"], max_encoder_write_ms=encoding["longestEncoderWriteMilliseconds"])
 
 
+def check_decklink_window(app, evidence, env, folder):
+    repo = Path(__file__).resolve().parents[3]
+    mac = sys.platform == "darwin"
+    library = folder / ("decklink-fixture.dylib" if mac else "decklink-fixture.so")
+    sdk = repo / "third_party/decklink/16.0" / ("Mac" if mac else "Linux")
+    subprocess.run(["c++", "-std=c++17", "-O2", "-fPIC", "-dynamiclib" if mac else "-shared",
+                    "-I", sdk, repo / "test/tools/decklink/WindowDevice.cpp",
+                    repo / "src/Capture/CaptureCards/CaptureRack.DeckLink/Unix/DeckLinkCatalog.cpp",
+                    *(["-framework", "CoreFoundation"] if mac else []), "-pthread", "-o", library], check=True)
+    case = evidence / "decklink"
+    case.mkdir()
+    prefs = case / "settings.json"
+    prefs.write_text(json.dumps({"LanguageOverride": "en", "DeckLink": {
+        "VideoFormat": int.from_bytes(b"2vuy", "big"), "ModeSelected": True, "ModeId": int.from_bytes(b"palp", "big")}}))
+    with (case / "window.log").open("wb") as log:
+        subprocess.run([app], env=dict(env, CAPTURERACK_WINDOW_CHECK=str(case), CAPTURERACK_WINDOW_DECKLINK=str(library),
+                       CAPTURERACK_UNO_PREFERENCES=str(prefs)), stdout=log, stderr=subprocess.STDOUT, timeout=150, check=True)
+    paths = json.loads((case / "decklink-window.json").read_bytes())
+    assert len(set(paths)) == len(paths) == 2
+    for index, name in enumerate(paths):
+        path = Path(name)
+        codecs = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name",
+                                          "-of", "csv=p=0", path], text=True).splitlines()
+        assert codecs == [["rawvideo", "pcm_s16le"], ["ffv1", "pcm_s16le"]][index], codecs
+        assert Path(str(path) + ".encoding.json").is_file() == (index == 1)
+        report = json.loads(path.with_suffix(".capture.json").read_bytes())
+        capture, qc = report["capture"], report["qc"]
+        assert (capture["device"], capture["driver"], capture["videoSource"], capture["audioSource"]) == (
+            "Studio SDK fixture", "Blackmagic DeckLink API 16.0.0", "HDMI", "Embedded"), capture
+        assert qc["status"] == "Passed" and not capture["noInputFrames"] and not capture["missingVideoFrames"], report
+        count = capture["expected"]["videoFrames"]
+        assert count >= 8 and count == capture["validVideoFrames"] == qc["decoded"]["videoFrames"]
+        assert count * 1920 == capture["expected"]["audioSampleFrames"] == qc["decoded"]["audioSampleFrames"]
+        video = subprocess.check_output(["ffmpeg", "-v", "error", "-i", path, "-map", "0:v:0", "-pix_fmt", "uyvy422", "-f", "rawvideo", "-"])
+        pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-i", path, "-map", "0:a:0", "-f", "s16le", "-"])
+        assert len(video) == count * 512 and len(pcm) == count * 1920 * 4
+        first = int.from_bytes(pcm[:2], "little") * pow(257, -1, 65536) % 65536
+        for n in range(count):
+            value = (first + n) & 255
+            assert video[n * 512:(n + 1) * 512] == bytes([value]) * 512
+            sample = ((first + n) * 257 % 65536).to_bytes(2, "little")
+            assert pcm[n * 7680:(n + 1) * 7680] == sample * 3840
+    stops = json.loads((case / "decklink-stops.json").read_bytes())
+    assert len(set(paths + list(stops.values()))) == 5
+    for reason, name in stops.items():
+        report = json.loads(Path(name).with_suffix(".capture.json").read_bytes())
+        capture = report["capture"]
+        assert capture["expected"]["videoFrames"] >= 5
+        assert capture["expected"]["videoFrames"] == report["qc"]["decoded"]["videoFrames"]
+        assert capture["expected"]["audioSampleFrames"] == report["qc"]["decoded"]["audioSampleFrames"]
+        assert bool(capture.get("inputModeChanged")) == (reason == "switched")
+        assert bool(capture.get("captureError")) == (reason == "failed")
+
+
 def main(app, evidence):
     evidence.mkdir(parents=True, exist_ok=False)
     runtime = app.parent
@@ -135,6 +189,8 @@ def main(app, evidence):
                                    stdout=log, stderr=subprocess.STDOUT, timeout=180, check=True)
                 subprocess.run([sys.executable, fixture.with_name("verify_camera_clips.py"), case], check=True)
                 assert json.loads((case / "camera-catalog.json").read_bytes()) == {"requests": 2, "cameras": 2}
+        if sys.platform in ("linux", "darwin") and not os.environ.get("CAPTURERACK_CAPTURE_LAYOUT"):
+            check_decklink_window(app, evidence, env, Path(folder))
         try:
             with (evidence / "window.log").open("wb") as log:
                 subprocess.run([app], env=env, stdout=log, stderr=subprocess.STDOUT, timeout=210, check=True)

@@ -105,6 +105,7 @@ public sealed partial class MonitorWorkspace
         {
             null => TestSignalRecording.EstimateCapacity(available, encoding, valid, SourceChannels),
             _ when encoding.IsSoftware => RecordingCapacity.ForSoftware(available, valid ? camera.EstimateSoftwareRate(encoding) : null),
+            DeckLinkMonitorInput input => input.NativeCapacity(available),
             _ => RecordingCapacity.FreeSpaceOnly(available)
         };
         (CapacityText.Text, StatusFooter.StorageStatus.Text) = capacity.Format(StudioLabels.Get, StudioLabels.Culture);

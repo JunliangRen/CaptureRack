@@ -8,6 +8,10 @@ namespace CaptureRack.DeckLink;
 
 public static partial class DeckLinkCapture
 {
+    public static string FormatApiVersion(long version) => $"{version >> 24}.{(version >> 16) & 255}.{(version >> 8) & 255}";
+
+    public static bool IsNtscMode(uint? id) => id is 0x6E747363 or 0x6E743233 or 0x6E747370;
+
     internal static void Check(int result, string operation)
     {
         if (result < 0)

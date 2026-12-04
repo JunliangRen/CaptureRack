@@ -29,19 +29,16 @@ public sealed partial class MainWindow
             return () => TestSignal.Run(scenario, feed, recorder, audioMonitor, progress, cancellation);
         }
 
-        var request = new DeckLinkCaptureRequest(deckLinkInspector.SelectedDevice!.Index,
-            deckLinkInspector.SelectedMode!.Id, Duration: null)
+        var input = deckLinkInspector.ReadCaptureSelection();
+        var request = new DeckLinkCaptureRequest(input.Device.Index, input.Mode, Duration: null)
         {
-            Routing = new CaptureRouting(deckLinkInspector.SelectedVideoSource!.Id, deckLinkInspector.SelectedAudioSource!.Id)
-            {
-                VancInput = deckLinkInspector.CanMapVancInput ? deckLinkInspector.VancInput : null
-            },
+            Routing = input.Routing,
             Preview = feed,
-            PixelFormat = RecordingVideoFormat,
-            AudioFormat = RecordingAudioFormat,
-            AudioChannels = deckLinkInspector.SelectedAudioChannels,
+            PixelFormat = input.Pixel,
+            AudioFormat = input.Audio,
+            AudioChannels = input.Channels,
             PreviewRecorder = recorder,
-            AnalogOptions = deckLinkInspector.BuildAnalogInputOptions(),
+            AnalogOptions = input.Analog,
             LocalAudioMonitor = audioMonitor
         };
         return () => DeckLink.Run(request, progress, cancellation);

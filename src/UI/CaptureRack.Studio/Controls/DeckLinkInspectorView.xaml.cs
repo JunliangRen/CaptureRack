@@ -51,6 +51,13 @@ public sealed partial class DeckLinkInspectorView : UserControl
         SelectedDevice is not null && SelectedVideoSource is not null &&
         SelectedAudioSource is not null && SelectedMode is not null;
 
+    internal (CaptureDevice Device, uint? Mode, CaptureRouting Routing, AnalogInputOptions Analog,
+        CapturePixelFormat Pixel, CaptureAudioFormat Audio, uint Channels) ReadCaptureSelection() =>
+        (SelectedDevice!, SelectedMode!.Id, new CaptureRouting(SelectedVideoSource!.Id, SelectedAudioSource!.Id)
+        {
+            VancInput = CanMapVancInput ? VancInput : null
+        }, BuildAnalogInputOptions(), SelectedVideoFormat, SelectedAudioFormat, SelectedAudioChannels);
+
     public bool SupportsVancScan { get; set; } = true;
     public event EventHandler? RefreshDevicesRequested;
     public event EventHandler? SelectionChanged;

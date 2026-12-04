@@ -29,7 +29,6 @@
     <Compile Include="../../src/UI/CaptureRack.Studio/DeckLinkSettings.cs" Link="DeckLinkSettings.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/DirectShowInspectorSettings.cs" Link="DirectShowInspectorSettings.cs" />
     <Compile Include="../../src/UI/CaptureRack.App/CaptureSettings.cs" Link="CaptureSettings.cs" />
-    <Compile Include="../../src/UI/CaptureRack.App/Architecture/CaptureQcLog.cs" Link="CaptureQcLog.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/DesktopQc.cs" Link="DesktopQc.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/Controls/WrapLayoutCalculator.cs" Link="WrapLayoutCalculator.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/AnalogInputOptionsBuilder.cs" Link="AnalogInputOptionsBuilder.cs" />

@@ -32,6 +32,7 @@ public sealed partial class MonitorWorkspace : UserControl
     private Studio.StudioInstrumentDeck InstrumentDeck => StageGrid.Deck;
 
     internal WorkspaceCapabilities CurrentCapabilities => camera is null ? WorkspaceCapabilities.TestSignal :
+        camera is DeckLinkMonitorInput ? WorkspaceCapabilities.DeckLink :
         WorkspaceCapabilities.DecodedMedia.WithDecodedTracks(camera.HasPreview, camera.HasAudio);
     private WorkspacePresentation Presentation => new(CurrentCapabilities, false, true);
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1d / 60) };
@@ -412,7 +413,7 @@ public sealed partial class MonitorWorkspace : UserControl
         canRecord = camera?.CanRecord ?? (session?.CanStartRecording == true);
         var commands = new WorkspaceCommandState
         {
-            Input = camera is null ? WorkspaceInputKind.Capture : WorkspaceInputKind.Media,
+            Input = camera is null or DeckLinkMonitorInput ? WorkspaceInputKind.Capture : WorkspaceInputKind.Media,
             FinalizingRecording = transition,
             SettingsReady = true,
             SourceReady = camera?.CanStart ?? true,
@@ -566,7 +567,7 @@ public sealed partial class MonitorWorkspace : UserControl
         var bounds = PreviewGeometry.FitSurface(PictureArea.ActualWidth, PictureArea.ActualHeight, aspect, fullscreen ? 0 : 14);
         MonitorViewport.MonitorPicture.PreviewSurface.Width = bounds.Width;
         MonitorViewport.MonitorPicture.PreviewSurface.Height = bounds.Height;
-        var raster = camera is null ? PreviewRaster.Ntsc486Reference : null;
+        var raster = ShowNtscGuide ? PreviewRaster.Ntsc486Reference : null;
         var guides = PreviewGeometry.MeasureGuides(bounds.Width, bounds.Height, raster);
         PictureLayers.TopBand.Height = guides.CanDrawCrop ? guides.CropHeights.Top : 0;
         PictureLayers.BottomBand.Height = guides.CanDrawCrop ? guides.CropHeights.Bottom : 0;

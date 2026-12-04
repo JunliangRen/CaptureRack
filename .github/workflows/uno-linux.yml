@@ -14,6 +14,7 @@ on:
       - 'src/Capture/CaptureRack.Camera/**'
       - 'src/Capture/CaptureCards/CaptureRack.DeckLink/**'
       - 'third_party/decklink/**'
+      - 'test/tools/decklink/**'
       - 'RtlSdrAssets.props'
       - 'RealtimePreview.props'
       - 'src/Processing/CaptureRack.RfPreview/**'

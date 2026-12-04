@@ -78,6 +78,54 @@ public sealed class DeckLinkStreamTests
         }
     }
 
+    [Theory]
+    [InlineData(CapturePixelFormat.Uyvy, CaptureAudioFormat.Pcm16, 2, "8bit-Uncompressed_16bit-PCM")]
+    [InlineData(CapturePixelFormat.V210, CaptureAudioFormat.Pcm32, 8, "10bit-Uncompressed_32bit-8ch-PCM")]
+    [InlineData(CapturePixelFormat.Uyvy, CaptureAudioFormat.Pcm32, 16, "8bit-Uncompressed_32bit-16ch-PCM")]
+    public void PublishedClipsKeepTheirOwnPathSourceAndCaptureLog(CapturePixelFormat pixel,
+        CaptureAudioFormat audio, int channels, string expectedTag)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        using var feed = new PreviewFeed();
+        using var storage = new Storage(pixel, audio, channels);
+        var callback = new CaptureCallback(feed, pixel, audio, Mode, null, true, audioChannels: (uint)channels);
+        var recorder = new PreviewRecorder();
+        recorder.Connect(callback);
+        var now = new DateTime(2026, 3, 4, 5, 6, 7);
+        var source = ("Card", "SDK", "SDI", "Embedded");
+        DeckLinkClip Open() => DeckLinkClip.Start(recorder, folder.FullName, "A/B", now, pixel, audio, (uint)channels, new(), source);
+        void Emit(int n, bool noInput) => callback.AcceptSamples<Frame, Audio>(new(storage, n, noInput), new(storage, n));
+        try
+        {
+            Emit(0, false);
+            var first = Open();
+            Emit(1, true);
+            Emit(2, false);
+            var stopped = DateTimeOffset.UtcNow;
+            var (firstPath, firstLog) = first.Finish(stopped);
+            var second = Open();
+            Assert.Throws<InvalidOperationException>(() => first.Finish(stopped));
+            Emit(3, false);
+            var (secondPath, secondLog) = second.Finish(DateTimeOffset.UtcNow, "disconnected");
+            Assert.Equal($"A_B_CaptureRack_20260304_050607_000_{expectedTag}.mov", Path.GetFileName(firstPath));
+            Assert.Equal($"A_B_CaptureRack_20260304_050607_000_2_{expectedTag}.mov", Path.GetFileName(secondPath));
+            Assert.True(File.Exists(firstPath) && File.Exists(secondPath));
+            Assert.Equal(source, (firstLog.Device, firstLog.Driver, firstLog.VideoSource, firstLog.AudioSource));
+            Assert.Equal(stopped, firstLog.StoppedUtc);
+            Assert.True(firstLog.StartedUtc <= stopped);
+            Assert.Equal((2L, 32L, 1L), (firstLog.Expected.VideoFrames, firstLog.Expected.AudioSampleFrames, firstLog.NoInputFrames));
+            Assert.Equal((1L, 16L, 0L), (secondLog.Expected.VideoFrames, secondLog.Expected.AudioSampleFrames, secondLog.NoInputFrames));
+            Assert.Equal((channels, (int)audio), (secondLog.Expected.AudioChannels, secondLog.Expected.AudioBits));
+            Assert.Null(firstLog.CaptureError);
+            Assert.Equal("disconnected", secondLog.CaptureError);
+        }
+        finally
+        {
+            recorder.Disconnect();
+            folder.Delete(true);
+        }
+    }
+
     [Fact]
     public void UnreadableLossAndReadFailureReleaseAccessAndPreserveFirstError()
     {

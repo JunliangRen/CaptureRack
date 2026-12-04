@@ -161,7 +161,7 @@ public sealed partial class MainWindow : Window
     private readonly Views.PlannedBackendInspectorView plannedInspectorView = new();
     private readonly QcSessionHistory qcHistory = new();
     private bool deckLinkScanned;
-    private (string Device, string Driver, string Video, string Audio) recordingInput;
+    private DeckLinkClip? activeDeckLinkClip;
     private bool IsDeckLinkActive => activeModule.Descriptor.BackendId == DeckLinkBackend.BackendId;
     private bool IsTestSignalActive => activeModule.Descriptor.BackendId == TestSignal.BackendId;
     private bool HasLiveCapture => IsDeckLinkActive || IsTestSignalActive || LiveMediaSource is not null;
@@ -201,7 +201,6 @@ public sealed partial class MainWindow : Window
     private bool restartPreviewRequested;
     private bool previewReady;
     private PreviewRecorder? previewRecorder;
-    private DateTimeOffset recordingStarted;
     private bool pickingOutput;
 
     private ActiveAppPage activePage = ActiveAppPage.Capture;
@@ -1190,16 +1189,10 @@ public sealed partial class MainWindow : Window
             RecordingFilenamePreview.Text = samplePrefix;
             return;
         }
-        var videoTag = RecordingVideoFormat == CapturePixelFormat.Uyvy ? "8bit-Uncompressed" : "10bit-Uncompressed";
+        var videoTag = DeckLinkClip.VideoTag(RecordingVideoFormat);
         var channels = ActiveDeckLinkAudioChannels;
-        var audioTag = BuildPcmAudioTag(RecordingAudioFormat, channels);
+        var audioTag = DeckLinkClip.AudioTag(RecordingAudioFormat, channels);
         RecordingFilenamePreview.Text = $"{samplePrefix}_{videoTag}_{audioTag}.mov";
-    }
-
-    private static string BuildPcmAudioTag(CaptureAudioFormat format, uint channels)
-    {
-        var bits = format == CaptureAudioFormat.Pcm32 ? "32bit" : "16bit";
-        return channels > 2 ? $"{bits}-{channels}ch-PCM" : $"{bits}-PCM";
     }
 
     private async void BrowseButton_Click(object sender, RoutedEventArgs e) => await BrowseOutputFolderAsync();
@@ -1437,10 +1430,9 @@ public sealed partial class MainWindow : Window
         try
         {
             var encoding = ReadRecordingEncoding();
-            var videoTag = RecordingVideoFormat == CapturePixelFormat.Uyvy ? "8bit-Uncompressed" : "10bit-Uncompressed";
+            var pixel = RecordingVideoFormat;
             var audioFormat = RecordingAudioFormat;
             var audioChannels = displayedStats?.AudioChannels ?? ActiveDeckLinkAudioChannels;
-            var audioTag = BuildPcmAudioTag(audioFormat, audioChannels);
             var label = GetRecordingLabel();
             var source = IsTestSignalActive
                 ? ("CaptureRack test signal", "Built-in", SelectedTestScenario.ToString(),
@@ -1448,18 +1440,12 @@ public sealed partial class MainWindow : Window
                 : (deckLinkInspector.SelectedDevice!.Name, $"Blackmagic DeckLink API {sdkVersion}",
                     deckLinkInspector.SelectedVideoSource!.Name, deckLinkInspector.SelectedAudioSource!.Name);
             var now = DateTime.Now;
-            var opened = await Task.Run(() =>
-            {
-                var path = encoding.IsSoftware
-                    ? Path.Combine(directory, $"{RecordingFileNaming.BuildPrefix(label, now)}_{encoding.FileTagForAudioChannels((int)audioChannels)}.mkv")
-                    : RecordingFileNaming.BuildMovPath(directory, label, now, videoTag, audioTag);
-                return (Path: path, Started: recorder.Start(path, audioFormat, encoding));
-            });
+            var opened = await Task.Run(() => DeckLinkClip.Start(recorder, directory, label, now, pixel,
+                audioFormat, audioChannels, encoding, source));
             if (captureTask is null)
                 throw new InvalidOperationException(L("PreviewStoppedOpening"));
-            recordingStarted = opened.Started;
-            recordingInput = source;
-            statusFilePath = opened.Path;
+            activeDeckLinkClip = opened;
+            statusFilePath = opened.TargetPath;
             recordingSession = true;
             displayedRecordingSeconds = 0;
             RecordingElapsed.Text = "00:00:00";
@@ -1483,7 +1469,7 @@ public sealed partial class MainWindow : Window
 
     private async Task FinishRecordingAsync(string? captureError = null)
     {
-        if (!recordingSession || recordingTransition || previewRecorder is not { } recorder)
+        if (!recordingSession || recordingTransition || activeDeckLinkClip is not { } clip)
             return;
 
         recordingTransition = true;
@@ -1496,17 +1482,14 @@ public sealed partial class MainWindow : Window
         UpdateControls();
         try
         {
-            var stats = await Task.Run(() => recorder.Finish(captureError));
-            var log = CaptureQcLog.Create(stats, recordingStarted, stopped, recordingInput.Device,
-                recordingInput.Driver, recordingInput.Video, recordingInput.Audio, captureError);
+            var (published, log) = await Task.Run(() => clip.Finish(stopped, captureError));
             if (IsTestSignalActive)
             {
-                var published = stats.Recording!.Path;
                 statusFilePath = published;
                 SetStatus("RecordingSaved", () => published);
                 _ = QueueTestSignalQcAsync(published, log);
             }
-            else if (!await RunMediaQcFileAsync(stats.Recording!.Path, log))
+            else if (!await RunMediaQcFileAsync(published, log))
                 closeAfterQc = false;
         }
         catch (Exception ex) when (IsSessionError(ex))
@@ -1519,6 +1502,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
+            activeDeckLinkClip = null;
             recordingTransition = false;
             recordingSession = false;
             holdRecordingStatus = true;

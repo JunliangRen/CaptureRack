@@ -42,7 +42,7 @@ public sealed partial class MainPage : Page
         ? StudioSourceCatalog.All.Select(s => s == StudioSourceCatalog.DirectShow ? DesktopCamera : s).ToArray()
         : StudioSourceCatalog.All;
     private bool rfSelected => selectedSource == StudioSourceCatalog.Rf;
-    private bool SourceHasMonitor => selectedSource == DesktopCamera || selectedSource.Support == StudioSourceSupport.Shared ||
+    private bool SourceHasMonitor => DeckLinkReady || selectedSource == DesktopCamera || selectedSource.Support == StudioSourceSupport.Shared ||
         selectedSource == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable;
     private readonly StudioInspectorState inspector;
 
@@ -277,7 +277,7 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void QueueCameraQc(string path)
+    private void QueueCameraQc(string path, QcCaptureLog? capture)
     {
         var dispatcher = DispatcherQueue;
         foreach (var key in cameraChecks.Where(pair => pair.Value.IsCompleted).Select(pair => pair.Key).ToArray())
@@ -292,13 +292,14 @@ public sealed partial class MainPage : Page
                 dispatcher.TryEnqueue(() => { if (!closing) PublishBackground(entry with { TitleKey = "QcChecking" }); });
                 var kind = OfflineFileQc.Identify(path);
                 var result = kind == OfflineFileKind.Media
-                    ? new OfflineQcResult.Media(await QcReports.RunRecordedMediaAsync(path, clipQcCancellation.Token))
+                    ? new OfflineQcResult.Media(capture == null ? await QcReports.RunRecordedMediaAsync(path, clipQcCancellation.Token)
+                        : await QcReports.RunAsync(path, capture, cancellation: clipQcCancellation.Token))
                     : await new OfflineFileQc(path).RunAsync(cancellation: clipQcCancellation.Token);
                 dispatcher.TryEnqueue(() =>
                 {
                     if (!closing) PublishBackground(QcSessionHistoryEntry.FromResult(path,
                         kind == OfflineFileKind.TransportStream ? QcEntryKind.TransportStream : QcEntryKind.Mov,
-                        result, null, null, StudioLabels.Get, StudioLabels.Culture) with { Id = entry.Id });
+                        result, capture, null, StudioLabels.Get, StudioLabels.Culture) with { Id = entry.Id });
                 });
             }
             catch (Exception ex)
@@ -378,7 +379,8 @@ public sealed partial class MainPage : Page
         if (!CanSwitchSource) return;
         var source = Sources.FirstOrDefault(s => s.Id == id);
         if (source == null) return;
-        MonitorContent.SelectCamera(source == DesktopCamera || source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable);
+        if (source != StudioSourceCatalog.DeckLink || !UnixDeckLinkAvailable)
+            MonitorContent.SelectCamera(source == DesktopCamera || source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable);
         bool enteringDeckLink = source != selectedSource && source == StudioSourceCatalog.DeckLink && UnixDeckLinkAvailable;
         selectedSource = source;
         if (enteringDeckLink) _ = RefreshDeckLinkCatalog();
@@ -392,7 +394,7 @@ public sealed partial class MainPage : Page
         string Label(string key) => StudioLabels.Get(key);
         var selected = selectedSource;
         bool showDeckLink = UnixDeckLinkAvailable && selected == StudioSourceCatalog.DeckLink;
-        DeckLinkInspector.Visibility = VisibleWhen(showDeckLink);
+        DeckLinkCatalogInspector.Visibility = VisibleWhen(showDeckLink && !DeckLinkReady);
         SourceInfoInspector.Visibility = VisibleWhen(!showDeckLink);
         if (showDeckLink)
         {
