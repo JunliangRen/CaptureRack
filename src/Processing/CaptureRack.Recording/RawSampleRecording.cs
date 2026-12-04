@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Threading.Channels;
 using CaptureRack.Core;
-using CaptureRack.Recording.Windows;
 
 namespace CaptureRack.Recording;
 
@@ -179,8 +178,7 @@ internal class RawSampleRecording : IDisposable
             }
             try
             {
-                // Same-volume rename without replacement, with the same write-through guarantee as the native probe.
-                WindowsFile.MoveWriteThrough(PartialPath, outputPath);
+                RecordingFile.Publish(PartialPath, outputPath);
                 Volatile.Write(ref finalized, true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Fail(5, ex.Message); }
