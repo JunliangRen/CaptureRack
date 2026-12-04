@@ -50,16 +50,48 @@ void fixture_camera_finish(void)
     pending_context = NULL;
 }
 
+static atomic_int audio_access, audio_requests, lose_audio;
+
+void fixture_audio_set(int access) { atomic_store(&audio_access, access); }
+int fixture_audio_requests(void) { return atomic_load(&audio_requests); }
+void fixture_audio_disconnect(void) { atomic_store(&lose_audio, 1); }
+
+char *cr_audio_catalog(void)
+{
+    static const char *const json[] = {
+        "{\"access\":0,\"devices\":[]}", "{\"access\":1,\"devices\":[]}", "{\"access\":2,\"devices\":[]}",
+        "{\"access\":3,\"devices\":[{\"Id\":\"mic-B\",\"Name\":\"Stereo input\",\"Rate\":48000,\"Channels\":2,\"Bits\":16}]}"
+    };
+    return strdup(json[atomic_load(&audio_access)]);
+}
+
+int cr_audio_request(void (*complete)(void *), void *context)
+{
+    atomic_fetch_add(&audio_requests, 1);
+    atomic_store(&audio_access, 2);
+    complete(context);
+    return 1;
+}
+
 static atomic_int sessions, drop_requested;
 int fixture_camera_sessions(void) { return atomic_load(&sessions); }
 void fixture_camera_drop(void) { atomic_store(&drop_requested, 1); }
 
-char *cr_camera_run(const char *id, uint32_t index, uint32_t subtype, uint32_t width, uint32_t height,
+char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_t width, uint32_t height,
                     uint32_t numerator, uint32_t denominator, void *context, int (*stop)(void *),
-                    void (*frame)(void *, const uint8_t *, size_t, int, int64_t, int64_t, int))
+                    void (*frame)(void *, const uint8_t *, size_t, int, int64_t, int64_t, int),
+                    const char *audio_id, int rate, int channels, int bits,
+                    void (*pcm)(void *, const uint8_t *, size_t, int64_t, int64_t, const char *))
 {
     if (strcmp(id, "B") || index != 1 || subtype != 0x32767579 || width != 1280 || height != 720 ||
         numerator != 1 || denominator != 25) return strdup("Unexpected camera configuration.");
+    if (audio_id && (strcmp(audio_id, "mic-B") || rate != 48000 || channels != 2 || bits != 16))
+        return strdup("Unexpected PCM input or format.");
+    int16_t stereo[1920 * 2];
+    for (int i = 0; i < 1920; ++i) {
+        stereo[i * 2] = (int16_t)(i - 960);
+        stereo[i * 2 + 1] = (int16_t)(8192 - i);
+    }
     size_t size = (size_t)width * height * 2;
     uint8_t *bytes = malloc(size);
     if (!bytes) return strdup("Camera fixture allocation failed.");
@@ -73,6 +105,14 @@ char *cr_camera_run(const char *id, uint32_t index, uint32_t subtype, uint32_t w
                 bytes[offset + 1] = (uint8_t)(16 + i % 200);
             }
             frame(context, bytes, size, 1, 50000000 + i * 400000, 400000, 0);
+        }
+        if (audio_id) {
+            if (atomic_exchange(&lose_audio, 0)) {
+                pcm(context, NULL, 0, INT64_MIN, INT64_MIN, "Simulated microphone disconnected.");
+                audio_id = NULL;
+            } else {
+                pcm(context, (const uint8_t *)stereo, sizeof(stereo), 50100000 + i * 400000, 400000, NULL);
+            }
         }
         usleep(40000);
     }

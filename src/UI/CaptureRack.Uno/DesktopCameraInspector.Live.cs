@@ -78,6 +78,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = false;
         Card.EnableFormats(false);
         received = decoded = unreadable = skipped = dropped = 0;
+        pcmFailure = null;
         PreviewFailure = RecordingDetail = SavedPath = RecordingReportPath = null;
         rejected = null;
         var channel = Channel.CreateBounded<Packet>(new BoundedChannelOptions(1)
@@ -106,19 +107,22 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
                 finally { ArrayPool<byte>.Shared.Return(packet.Bytes); }
             }
         });
-        Card.AudioSourcePicker.IsEnabled = false;
+        Card.AudioSourcePicker.IsEnabled = Card.MicrophoneAccess.IsEnabled = false;
         long hostOrigin = System.Diagnostics.Stopwatch.GetTimestamp();
         var audioTask = StartPcmAsync(pcmInput, hostOrigin, run);
         StateChanged?.Invoke(this, EventArgs.Empty);
         try
         {
+            var input = pcmInput;
+            if (OperatingSystem.IsMacOS() && input != null) OpenPcm(input);
             await Task.Run(() =>
             {
-                CameraVideoStream.Run(node.Id, mode, fmt =>
+                void Negotiated(CameraVideoFormat fmt)
                 {
                     actual = fmt;
                     Card.DispatcherQueue.TryEnqueue(() => { if (capture == run) StateChanged?.Invoke(this, EventArgs.Empty); });
-                }, (sample, scan, corrupt) =>
+                }
+                void Receive(CaptureSample sample, CameraScan scan, bool corrupt)
                 {
                     var fmt = actual!;
                     Interlocked.Increment(ref received);
@@ -136,14 +140,19 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
                     var bytes = ArrayPool<byte>.Shared.Rent(sample.Bytes.Length);
                     sample.Bytes.CopyTo(bytes);
                     if (!channel.Writer.TryWrite(new(bytes, sample.Bytes.Length, fmt, scan))) ArrayPool<byte>.Shared.Return(bytes);
-                }, () =>
+                }
+                void Dropped()
                 {
                     lock (writerGate)
                     {
                         long count = Interlocked.Increment(ref dropped);
                         writer?.ReportDriverDrops(count - clipDropOrigin);
                     }
-                }, run.Token, pcmInput == null ? null : hostOrigin);
+                }
+                if (OperatingSystem.IsMacOS() && input != null)
+                    CameraVideoStream.RunWithAudio(node.Id, mode, Negotiated, Receive, Dropped, run.Token, input,
+                        sample => ReceivePcm(input, run, sample), error => FailPcm(run, error));
+                else CameraVideoStream.Run(node.Id, mode, Negotiated, Receive, Dropped, run.Token, input == null ? null : hostOrigin);
             });
         }
         catch (OperationCanceledException) when (run.IsStopping) { }
@@ -153,7 +162,8 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             Detach(PreviewFailure == null ? null : new IOException(PreviewFailure));
             run.RequestStop();
             await audioTask;
-            Card.AudioSourcePicker.IsEnabled = true;
+            if (OperatingSystem.IsMacOS()) ClosePcm();
+            Card.AudioSourcePicker.IsEnabled = Card.MicrophoneAccess.IsEnabled = true;
             channel.Writer.TryComplete();
             try { await decoder; }
             catch (Exception ex) { PreviewFailure ??= ex.Message; }
@@ -225,6 +235,8 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
                 clipDropOrigin = Interlocked.Read(ref dropped);
                 if (OperatingSystem.IsMacOS()) target.ReportDriverDrops(0);
                 writer = target;
+                // A device can disappear while the encoder or MOV writer is opening.
+                if (pcmFailure != null) target.Complete(pcmFailure);
             }
             SavedPath = RecordingReportPath = RecordingDetail = null;
             rejected = null;

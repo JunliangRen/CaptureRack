@@ -33,6 +33,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
             pcmInput = (Card.AudioSourcePicker.SelectedItem as StudioCameraSourceCard.Option<CaptureRack.Audio.PcmInputDevice?>)?.Value;
             StateChanged?.Invoke(this, EventArgs.Empty);
         };
+        Card.MicrophoneAccess.Click += (_, _) => _ = LoadAsync(true, requestMicrophone: true);
         Card.RefreshButton.Click += (_, _) => _ = LoadAsync(true, requestAccess: true);
         Card.DevicePicker.SelectionChanged += (_, _) =>
         {
@@ -120,7 +121,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         Card.ReportedFormatText.Visibility = lines.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private async Task LoadAsync(bool refresh, bool requestAccess = false)
+    private async Task LoadAsync(bool refresh, bool requestAccess = false, bool requestMicrophone = false)
     {
         if (disposed) return;
         operation?.Cancel();
@@ -131,7 +132,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         var previousMode = refresh ? selected : null;
         probe = null;
         selected = null;
-        Card.AudioSourcePanel.Visibility = Visibility.Collapsed;
+        Card.AudioSourcePanel.Visibility = Card.MicrophoneControls.Visibility = Visibility.Collapsed;
         noticeKey = detail = null;
         DisplayNotice();
         SelectFormat(null);
@@ -151,6 +152,24 @@ internal sealed partial class DesktopCameraInspector : IDisposable
                         catalog = await Task.Run(AvCamera.Discover, token);
                     }
                     token.ThrowIfCancellationRequested();
+                    if (catalog.Devices.Length > 0)
+                    {
+                        var microphones = await Task.Run(AvCamera.DiscoverAudio, token);
+                        token.ThrowIfCancellationRequested();
+                        if (requestMicrophone && microphones.Access == CameraAccess.NotDetermined)
+                        {
+                            await AvCamera.RequestMicrophoneAccessAsync(token);
+                            microphones = await Task.Run(AvCamera.DiscoverAudio, token);
+                            token.ThrowIfCancellationRequested();
+                        }
+                        microphoneAccess = microphones.Access;
+                        audioDevices = microphones.Devices;
+                    }
+                    else
+                    {
+                        microphoneAccess = null;
+                        audioDevices = [];
+                    }
                     apple = catalog;
                     devices = catalog.Devices.Select(d => new CameraInspectorDevice(d.Id, d.Name)).ToArray();
                 }

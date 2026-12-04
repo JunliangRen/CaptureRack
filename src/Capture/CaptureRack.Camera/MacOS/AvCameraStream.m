@@ -13,6 +13,8 @@ static int64_t ticks(CMTime time)
     return CMTIME_IS_NUMERIC(time) ? time.value : INT64_MIN;
 }
 
+#import "AvCameraAudio.h"
+
 static int scanOrder(CMFormatDescriptionRef format)
 {
     NSDictionary *extensions = (__bridge NSDictionary *)CMFormatDescriptionGetExtensions(format);
@@ -166,8 +168,9 @@ static NSString *configure(AVCaptureSession *session, AVCaptureDevice *device, A
 }
 
 // Runs on the managed capture worker. Both callback pointers and context expire when this returns.
-char *cr_camera_run(const char *id, uint32_t index, uint32_t subtype, uint32_t width, uint32_t height,
-                    uint32_t numerator, uint32_t denominator, void *context, StopCapture stop, Frame frame)
+char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_t width, uint32_t height,
+                    uint32_t numerator, uint32_t denominator, void *context, StopCapture stop, Frame frame,
+                       const char *audioID, int rate, int channels, int bits, PcmSample pcm)
 {
     @autoreleasepool {
         if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo] != AVAuthorizationStatusAuthorized)
@@ -188,14 +191,34 @@ char *cr_camera_run(const char *id, uint32_t index, uint32_t subtype, uint32_t w
         sink.scratch = [NSMutableData data];
         dispatch_queue_t queue = dispatch_queue_create("CaptureRack.camera.video", DISPATCH_QUEUE_SERIAL);
         CMTime interval = numerator && denominator ? CMTimeMake(numerator, (int32_t)denominator) : kCMTimeInvalid;
+        AVCaptureDevice *microphone = nil;
+        AVCaptureAudioDataOutput *audioOutput = nil;
+        CRCameraAudio *audio = nil;
+        if (audioID) {
+            if (!pcm || rate <= 0 || channels <= 0 || channels > 32 || (bits != 16 && bits != 24 && bits != 32))
+                return strdup("Invalid selected PCM format.");
+            microphone = [AVCaptureDevice deviceWithUniqueID:[NSString stringWithUTF8String:audioID]];
+            audioOutput = [AVCaptureAudioDataOutput new];
+            audio = [CRCameraAudio new];
+            audio.context = context;
+            audio.receive = pcm;
+            audio.rate = rate;
+            audio.channels = channels;
+            audio.bits = bits;
+            audio.scratch = [NSMutableData data];
+        }
         NSString *failure = nil;
         BOOL locked = NO;
         @try {
             [session beginConfiguration];
-            @try { failure = configure(session, device, output, index, sink, interval, &locked); }
+            @try {
+                failure = configure(session, device, output, index, sink, interval, &locked);
+                if (!failure && audio) failure = configureAudio(session, microphone, audioOutput, audio);
+            }
             @finally { [session commitConfiguration]; }
             if (!failure && !stop(context)) {
                 [output setSampleBufferDelegate:sink queue:queue];
+                [audioOutput setSampleBufferDelegate:audio queue:queue];
                 [session startRunning];
                 // Hold the selected format through commit and startup on macOS.
                 [device unlockForConfiguration];
@@ -207,6 +230,12 @@ char *cr_camera_run(const char *id, uint32_t index, uint32_t subtype, uint32_t w
                             CMTimeCompare(device.activeVideoMaxFrameDuration, interval))) {
                             failure = @"Camera frame duration changed during capture."; break;
                         }
+                        if (audio && !microphone.isConnected) {
+                            dispatch_sync(queue, ^{ [audio fail:"The selected audio input disconnected."]; });
+                            microphone = nil;
+                            [audioOutput setSampleBufferDelegate:nil queue:NULL];
+                            audio = nil;
+                        }
                         [NSThread sleepForTimeInterval:0.05];
                     }
                 }
@@ -215,10 +244,18 @@ char *cr_camera_run(const char *id, uint32_t index, uint32_t subtype, uint32_t w
         @finally {
             if (locked) [device unlockForConfiguration];
             [output setSampleBufferDelegate:nil queue:NULL];
+            [audioOutput setSampleBufferDelegate:nil queue:NULL];
             [session stopRunning];
             dispatch_sync(queue, ^{});
         }
         failure = sink.failure ?: failure;
         return failure ? strdup(failure.UTF8String) : NULL;
     }
+}
+
+char *cr_camera_run(const char *id, uint32_t index, uint32_t subtype, uint32_t width, uint32_t height,
+                    uint32_t numerator, uint32_t denominator, void *context, StopCapture stop, Frame frame)
+{
+    return cr_camera_run_av(id, index, subtype, width, height, numerator, denominator, context, stop, frame,
+                            NULL, 0, 0, 0, NULL);
 }

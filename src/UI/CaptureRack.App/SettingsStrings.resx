@@ -2017,4 +2017,13 @@
     <value>No video capture devices found.</value>
   </data>
   <data name="CameraInputDrops" xml:space="preserve"><value>Capture drops</value></data>
+  <data name="AvMicrophoneRequest" xml:space="preserve">
+    <value>Allow audio input…</value>
+  </data>
+  <data name="AvMicrophoneDenied" xml:space="preserve">
+    <value>Allow CaptureRack in System Settings › Privacy &amp; Security › Microphone, then refresh.</value>
+  </data>
+  <data name="AvMicrophoneRestricted" xml:space="preserve">
+    <value>Microphone access is restricted on this Mac.</value>
+  </data>
 </root>

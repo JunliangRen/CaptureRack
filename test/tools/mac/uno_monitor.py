@@ -957,10 +957,19 @@ def check_configuration(ui, profile, preferences):
             def file_row():
                 return next((word for word in ui.words if row_pattern.search(word["text"].strip())), None)
             ui.wait(label + "-file", "Open", exact=True, ready=file_row)
-            row = file_row()
-            command(ui.helper, "click", round(row["left"] + row["width"] / 2), round(row["y"]))
-            ui.click(label + "-open", "Open", exact=True)
-            ui.wait(label + "-report", title)
+            # Activate the observed file row directly. Looking up the separate Open button
+            # races AppKit's selection change and can leave the native sheet open.
+            deadline = time.monotonic() + 30
+            while True:
+                row = file_row()
+                command(ui.helper, "double-click", round(row["left"] + row["width"] / 2), round(row["y"]))
+                try:
+                    ui.wait(label + "-report", title, seconds=4)
+                    break
+                except AssertionError:
+                    if time.monotonic() >= deadline or not ui.locate("Cancel", exact=True) or not file_row():
+                        ui.wait(label + "-report", title)
+                        break
             assert any(label.casefold() in word["text"].casefold() for word in ui.words), (filename, ui.words)
 
     ui.header_icon("configuration-settings", 24)

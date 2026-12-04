@@ -56,15 +56,53 @@ char *cr_camera_catalog(void)
     }
 }
 
+char *cr_audio_catalog(void)
+{
+    @autoreleasepool {
+        AVAuthorizationStatus access = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+        NSMutableArray *devices = [NSMutableArray array];
+        if (access == AVAuthorizationStatusAuthorized) {
+            NSArray *types;
+            if (@available(macOS 14.0, *)) types = @[AVCaptureDeviceTypeMicrophone, AVCaptureDeviceTypeExternal];
+            else types = @[AVCaptureDeviceTypeBuiltInMicrophone, AVCaptureDeviceTypeExternalUnknown];
+            AVCaptureDeviceDiscoverySession *session = [AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:types
+                mediaType:AVMediaTypeAudio position:AVCaptureDevicePositionUnspecified];
+            for (AVCaptureDevice *device in session.devices) {
+                CMFormatDescriptionRef fmt = device.activeFormat.formatDescription;
+                if (!fmt || CMFormatDescriptionGetMediaType(fmt) != kCMMediaType_Audio) continue;
+                const AudioStreamBasicDescription *asbd = CMAudioFormatDescriptionGetStreamBasicDescription(fmt);
+                if (!asbd || !(asbd->mSampleRate >= 1 && asbd->mSampleRate <= INT32_MAX) ||
+                    !asbd->mChannelsPerFrame || asbd->mChannelsPerFrame > 32) continue;
+                int bits = asbd->mBitsPerChannel;
+                if (bits != 16 && bits != 24 && bits != 32) bits = 32;
+                [devices addObject:@{@"Id":device.uniqueID, @"Name":device.localizedName, @"Rate":@((int)asbd->mSampleRate),
+                                     @"Channels":@(asbd->mChannelsPerFrame), @"Bits":@(bits)}];
+            }
+        }
+        NSData *json = [NSJSONSerialization dataWithJSONObject:@{@"access":@(access), @"devices":devices} options:0 error:NULL];
+        return json ? strndup(json.bytes, json.length) : NULL;
+    }
+}
+
 void cr_camera_free(void *bytes) { free(bytes); }
 
 // Called only for an explicit user action. The completion carries no borrowed Objective-C objects.
-int cr_camera_request(void (*completed)(void *), void *context)
+static int requestAccess(AVMediaType media, NSString *usageKey, void (*completed)(void *), void *context)
 {
-    if (![[NSBundle.mainBundle objectForInfoDictionaryKey:@"NSCameraUsageDescription"] length]) return 0;
-    [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo completionHandler:^(BOOL granted) {
+    if (![[NSBundle.mainBundle objectForInfoDictionaryKey:usageKey] length]) return 0;
+    [AVCaptureDevice requestAccessForMediaType:media completionHandler:^(BOOL granted) {
         (void)granted;
         completed(context);
     }];
     return 1;
+}
+
+int cr_camera_request(void (*completed)(void *), void *context)
+{
+    return requestAccess(AVMediaTypeVideo, @"NSCameraUsageDescription", completed, context);
+}
+
+int cr_audio_request(void (*completed)(void *), void *context)
+{
+    return requestAccess(AVMediaTypeAudio, @"NSMicrophoneUsageDescription", completed, context);
 }

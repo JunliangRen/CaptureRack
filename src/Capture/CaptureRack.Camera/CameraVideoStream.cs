@@ -1,3 +1,4 @@
+using CaptureRack.Audio;
 using CaptureRack.Camera.Linux;
 using CaptureRack.Camera.MacOS;
 using CaptureRack.Core;
@@ -37,6 +38,12 @@ public static class CameraVideoStream
         0x6a706567 or 0x646d6231 => "MJPG", // jpeg and dmb1 (OpenDML Motion JPEG)
         _ => null
     };
+
+    [System.Runtime.Versioning.SupportedOSPlatform("macos")]
+    public static void RunWithAudio(string device, CameraInspectorMode mode, Action<CameraVideoFormat> negotiated,
+        CameraVideoHandler receive, Action dropped, CancellationToken cancellation, PcmInputDevice audio,
+        Action<CaptureSample> pcm, Action<Exception> audioFailed) =>
+        AvCameraStream.Run(device, mode, negotiated, receive, dropped, cancellation, audio, pcm, audioFailed);
 
     private static CameraScan LinuxScan(uint field) => field switch
     {

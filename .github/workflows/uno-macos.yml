@@ -106,7 +106,7 @@ jobs:
           [[ "$(readlink "$corelib")" == ../Resources/System.Private.CoreLib.dll ]]
           plist="$app/Contents/Info.plist"
           plutil -lint "$plist"
-          python3 -c 'import plistlib, sys; p = plistlib.load(open(sys.argv[1], "rb")); assert p["NSCameraUsageDescription"].strip() and p["NSCameraUseContinuityCameraDeviceType"]' "$plist"
+          python3 -c 'import plistlib, sys; p = plistlib.load(open(sys.argv[1], "rb")); assert p["NSMicrophoneUsageDescription"].strip() and p["NSCameraUsageDescription"].strip() and p["NSCameraUseContinuityCameraDeviceType"]' "$plist"
           # The project builds a universal bridge. Uno packages the slice for the selected application RID.
           bridge=src/Capture/CaptureRack.Camera/obj/Release/avfoundation/libCaptureRackAvCamera.dylib
           lipo -info "$bridge"
@@ -121,7 +121,7 @@ jobs:
           if [[ "$signature" == *"(runtime)"* ]]; then
             entitlements="$RUNNER_TEMP/archived-camera-entitlements.plist"
             codesign -d --entitlements - "$app" > "$entitlements"
-            python3 -c 'import plistlib, sys; p = plistlib.load(open(sys.argv[1], "rb")); assert p["com.apple.security.device.camera"] and p["com.apple.security.cs.allow-jit"]' "$entitlements"
+            python3 -c 'import plistlib, sys; p = plistlib.load(open(sys.argv[1], "rb")); assert p["com.apple.security.device.audio-input"] and p["com.apple.security.device.camera"] and p["com.apple.security.cs.allow-jit"]' "$entitlements"
           fi
           pdb=$(find "$app" -type f -iname '*.pdb' -print -quit)
           if [[ -n "$pdb" ]]; then

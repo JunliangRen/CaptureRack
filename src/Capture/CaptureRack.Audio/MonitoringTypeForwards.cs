@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using CaptureRack.Audio;
 
+[assembly: TypeForwardedTo(typeof(PcmInputDevice))]
 [assembly: TypeForwardedTo(typeof(AudioChannelLayout))]
 [assembly: TypeForwardedTo(typeof(AudioChannelLayoutHelper))]
 [assembly: TypeForwardedTo(typeof(AudioMonitorMixer))]

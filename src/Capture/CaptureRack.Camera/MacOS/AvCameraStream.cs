@@ -2,31 +2,36 @@ using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using CaptureRack.Core;
+using CaptureRack.Audio;
 
 namespace CaptureRack.Camera.MacOS;
 
 internal static unsafe partial class AvCameraStream
 {
-    [LibraryImport("CaptureRackAvCamera", EntryPoint = "cr_camera_run", StringMarshalling = StringMarshalling.Utf8)]
+    [LibraryImport("CaptureRackAvCamera", EntryPoint = "cr_camera_run_av", StringMarshalling = StringMarshalling.Utf8)]
     private static partial nint Capture(string id, uint index, uint subtype, uint width, uint height,
         uint numerator, uint denominator, nint context, delegate* unmanaged<nint, int> stop,
-        delegate* unmanaged<nint, byte*, nuint, int, long, long, int, void> frame);
+        delegate* unmanaged<nint, byte*, nuint, int, long, long, int, void> frame,
+        string? audioDevice, int rate, int channels, int bits, delegate* unmanaged<nint, byte*, nuint, long, long, nint, void> pcm);
 
     [LibraryImport("CaptureRackAvCamera", EntryPoint = "cr_camera_free")]
     private static partial void Free(nint error);
 
     [SupportedOSPlatform("macos")]
     internal static void Run(string id, CameraInspectorMode mode, Action<CameraVideoFormat> negotiated,
-        CameraVideoHandler receive, Action dropped, CancellationToken token)
+        CameraVideoHandler receive, Action dropped, CancellationToken token,
+        PcmInputDevice? audio = null, Action<CaptureSample>? pcm = null, Action<Exception>? audioFailed = null)
     {
         token.ThrowIfCancellationRequested();
-        var state = new Receiver(mode, negotiated, receive, dropped);
+        if (audio != null && (pcm == null || audioFailed == null)) throw new ArgumentException("Missing PCM callbacks.");
+        var state = new Receiver(mode, negotiated, receive, dropped, pcm, audioFailed);
         var handle = GCHandle.Alloc((state, token));
         try
         {
             var size = state.Format.Size;
             var error = Capture(id, mode.FormatId, mode.PixelCode, size.Width, size.Height,
-                mode.Interval?.Numerator ?? 0, mode.Interval?.Denominator ?? 0, GCHandle.ToIntPtr(handle), &Stop, &Frame);
+                mode.Interval?.Numerator ?? 0, mode.Interval?.Denominator ?? 0, GCHandle.ToIntPtr(handle), &Stop, &Frame,
+                audio?.Id, audio?.Rate ?? 0, audio?.Channels ?? 0, audio?.Bits ?? 0, &Pcm);
             try
             {
                 state.Failure?.Throw();
@@ -60,12 +65,37 @@ internal static unsafe partial class AvCameraStream
         catch (Exception ex) { state.Failure = ExceptionDispatchInfo.Capture(ex); }
     }
 
-    internal sealed class Receiver(CameraInspectorMode mode, Action<CameraVideoFormat> negotiated, CameraVideoHandler receive, Action dropped)
+    [UnmanagedCallersOnly]
+    private static void Pcm(nint context, byte* bytes, nuint size, long pts, long duration, nint error)
+    {
+        var (state, token) = Context(context);
+        if (state.Failure != null || token.IsCancellationRequested) return;
+        try
+        {
+            if (error != 0) state.AudioFailure(new IOException(Marshal.PtrToStringUTF8(error)));
+            else state.DeliverPcm(new ReadOnlySpan<byte>(bytes, checked((int)size)), pts, duration);
+        }
+        catch (Exception ex) { state.Failure = ExceptionDispatchInfo.Capture(ex); }
+    }
+
+    internal sealed class Receiver(CameraInspectorMode mode, Action<CameraVideoFormat> negotiated, CameraVideoHandler receive,
+        Action dropped, Action<CaptureSample>? pcm = null, Action<Exception>? audioFailed = null)
     {
         internal CameraVideoFormat Format { get; private set; } = Describe(mode);
         internal volatile ExceptionDispatchInfo? Failure;
         private bool started, gap;
         private long? origin, previous;
+
+        // Both callbacks run on one serial queue and use the same AVCaptureSession timebase.
+        private TimeSpan Offset(long pts) => TimeSpan.FromTicks(checked(pts - (origin ??= pts)));
+
+        internal void AudioFailure(Exception error) => audioFailed?.Invoke(error);
+
+        internal void DeliverPcm(ReadOnlySpan<byte> bytes, long pts, long duration)
+        {
+            var start = Offset(pts);
+            pcm?.Invoke(new CaptureSample(bytes, false, start, start + TimeSpan.FromTicks(duration)));
+        }
 
         private static CameraVideoFormat Describe(CameraInspectorMode mode)
         {
@@ -97,8 +127,7 @@ internal static unsafe partial class AvCameraStream
             TimeSpan? start = null, end = null;
             if (pts != long.MinValue)
             {
-                origin ??= pts;
-                start = TimeSpan.FromTicks(checked(pts - origin.Value));
+                start = Offset(pts);
                 if (duration > 0) end = start + TimeSpan.FromTicks(duration);
                 gap |= pts < previous;
                 previous = pts;

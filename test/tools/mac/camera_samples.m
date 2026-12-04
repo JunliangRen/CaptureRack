@@ -100,6 +100,57 @@ static void exerciseJpeg(void)
     CFRelease(buffer);
 }
 
+typedef struct { int packets, errors; uint8_t expected[48]; size_t size; } PcmCheck;
+
+static void checkPcm(void *context, const uint8_t *data, size_t size, int64_t pts, int64_t duration, const char *error)
+{
+    PcmCheck *check = context;
+    if (error) { assert(data == NULL); ++check->errors; return; }
+    assert(size == check->size && !memcmp(data, check->expected, size));
+    assert(pts == 20000000 && duration == ticks(CMTimeMake(3, 48000)));
+    ++check->packets;
+}
+
+static void exercisePcm(int bits, int channels)
+{
+    UInt32 align = channels * (bits / 8);
+    AudioStreamBasicDescription spec = { .mSampleRate = 48000, .mFormatID = kAudioFormatLinearPCM,
+        .mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, .mBytesPerPacket = align,
+        .mFramesPerPacket = 1, .mBytesPerFrame = align, .mChannelsPerFrame = channels, .mBitsPerChannel = bits };
+    CMAudioFormatDescriptionRef format = NULL;
+    assert(CMAudioFormatDescriptionCreate(NULL, &spec, 0, NULL, 0, NULL, NULL, &format) == 0);
+    CMBlockBufferRef buffer = NULL;
+    assert(CMBlockBufferCreateEmpty(NULL, 2, 0, &buffer) == 0);
+    PcmCheck check = { .size = align * 3 };
+    for (size_t i = 0; i < check.size; ++i) check.expected[i] = 255 - i;
+    // Split the second frame across disjoint memory blocks.
+    uint8_t first[48], second[48];
+    size_t split = align + 1;
+    memcpy(first, check.expected, split);
+    memcpy(second, check.expected + split, check.size - split);
+    assert(CMBlockBufferAppendMemoryBlock(buffer, first, split, kCFAllocatorNull, NULL, 0, split, 0) == 0);
+    assert(CMBlockBufferAppendMemoryBlock(buffer, second, check.size - split, kCFAllocatorNull, NULL, 0, check.size - split, 0) == 0);
+    CMSampleBufferRef sample = NULL;
+    CMSampleTimingInfo timing = {CMTimeMake(1, 48000), CMTimeMake(2, 1), kCMTimeInvalid};
+    size_t frameBytes = align;
+    assert(CMSampleBufferCreateReady(NULL, buffer, format, 3, 1, &timing, 1, &frameBytes, &sample) == 0);
+    CRCameraAudio *sink = [CRCameraAudio new];
+    sink.context = &check;
+    sink.receive = checkPcm;
+    sink.scratch = [NSMutableData data];
+    sink.rate = 48000;
+    sink.channels = channels;
+    sink.bits = bits;
+    [sink captureOutput:nil didOutputSampleBuffer:sample fromConnection:nil];
+    sink.rate = 44100;
+    [sink captureOutput:nil didOutputSampleBuffer:sample fromConnection:nil];
+    [sink captureOutput:nil didOutputSampleBuffer:sample fromConnection:nil];
+    assert(check.packets == 1 && check.errors == 1);
+    CFRelease(sample);
+    CFRelease(buffer);
+    CFRelease(format);
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -108,6 +159,9 @@ int main(void)
         exercise('420v');
         exercise('420f');
         exerciseJpeg();
+        exercisePcm(16, 1);
+        exercisePcm(24, 2);
+        exercisePcm(32, 4);
     }
     return 0;
 }

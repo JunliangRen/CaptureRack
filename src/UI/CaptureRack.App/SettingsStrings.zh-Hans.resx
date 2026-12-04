@@ -2017,4 +2017,13 @@
     <value>未找到视频采集设备。</value>
   </data>
   <data name="CameraInputDrops" xml:space="preserve"><value>采集掉帧</value></data>
+  <data name="AvMicrophoneRequest" xml:space="preserve">
+    <value>允许使用音频输入…</value>
+  </data>
+  <data name="AvMicrophoneDenied" xml:space="preserve">
+    <value>请在系统设置 › 隐私与安全性 › 麦克风中允许 CaptureRack 访问，然后刷新。</value>
+  </data>
+  <data name="AvMicrophoneRestricted" xml:space="preserve">
+    <value>这台 Mac 限制了麦克风访问。</value>
+  </data>
 </root>

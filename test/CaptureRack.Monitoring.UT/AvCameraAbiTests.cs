@@ -78,6 +78,42 @@ public sealed class AvCameraAbiTests
     }
 
     [Fact(Skip = "Requires the isolated Linux camera ABI fixture.", SkipUnless = nameof(Simulated))]
+    public void SelectedMicrophoneDeliversInterleavedStereoAndDisconnectLeavesTheVideoRunning()
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        stop.CancelAfter(TimeSpan.FromSeconds(5));
+        var mode = new CameraInspectorMode(0, 1, 0x32767579, "2vuy", new CameraSize(1280, 720), new FrameInterval(1, 25));
+        long? videoTime = null;
+        int frames = 0, packets = 0, failures = 0;
+        var bridge = NativeLibrary.Load("libCaptureRackAvCamera.so");
+        try
+        {
+            var disconnect = Marshal.GetDelegateForFunctionPointer<DropFrame>(NativeLibrary.GetExport(bridge, "fixture_audio_disconnect"));
+#pragma warning disable CA1416 // The fixture implements the macOS ABI.
+            AvCameraStream.Run("B", mode, _ => { }, (sample, _, _) =>
+            {
+                videoTime = sample.StartTime!.Value.Ticks;
+                if (++frames == 7) stop.Cancel();
+            }, () => { }, stop.Token, new("mic-B", "Microphone", 48000, 2, 16), sample =>
+            {
+                Assert.Equal(100000L, sample.StartTime!.Value.Ticks - videoTime);
+                Assert.Equal(400000L, (sample.EndTime - sample.StartTime)!.Value.Ticks);
+                var pcm = MemoryMarshal.Cast<byte, short>(sample.Bytes);
+                Assert.Equal(3840, pcm.Length);
+                for (int i = 0; i < 1920; i++)
+                {
+                    Assert.Equal(i - 960, pcm[i * 2]);
+                    Assert.Equal(8192 - i, pcm[i * 2 + 1]);
+                }
+                if (++packets == 3) disconnect();
+            }, error => { Assert.Contains("disconnected", error.Message); ++failures; });
+#pragma warning restore CA1416
+            Assert.Equal((7, 3, 1), (frames, packets, failures));
+        }
+        finally { NativeLibrary.Free(bridge); }
+    }
+
+    [Fact(Skip = "Requires the isolated Linux camera ABI fixture.", SkipUnless = nameof(Simulated))]
     public void ConfigurationErrorsAndManagedCallbackFailuresReleaseTheSession()
     {
         var mode = new CameraInspectorMode(0, 1, 0x32767579, "2vuy", new CameraSize(1280, 720), new FrameInterval(1, 25));

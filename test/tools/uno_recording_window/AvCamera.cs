@@ -57,7 +57,26 @@ public static partial class StartupHook
         if (Value(devices.SelectedItem, "Id") != "B" || Value(size.SelectedItem, "Label") != "1280 × 720" ||
             Value(rate.SelectedItem, "Label") != "25 fps" || count() != 1)
             throw new InvalidOperationException("Refresh changed the device, selected format or permission count.");
-        await CheckAvRecordingAsync(page, monitor, handle);
+        var audioRequests = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(handle, "fixture_audio_requests"));
+        var setMic = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_audio_set"));
+        var access = (Button)Part(card, "MicrophoneAccess");
+        if (audioRequests() != 0 || access.Visibility != Visibility.Visible)
+            throw new InvalidDataException("Camera discovery requested microphone access or hid its permission control.");
+        await CheckAvRecordingAsync(page, monitor, handle, false);
+        Press(access);
+        await Until(() => busy.Visibility == Visibility.Collapsed && Part(card, "MicrophoneNotice").Visibility == Visibility.Visible,
+            "microphone denied independently of camera permission");
+        setMic(1);
+        Press(refresh);
+        await Until(() => busy.Visibility == Visibility.Collapsed && ((TextBlock)Part(card, "MicrophoneNotice")).Text.Contains("restricted"),
+            "restricted microphone");
+        setMic(3);
+        Press(refresh);
+        var audio = (ComboBox)Part(card, "AudioSourcePicker");
+        await Until(() => busy.Visibility == Visibility.Collapsed && audio.Items.Count == 2, "available microphone after refresh");
+        if (audio.SelectedIndex != 0 || audioRequests() != 1) throw new InvalidDataException("Unexpected automatic microphone selection.");
+        audio.SelectedIndex = 1;
+        await CheckAvRecordingAsync(page, monitor, handle, true);
         set(3);
         Press(refresh);
         await CheckNotice("No video capture devices found.");
@@ -75,11 +94,12 @@ public static partial class StartupHook
         File.WriteAllText(Path.Combine(Evidence, "camera-catalog.json"), JsonSerializer.Serialize(new { requests = count(), cameras = 2 }));
     }
 
-    private static async Task CheckAvRecordingAsync(FrameworkElement page, FrameworkElement monitor, IntPtr handle)
+    private static async Task CheckAvRecordingAsync(FrameworkElement page, FrameworkElement monitor, IntPtr handle, bool withAudio)
     {
         var input = (ILiveMediaSource)monitor.GetType().GetField("camera", Members)!.GetValue(monitor)!;
-        var preview = (Button)Part(monitor, "PreviewButton");
-        var record = (Button)Part(monitor, "RecordButton");
+        var commands = (FrameworkElement)monitor.GetType().GetProperty("CaptureCommands", Members)!.GetValue(monitor)!;
+        var preview = (Button)commands.FindName("StartButton");
+        var record = (Button)commands.FindName("RecordButton");
         ((TextBox)Part(monitor, "OutputDirectory")).Text = Evidence;
         var drop = Marshal.GetDelegateForFunctionPointer<FinishRequest>(NativeLibrary.GetExport(handle, "fixture_camera_drop"));
         var opens = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(handle, "fixture_camera_sessions"));
@@ -87,8 +107,9 @@ public static partial class StartupHook
         var slot = (SemaphoreSlim)page.GetType().GetField("clipQcSlot", Members)!.GetValue(page)!;
         var checks = (System.Collections.IDictionary)page.GetType().GetField("cameraChecks", Members)!.GetValue(page)!;
         var clips = new List<string>();
+        int before = opens();
         Press(preview);
-        await Until(() => Displayed() >= 2 && record.IsEnabled, "live AVFoundation preview");
+        await Until(() => Displayed() >= 2 && record.IsEnabled && (!withAudio || input.AudioInfo?.Channels == 2), "live AVFoundation preview");
         bool holding = true;
         await slot.WaitAsync();
         try
@@ -116,12 +137,24 @@ public static partial class StartupHook
                 long stopped = Displayed();
                 await Until(() => Displayed() >= stopped + 3 && record.IsEnabled, "preview continues after camera clip");
             }
+            if (withAudio)
+            {
+                Press(record);
+                await Until(() => input.IsRecording, "clip with removable microphone");
+                long start = input.ReceivedUnits;
+                await Until(() => input.ReceivedUnits >= start + 6, "accepted audio before disconnection");
+                Marshal.GetDelegateForFunctionPointer<FinishRequest>(NativeLibrary.GetExport(handle, "fixture_audio_disconnect"))();
+                await Until(() => !record.IsEnabled && !input.IsRecording && !input.IsFinalizing &&
+                    input.AudioInfo == null && File.Exists(input.RecordingReportPath), "audio failure preserves clip report");
+                long held = Displayed();
+                await Until(() => Displayed() >= held + 3 && !input.CanRecord, "video continues after microphone disconnect");
+            }
             Press(preview);
             await Until(() => !input.IsCapturing && preview.IsEnabled, "AVFoundation session closed");
-            if (opens() != 1) throw new InvalidDataException("Camera reopened between recordings.");
+            if (opens() != before + 1) throw new InvalidDataException("Camera reopened between recordings.");
         }
         finally { if (holding) slot.Release(); }
         await Until(() => checks.Values.Cast<Task>().All(t => t.IsCompleted), "both camera QC jobs finished");
-        File.WriteAllText(Path.Combine(Evidence, "clips.json"), JsonSerializer.Serialize(clips));
+        File.WriteAllText(Path.Combine(Evidence, withAudio ? "pcm-clips.json" : "clips.json"), JsonSerializer.Serialize(clips));
     }
 }

@@ -30,6 +30,12 @@
                           HorizontalAlignment="Stretch" CornerRadius="3" />
             </StackPanel>
 
+            <StackPanel x:FieldModifier="internal" x:Name="MicrophoneControls" Visibility="Collapsed">
+                <Button x:FieldModifier="internal" x:Name="MicrophoneAccess" Visibility="Collapsed" />
+                <TextBlock x:FieldModifier="internal" x:Name="MicrophoneNotice" TextWrapping="Wrap"
+                           Style="{StaticResource StudioFieldLabelStyle}" Visibility="Collapsed" />
+            </StackPanel>
+
             <ProgressBar x:FieldModifier="internal" x:Name="BusyBar" IsIndeterminate="True" Visibility="Collapsed" />
 
             <Border x:FieldModifier="internal" x:Name="NoticeBanner" Visibility="Collapsed" CornerRadius="3" Padding="9,7" BorderThickness="1"

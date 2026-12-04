@@ -1,3 +1,4 @@
+using CaptureRack.Audio;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.Json;
@@ -12,12 +13,20 @@ public sealed record AvCameraDevice(string Id, string Name, AvCameraMode[] Modes
     FrameInterval? MinimumActiveDuration, FrameInterval? MaximumActiveDuration);
 public sealed record AvCameraCatalog(CameraAccess Access, AvCameraDevice[] Devices);
 
+public sealed record AvAudioCatalog(CameraAccess Access, PcmInputDevice[] Devices);
+
 public static partial class AvCamera
 {
     private const string Library = "CaptureRackAvCamera";
 
     [LibraryImport(Library, EntryPoint = "cr_camera_catalog")]
     private static partial nint CopyCatalog();
+
+    [LibraryImport(Library, EntryPoint = "cr_audio_catalog")]
+    private static partial nint CopyAudioCatalog();
+
+    [LibraryImport(Library, EntryPoint = "cr_audio_request")]
+    private static unsafe partial int RequestAudio(delegate* unmanaged<nint, void> completed, nint context);
 
     [LibraryImport(Library, EntryPoint = "cr_camera_free")]
     private static partial void Free(nint buffer);
@@ -35,15 +44,38 @@ public static partial class AvCamera
     }
 
     [SupportedOSPlatform("macos")]
-    public static unsafe Task RequestAccessAsync(CancellationToken cancellation)
+    public static AvAudioCatalog DiscoverAudio()
+    {
+        var json = CopyAudioCatalog();
+        if (json == 0) throw new IOException("AVFoundation audio input discovery failed.");
+        try
+        {
+            using var doc = JsonDocument.Parse(Marshal.PtrToStringUTF8(json)!);
+            var root = doc.RootElement;
+            var access = (CameraAccess)root.GetProperty("access").GetInt32();
+            if (!Enum.IsDefined(access)) throw new InvalidDataException("Unknown microphone authorization state.");
+            return new(access, access == CameraAccess.Authorized
+                ? root.GetProperty("devices").Deserialize<PcmInputDevice[]>() ?? [] : []);
+        }
+        finally { Free(json); }
+    }
+
+    [SupportedOSPlatform("macos")]
+    public static Task RequestAccessAsync(CancellationToken cancellation) => RequestAccess(false, cancellation);
+
+    [SupportedOSPlatform("macos")]
+    public static Task RequestMicrophoneAccessAsync(CancellationToken cancellation) => RequestAccess(true, cancellation);
+
+    private static unsafe Task RequestAccess(bool microphone, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var handle = GCHandle.Alloc(done);
         try
         {
-            if (Request(&OnAccessCompleted, GCHandle.ToIntPtr(handle)) == 0)
-                throw new InvalidOperationException("Open the CaptureRack application bundle to request camera access.");
+            var context = GCHandle.ToIntPtr(handle);
+            if ((microphone ? RequestAudio(&OnAccessCompleted, context) : Request(&OnAccessCompleted, context)) == 0)
+                throw new InvalidOperationException("Open the CaptureRack application bundle to request capture access.");
         }
         catch { handle.Free(); throw; }
         // The OS may still own its prompt after the inspector closes.

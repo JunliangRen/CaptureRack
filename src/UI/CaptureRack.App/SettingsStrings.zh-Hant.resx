@@ -2017,4 +2017,13 @@
     <value>找不到視訊擷取裝置。</value>
   </data>
   <data name="CameraInputDrops" xml:space="preserve"><value>擷取掉格</value></data>
+  <data name="AvMicrophoneRequest" xml:space="preserve">
+    <value>允許使用音訊輸入…</value>
+  </data>
+  <data name="AvMicrophoneDenied" xml:space="preserve">
+    <value>請在系統設定 › 隱私權與安全性 › 麥克風中允許 CaptureRack 存取，然後重新整理。</value>
+  </data>
+  <data name="AvMicrophoneRestricted" xml:space="preserve">
+    <value>這部 Mac 限制了麥克風存取。</value>
+  </data>
 </root>

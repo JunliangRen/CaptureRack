@@ -61,6 +61,23 @@ public sealed class AvCameraStreamTests
             (100L, 200L, true), (300L, 400L, false)], packets);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AudioAndVideoKeepTheirRelativeTimestampRegardlessOfDeliveryOrder(bool audioFirst)
+    {
+        long? startVideo = null, startAudio = null, endAudio = null;
+        var receiver = new AvCameraStream.Receiver(Mode(), _ => { }, (s, _, _) => startVideo = s.StartTime?.Ticks,
+            () => { }, s => (startAudio, endAudio) = (s.StartTime?.Ticks, s.EndTime?.Ticks));
+        const long pts = 83_000_000_000;
+        if (audioFirst) receiver.DeliverPcm([1, 2], pts + 100000, 400000);
+        receiver.Deliver(new byte[8], CameraScan.Progressive, pts, 400000);
+        if (!audioFirst) receiver.DeliverPcm([1, 2], pts + 100000, 400000);
+        Assert.Equal(100000L, startAudio - startVideo);
+        Assert.Equal(400000L, endAudio - startAudio);
+        Assert.Equal(0L, audioFirst ? startAudio : startVideo);
+    }
+
     [Fact]
     public void RejectsTruncatedPicturesAndChangesInFieldOrderBeforeDelivery()
     {

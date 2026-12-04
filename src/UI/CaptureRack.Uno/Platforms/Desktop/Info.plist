@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>CaptureRack uses the audio input you select to monitor and record sound with camera video.</string>
   <key>NSCameraUsageDescription</key>
   <string>CaptureRack uses camera access to preview and record video from the selected camera.</string>
   <key>NSCameraUseContinuityCameraDeviceType</key>

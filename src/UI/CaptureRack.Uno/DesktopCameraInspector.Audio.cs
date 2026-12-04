@@ -1,5 +1,6 @@
 using CaptureRack.Audio;
 using CaptureRack.Core;
+using CaptureRack.Camera.MacOS;
 using CaptureRack.Studio;
 using Microsoft.UI.Xaml;
 
@@ -12,7 +13,9 @@ internal sealed partial class DesktopCameraInspector
     private IReadOnlyList<PcmInputDevice> audioDevices = [];
     private PcmInputDevice? pcmInput;
     private string? audioCameraId;
+    private CameraAccess? microphoneAccess;
     private volatile bool pcmReady;
+    private Exception? pcmFailure;
     private readonly Lock audioGate = new();
     private StereoMonitor? meter;
     private SpeakerMonitor? pcmSpeaker;
@@ -33,6 +36,13 @@ internal sealed partial class DesktopCameraInspector
             Card.AudioSourcePicker.ItemsSource = options;
             Card.AudioSourcePicker.SelectedItem = selectedOption;
             pcmInput = selectedOption.Value;
+            bool ask = microphoneAccess == CameraAccess.NotDetermined;
+            bool unavailable = microphoneAccess is CameraAccess.Denied or CameraAccess.Restricted;
+            Card.MicrophoneControls.Visibility = probe != null && (ask || unavailable) ? Visibility.Visible : Visibility.Collapsed;
+            Card.MicrophoneAccess.Content = StudioLabels.Get("AvMicrophoneRequest");
+            Card.MicrophoneAccess.Visibility = ask ? Visibility.Visible : Visibility.Collapsed;
+            Card.MicrophoneNotice.Text = StudioLabels.Get(microphoneAccess == CameraAccess.Restricted ? "AvMicrophoneRestricted" : "AvMicrophoneDenied");
+            Card.MicrophoneNotice.Visibility = unavailable ? Visibility.Visible : Visibility.Collapsed;
             Card.AudioSourcePanel.Visibility = audioDevices.Count > 0 && probe != null ? Visibility.Visible : Visibility.Collapsed;
         }
         finally { updating = wasUpdating; }
@@ -74,48 +84,71 @@ internal sealed partial class DesktopCameraInspector
         return window?.Analyze();
     }
 
+    private void OpenPcm(PcmInputDevice input)
+    {
+        lock (audioGate)
+        {
+            meter = new(CaptureAudioFormat.Pcm32, (uint)input.Rate, (uint)input.Bits, input.Channels) { Route = route };
+            pcmSpeaker = new(speakerBackend, input.Rate) { DeviceId = readSpeakerDevice(), Volume = gain, Enabled = listen };
+        }
+    }
+
+    private void ReceivePcm(PcmInputDevice input, CaptureOperation run, CaptureSample sample)
+    {
+        lock (writerGate) writer?.Accept(false, sample);
+        lock (audioGate)
+        {
+            if (meter == null) return;
+            int align = input.Channels * (input.Bits / 8);
+            PackedPcm.Monitor(input.Channels, input.Bits, align, sample.Bytes, meter, pcmSpeaker, sample.EndTime);
+        }
+        if (pcmReady) return;
+        pcmReady = true;
+        Card.DispatcherQueue.TryEnqueue(() => { if (capture == run) StateChanged?.Invoke(this, EventArgs.Empty); });
+    }
+
+    private void FailPcm(CaptureOperation run, Exception error)
+    {
+        bool hadWriter;
+        lock (writerGate)
+        {
+            pcmReady = false;
+            pcmFailure = error;
+            hadWriter = writer != null;
+            writer?.Complete(error);
+        }
+        Card.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (capture != run) return;
+            ClosePcm();
+            if (!hadWriter && RecordingReportPath == null) RecordingDetail = error.Message;
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        });
+    }
+
+    private void ClosePcm()
+    {
+        pcmReady = false;
+        SpeakerMonitor? speaker;
+        lock (audioGate) { meter = null; speaker = pcmSpeaker; pcmSpeaker = null; }
+        speaker?.Dispose();
+    }
+
     private async Task StartPcmAsync(PcmInputDevice? input, long hostOrigin, CaptureOperation run)
     {
         if (input == null || !OperatingSystem.IsLinux()) return;
         try
         {
-            lock (audioGate)
-            {
-                meter = new(CaptureAudioFormat.Pcm32, (uint)input.Rate, (uint)input.Bits, input.Channels) { Route = route };
-                pcmSpeaker = new(speakerBackend, input.Rate) { DeviceId = readSpeakerDevice(), Volume = gain, Enabled = listen };
-            }
+            OpenPcm(input);
             await Task.Run(() =>
             {
                 if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
-                PulseAudioCapture.Run(input, hostOrigin, sample =>
-                {
-                    lock (writerGate) writer?.Accept(false, sample);
-                    lock (audioGate)
-                    {
-                        if (meter == null) return;
-                        int align = input.Channels * (input.Bits / 8);
-                        PackedPcm.Monitor(input.Channels, input.Bits, align, sample.Bytes, meter, pcmSpeaker, sample.EndTime);
-                    }
-                    if (pcmReady) return;
-                    pcmReady = true;
-                    Card.DispatcherQueue.TryEnqueue(() => { if (capture == run) StateChanged?.Invoke(this, EventArgs.Empty); });
-                }, run.Token);
+                try { PulseAudioCapture.Run(input, hostOrigin, sample => ReceivePcm(input, run, sample), run.Token); }
+                catch (Exception ex) when (!run.IsStopping) { FailPcm(run, ex); }
             });
         }
         catch (OperationCanceledException) when (run.IsStopping) { }
-        catch (Exception ex)
-        {
-            pcmReady = false;
-            Detach(ex);
-            RecordingDetail = ex.Message;
-            StateChanged?.Invoke(this, EventArgs.Empty);
-        }
-        finally
-        {
-            pcmReady = false;
-            SpeakerMonitor? speaker;
-            lock (audioGate) { meter = null; speaker = pcmSpeaker; pcmSpeaker = null; }
-            speaker?.Dispose();
-        }
+        catch (Exception ex) { FailPcm(run, ex); }
+        finally { ClosePcm(); }
     }
 }

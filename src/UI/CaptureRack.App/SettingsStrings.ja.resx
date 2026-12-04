@@ -2016,4 +2016,13 @@
     <value>映像キャプチャデバイスが見つかりません。</value>
   </data>
   <data name="CameraInputDrops" xml:space="preserve"><value>キャプチャ欠落</value></data>
+  <data name="AvMicrophoneRequest" xml:space="preserve">
+    <value>音声入力を許可…</value>
+  </data>
+  <data name="AvMicrophoneDenied" xml:space="preserve">
+    <value>システム設定 › プライバシーとセキュリティ › マイクで CaptureRack を許可し、再読み込みしてください。</value>
+  </data>
+  <data name="AvMicrophoneRestricted" xml:space="preserve">
+    <value>この Mac ではマイクへのアクセスが制限されています。</value>
+  </data>
 </root>
