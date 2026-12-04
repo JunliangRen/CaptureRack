@@ -12,6 +12,7 @@ on:
       - 'src/Capture/CaptureRack.Core/**'
       - 'src/Capture/CaptureRack.SignalCapture/**'
       - 'src/Capture/CaptureRack.Camera/**'
+      - 'src/Capture/CaptureRack.FireWire/**'
       - 'src/Capture/CaptureCards/CaptureRack.DeckLink/**'
       - 'third_party/decklink/**'
       - 'test/tools/decklink/**'
@@ -85,6 +86,8 @@ jobs:
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
             python3 -B test/tools/uno_recording_window/verify.py bin/uno-linux-app/CaptureRack.Uno bin/uno-linux-encoded
+          CAPTURERACK_WINDOW_FIREWIRE=1 xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
+            python3 -B test/tools/uno_recording_window/verify.py bin/uno-linux-app/CaptureRack.Uno bin/uno-linux-firewire
           xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \
             python3 -B test/tools/v4l2/window.py bin/uno-linux-app/CaptureRack.Uno bin/uno-linux-v4l2
           xvfb-run -a -s '-screen 0 1400x1050x24 +extension GLX' dbus-run-session -- \

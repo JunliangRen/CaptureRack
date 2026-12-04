@@ -1,6 +1,7 @@
 using CaptureRack.Audio;
 using System.Runtime.InteropServices;
 using CaptureRack.Core;
+using CaptureRack.FireWire;
 using CaptureRack.DeckLink;
 using CaptureRack.DirectShow.Windows.FireWire.MsTape;
 using CaptureRack.Monitoring.Session;
@@ -8,6 +9,14 @@ using CaptureRack.QualityControl;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+
+#if PORTABLE_FIREWIRE
+using TapeSpeaker = CaptureRack.Audio.SpeakerMonitor;
+using TapeSession = CaptureRack.FireWire.SimulatedFireWireSession;
+#else
+using TapeSpeaker = CaptureRack.Audio.LocalAudioMonitor;
+using TapeSession = CaptureRack.DirectShow.Windows.FireWire.MsTape.FireWireLiveSession;
+#endif
 
 namespace CaptureRack.App.Views;
 
@@ -19,10 +28,10 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
     private Func<string, string> localize = key => key;
     private Func<string> outputDirectory = () => "";
     private Func<string> recordingLabel = () => "";
-    private FireWireLiveSession? session;
+    private FireWireReceiveSession? session;
     private FireWirePreviewRecovery? decoder;
     private PreviewFeed? activePreview;
-    private LocalAudioMonitor? monitor;
+    private TapeSpeaker? monitor;
     private CancellationTokenSource? previewStop;
     private Task? previewTask;
     private Task? recordingTask;
@@ -42,11 +51,29 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
     private AudioMonitorRoute audioMonitorRoute = AudioMonitorRoute.Default;
     private readonly object audioGate = new();
 
+#if PORTABLE_FIREWIRE
+    internal static bool IsSourceAvailable => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+    private const string EmptyDeviceNotice = "FwSimulationOnly";
+    private string speakerId = "";
+    internal void SetSpeakerDevice(string id)
+    {
+        speakerId = id;
+        if (monitor != null) monitor.DeviceId = id;
+    }
+    private TapeSpeaker OpenSpeaker() => new(SpeakerBackends.Create(), FireWirePreviewDecoder.AudioRate) { DeviceId = speakerId };
+    private static IReadOnlyList<FireWireDevice> ListDevices() => SimulatedFireWireSession.Devices;
+#else
+    private const string EmptyDeviceNotice = "FwNoDevices";
+    internal static bool IsSourceAvailable => FireWireCapture.IsSupported;
+    private static TapeSpeaker OpenSpeaker() => new(FireWirePreviewDecoder.AudioRate);
+    private static IReadOnlyList<FireWireDevice> ListDevices() => FireWireCapture.List(includeSimulated: true);
+#endif
+
     public bool IsCapturing => previewStop is not null;
     public bool IsStopping => previewStop?.IsCancellationRequested == true;
     public bool IsRecording => recording is not null;
     public bool IsFinalizing { get; private set; }
-    public bool CanStart => FireWireCapture.IsSupported && !discovering && DevicePicker.SelectedItem is FireWireDevice;
+    public bool CanStart => IsSourceAvailable && !discovering && DevicePicker.SelectedItem is FireWireDevice;
     public bool SupportsRecording => CanStart;
     public bool CanRecord => IsCapturing && !IsStopping && session?.CanRecord == true;
     public bool HasInput => session?.HasRecentInput == true;
@@ -167,7 +194,7 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
     {
         var idle = !IsCapturing && !IsRecording && !discovering;
         DevicePicker.IsEnabled = idle && DevicePicker.Items.Count > 0;
-        RefreshButton.IsEnabled = idle && FireWireCapture.IsSupported;
+        RefreshButton.IsEnabled = idle && IsSourceAvailable;
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -207,7 +234,7 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
         if (IsCapturing || IsRecording || discovering)
             return;
         discovered = true;
-        if (!FireWireCapture.IsSupported)
+        if (!IsSourceAvailable)
         {
             ShowNotice("FwUnsupported", InfoBarSeverity.Warning);
             UpdateControls();
@@ -221,14 +248,14 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
         UpdateControls();
         try
         {
-            var devices = await Task.Run(() => FireWireCapture.List(includeSimulated: true));
+            var devices = await Task.Run(() => ListDevices());
             PopulateDevicePicker(devices, previous);
             if (devices.All(device => device.SimulatedFormat is not null))
-                ShowNotice("FwNoDevices", InfoBarSeverity.Informational);
+                ShowNotice(EmptyDeviceNotice, InfoBarSeverity.Informational);
         }
         catch (Exception error)
         {
-            PopulateDevicePicker(FireWireCapture.SimulatedDevices, previous);
+            PopulateDevicePicker(SimulatedFireWireSession.Devices, previous);
             ShowNotice("FwDeviceScanFailed", InfoBarSeverity.Error, error.Message);
         }
         finally
@@ -276,10 +303,10 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
     private async Task RunPreviewAsync(FireWireDevice device, PreviewFeed feed)
     {
         using var stop = new CancellationTokenSource();
-        using var playback = new LocalAudioMonitor(FireWirePreviewDecoder.AudioRate);
+        using var playback = OpenSpeaker();
         previewStop = stop;
         monitor = playback;
-        var live = new FireWireLiveSession();
+        var live = new TapeSession();
         session = live;
         decodeFailed = false;
         PreviewFailure = null;
@@ -333,7 +360,7 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
         }
     }
 
-    private async Task DecodePreviewAsync(FireWireLiveSession live, FireWirePreviewRecovery active, string executable, LocalAudioMonitor playback,
+    private async Task DecodePreviewAsync(FireWireReceiveSession live, FireWirePreviewRecovery active, string executable, TapeSpeaker playback,
         PreviewFeed feed, CancellationToken stop)
     {
         var previous = double.NaN;

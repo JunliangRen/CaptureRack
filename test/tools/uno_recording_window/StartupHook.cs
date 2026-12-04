@@ -151,7 +151,7 @@ public static partial class StartupHook
     private static async Task<Button> ChooseSourceAsync(FrameworkElement page, string id)
     {
         var header = Header(page);
-        string module = id switch { "DeckLink" => "blackmagic.decklink", "TestSignal" => "builtin.test-signal", "DirectShow" => "windows.directshow", "FireWire" => "windows.firewire", "AvFoundation" => "macos.avfoundation", _ => "windows.signalcapture" };
+        string module = id switch { "DeckLink" => "blackmagic.decklink", "TestSignal" => "builtin.test-signal", "DirectShow" => "windows.directshow", "FireWire" => "windows.firewire", "AvFoundation" => "macos.avfoundation", "V4L2" => "linux.v4l2", _ => "windows.signalcapture" };
         var trigger = (Button)header.FindName("QuickSourceButton");
         trigger.Flyout.ShowAt(trigger);
         var list = (ItemsControl)header.FindName("SourceRackList");
@@ -384,7 +384,7 @@ public static partial class StartupHook
                     Button? Row() => Descendants(rack).OfType<Button>().FirstOrDefault(b => Equals(b.Tag, id));
                     await Until(() => Row() != null, "source information " + id);
                     Press(Row()!);
-                    if (id == cameraId)
+                    if (id == cameraId || id == "windows.firewire" && (!OperatingSystem.IsWindows() || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64))
                     {
                         await Until(() => StudioWindowContract.FindVisible(page, "DevicePicker") is ComboBox, "camera device inspector");
                         await ChooseSourceAsync(page, "TestSignal");

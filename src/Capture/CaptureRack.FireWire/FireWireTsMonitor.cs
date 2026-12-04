@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text;
+using CaptureRack.FireWire;
 using CaptureRack.QualityControl;
 
 namespace CaptureRack.DirectShow.Windows.FireWire.MsTape;
@@ -41,7 +42,7 @@ internal sealed class FireWireTsMonitor(TsLayout layout)
         if (bytes.IsEmpty)
             return false;
         var now = Stopwatch.GetTimestamp();
-        if (lastInput != 0 && Stopwatch.GetElapsedTime(lastInput, now) >= FireWireLiveSession.InputGap)
+        if (lastInput != 0 && Stopwatch.GetElapsedTime(lastInput, now) >= FireWireReceiveSession.InputGap)
         {
             StartSegment(clearTables: true);
             pendingLength = 0;

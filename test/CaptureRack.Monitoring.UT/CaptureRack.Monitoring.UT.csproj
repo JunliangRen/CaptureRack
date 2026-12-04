@@ -18,6 +18,8 @@
     <ProjectReference Include="../../src/Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
     <ProjectReference Include="../../src/Processing/CaptureRack.RfPreview/CaptureRack.RfPreview.csproj" />
     <ProjectReference Include="../../src/Capture/CaptureCards/CaptureRack.DeckLink/CaptureRack.DeckLink.csproj" />
+    <Compile Include="../CaptureRack.UT/FireWireSimulationTests.cs" Link="FireWireSimulationTests.cs" />
+    <ProjectReference Include="../../src/Capture/CaptureRack.FireWire/CaptureRack.FireWire.csproj" />
     <ProjectReference Include="../../src/Capture/CaptureRack.Camera/CaptureRack.Camera.csproj" />
     <ProjectReference Include="../../src/Capture/CaptureRack.SignalCapture/CaptureRack.SignalCapture.csproj" />
     <ProjectReference Include="../../src/Processing/CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />

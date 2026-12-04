@@ -999,6 +999,9 @@
   <data name="FwUnsupported" xml:space="preserve">
     <value>i.LINK 擷取需要 Windows x64。</value>
   </data>
+  <data name="FwSimulationOnly" xml:space="preserve">
+    <value>目前平台提供模擬磁帶輸入。</value>
+  </data>
   <data name="FwNoDevices" xml:space="preserve">
     <value>找不到 i.LINK 磁帶裝置。</value>
   </data>

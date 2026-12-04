@@ -999,6 +999,9 @@
   <data name="FwUnsupported" xml:space="preserve">
     <value>i.LINK capture requires Windows x64.</value>
   </data>
+  <data name="FwSimulationOnly" xml:space="preserve">
+    <value>Simulated tape inputs are available on this platform.</value>
+  </data>
   <data name="FwNoDevices" xml:space="preserve">
     <value>No i.LINK tape device found.</value>
   </data>

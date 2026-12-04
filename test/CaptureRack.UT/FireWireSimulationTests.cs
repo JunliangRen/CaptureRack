@@ -1,3 +1,4 @@
+using CaptureRack.FireWire;
 using CaptureRack.DirectShow.Windows.FireWire.MsTape;
 using CaptureRack.QualityControl;
 using Xunit;
@@ -24,18 +25,23 @@ public sealed class FireWireSimulationTests
     public async Task SelectableSimulationNegotiatesPreviewsAndRecordsNativeBytes(string id, int width, int height, int unitBytes,
         DvEncoding encoding = DvEncoding.Consumer)
     {
-        if (!FireWireCapture.IsSupported || QcReports.FindTools().FfmpegPath is not { } ffmpeg)
-            return;
-
+        var ffmpeg = QcReports.FindTools().FfmpegPath;
+        Assert.SkipWhen(ffmpeg is null, "FFmpeg is required for the tape simulation.");
+#if WINDOWS
+        Assert.SkipUnless(FireWireCapture.IsSupported, "The MSTape graph requires Windows x64.");
         var device = Assert.Single(FireWireCapture.List(includeSimulated: true), candidate => candidate.Id == id);
-        var format = Assert.IsType<FireWireMediaFormat>(device.SimulatedFormat);
         Assert.DoesNotContain(FireWireCapture.List(), candidate => candidate.Id == id);
+        var session = new FireWireLiveSession();
+#else
+        var device = Assert.Single(SimulatedFireWireSession.Devices, candidate => candidate.Id == id);
+        var session = new SimulatedFireWireSession();
+#endif
+        var format = Assert.IsType<FireWireMediaFormat>(device.SimulatedFormat);
         var directory = Directory.CreateTempSubdirectory("capturerack-simulated-ilink-");
         var path = Path.Combine(directory.FullName, $"Tape_CaptureRack_{format.FilePrefix}_20261125_120000_000{format.Extension}");
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         stop.CancelAfter(TimeSpan.FromSeconds(45));
         using var expected = new MemoryStream();
-        var session = new FireWireLiveSession();
         var decoder = new FireWirePreviewRecovery(device.IsDv);
         var frameReady = new TaskCompletionSource<FireWireFrameInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
         long pcmBytes = 0;

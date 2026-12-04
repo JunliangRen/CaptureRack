@@ -42,8 +42,8 @@ public sealed partial class MainPage : Page
         : StudioSourceCatalog.All;
     private bool rfSelected => selectedSource == StudioSourceCatalog.Rf;
     private bool SourceHasMonitor => DeckLinkReady || selectedSource == DesktopCamera || selectedSource.Support == StudioSourceSupport.Shared ||
-        WindowsMediaSource(selectedSource);
-    private static bool WindowsMediaSource(StudioSource source) => (source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable) ||
+        IsMediaInput(selectedSource);
+    private static bool IsMediaInput(StudioSource source) => (source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable) ||
         (source == StudioSourceCatalog.FireWire && MonitorWorkspace.FireWireAvailable);
     private readonly StudioInspectorState inspector;
 
@@ -375,7 +375,7 @@ public sealed partial class MainPage : Page
         var source = Sources.FirstOrDefault(s => s.Id == id);
         if (source == null) return;
         if (source != StudioSourceCatalog.DeckLink || !UnixDeckLinkAvailable)
-            MonitorContent.SelectMediaInput(source == DesktopCamera || WindowsMediaSource(source) ? source : null);
+            MonitorContent.SelectMediaInput(source == DesktopCamera || IsMediaInput(source) ? source : null);
         bool enteringDeckLink = source != selectedSource && source == StudioSourceCatalog.DeckLink && UnixDeckLinkAvailable;
         selectedSource = source;
         if (!enteringDeckLink) DeckLinkInspector.UpdateModeDetection();
@@ -417,7 +417,7 @@ public sealed partial class MainPage : Page
             {
                 StudioSourceSupport.Native when source == StudioSourceCatalog.DeckLink && UnixDeckLinkAvailable => null,
                 StudioSourceSupport.Native when source == DesktopCamera => null,
-                StudioSourceSupport.Native when WindowsMediaSource(source) => null,
+                StudioSourceSupport.Native when IsMediaInput(source) => null,
                 StudioSourceSupport.Native => "StudioNativeSource",
                 StudioSourceSupport.Planned => "SourceStatusPlanned",
                 _ => null

@@ -4,30 +4,6 @@ using CaptureRack.QualityControl;
 
 namespace CaptureRack.DirectShow.Windows.FireWire.MsTape;
 
-public readonly record struct FireWireMediaFormat(TsLayout? Transport, DvEncoding Encoding = DvEncoding.Consumer)
-{
-    public static FireWireMediaFormat Dv => new(null);
-    public bool IsDv => Transport is null;
-    public string Id => Transport?.Format ?? (Encoding switch
-    {
-        DvEncoding.Dvcpro25 => "dv25",
-        DvEncoding.Dvcpro50 => "dv50",
-        DvEncoding.DvcproHd => "dvh1",
-        _ => "dv"
-    });
-    public string FilePrefix => Transport is { } layout ? $"iLINK{layout.Stride}" : (Encoding switch
-    {
-        DvEncoding.Dvcpro25 => "iLINK_DVCPRO25",
-        DvEncoding.Dvcpro50 => "iLINK_DVCPRO50",
-        DvEncoding.DvcproHd => "iLINK_DVCPROHD",
-        _ => "iLINK_DV"
-    });
-    public string BuildFileName(string? label, DateTime? localTime) =>
-        CaptureRack.Recording.RecordingPaths.BuildPrefix(label, localTime, $"CaptureRack_{FilePrefix}") + Extension;
-
-    public string Extension => IsDv ? ".dv" : ".ts";
-}
-
 internal static unsafe class MsTapeMediaTypes
 {
     internal static readonly Guid StreamType = new("E436EB83-524F-11CE-9F53-0020AF0BA770");

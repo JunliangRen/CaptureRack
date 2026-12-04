@@ -158,6 +158,7 @@ def check_decklink_window(app, evidence, env, folder):
 
 def main(app, evidence):
     evidence.mkdir(parents=True, exist_ok=False)
+    firewire = os.environ.get("CAPTURERACK_WINDOW_FIREWIRE") == "1"
     runtime = app.parent
     if not (runtime / "Uno.UI.dll").is_file():
         runtime = runtime.parent / "Resources"
@@ -200,7 +201,7 @@ def main(app, evidence):
                    CAPTURERACK_WINDOW_PRIOR_MOV=str(prior), CAPTURERACK_WINDOW_DIRECTORY_ALIAS=str(alias))
         if sys.platform == "darwin":
             env.pop("DOTNET_STARTUP_HOOKS")
-            if not os.environ.get("CAPTURERACK_CAPTURE_LAYOUT"):
+            if not firewire and not os.environ.get("CAPTURERACK_CAPTURE_LAYOUT"):
                 case = evidence / "camera"
                 case.mkdir()
                 library = Path(folder) / "libfixture.dylib"
@@ -214,7 +215,7 @@ def main(app, evidence):
                                    stdout=log, stderr=subprocess.STDOUT, timeout=180, check=True)
                 subprocess.run([sys.executable, fixture.with_name("verify_camera_clips.py"), case], check=True)
                 assert json.loads((case / "camera-catalog.json").read_bytes()) == {"requests": 2, "cameras": 2}
-        if sys.platform in ("linux", "darwin") and not os.environ.get("CAPTURERACK_CAPTURE_LAYOUT"):
+        if not firewire and sys.platform in ("linux", "darwin") and not os.environ.get("CAPTURERACK_CAPTURE_LAYOUT"):
             check_decklink_window(app, evidence, env, Path(folder))
         try:
             with (evidence / "window.log").open("wb") as log:
@@ -228,7 +229,7 @@ def main(app, evidence):
     error = evidence / "error.txt"
     if error.exists():
         raise AssertionError(error.read_text(encoding="utf-8-sig"))
-    if os.environ.get("CAPTURERACK_WINDOW_FIREWIRE") == "1":
+    if firewire:
         from verify_firewire import check_clips
         check_clips(evidence)
         return

@@ -7,7 +7,8 @@ public static partial class StartupHook
 {
     private static async Task ExerciseFireWireAsync(FrameworkElement page)
     {
-        await ChooseSourceAsync(page, "DirectShow");
+        string cameraSource = OperatingSystem.IsLinux() ? "V4L2" : OperatingSystem.IsMacOS() ? "AvFoundation" : "DirectShow";
+        await ChooseSourceAsync(page, cameraSource);
         await ChooseSourceAsync(page, "FireWire");
         var workspace = (UserControl)page.FindName("MonitorContent");
         var view = (FrameworkElement)((ContentPresenter)Part(workspace, "CameraInspector")).Content;
@@ -19,7 +20,7 @@ public static partial class StartupHook
         await FireWireWindowContract.Run(Evidence, (CaptureRack.Monitoring.Session.ILiveMediaSource)view, (ComboBox)Part(view, "DevicePicker"),
             Part(card, "RecordingEncodingPanel"), () => Press((Button)Part(workspace, "PreviewButton")),
             () => Press(record), () => record.IsEnabled, Until, Displayed);
-        await ChooseSourceAsync(page, "DirectShow");
+        await ChooseSourceAsync(page, cameraSource);
         if (Part(card, "RecordingEncodingPanel").Visibility != Visibility.Visible)
             throw new InvalidDataException("Camera encoding choices did not return after leaving FireWire.");
         var files = JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(Evidence, "firewire-window.json")))!;

@@ -4,13 +4,6 @@ using CaptureRack.DirectShow.Windows.Interop;
 
 namespace CaptureRack.DirectShow.Windows.FireWire.MsTape;
 
-public enum FireWireReadState { Read, Unsupported, Unavailable }
-
-public sealed record FireWireStatusField(string Key, string? Value, FireWireReadState State, string Raw);
-
-public sealed record FireWireTransportInfo(DateTimeOffset ReadAt, string? ModeKey, string? Counter,
-    IReadOnlyList<FireWireStatusField> Fields);
-
 internal sealed unsafe class FireWireTransportReader(ComReference reference) : IDisposable
 {
     private const int EdBase = 0x1000;

@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using CaptureRack.Core;
+using CaptureRack.FireWire;
 using CaptureRack.DirectShow.Windows.Interop;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;
@@ -9,11 +10,6 @@ using CaptureRack.Recording.Windows;
 using static CaptureRack.DirectShow.Windows.Interop.DirectShowInterop;
 
 namespace CaptureRack.DirectShow.Windows.FireWire.MsTape;
-
-public sealed class FireWireException(int exitCode, string message) : Exception(message)
-{
-    public int ExitCode { get; } = exitCode;
-}
 
 public sealed record FireWireRequest(string DeviceId, string OutputPath, TimeSpan Duration, TimeSpan NoDataTimeout,
     FireWireMediaFormat? Format = null);
@@ -68,7 +64,7 @@ public static unsafe class FireWireCapture
 
     public static bool IsSupported => OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64;
 
-    public static IReadOnlyList<FireWireDevice> SimulatedDevices => FireWireSimulation.All.Select(source => source.Device).ToArray();
+    public static IReadOnlyList<FireWireDevice> SimulatedDevices => SimulatedFireWireSession.Devices;
 
     public static IReadOnlyList<FireWireDevice> List(bool includeSimulated = false)
     {

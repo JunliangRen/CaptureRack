@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Threading.Channels;
 using CaptureRack.Core;
+using CaptureRack.FireWire;
 
 namespace CaptureRack.DirectShow.Windows.FireWire.MsTape;
 
@@ -66,7 +67,7 @@ public sealed class FireWirePreviewRecovery(bool dv = false)
                             var videoAt = Interlocked.Read(ref lastVideo);
                             var waitingSince = Math.Max(firstInput, videoAt);
                             if (version != Volatile.Read(ref streamVersion) ||
-                                Stopwatch.GetElapsedTime(input) >= FireWireLiveSession.InputGap ||
+                                Stopwatch.GetElapsedTime(input) >= FireWireReceiveSession.InputGap ||
                                 Stopwatch.GetElapsedTime(waitingSince) >= VideoTimeout)
                             {
                                 interrupted = true;

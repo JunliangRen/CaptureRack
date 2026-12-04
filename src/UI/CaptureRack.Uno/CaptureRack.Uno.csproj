@@ -19,6 +19,10 @@
     <EmbeddedResource Include="../CaptureRack.App/SettingsStrings.zh-Hans.resx" LogicalName="CaptureRack.Studio.Labels.zh-Hans.resources" />
     <EmbeddedResource Include="../CaptureRack.App/SettingsStrings.zh-Hant.resx" LogicalName="CaptureRack.Studio.Labels.zh-Hant.resources" />
     <EmbeddedResource Include="../CaptureRack.App/SettingsStrings.ja.resx" LogicalName="CaptureRack.Studio.Labels.ja.resources" />
+    <ProjectReference Include="../../Capture/CaptureRack.FireWire/CaptureRack.FireWire.csproj" />
+    <Page Include="../CaptureRack.App/Views/FireWireCaptureView.xaml" Link="Views/FireWireCaptureView.xaml" />
+    <Compile Include="../CaptureRack.App/Views/FireWireCaptureView.*.cs" Link="Views/%(Filename)%(Extension)" />
+    <Compile Include="../CaptureRack.App/Architecture/ILiveMediaInspector.cs" Link="Views/ILiveMediaInspector.cs" />
     <UnoIcon Include="Assets/qc_icon.png" />
     <ProjectReference Include="../../Capture/CaptureRack.Camera/CaptureRack.Camera.csproj" />
     <ProjectReference Include="../../Capture/CaptureCards/CaptureRack.DeckLink/CaptureRack.DeckLink.csproj" />
@@ -33,13 +37,13 @@
     <WindowsCapture>true</WindowsCapture>
     <DefineConstants>$(DefineConstants);WINDOWS_CAPTURE</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(WindowsCapture)' != 'true'">
+    <DefineConstants>$(DefineConstants);PORTABLE_FIREWIRE</DefineConstants>
+  </PropertyGroup>
   <ItemGroup Condition="'$(WindowsCapture)' == 'true'">
     <ProjectReference Include="../../Capture/CaptureRack.DirectShow/CaptureRack.DirectShow.csproj" />
     <Page Include="../CaptureRack.App/Views/DirectShowCapabilitiesView.xaml" Link="Views/DirectShowCapabilitiesView.xaml" />
-    <Page Include="../CaptureRack.App/Views/FireWireCaptureView.xaml" Link="Views/FireWireCaptureView.xaml" />
-    <Compile Include="../CaptureRack.App/Views/FireWireCaptureView.*.cs" Link="Views/%(Filename)%(Extension)" />
     <Compile Include="../CaptureRack.App/Views/DirectShowCapabilitiesView.*.cs" Link="Views/%(Filename)%(Extension)" />
-    <Compile Include="../CaptureRack.App/Architecture/ILiveMediaInspector.cs" Link="Views/ILiveMediaInspector.cs" />
   </ItemGroup>
   <Import Project="../../../RtlSdrAssets.props" Condition="'$(WindowsCapture)' == 'true'" />
 

@@ -11,6 +11,7 @@ on:
       - 'src/Capture/CaptureRack.Core/**'
       - 'src/Capture/CaptureRack.SignalCapture/**'
       - 'src/Capture/CaptureRack.Camera/**'
+      - 'src/Capture/CaptureRack.FireWire/**'
       - 'src/Capture/CaptureCards/CaptureRack.DeckLink/**'
       - 'third_party/decklink/**'
       - 'test/tools/decklink/**'
@@ -153,6 +154,7 @@ jobs:
           # bundle exercises the same command and sample assertions as the other hosts.
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
           "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/uno_recording_window/verify.py "$app/Contents/MacOS/$exe" bin/uno-macos/monitor/encoded
+          CAPTURERACK_WINDOW_FIREWIRE=1 "$RUNNER_TEMP/uno-monitor-tools/bin/python" test/tools/uno_recording_window/verify.py "$app/Contents/MacOS/$exe" bin/uno-macos/monitor/firewire
       - name: Capture matched test-signal and RF workspaces
         if: ${{ !cancelled() && steps.archive.outcome == 'success' }}
         env:

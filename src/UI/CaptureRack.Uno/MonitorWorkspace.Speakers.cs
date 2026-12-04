@@ -54,6 +54,9 @@ public sealed partial class MonitorWorkspace
         speaker?.DeviceId = device.Id;
         if (camera is DesktopCameraInspector desktop) desktop.UpdateSpeakerDevice();
         if (camera is DeckLinkMonitorInput deckLink) deckLink.UpdateSpeakerDevice();
+#if PORTABLE_FIREWIRE
+        if (camera is global::CaptureRack.App.Views.FireWireCaptureView tape) tape.SetSpeakerDevice(device.Id);
+#endif
         if (OperatingSystem.IsWindows()) PlaybackDevices.SelectedId = device.Id;
         SaveSpeakerPreferences();
     }

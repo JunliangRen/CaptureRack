@@ -12,6 +12,7 @@
     </AssemblyAttribute>
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../CaptureRack.FireWire/CaptureRack.FireWire.csproj" />
     <ProjectReference Include="../CaptureRack.Core/CaptureRack.Core.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.Recording/CaptureRack.Recording.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />

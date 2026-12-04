@@ -24,11 +24,11 @@ public sealed partial class MonitorWorkspace
         false;
 #endif
 
-    internal static bool FireWireAvailable =>
 #if WINDOWS_CAPTURE
-        OperatingSystem.IsWindows() && CaptureRack.DirectShow.Windows.FireWire.MsTape.FireWireCapture.IsSupported;
+    [System.Runtime.Versioning.SupportedOSPlatformGuard("windows")]
+    internal static bool FireWireAvailable => OperatingSystem.IsWindows() && global::CaptureRack.App.Views.FireWireCaptureView.IsSourceAvailable;
 #else
-        false;
+    internal static bool FireWireAvailable => global::CaptureRack.App.Views.FireWireCaptureView.IsSourceAvailable;
 #endif
 
     internal bool CameraNeedsClose => cameraFeed != null || camera?.IsFinalizing == true || camera is DeckLinkMonitorInput { IsScanning: true };
@@ -43,21 +43,25 @@ public sealed partial class MonitorWorkspace
         camera = deckLink;
         mediaSource = source;
         reportedCameraPath = null;
-#if WINDOWS_CAPTURE
-        if (FireWireSelected && OperatingSystem.IsWindows())
+        if (FireWireSelected && FireWireAvailable)
         {
             var view = new global::CaptureRack.App.Views.FireWireCaptureView();
             view.RestoreSettings(SpeakerPreferences.FireWire ?? new());
             view.SettingsPersistenceRequested += (_, _) =>
             {
-                if (!OperatingSystem.IsWindows() || !ReferenceEquals(camera, view)) return;
+                if (!FireWireAvailable || !ReferenceEquals(camera, view)) return;
                 SpeakerPreferences = SpeakerPreferences with { FireWire = view.ExportSettings() };
                 SaveSpeakerPreferences();
             };
             view.Bind(StudioLabels.Get, () => OutputDirectory.Text.Trim(), () => OutputCard.RecordingLabelBox.Text);
             camera = view;
+#if PORTABLE_FIREWIRE
+            view.SetSpeakerDevice(SpeakerPreferences.DeviceId);
+#else
             PlaybackDevices.SelectedId = SpeakerPreferences.DeviceId;
+#endif
         }
+#if WINDOWS_CAPTURE
         else if (source == StudioSourceCatalog.DirectShow && OperatingSystem.IsWindows())
         {
             var view = new global::CaptureRack.App.Views.DirectShowCapabilitiesView();
@@ -72,7 +76,7 @@ public sealed partial class MonitorWorkspace
             PlaybackDevices.SelectedId = SpeakerPreferences.DeviceId;
         }
 #endif
-        if (source != null && deckLink == null && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())) camera = new DesktopCameraInspector(SpeakerBackend, () => SpeakerPreferences.DeviceId);
+        if (!FireWireSelected && source != null && deckLink == null && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())) camera = new DesktopCameraInspector(SpeakerBackend, () => SpeakerPreferences.DeviceId);
         if (camera != null)
         {
             if (camera is IStudioCameraInput configurable)
@@ -94,10 +98,8 @@ public sealed partial class MonitorWorkspace
 
     private void RefreshInputFilename()
     {
-#if WINDOWS_CAPTURE
         OutputCard.RecordingFilenamePreview.Text = (camera as ILiveMediaInspector)?.BuildFilenamePreview(
             OutputCard.RecordingLabelBox.Text) ?? "";
-#endif
     }
 
     private bool ShowNtscGuide => camera is null || camera is DeckLinkMonitorInput { HasNtscGuide: true };
@@ -195,9 +197,7 @@ public sealed partial class MonitorWorkspace
                 displayedAudio = input.AudioInfo;
                 PictureHud.ShowAudio(displayedAudio, StudioLabels.Get, StudioLabels.Culture);
             }
-#if WINDOWS_CAPTURE
-            if (OperatingSystem.IsWindows() && input is global::CaptureRack.App.Views.FireWireCaptureView fw) fw.RefreshStreamInfo();
-#endif
+            if (FireWireAvailable && input is global::CaptureRack.App.Views.FireWireCaptureView fw) fw.RefreshStreamInfo();
             Metrics.Show(input.BuildLiveTelemetry(feed.SkippedFrames, StudioLabels.Get, StudioLabels.Culture));
             if (input is DeckLinkMonitorInput deckLink && EventRows.Visibility == Visibility.Visible &&
                 deckLink.ReadEvents(feed.SkippedFrames) is { } events)

@@ -6,12 +6,6 @@ using static CaptureRack.DirectShow.Windows.Interop.DirectShowDiscovery;
 
 namespace CaptureRack.DirectShow.Windows.FireWire.MsTape;
 
-public sealed record FireWireDevice(string Id, string Name, string Vendor, string Model, string DevicePath)
-{
-    public bool IsDv { get; init; }
-    public FireWireMediaFormat? SimulatedFormat { get; init; }
-}
-
 internal sealed unsafe partial class MsTapeDevices : IDisposable
 {
     private static readonly Guid KsPropertySet = new("31EFAC30-515C-11D0-A9AA-00AA0061BE93");

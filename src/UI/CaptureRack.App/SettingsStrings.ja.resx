@@ -999,6 +999,9 @@
   <data name="FwUnsupported" xml:space="preserve">
     <value>i.LINK のキャプチャには Windows x64 が必要です。</value>
   </data>
+  <data name="FwSimulationOnly" xml:space="preserve">
+    <value>このプラットフォームでは模擬テープ入力を利用できます。</value>
+  </data>
   <data name="FwNoDevices" xml:space="preserve">
     <value>i.LINK テープデバイスが見つかりません。</value>
   </data>

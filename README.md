@@ -1,6 +1,6 @@
 # CaptureRack
 
-CaptureRack is a .NET 11 video capture and preservation tool. The Windows desktop app uses native WinUI 3 and captures directly from the Blackmagic DeckLink API. On Windows x64, the Uno desktop app also uses the native app’s DirectShow and FireWire inspectors, preview and recording sessions. Select **FireWire / i.LINK** for DV or the original 188- or 192-byte MPEG transport stream. The simulated inputs work without a connected deck. The Uno Desktop prototype shares the test-signal generator, video scopes, RF file measurements and offline QC engine on Windows, Linux X11 and Apple Silicon Macs.
+CaptureRack is a .NET 11 video capture and preservation tool. The Windows desktop app uses native WinUI 3 and captures directly from the Blackmagic DeckLink API. On Windows x64, the Uno desktop app also uses the native app’s DirectShow and FireWire inspectors, preview and recording sessions. Select **FireWire / i.LINK** for DV or the original 188- or 192-byte MPEG transport stream. Linux and macOS Uno use the same FireWire panel, decoder and recording path with simulated tape inputs. Physical i.LINK capture currently uses Windows x64. The Uno Desktop prototype shares the test-signal generator, video scopes, RF file measurements and offline QC engine on Windows, Linux X11 and Apple Silicon Macs.
 
 ## Builds
 

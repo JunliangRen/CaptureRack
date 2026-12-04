@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using CaptureRack.Core;
 using CaptureRack.QualityControl;
 
 namespace CaptureRack.DirectShow.Windows.FireWire.MsTape;
@@ -76,6 +77,30 @@ internal sealed record FireWireSimulation(string Id, string Label, FireWireMedia
         if (bytes.Length < unit || bytes.Length % unit != 0)
             throw new InvalidDataException("FFmpeg produced an incomplete i.LINK simulation fixture.");
         return Format.Transport == TsLayout.Ts192 ? AddSimulatedPacketPrefixes(bytes) : bytes;
+    }
+
+    internal void Replay(byte[] fixture, CaptureSampleHandler receive, CancellationToken stop)
+    {
+        var timer = Stopwatch.StartNew();
+        long delivered = 0;
+        while (!stop.IsCancellationRequested)
+        {
+            for (var offset = 0; offset < fixture.Length;)
+            {
+                int count = Math.Min(UnitBytes * SampleUnits, fixture.Length - offset);
+                var start = TimeSpan.FromSeconds(delivered * SecondsPerUnit);
+                while (start - timer.Elapsed is var remaining && remaining > TimeSpan.Zero)
+                    if (stop.WaitHandle.WaitOne(remaining))
+                        return;
+                if (stop.IsCancellationRequested)
+                    return;
+                delivered += count / UnitBytes;
+                var end = TimeSpan.FromSeconds(delivered * SecondsPerUnit);
+                if (!receive(new CaptureSample(fixture.AsSpan(offset, count), offset == 0, start, end)))
+                    throw new FireWireException(6, "The simulated i.LINK sample was rejected.");
+                offset += count;
+            }
+        }
     }
 
     private string DvVideo()
