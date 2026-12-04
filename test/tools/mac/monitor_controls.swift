@@ -25,6 +25,8 @@ case "window":
     print(String(decoding: try JSONSerialization.data(withJSONObject: bounds), as: UTF8.self))
 case "front":
     NSRunningApplication(processIdentifier: Int32(args[2])!)?.activate(options: [.activateAllWindows])
+case "frontmost":
+    print(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1)
 case "ocr":
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate

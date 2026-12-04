@@ -1066,9 +1066,14 @@ def main(endpoint):
         command(ui.helper, "front", process.pid)
         ui.wait("startup", "Capture")
         command(ui.helper, "fit-window", process.pid)
-        print("Acceptance window bounds:", command(ui.helper, "window", process.pid), flush=True)
         ui.wait("startup-capture", "Start preview")
-        ui.wait("source-ready", "Test signal")
+        bounds = json.loads(command(ui.helper, "window", process.pid))
+        print("Acceptance window bounds:", bounds, flush=True)
+        # On a cold start AppKit can consume the first click just to activate the window.
+        # Use its native title bar before sending a command to a XAML control.
+        command(ui.helper, "click", round(bounds["X"] + bounds["Width"] / 2), round(bounds["Y"] + 14))
+        ui.wait("source-ready", "Test signal",
+                ready=lambda: command(ui.helper, "frontmost") == str(process.pid))
         mode = sys.argv[3:4]
         if mode in (["--configuration"], ["--rf"], ["--encoded"], ["--rtl"], ["--ddd"]):
             if mode == ["--configuration"]:
