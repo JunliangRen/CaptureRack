@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 
-def exercise(checkout, output, background, *, rf=False, card=None, firewire=False, media_device=None, media_baseline=False):
+def exercise(checkout, output, background, *, rf=False, card=None, firewire=False, media_device=None, media_baseline=False, media_rf_close=False):
     output.mkdir()
     firewire = firewire or os.environ.get('CAPTURERACK_WINDOW_FIREWIRE') == '1'
     if not rf and not card and not firewire and not media_device:
@@ -37,6 +37,7 @@ def exercise(checkout, output, background, *, rf=False, card=None, firewire=Fals
     if media_device:
         env["CAPTURERACK_WINDOW_MEDIA_QC"] = media_device
         env["CAPTURERACK_MEDIA_QC_BASELINE"] = "1" if media_baseline else "0"
+        env["CAPTURERACK_MEDIA_QC_RF_CLOSE"] = "1" if media_rf_close else "0"
     if firewire:
         env["CAPTURERACK_WINDOW_FIREWIRE"] = "1"
     if card:
@@ -48,7 +49,7 @@ def exercise(checkout, output, background, *, rf=False, card=None, firewire=Fals
         raise AssertionError(error.read_text(encoding="utf-8-sig"))
     if media_device:
         rows = json.loads((output / "published.json").read_bytes())
-        assert len({row["Id"] for row in rows}) == len(rows) == (2 if media_baseline else 3)
+        assert len({row["Id"] for row in rows}) == len(rows) == (2 if media_baseline or media_rf_close else 3)
         for row in rows:
             path = Path(row["path"])
             assert path.parent == output
@@ -99,12 +100,14 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--media-qc"]:
         media = argparse.ArgumentParser(description="Check background recording QC and close on a named camera or simulated tape.")
         media.add_argument("--media-qc", required=True)
-        media.add_argument("--foreground-baseline", action="store_true", help="exercise two clips on the previous foreground-QC host")
+        mode = media.add_mutually_exclusive_group()
+        mode.add_argument("--close-during-rf", action="store_true", help="switch to RF playback while both clip checks are pending before closing")
+        mode.add_argument("--foreground-baseline", action="store_true", help="exercise two clips on the previous foreground-QC host")
         media.add_argument("checkout", type=Path)
         media.add_argument("evidence", type=Path)
         args = media.parse_args()
         print(exercise(args.checkout.resolve(), args.evidence.resolve(), True, media_device=args.media_qc,
-                       media_baseline=args.foreground_baseline))
+                       media_baseline=args.foreground_baseline, media_rf_close=args.close_during_rf))
         sys.exit(0)
     if sys.argv[1:2] == ["--decklink-device"]:
         hardware = argparse.ArgumentParser(description="Check consecutive native DeckLink recordings and closing during a third clip.")

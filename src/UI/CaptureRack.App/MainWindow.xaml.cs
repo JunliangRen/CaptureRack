@@ -1614,7 +1614,7 @@ public sealed partial class MainWindow : Window
             {
                 finishingMediaForClose = true;
                 await rfSession.StopForCloseAsync();
-                DispatcherQueue.TryEnqueue(() => Close());
+                RequestWindowClose();
             }
             return;
         }

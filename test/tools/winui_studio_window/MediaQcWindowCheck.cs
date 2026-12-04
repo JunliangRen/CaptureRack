@@ -26,11 +26,14 @@ public sealed partial class MainWindow
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var saved = new List<string>();
         bool foreground = Environment.GetEnvironmentVariable("CAPTURERACK_MEDIA_QC_BASELINE") == "1";
+        bool closeDuringRf = Environment.GetEnvironmentVariable("CAPTURERACK_MEDIA_QC_RF_CLOSE") == "1";
+        bool closeActiveClip = !foreground && !closeDuringRf;
+        int clipCount = closeActiveClip ? 3 : 2;
         if (!foreground)
             _ = clipChecks.Enqueue(Path.Combine(evidence, "held-qc.mov"), () => hold.Task);
         try
         {
-            for (int index = 0; index < (foreground ? 2 : 3); index++)
+            for (int index = 0; index < clipCount; index++)
             {
                 press("RecordButton");
                 await until(() => input.IsRecording && RecordButton.IsEnabled, "record");
@@ -54,18 +57,28 @@ public sealed partial class MainWindow
                 start = input.DecodedFrames;
                 await until(() => input.IsCapturing && input.DecodedFrames > start, "preview continues after stop");
             }
-            if (foreground)
+            if (!closeActiveClip)
             {
                 press("StartButton");
                 await until(() => !input.IsCapturing, "stop preview");
+            }
+            if (closeDuringRf)
+            {
+                SelectBackendModule("windows.signalcapture", false);
+                await until(() => CanOpenRfPlayback, "RF file source");
+                var tone = Path.Combine(evidence, "silence_1.000msps.s16");
+                using (var stream = File.Create(tone)) stream.SetLength(16_000_000);
+                await OpenRfPlaybackPathAsync(tone);
+                press("StartButton");
+                await until(() => rfSession.PreviewActive, "RF playing with pending tape QC");
             }
             Closed += (_, _) =>
             {
                 try
                 {
-                    if (!foreground)
+                    if (closeActiveClip)
                         saved.Add(input.SavedPath ?? throw new InvalidDataException("Closing lost the final clip."));
-                    if (clipChecks.Count != 0 || saved.Distinct().Count() != (foreground ? 2 : 3))
+                    if (clipChecks.Count != 0 || saved.Distinct().Count() != clipCount)
                         throw new InvalidDataException("Window closed before each clip was checked.");
                     var rows = saved.Select(path =>
                     {
@@ -81,7 +94,9 @@ public sealed partial class MainWindow
             };
             using var process = Process.GetCurrentProcess();
             if (!process.CloseMainWindow()) throw new InvalidOperationException("Could not request close.");
-            if (!foreground)
+            if (closeDuringRf)
+                await until(() => finishingMediaForClose && !rfSession.PreviewActive, "stop RF with pending tape QC");
+            if (closeActiveClip)
                 await until(() => !input.IsRecording && !input.IsFinalizing && clipChecks.Count == 4, "close publishes third clip");
             return true;
         }
