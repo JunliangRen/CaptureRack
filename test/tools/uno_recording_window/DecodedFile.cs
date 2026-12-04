@@ -394,6 +394,7 @@ public static partial class StartupHook
         Control<ComboBox>("Standard").SelectedItem = "PAL";
         ChooseLayout(workspace, "Split");
         Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.Luma;
+        Control<ComboBox>("FieldView").SelectedIndex = 3;
         var gapPicture = Control<Image>("DecodedPicture");
         var gapTrace = Control<Polyline>("DecodedTrace");
         var gapDeck = Control<FrameworkElement>("InstrumentDeck");
@@ -415,8 +416,23 @@ public static partial class StartupHook
         if (gapSessionField.GetValue(workspace) != gapSession || !(beforeGap < duringGap && duringGap < recovered))
             throw new InvalidDataException("The RF reader did not advance continuously across the dropout.");
         File.WriteAllText(Path.Combine(Evidence, "rf-dropout.json"), JsonSerializer.Serialize(new { beforeGap, duringGap, recovered }));
-        Press(Control<Button>("PlayButton"));
-        await Until(() => !gapSession.Snapshot.IsPlaying && Control<Button>("PlayButton").IsEnabled, "pause after RF recovery");
+        var heldField = workspace.GetType().GetField("held", Members)!;
+        await Until(() => gapSession.Snapshot.Position == gapSession.File.Samples && !gapSession.Snapshot.IsPlaying &&
+            heldField.GetValue(workspace) != null, "last decoded field at end of file");
+        var last = heldField.GetValue(workspace)!;
+        if (!Equals(last.GetType().GetProperty("Mode")!.GetValue(last), 3) || gapPicture.Source == null)
+            throw new InvalidDataException("End of file did not retain the displayed bottom field.");
+        var endRaster = Control<ComboBox>("Raster");
+        var bottom = (PreviewField)last.GetType().GetProperty("Field", Members)!.GetValue(last)!;
+        endRaster.SelectedIndex = endRaster.SelectedIndex == 0 ? 1 : 0;
+        var retainedHeight = endRaster.SelectedIndex == 1 ? bottom.RasterRect.Height : bottom.ActiveVideoRect.Height;
+        await Until(() => gapPicture.Source is WriteableBitmap bitmap && bitmap.PixelHeight == retainedHeight &&
+            Control<TextBlock>("DecoderStatus").Text.StartsWith("Bottom field · sample ", StringComparison.Ordinal),
+            "redraw the retained bottom field at end of file");
+        if (bottom.IsTopField || gapSessionField.GetValue(workspace) != gapSession ||
+            gapSession.Snapshot.Position != gapSession.File.Samples || gapSession.Snapshot.IsPlaying)
+            throw new InvalidDataException("Repainting the last field changed field parity or restarted playback.");
+        Control<ComboBox>("FieldView").SelectedIndex = 0;
         if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_BETA_HIFI") is { } tape)
         {
             var source = RfPlaybackFile.Open(tape, null, CancellationToken.None) with { Rate = 40_000_000 };

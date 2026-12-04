@@ -218,7 +218,7 @@ public sealed partial class RfFileWorkspace
             DrawDecodedFrame(last, playing: false);
             if (CanInspect && decodedFrame?.SourceTag is RfPreviewDecoder.FieldPair pair)
             {
-                held = new(pair, 0);
+                held = new(pair, pair.FieldMode);
                 UpdateCommands();
             }
             ClearAudioMeter();

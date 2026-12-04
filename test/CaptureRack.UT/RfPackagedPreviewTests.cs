@@ -292,8 +292,11 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
                 renderer.RenderPair(selection.Pair);
                 PreviewFrame? frame = null;
                 Assert.True(feed.TryTakeLatest(ref frame));
+                var displayed = Assert.IsType<RfPreviewDecoder.FieldPair>(frame!.SourceTag);
+                Assert.Equal(selection.Mode, displayed.FieldMode);
+                Assert.Same(selection.Field, displayed.SelectField(displayed.FieldMode, firstField: true));
                 var rect = full ? field.RasterRect : field.ActiveVideoRect;
-                Assert.Equal((rect.Width, rect.Height), (frame!.Width, frame.Height));
+                Assert.Equal((rect.Width, rect.Height), (frame.Width, frame.Height));
                 for (int y = 0; y < rect.Height; y++)
                     Assert.True(field.Bgra.Span.Slice((rect.Y + y) * field.Stride + rect.X * 4, rect.Width * 4)
                         .SequenceEqual(frame.Pixels.AsSpan(y * frame.Stride, rect.Width * 4)));
