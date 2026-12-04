@@ -14,6 +14,15 @@ namespace CaptureRack.App;
 
 public sealed partial class MainWindow
 {
+    private const long IdleDeviceId = 0x7043;
+    private static volatile uint fixtureMode;
+    private static uint? ReadFixtureDeckLinkMode(CaptureDevice device, uint connection)
+    {
+        if (device.PersistentId != IdleDeviceId) return DeckLinkCapture.GetLockedVideoInputMode(device, connection);
+        uint id = fixtureMode;
+        return connection == 1 && id != 0 ? id : null;
+    }
+
     internal async void CheckStudioWindow(string evidence)
     {
         async Task Until(Func<bool> condition, string stage)
@@ -275,6 +284,27 @@ public sealed partial class MainWindow
                 new(ntsc, VancScanMethod.Mapping, (VancScanLine[])[new(12, VancLineKind.AncPacket), new(18, VancLineKind.Waveform), new(21, VancLineKind.Caption608)], true)];
             File.WriteAllText(Path.Combine(evidence, "decklink-vanc.json"),
                 JsonSerializer.Serialize(scans.Select(s => (string)formatScan.Invoke(owner, [s])!)));
+            deckLinkScanned = true;
+            SelectBackendModule(DeckLinkBackend.BackendId, false);
+            var interlaced = ntsc with { FieldDominance = 0x6c6f7772 };
+            var progressive = new VideoMode(0x48703235, "HD 25p", 1920, 1080, 1, 25, 0);
+            VideoMode[] available = [interlaced, progressive];
+            VideoInputSource route = new(1, "SDI", available, available);
+            CaptureDevice device = new(0, "Idle input fixture", "SDI", "Embedded", available, true, true,
+                new[] { route }, new AudioInputSource[] { new(1, "Embedded") }, false) { PersistentId = IdleDeviceId };
+            deckLinkInspector.SetDevices([device], IdleDeviceId, null, 1, 1, true, null);
+            UpdateControls();
+            var idle = new List<object>();
+            foreach (var expected in new VideoMode?[] { interlaced, progressive, null, interlaced })
+            {
+                fixtureMode = expected?.Id ?? 0;
+                await Until(() => observedPreviewMode == expected, "idle input " + (expected?.Name ?? "unlocked"));
+                if (captureTask != null || NtscGuideAvailable != (expected == interlaced))
+                    throw new InvalidDataException("Incorrect inactive DeckLink guide or session state.");
+                idle.Add(new { mode = observedPreviewMode?.Id, NtscGuideAvailable, previewAspectRatio, previewDeinterlaceLocked,
+                    StartButton.IsEnabled, recordingEnabled = RecordButton.IsEnabled });
+            }
+            File.WriteAllText(Path.Combine(evidence, "decklink-idle.json"), JsonSerializer.Serialize(idle));
             File.WriteAllText(Path.Combine(evidence, "window.json"), JsonSerializer.Serialize(new { geometry, responsive, clips }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }

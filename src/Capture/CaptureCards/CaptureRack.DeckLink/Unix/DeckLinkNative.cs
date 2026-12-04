@@ -9,6 +9,8 @@ internal static partial class DeckLinkNative
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void Mode(uint id);
 
+    [LibraryImport("CaptureRackDeckLink", EntryPoint = "cr_decklink_open_for_status")]
+    internal static partial int OpenForStatus(int index, int useId, long id, out IntPtr handle);
     [LibraryImport("CaptureRackDeckLink", EntryPoint = "cr_decklink_open")]
     internal static partial int Open(int index, int useId, long id, out IntPtr handle);
     [LibraryImport("CaptureRackDeckLink", EntryPoint = "cr_decklink_close")]

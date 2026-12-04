@@ -124,6 +124,7 @@ jobs:
             bin/uno-linux-qc/*.json
             bin/uno-linux-qc/fixtures/*.capture.json
             bin/uno-linux-qc/clips/*.capture.json
+            bin/uno-linux-encoded/decklink/
             bin/uno-linux-encoded/*.json
             bin/uno-linux-encoded/*.txt
             bin/uno-linux-encoded/window.log

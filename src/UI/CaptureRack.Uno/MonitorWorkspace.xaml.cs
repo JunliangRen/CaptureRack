@@ -563,8 +563,9 @@ public sealed partial class MonitorWorkspace : UserControl
     private void FitPicture()
     {
         if (PictureLayers == null) return;
+        var idleMode = (camera as DeckLinkMonitorInput)?.PictureMode;
         var aspect = PreviewGeometry.DisplayAspectRatio(StudioPreviewDisplay.From(SpeakerPreferences).Aspect,
-            frame?.Width ?? 0, frame?.Height ?? 0, frame?.DisplayAspectRatio ?? 0);
+            frame?.Width ?? idleMode?.Width ?? 0, frame?.Height ?? idleMode?.Height ?? 0, frame?.DisplayAspectRatio ?? 0);
         var bounds = PreviewGeometry.FitSurface(PictureArea.ActualWidth, PictureArea.ActualHeight, aspect, fullscreen ? 0 : 14);
         MonitorViewport.MonitorPicture.PreviewSurface.Width = bounds.Width;
         MonitorViewport.MonitorPicture.PreviewSurface.Height = bounds.Height;

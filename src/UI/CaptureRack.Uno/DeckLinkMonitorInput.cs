@@ -59,10 +59,11 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
     public bool HasPreview => inspector.HasCompleteSelection;
     public bool HasAudio => inspector.SelectedAudioSource != null;
     public CaptureAudioInfo? AudioInfo => stats?.AudioInfo;
-    private VideoMode? Mode => activeMode ?? inspector.SelectedVideoSource?.ModesFor(inspector.SelectedVideoFormat)
+    internal VideoMode? Mode => activeMode ?? inspector.IdleDetectedMode ?? inspector.SelectedVideoSource?.ModesFor(inspector.SelectedVideoFormat)
         .FirstOrDefault(m => m.Id == inspector.SelectedMode?.Id);
-    public bool HasDeinterlace => Mode?.IsInterlaced == true;
-    internal bool HasNtscGuide => DeckLinkCapture.IsNtscMode(inspector.SelectedMode?.Id ?? (HasInput ? activeMode?.Id : null));
+    internal VideoMode? PictureMode => Mode ?? inspector.LastIdlePictureMode;
+    public bool HasDeinterlace => Mode?.IsInterlaced != false;
+    internal bool HasNtscGuide => DeckLinkCapture.IsNtscMode(inspector.SelectedMode?.Id ?? (HasInput ? activeMode?.Id : inspector.IdleDetectedMode?.Id));
     public int RecordingAudioRate => (int)CaptureAudio.SampleRate;
     public int RecordingAudioChannels => (int)(stats?.AudioChannels ?? inspector.SelectedAudioChannels);
     public string? PreviewHint => null;

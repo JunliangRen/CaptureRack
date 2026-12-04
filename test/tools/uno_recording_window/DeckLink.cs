@@ -13,6 +13,7 @@ public static partial class StartupHook
         NativeLibrary.SetDllImportResolver(Assembly.Load("CaptureRack.DeckLink"),
             (name, _, _) => name == "CaptureRackDeckLink" ? handle : IntPtr.Zero);
         var sessions = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(handle, "fixture_sessions"));
+        var pairs = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(handle, "fixture_delivered_pairs"));
         var route = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(handle, "fixture_route"));
         var signal = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_signal"));
         await ChooseSourceAsync(page, "DeckLink");
@@ -70,8 +71,9 @@ public static partial class StartupHook
                     slot.Release();
                     held = false;
                 }
+                int attached = pairs();
                 long started = Displayed();
-                await Until(() => Displayed() >= started + 8, "DeckLink pictures while recording");
+                await Until(() => Displayed() >= started + 8 && pairs() - attached >= 9, "DeckLink pictures while recording");
                 Press(record);
                 await Until(() => !input.IsRecording && !input.IsFinalizing && input.SavedPath is { } path &&
                     !clips.Contains(path) && File.Exists(path), "published DeckLink clip");
@@ -111,8 +113,9 @@ public static partial class StartupHook
         {
             Press(record);
             await Until(() => input.IsRecording, "attached DeckLink fault-check clip");
-            long first = Displayed();
-            await Until(() => Displayed() >= first + 5, "accepted DeckLink fault-check prefix");
+            // One callback may already be in flight at attachment. Count only fully subsequent pairs.
+            int attached = pairs();
+            await Until(() => pairs() - attached >= 6, "delivered five complete frame and PCM pairs after attachment");
         }
         await StartClip();
         Marshal.GetDelegateForFunctionPointer<FinishRequest>(NativeLibrary.GetExport(handle, "fixture_change_mode"))();
@@ -191,6 +194,36 @@ public static partial class StartupHook
         if (mappings() != 91011 || route() != 2 || !status.Text.Contains("Video buffer read"))
             throw new InvalidDataException("Failed scan did not restore routing and report the SDK error: " + status.Text);
         File.WriteAllText(Path.Combine(Evidence, "decklink-vanc.json"), JsonSerializer.Serialize(new { direct, mapped }));
+        var setMode = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_idle_mode"));
+        var setRoute = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_external_route"));
+        var bitrateBadge = Part(card, "BitrateBadge");
+        var snapshotSessions = sessions();
+        var surface = Part(monitor, "PreviewSurface");
+        double PictureAspect() => surface.Width / surface.Height;
+        uint? ObservedId()
+        {
+            var mode = card.GetType().GetProperty("IdleDetectedMode", Members)!.GetValue(card);
+            return (uint?)mode?.GetType().GetProperty("Id")!.GetValue(mode);
+        }
+        modes.SelectedIndex = 0;
+        setRoute(1);
+        setMode(0x6e747363);
+        await Until(() => ObservedId() == 0x6e747363 && bitrateBadge.Visibility == Visibility.Visible && input.HasDeinterlace,
+            "NTSC lock during idle auto detection");
+        double ntscAspect = PictureAspect();
+        setMode(0x70616c70);
+        await Until(() => ObservedId() == 0x70616c70 && !input.HasDeinterlace &&
+            Math.Abs(PictureAspect() - ntscAspect) > 0.01, "progressive fixture aspect after a mode change");
+        double progressiveAspect = PictureAspect();
+        setMode(0);
+        await Until(() => ObservedId() == null && bitrateBadge.Visibility == Visibility.Collapsed && input.HasDeinterlace &&
+            Math.Abs(PictureAspect() - progressiveAspect) < 0.001, "lost idle lock, retained picture geometry");
+        setMode(0x6e747363);
+        await Until(() => ObservedId() == 0x6e747363, "idle input relocked");
+        setRoute(2);
+        await Until(() => ObservedId() == null && bitrateBadge.Visibility == Visibility.Collapsed, "different physical connector");
+        if (sessions() != snapshotSessions || route() != 2 || !preview.IsEnabled)
+            throw new InvalidDataException("Idle status polling opened streams or changed routing.");
         await ChooseSourceAsync(page, "TestSignal");
         File.WriteAllText(Path.Combine(Evidence, "decklink-window.json"), JsonSerializer.Serialize(clips));
     }

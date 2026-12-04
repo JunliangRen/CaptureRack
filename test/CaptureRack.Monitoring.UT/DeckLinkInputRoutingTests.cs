@@ -41,6 +41,25 @@ public sealed class DeckLinkInputRoutingTests
         }
     }
 
+    [Theory]
+    [InlineData(true, 2u, true, true, true)]
+    [InlineData(true, 2u, false, true, false)]
+    [InlineData(true, 1u, true, false, false)]
+    [InlineData(false, 2u, true, false, false)]
+    public void IdleModeReadsOnlyTheRoutedLockedConnector(bool readable, uint route, bool locked,
+        bool expectedLockRead, bool expectedModeRead)
+    {
+        var config = new Configuration();
+        if (!readable) config.Ints.Remove(Video);
+        bool readLock = false, readMode = false;
+        var result = DeckLinkCapture.ReadLockedMode(config, route, () => { readLock = true; return locked; },
+            () => { readMode = true; return 42u; });
+        Assert.Equal(expectedLockRead, readLock);
+        Assert.Equal(expectedModeRead, readMode);
+        Assert.Equal<uint?>(expectedModeRead ? 42u : null, result);
+        Assert.Empty(config.Writes);
+    }
+
     private sealed class Configuration : IInputConfiguration
     {
         public readonly Dictionary<uint, long> Ints = new()

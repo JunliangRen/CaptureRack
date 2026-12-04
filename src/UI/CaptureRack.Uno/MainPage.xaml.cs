@@ -383,6 +383,7 @@ public sealed partial class MainPage : Page
             MonitorContent.SelectCamera(source == DesktopCamera || source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable);
         bool enteringDeckLink = source != selectedSource && source == StudioSourceCatalog.DeckLink && UnixDeckLinkAvailable;
         selectedSource = source;
+        if (!enteringDeckLink) DeckLinkInspector.UpdateModeDetection();
         if (enteringDeckLink) _ = RefreshDeckLinkCatalog();
         ShowWorkspace(true);
         UpdateSourceHeader();
@@ -480,6 +481,7 @@ public sealed partial class MainPage : Page
     internal void Close()
     {
         closing = true;
+        DeckLinkInspector.UpdateModeDetection();
         RfContent.ClipChanged -= UpdateRfClip;
         MonitorContent.CameraRecordingPublished -= QueueCameraQc;
         MonitorContent.RecordingStarted -= ObserveNewRecording;

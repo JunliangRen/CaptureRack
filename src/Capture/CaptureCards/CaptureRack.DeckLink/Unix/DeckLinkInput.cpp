@@ -103,6 +103,10 @@ int cr_decklink_open(int index, int useId, int64_t persistentId, Input** result)
         return *result ? S_OK : E_OUTOFMEMORY;
     }
 }
+int cr_decklink_open_for_status(int index, int useId, int64_t persistentId, Input** result) {
+    auto hr = cr_decklink_open(index, useId, persistentId, result);
+    return hr == E_HANDLE ? S_FALSE : hr;
+}
 void cr_decklink_close(Input* h) { delete h; }
 int cr_decklink_has_status(Input* h) { return h->status ? 1 : 0; }
 int cr_decklink_busy(Input* h, int64_t* value) {

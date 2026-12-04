@@ -5,6 +5,14 @@ namespace CaptureRack.DeckLink;
 
 public static class UnixDeckLinkCapture
 {
+    public static uint? GetLockedVideoInputMode(CaptureDevice device, uint connection)
+    {
+        using var input = UnixDeckLinkInput.OpenForStatus(device);
+        if (input == null) return null;
+        // Only the physically routed connector has a meaningful status. Never change it to probe another input.
+        return DeckLinkCapture.ReadLockedMode(input, connection, () => input.SignalLocked == true, () => input.DetectedMode);
+    }
+
     public static VancScanResult ScanVanc(CaptureDevice device, CaptureRouting routing, uint? requestedMode,
         AnalogInputOptions analog, IProgress<VancScanProgress> progress, CancellationToken stop)
     {
@@ -51,6 +59,16 @@ internal sealed class UnixDeckLinkInput : IVancScanInput, IInputConfiguration, I
     {
         DeckLinkCapture.Check(DeckLinkNative.Open(device.Index, device.PersistentId.HasValue ? 1 : 0,
             device.PersistentId.GetValueOrDefault(), out handle), "Open DeckLink input");
+    }
+
+    private UnixDeckLinkInput(IntPtr opened) => handle = opened;
+
+    internal static UnixDeckLinkInput? OpenForStatus(CaptureDevice device)
+    {
+        var hr = DeckLinkNative.OpenForStatus(device.Index, device.PersistentId.HasValue ? 1 : 0,
+            device.PersistentId.GetValueOrDefault(), out var opened);
+        DeckLinkCapture.Check(hr, "Open DeckLink status");
+        return opened == IntPtr.Zero ? null : new(opened);
     }
 
     internal bool HasStatus => DeckLinkNative.HasStatus(handle) != 0;

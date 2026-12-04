@@ -172,8 +172,6 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? qcStop;
     private Task<CaptureStats>? captureTask;
     private readonly DispatcherQueueTimer previewTimer;
-    private readonly DispatcherQueueTimer detectedModeTimer;
-    private bool checkingDetectedMode;
     private readonly Stopwatch recordingClock = new();
     private long displayedRecordingSeconds;
     private long displayedPreviewSkips;
@@ -395,9 +393,9 @@ public sealed partial class MainWindow : Window
             if (recordingClock.IsRunning)
                 UpdateRecordingClock();
         };
-        detectedModeTimer = DispatcherQueue.CreateTimer();
-        detectedModeTimer.Interval = TimeSpan.FromSeconds(2);
-        detectedModeTimer.Tick += async (_, _) => await RefreshDetectedPreviewModeAsync();
+        deckLinkInspector.BindModeDetection(DeckLinkCapture.GetLockedVideoInputMode,
+            () => settingsReady && IsDeckLinkActive && !loading && !closing && captureTask == null,
+            (mode, _) => UpdateObservedPreviewMode(mode));
 
         ResizeWindowForDpi(1320, 840);
         AppWindow.Closing += OnClosing;
@@ -1003,34 +1001,6 @@ public sealed partial class MainWindow : Window
         ResetPreview(null);
         UpdatePreviewScanMode(mode?.IsInterlaced);
         UpdatePreviewAspectRatio(mode?.Width ?? 0, mode?.Height ?? 0);
-        if (selectedMode is { Id: null })
-            _ = RefreshDetectedPreviewModeAsync();
-    }
-
-    private async Task RefreshDetectedPreviewModeAsync()
-    {
-        if (checkingDetectedMode || captureTask is not null || VancScanTask is not null || loading || closing || !IsDeckLinkActive ||
-            deckLinkInspector.SelectedMode is not { Id: null } ||
-            deckLinkInspector.SelectedDevice is not { } device ||
-            deckLinkInspector.SelectedVideoSource is not { } source)
-            return;
-
-        var selection = previewSelection;
-        checkingDetectedMode = true;
-        try
-        {
-            var id = await Task.Run(() => DeckLinkCapture.GetLockedVideoInputMode(device, source.Id));
-            if (!closing && captureTask is null && VancScanTask is null && previewSelection == selection)
-                UpdateObservedPreviewMode(id is null ? null :
-                    source.ModesFor(deckLinkInspector.SelectedVideoFormat).FirstOrDefault(candidate => candidate.Id == id));
-        }
-        catch (COMException)
-        {
-        }
-        finally
-        {
-            checkingDetectedMode = false;
-        }
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -1061,7 +1031,7 @@ public sealed partial class MainWindow : Window
         if (closing)
             return;
         storageTimer.Start();
-        detectedModeTimer.Start();
+        deckLinkInspector.UpdateModeDetection();
         await RefreshStorageAsync();
     }
 
@@ -1698,8 +1668,8 @@ public sealed partial class MainWindow : Window
         SavePendingSettings(synchronous: true);
         settingsSaveTimer.Stop();
         storageTimer.Stop();
-        detectedModeTimer.Stop();
         closing = true;
+        deckLinkInspector.UpdateModeDetection();
         rfFileProbe?.Cancel();
         RetireRfFileMonitor();
         StopPreviewClock();
@@ -2512,6 +2482,7 @@ public sealed partial class MainWindow : Window
         UpdateCaptureFooter();
         UpdateLivePreviewStatus();
         UpdatePreviewForSelection();
+        deckLinkInspector.UpdateModeDetection();
         UpdateConfigurationStatus();
         SyncFullscreenPreviewWindow();
     }

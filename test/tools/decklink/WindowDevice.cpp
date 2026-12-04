@@ -52,7 +52,7 @@ public:
     }
 };
 
-std::atomic<int> sessions{0}, videoRoute{1}, signalPresent{1};
+std::atomic<int> sessions{0}, deliveredPairs{0}, videoRoute{1}, signalPresent{1};
 std::atomic<bool> switchMode{false}, failRead{false}, failVideoOpen{false};
 
 class Attributes final : public Object<IDeckLinkProfileAttributes> {
@@ -76,6 +76,29 @@ public:
     HRESULT GetStringWithParam(uint32_t, uint64_t, Text*) override { return E_NOTIMPL; }
 };
 
+// Negative disables the status interface. Zero represents an unlocked connector.
+std::atomic<int> idleMode{-1};
+class Status final : public Object<IDeckLinkStatus> {
+public:
+    HRESULT GetFlag(uint32_t id, bool* out) override {
+        if (id != bmdDeckLinkStatusVideoInputSignalLocked) return E_NOTIMPL;
+        *out = idleMode.load() > 0; return S_OK;
+    }
+    HRESULT GetInt(uint32_t id, int64_t* out) override {
+        if (id != bmdDeckLinkStatusDetectedVideoInputMode) return E_NOTIMPL;
+        *out = idleMode.load(); return S_OK;
+    }
+    HRESULT GetFloat(uint32_t, double*) override { return E_NOTIMPL; }
+    HRESULT GetString(uint32_t, Text*) override { return E_NOTIMPL; }
+    HRESULT GetBytes(uint32_t, void*, uint32_t*) override { return E_NOTIMPL; }
+    HRESULT GetInterface(uint32_t, void**) override { return E_NOTIMPL; }
+    HRESULT GetFlagWithParam(uint32_t, uint64_t, bool*) override { return E_NOTIMPL; }
+    HRESULT GetIntWithParam(uint32_t, uint64_t, int64_t*) override { return E_NOTIMPL; }
+    HRESULT GetFloatWithParam(uint32_t, uint64_t, double*) override { return E_NOTIMPL; }
+    HRESULT GetStringWithParam(uint32_t, uint64_t, Text*) override { return E_NOTIMPL; }
+    HRESULT GetBytesWithParam(uint32_t, uint64_t, void*, uint32_t*) override { return E_NOTIMPL; }
+};
+
 class Card final : public IDeckLink, public IDeckLinkInput, public IDeckLinkConfiguration {
     std::atomic<ULONG> refs{1};
     cr_decklink::Owned<IDeckLinkInputCallback> callback;
@@ -88,6 +111,7 @@ public:
     HRESULT QueryInterface(REFIID id, LPVOID* out) override {
         if (!std::memcmp(&id, &IID_IDeckLinkInput, sizeof(id))) *out = static_cast<IDeckLinkInput*>(this);
         else if (!std::memcmp(&id, &IID_IDeckLinkConfiguration, sizeof(id))) *out = static_cast<IDeckLinkConfiguration*>(this);
+        else if (idleMode >= 0 && !std::memcmp(&id, &IID_IDeckLinkStatus, sizeof(id))) { *out = new Status(); return S_OK; }
         else if (!std::memcmp(&id, &IID_IDeckLinkProfileAttributes, sizeof(id))) { *out = new Attributes(); return S_OK; }
         else { *out = nullptr; return E_NOINTERFACE; }
         AddRef(); return S_OK;
@@ -141,6 +165,7 @@ public:
                     Frame frame(i, !signalPresent.load(), failRead.exchange(false), activePixel);
                     Pcm audio(i, wideAudio);
                     callback->VideoInputFrameArrived(&frame, &audio);
+                    ++deliveredPairs;
                 }
                 next += std::chrono::milliseconds(40);
                 std::this_thread::sleep_until(next);
@@ -215,9 +240,12 @@ public:
 
 extern "C" IDeckLinkIterator* CreateDeckLinkIteratorInstance() { return new Devices(); }
 extern "C" IDeckLinkAPIInformation* CreateDeckLinkAPIInformationInstance() { return new Api(); }
+extern "C" int fixture_delivered_pairs() { return deliveredPairs.load(); }
 extern "C" int fixture_sessions() { return sessions.load(); }
 extern "C" int fixture_route() { return videoRoute.load(); }
 extern "C" void fixture_signal(int value) { signalPresent = value; }
+extern "C" void fixture_idle_mode(int mode) { idleMode = mode; }
+extern "C" void fixture_external_route(int route) { videoRoute = route; }
 extern "C" void fixture_change_mode() { switchMode = true; }
 extern "C" void fixture_vanc(int scenario) { scanScenario = scenario; videoRoute = bmdVideoConnectionHDMI; }
 extern "C" void fixture_fail_mapped_read() { failMappedRead = true; }

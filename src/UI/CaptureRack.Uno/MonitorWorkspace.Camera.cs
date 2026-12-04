@@ -70,7 +70,9 @@ public sealed partial class MonitorWorkspace
 
     internal void RefreshDeckLinkSelection()
     {
-        if (camera is DeckLinkMonitorInput input) CameraChanged(input, EventArgs.Empty);
+        if (camera is not DeckLinkMonitorInput input) return;
+        CameraChanged(input, EventArgs.Empty);
+        if (frame == null) FitPicture();
     }
 
     private void SetCameraControls()

@@ -130,7 +130,9 @@ def check_decklink_window(app, evidence, env, folder):
     packed = subprocess.check_output(["ffmpeg", "-v", "error", "-i", depth_path, "-map", "0:v:0", "-c:v", "copy", "-f", "data", "-"])
     pcm32 = subprocess.check_output(["ffmpeg", "-v", "error", "-i", depth_path, "-map", "0:a:0", "-f", "s32le", "-"])
     count = expected["videoFrames"]
-    assert count >= 5 and len(packed) == count * 1024 and len(pcm32) == count * 1920 * 8
+    assert count >= 5, ("recorded frames", count, depth_report)
+    assert len(packed) == count * 1024, ("v210 bytes", len(packed), count * 1024)
+    assert len(pcm32) == count * 1920 * 8, ("PCM bytes", len(pcm32), count * 1920 * 8)
     first = (int.from_bytes(pcm32[:4], "little") >> 16) * pow(257, -1, 65536) % 65536
     for n in range(count):
         assert packed[n * 1024:(n + 1) * 1024] == bytes([(first + n) & 255]) * 1024

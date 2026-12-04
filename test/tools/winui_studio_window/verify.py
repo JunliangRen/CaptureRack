@@ -16,9 +16,15 @@ def exercise(checkout, output, background, *, rf=False):
         subprocess.run([sys.executable, Path(__file__).resolve().parents[1] / "create_uno_qc_fixtures.py", output / "fixtures"], check=True)
     binary = output / "app"
     targets = Path(__file__).with_name("Fixture.targets").resolve()
+    # Substitute the device read alone. Each revision still runs its own timer, selectors and presentation.
+    source = (checkout / "src/UI/CaptureRack.App/MainWindow.xaml.cs").read_text(encoding="utf-8-sig")
+    sdk_read = "DeckLinkCapture.GetLockedVideoInputMode"
+    assert source.count(sdk_read) == 1, "Locate the native idle status reader"
+    fixture_source = output / "MainWindow.xaml.cs"
+    fixture_source.write_text(source.replace(sdk_read, "ReadFixtureDeckLinkMode"), encoding="utf-8")
     subprocess.run(["dotnet", "publish", checkout / "src/UI/CaptureRack.App", "-c", "Release",
                     "-p:Platform=x64", "-r", "win-x64", "--self-contained", "-o", binary,
-                    f"-p:CustomAfterMicrosoftCommonTargets={targets}"], check=True)
+                    f"-p:StudioWindowFixtureSource={fixture_source}", f"-p:CustomAfterMicrosoftCommonTargets={targets}"], check=True)
     env = dict(os.environ, CAPTURERACK_STUDIO_CHECK=str(output),
                CAPTURERACK_EXPECT_BACKGROUND="1" if background else "0",
                CAPTURERACK_STUDIO_RF="1" if rf else "0")
@@ -74,7 +80,7 @@ if __name__ == "__main__":
         print("Native RF geometry, paused field and waveform parity verified.")
         sys.exit(0)
     compare(exercise(baseline, evidence / "before", args.baseline_background_qc), exercise(candidate, evidence / "after", True))
-    for name in ("settings-window.json", "settings-matched.json", "instruments.json", "interactions.json", "camera-formats.json", "decklink-routing.json", "decklink-vanc.json"):
+    for name in ("settings-window.json", "settings-matched.json", "instruments.json", "interactions.json", "camera-formats.json", "decklink-routing.json", "decklink-vanc.json", "decklink-idle.json"):
         assert json.loads((evidence / "before" / name).read_bytes()) == json.loads((evidence / "after" / name).read_bytes()), name
     def profiles(folder):
         return json.loads((evidence / folder / "profiles.json").read_bytes())

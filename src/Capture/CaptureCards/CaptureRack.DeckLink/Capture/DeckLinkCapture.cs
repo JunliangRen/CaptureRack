@@ -97,11 +97,10 @@ public static partial class DeckLinkCapture
             if (selected.PersistentId is { } id && (device is not IDeckLinkProfileAttributes attributes ||
                 attributes.GetInt(persistentId, out var currentId) != 0 || currentId != id))
                 return false;
-            if (device is IDeckLinkConfiguration configuration &&
-                configuration.GetInt(VideoInputConnection, out var currentConnection) == 0 && currentConnection == connection &&
-                device is IDeckLinkStatus status && status.GetFlag(VideoInputSignalLocked, out var locked) == 0 && locked != 0 &&
-                status.GetInt(DetectedInputMode, out var detected) == 0)
-                mode = (uint)detected;
+            if (device is IDeckLinkConfiguration configuration && device is IDeckLinkStatus status)
+                mode = ReadLockedMode(new ComConfiguration(configuration), connection,
+                    () => status.GetFlag(VideoInputSignalLocked, out var locked) == 0 && locked != 0,
+                    () => status.GetInt(DetectedInputMode, out var detected) == 0 ? (uint)detected : null);
             return false;
         });
         return mode;

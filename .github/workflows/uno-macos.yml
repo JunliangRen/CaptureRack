@@ -166,6 +166,7 @@ jobs:
           name: uno-macos-encoded-window
           path: |
             bin/uno-macos/monitor/layout/
+            bin/uno-macos/monitor/encoded/decklink/
             bin/uno-macos/monitor/encoded/camera/
             bin/uno-macos/monitor/encoded/*.log
             bin/uno-macos/monitor/encoded/error.txt

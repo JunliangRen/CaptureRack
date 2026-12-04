@@ -20,6 +20,14 @@ public sealed partial class MainPage
         DeckLinkCatalogInspector.Content = DeckLinkInspector;
         deckLinkInput = new(DeckLinkInspector, MonitorContent.SpeakerBackend, () => MonitorContent.SpeakerPreferences.DeviceId,
             () => $"Blackmagic DeckLink API {DeckLinkVersion()}");
+        DeckLinkInspector.BindModeDetection(UnixDeckLinkCapture.GetLockedVideoInputMode,
+            () => DeckLinkReady && !closing && !deckLinkInput.IsCapturing, (mode, changed) =>
+            {
+                if (!changed) return;
+                DeckLinkInspector.UpdateBitrateBadge(mode);
+                MonitorContent.RefreshDeckLinkSelection();
+            });
+        deckLinkInput.StateChanged += (_, _) => DeckLinkInspector.UpdateModeDetection();
         DeckLinkInspector.VancScanRequested += async (_, _) =>
         {
             if (DeckLinkInspector.ActiveVancScan != null ||
@@ -94,6 +102,7 @@ public sealed partial class MainPage
 
     private void RenderDeckLinkCatalog()
     {
+        DeckLinkInspector.UpdateModeDetection();
         if (selectedSource != StudioSourceCatalog.DeckLink || !UnixDeckLinkAvailable) return;
         if (DeckLinkReady)
         {
@@ -110,9 +119,7 @@ public sealed partial class MainPage
         DeckLinkInspector.UpdateEnabledState(!scanningDeckLink && DeckLinkInspector.ActiveVancScan == null, false, null);
         MonitorContent.RefreshDeckLinkSelection();
         var route = DeckLinkInspector.SelectedVideoSource;
-        var mode = route?.ModesFor(DeckLinkInspector.SelectedVideoFormat)
-            .FirstOrDefault(m => m.Id == DeckLinkInspector.SelectedMode?.Id);
-        DeckLinkInspector.UpdateBitrateBadge(mode);
+        DeckLinkInspector.UpdateBitrateBadge(deckLinkInput?.Mode);
         string badge = deckLinkStatus;
         if (deckLinkStatus == "DeckLinkCatalog" && DeckLinkInspector.SelectedDevice is { } device &&
             route?.Name == device.VideoInput)

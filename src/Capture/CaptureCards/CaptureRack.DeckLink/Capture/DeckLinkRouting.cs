@@ -23,6 +23,9 @@ public static partial class DeckLinkCapture
     private const long AnalogFlagCompositeSetup75 = 1L << 0;
     private const long AnalogFlagComponentBetacamLevels = 1L << 1;
 
+    internal static uint? ReadLockedMode(IInputConfiguration configuration, uint connection, Func<bool> locked, Func<uint?> detected) =>
+        configuration.GetInt(VideoInputConnection, out var route) == 0 && route == connection && locked() ? detected() : null;
+
     private static bool CanReadVancMappings(IInputConfiguration configuration)
     {
         for (uint index = 0; index < VancMappingCount; index++)
