@@ -119,7 +119,11 @@ public sealed partial class MainWindow
                 SetPreviewFullscreen(true);
                 await Until(() => fullscreenWindow?.PreviewImageControl is { ActualWidth: > 0, ActualHeight: > 0 } image &&
                     ReferenceEquals(image.Source, previewBitmap), system + " fullscreen held picture");
-                var picture = fullscreenWindow!.PreviewImageControl;
+                var transport = fullscreenWindow!.Transport;
+                if (transport.PlaybackButton.Visibility != Visibility.Visible || transport.ClockText.Visibility != Visibility.Visible ||
+                    transport.StepForwardButton.Visibility != Visibility.Visible || transport.RecordButton.Visibility != Visibility.Collapsed)
+                    throw new InvalidDataException("Incomplete fullscreen file transport for " + system);
+                var picture = fullscreenWindow.PreviewImageControl;
                 var layers = (CaptureRack.Studio.StudioPreviewPicture)picture.Parent;
                 using var bytes = previewBitmap!.PixelBuffer.AsStream();
                 var fullscreen = new

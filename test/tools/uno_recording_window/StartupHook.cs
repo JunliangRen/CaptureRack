@@ -55,6 +55,9 @@ public static partial class StartupHook
         await Until(() => toolbar.Visibility == Visibility.Collapsed && stageLabel.Text == "视频已锁定", "fullscreen lock");
         var lockedColor = ((Microsoft.UI.Xaml.Media.SolidColorBrush)dot.Fill).Color;
         string recordingTitle = footer.Text;
+        if (Part(commands, "PlaybackButtonHost").Visibility != Visibility.Collapsed || Part(commands, "AudioRouteText").Visibility != Visibility.Collapsed ||
+            Part(commands, "ClockText").Visibility != Visibility.Visible || Part(commands, "RecordButtonHost").Visibility != Visibility.Visible)
+            throw new InvalidDataException("Unexpected stereo recording transport in fullscreen.");
         await Until(() => stageLabel.Text == "视频未锁定", "fullscreen signal loss");
         var lossColor = ((Microsoft.UI.Xaml.Media.SolidColorBrush)dot.Fill).Color;
         if (!Shows(stageLabel.Text) || lossColor == lockedColor || !Writing() || footer.Text != "无输入信号")
@@ -664,6 +667,21 @@ public static partial class StartupHook
                 route.SelectedIndex = index;
                 await Until(() => subtitle.Text == "32-bit · 48 kHz · " + suffix, "spectrum route " + suffix);
             }
+            var miniBar = Part(workspace, "FullCommands");
+            var picture = Part(Part(workspace, "MonitorViewport"), "MonitorPicture");
+            Press((Button)Part(picture, "PreviewFullscreenButton"));
+            await Until(() => Part(workspace, "Toolbar").Visibility == Visibility.Collapsed, "live fullscreen transport");
+            var routeLabel = (TextBlock)Part(miniBar, "AudioRouteText");
+            if (Part(miniBar, "PlaybackButtonHost").Visibility != Visibility.Collapsed || Part(miniBar, "ClockText").Visibility != Visibility.Collapsed)
+                throw new InvalidDataException("Live preview exposed the RF file transport.");
+            foreach (var (index, expected) in new (int, string?)[] { (3, "7-8"), (4, "MIX"), (0, null) })
+            {
+                route.SelectedIndex = index;
+                await Until(() => expected == null ? routeLabel.Visibility == Visibility.Collapsed :
+                    routeLabel.Visibility == Visibility.Visible && routeLabel.Text == expected, "fullscreen route " + index);
+            }
+            Press((Button)Part(miniBar, "ExitButton"));
+            await Until(() => Part(workspace, "Toolbar").Visibility == Visibility.Visible && record.IsEnabled, "exit routed fullscreen preview");
             route.SelectedIndex = originalRoute;
             ChooseLayout(workspace, "Split");
             if (receiver != Field<TestSignalMonitorSession>("session")) throw new InvalidOperationException("Routing reopened the input.");

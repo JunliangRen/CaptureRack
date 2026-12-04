@@ -253,14 +253,9 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
 
     private void UpdateAudioRouteBadge()
     {
-        var showBadge = audioChannels > 2 && audioRoute != AudioMonitorRoute.Default;
-        AudioMonitorRouteBadge.Visibility = showBadge ? Visibility.Visible : Visibility.Collapsed;
-        if (showBadge)
-        {
-            AudioMonitorRouteBadgeText.Text = audioRoute.Mode == AudioMonitorMode.Downmix
-                ? localize("AudioMonitorDownmixShort")
-                : AudioChannelLayoutHelper.PairCompactLabel(audioRoute.PairIndex, audioChannels);
-        }
+        var label = audioRoute.BadgeLabel(audioChannels, localize);
+        AudioMonitorRouteBadge.Visibility = label != null ? Visibility.Visible : Visibility.Collapsed;
+        if (label != null) AudioMonitorRouteBadgeText.Text = label;
     }
 
     private void AudioMonitorRoutePicker_DropDownClosed(object? sender, object e)

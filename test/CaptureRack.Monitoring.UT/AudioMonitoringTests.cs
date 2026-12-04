@@ -6,6 +6,22 @@ namespace CaptureRack.Monitoring.UT;
 
 public sealed class AudioMonitoringTests
 {
+    [Theory]
+    [InlineData(0, 3, false, false, null)]
+    [InlineData(1, 3, false, true, null)]
+    [InlineData(2, 0, true, false, null)]
+    [InlineData(8, 0, false, false, null)]
+    [InlineData(8, 0, false, true, "1-2")]
+    [InlineData(8, 3, false, false, "7-8")]
+    [InlineData(6, 3, false, false, "5-6")]
+    [InlineData(5, 2, false, false, "5")]
+    [InlineData(8, 0, true, false, "localized mix")]
+    public void RouteBadgeUsesTheEffectivePairAndRequestedLanguage(int channels, int pair, bool downmix, bool meter, string? expected)
+    {
+        var route = downmix ? AudioMonitorRoute.Downmix : AudioMonitorRoute.Pair(pair);
+        Assert.Equal(expected, route.BadgeLabel(channels, key => key == "AudioMonitorDownmixShort" ? "localized mix" : throw new ArgumentException(key), meter));
+    }
+
     [Fact]
     public void BroadcastMeterBallisticsAttackDecayPeakHoldAndIndependentClipReset()
     {

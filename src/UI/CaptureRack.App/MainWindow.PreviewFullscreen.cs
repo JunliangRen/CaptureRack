@@ -184,20 +184,14 @@ public sealed partial class MainWindow
         var isRfPlayback = IsRfActive && rfInspector.IsPlayback;
         var showAudio = ActiveWorkspaceCapabilities.SupportsLocalAudioMonitor;
         var audioOn = SpeakerListening.ShowActiveIcon(listening.EnabledFor(RfHasAudio), audioMonitorVolume);
-        string? routeTag = null;
-        if (visibleAudio is { ChannelCount: > 2 } audio && audioMonitorRoute != AudioMonitorRoute.Default)
-        {
-            routeTag = audioMonitorRoute.Mode == AudioMonitorMode.Downmix
-                ? L("AudioMonitorDownmixShort")
-                : AudioChannelLayoutHelper.PairCompactLabel(audioMonitorRoute.PairIndex, audio.ChannelCount);
-        }
+        var transport = FullscreenTransport.ForSource(isRfPlayback, rfInspector.PlaybackFile != null,
+            isRfPlayback && RfHasVideoOutput, recordingClock.IsRunning);
+        var routeTag = audioMonitorRoute.BadgeLabel(visibleAudio?.ChannelCount ?? 0, L);
         var clockText = isRfPlayback && !recordingClock.IsRunning
             ? RfPlaybackTime.Text
             : RecordingElapsed.Text;
-        var showClock = recordingClock.IsRunning || (isRfPlayback && rfInspector.PlaybackFile is not null);
         var displayCount = DisplayArea.FindAll().Count;
 
-        var showFieldStep = isRfPlayback && RfHasVideoOutput && rfInspector.PlaybackFile is not null;
         var canStepField = CanStepRfField || CanPauseAndStepRfField;
         window.UpdateChrome(
             L("PreviewImage"),
@@ -206,7 +200,7 @@ public sealed partial class MainWindow
             recordingActive,
             finalizing,
             clockText,
-            showClock,
+            transport.ShowClock,
             workspaceCommands.ShowRecording,
             workspaceCommands.Recording.Enabled,
             RecordActionLabel.Text,
@@ -216,11 +210,11 @@ public sealed partial class MainWindow
             audioMonitorActive: audioOn,
             audioMuteTooltip: L(audioOn ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"),
             audioRouteBadge: routeTag,
-            showPlaybackButton: isRfPlayback,
+            showPlaybackButton: transport.ShowPlayback,
             playbackPlaying: rfSession.PreviewActive,
             playbackEnabled: workspaceCommands.PreviewOrPlayback.Enabled,
             playbackLabel: L(rfSession.PreviewActive ? "RfPause" : "RfPlay"),
-            showFieldStep: showFieldStep,
+            showFieldStep: transport.ShowFieldStep,
             fieldStepEnabled: canStepField,
             stepBackTooltip: L("RfStepPrevTooltip"),
             stepForwardTooltip: L("RfStepNextTooltip"),

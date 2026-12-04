@@ -115,9 +115,25 @@ public sealed partial class MonitorWorkspace
         UpdateCommands();
     }
 
+    private int monitoredChannels;
+
+    private void ShowMonitorLevels(StereoLevels? levels)
+    {
+        if (levels == null) return;
+        if (monitoredChannels != levels.ChannelCount)
+        {
+            monitoredChannels = levels.ChannelCount;
+            UpdateSpeakerRoutes();
+            if (fullscreen || externalPreview != null) UpdateCommands();
+        }
+        if (AudioPanel.Visibility != Microsoft.UI.Xaml.Visibility.Visible) return;
+        AudioPanel.UpdateLevels(levels, StudioLabels.Culture);
+        AudioPanel.StepBallistics();
+    }
+
     private void UpdateSpeakerRoutes()
     {
-        var channels = SourceChannels;
+        var channels = monitoredChannels > 0 ? monitoredChannels : SourceChannels;
         var route = SpeakerPreferences.Route.ClampForChannels(channels);
         MonitorOptions.UpdateAudioMonitorRoute(channels, AudioChannelLayoutHelper.Detect(null, channels), route, (1 << (channels / 2)) - 1);
     }
@@ -128,6 +144,7 @@ public sealed partial class MonitorWorkspace
         if (session != null) session.MonitorRoute = route;
         camera?.SetAudioMonitorRoute(route);
         UpdateSpeakerRoutes();
+        if (fullscreen || externalPreview != null) UpdateCommands();
         SaveSpeakerPreferences();
     }
 

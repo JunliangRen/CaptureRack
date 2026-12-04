@@ -287,6 +287,37 @@ public sealed partial class MainWindow
             await Until(() => WorkspacePage.Visibility == Visibility.Visible, "capture navigation");
             Press("StartButton");
             await Until(() => previewFrame != null && RecordButton.IsEnabled, "live picture");
+            SetPreviewFullscreen(true);
+            try
+            {
+                await Until(() => fullscreenWindow?.Transport.IsLoaded == true, "live fullscreen commands");
+                var transport = fullscreenWindow!.Transport;
+                if (transport.PlaybackButton.Visibility != Visibility.Collapsed || transport.ClockText.Visibility != Visibility.Collapsed ||
+                    transport.StepForwardButton.Visibility != Visibility.Collapsed || transport.RecordButton.Visibility != Visibility.Visible)
+                    throw new InvalidDataException("Unexpected live fullscreen controls.");
+                var originalAudio = visibleAudio;
+                var originalRoute = audioMonitorRoute;
+                try
+                {
+                    foreach (var (channels, selectedRoute, expected) in new (int, CaptureRack.Audio.AudioMonitorRoute, string?)[]
+                    {
+                        (8, CaptureRack.Audio.AudioMonitorRoute.Pair(3), "7-8"),
+                        (8, CaptureRack.Audio.AudioMonitorRoute.Downmix, L("AudioMonitorDownmixShort")),
+                        (8, CaptureRack.Audio.AudioMonitorRoute.Default, null),
+                        (2, CaptureRack.Audio.AudioMonitorRoute.Downmix, null)
+                    })
+                    {
+                        visibleAudio = new CaptureRack.Audio.StereoLevels(0, 0, 0, 0, null, null) { ChannelCount = channels };
+                        audioMonitorRoute = selectedRoute;
+                        SyncFullscreenPreviewWindow();
+                        if (transport.AudioRouteText.Visibility != (expected == null ? Visibility.Collapsed : Visibility.Visible) ||
+                            expected != null && transport.AudioRouteText.Text != expected)
+                            throw new InvalidDataException($"Native fullscreen route: {channels} channels, {selectedRoute}.");
+                    }
+                }
+                finally { visibleAudio = originalAudio; audioMonitorRoute = originalRoute; }
+            }
+            finally { SetPreviewFullscreen(false); }
             var receiver = captureTask;
             var instruments = new Dictionary<string, Dictionary<string, double[]>>();
             foreach (var (button, mode, expected) in new[]

@@ -153,7 +153,6 @@ public sealed partial class MonitorWorkspace : UserControl
         FullCommands.AudioMuteButton.Click += (_, _) => ToggleSpeaker?.Invoke();
         FullCommands.ExitButton.Click += (_, _) => ToggleFullscreen?.Invoke();
         FullCommands.RecordButton.Click += Record_Click;
-        FullCommands.PlaybackButton.Click += Preview_Click;
         FooterLayout.SizeChanged += (_, args) => FooterLayout.ArrangeTelemetry(CapturePage.FooterTelemetry,
             StudioShellLayout.Footer(args.NewSize.Width, false).Compact);
         AudioPanel.Loaded += (_, _) => AudioPanel.RefreshTheme();
@@ -279,6 +278,7 @@ public sealed partial class MonitorWorkspace : UserControl
         PictureLayers.Guides.Visibility = Visibility.Collapsed;
         Metrics.Show(VideoTelemetry.IdleMetrics(StudioLabels.Get));
         ShowStageSignal();
+        monitoredChannels = 0;
         displayedAudio = null;
         PictureHud.ShowAudio(null, StudioLabels.Get, StudioLabels.Culture);
         displayedEvents = null;
@@ -502,14 +502,16 @@ public sealed partial class MonitorWorkspace : UserControl
         externalPreview?.UpdatePlaceholder(IdlePreview.PreviewPlaceholderText.Text, receiving && frame == null);
         bool audioOn = SpeakerListening.ShowActiveIcon(SpeakerPreferences.AudioMonitorEnabled, SpeakerPreferences.AudioMonitorVolume);
         if (fullscreen || externalPreview != null)
+        {
+            var transport = FullscreenTransport.ForSource(filePlayback: false, recording: writing);
             FullCommands.UpdateChrome(Toolbar.StageSignalText.Text, Toolbar.SignalDotKey, writing, transition,
-                ClipClock.RecordingElapsed.Text, writing, true, RecordButton.IsEnabled, CaptureCommands.RecordActionLabelPart.Text,
+                ClipClock.RecordingElapsed.Text, transport.ShowClock, commands.ShowRecording, RecordButton.IsEnabled, CaptureCommands.RecordActionLabelPart.Text,
                 RecordButton.Style, StudioLabels.Get("ExitPreviewFullScreen"),
                 showAudioMute: CurrentCapabilities.SupportsLocalAudioMonitor, audioMonitorActive: audioOn,
-                audioMuteTooltip: StudioLabels.Get(audioOn ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"), showPlaybackButton: true,
-                playbackPlaying: receiving, playbackEnabled: PreviewButton.IsEnabled, playbackLabel: CaptureCommands.PreviewActionLabelPart.Text,
-            switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));
-
+                audioMuteTooltip: StudioLabels.Get(audioOn ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"),
+                audioRouteBadge: SpeakerPreferences.Route.BadgeLabel(monitoredChannels, StudioLabels.Get),
+                showPlaybackButton: transport.ShowPlayback, switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));
+        }
     }
 
     private void SelectLayout_Click(object sender, RoutedEventArgs e)
@@ -671,11 +673,7 @@ public sealed partial class MonitorWorkspace : UserControl
             PaintSpectrum(active.AudioSpectrum);
         if (InstrumentDeck.InstrumentsHost.Visibility == Visibility.Visible && EventRows.Visibility == Visibility.Visible)
             PaintEvents(active.ReadEvents());
-        if (AudioPanel.Visibility == Visibility.Visible && active.AudioLevels is { } levels)
-        {
-            AudioPanel.UpdateLevels(levels, System.Globalization.CultureInfo.CurrentCulture);
-            AudioPanel.StepBallistics();
-        }
+        ShowMonitorLevels(active.AudioLevels);
     }
 
     private (int Width, int Height, double Aspect, bool NoInput) lastPictureGeometry;

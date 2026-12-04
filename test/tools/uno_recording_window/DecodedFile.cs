@@ -251,7 +251,11 @@ public static partial class StartupHook
             Press(fullScreen);
             await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PreviewFullscreenButton")), "Exit full screen"), "enter full screen");
             var fullBar = Control<FrameworkElement>("FullscreenBar");
-            var exit = (Button)Part(Control<FrameworkElement>("FullCommands"), "ExitButton");
+            var transport = Control<FrameworkElement>("FullCommands");
+            if (Part(transport, "PlaybackButtonHost").Visibility != Visibility.Visible || Part(transport, "ClockText").Visibility != Visibility.Visible ||
+                Part(transport, "StepForwardButton").Visibility != Visibility.Visible || Part(transport, "RecordButtonHost").Visibility != Visibility.Collapsed)
+                throw new InvalidDataException("The decoded RF file did not expose the fullscreen file transport.");
+            var exit = (Button)Part(transport, "ExitButton");
             if (!fullScreen.Focus(FocusState.Programmatic))
                 throw new InvalidDataException("Cannot move focus from fullscreen controls to the picture");
             await Until(() => fullBar.Opacity == 0 && !fullBar.IsHitTestVisible, "hide idle fullscreen controls");

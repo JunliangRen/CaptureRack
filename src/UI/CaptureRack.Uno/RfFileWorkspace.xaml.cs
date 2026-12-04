@@ -711,13 +711,14 @@ public sealed partial class RfFileWorkspace : UserControl
         externalPreview?.SetRecordingTally(recording != null);
         bool playing = session?.Snapshot.IsPlaying == true;
         bool audioOn = SpeakerListening.ShowActiveIcon(settings.AudioMonitorEnabled, settings.AudioMonitorVolume);
+        var transport = FullscreenTransport.ForSource(!receiverMode, file != null, HasDecodedVideo, recording != null);
         FullCommands.UpdateChrome(State.Text, StatusFooter.SignalBrushKey, recording != null, transitioning,
-            receiverMode ? ClipClock.RecordingElapsed.Text : Time.Text, !receiverMode || recording != null, receiverMode, ReceiverCommands.RecordButtonPart.IsEnabled,
+            receiverMode ? ClipClock.RecordingElapsed.Text : Time.Text, transport.ShowClock, receiverMode, ReceiverCommands.RecordButtonPart.IsEnabled,
             ReceiverCommands.RecordActionLabelPart.Text, ReceiverCommands.RecordButtonPart.Style, StudioLabels.Get("ExitPreviewFullScreen"),
             showAudioMute: HasMonitorAudio, audioMonitorActive: audioOn,
             audioMuteTooltip: StudioLabels.Get(audioOn ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"),
-            showPlaybackButton: !receiverMode, playbackPlaying: playing, playbackEnabled: PlayButton.IsEnabled,
-            playbackLabel: FileTransport.RfPlayPauseLabel.Text, showFieldStep: !receiverMode && HasDecodedVideo,
+            showPlaybackButton: transport.ShowPlayback, playbackPlaying: playing, playbackEnabled: PlayButton.IsEnabled,
+            playbackLabel: FileTransport.RfPlayPauseLabel.Text, showFieldStep: transport.ShowFieldStep,
             fieldStepEnabled: NextField.IsEnabled, stepBackTooltip: StudioLabels.Get("RfStepPrevTooltip"), stepForwardTooltip: StudioLabels.Get("RfStepNextTooltip"),
             switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));
     }

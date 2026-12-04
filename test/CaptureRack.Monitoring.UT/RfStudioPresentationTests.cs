@@ -9,6 +9,17 @@ namespace CaptureRack.Monitoring.UT;
 public sealed class RfStudioPresentationTests
 {
     [Theory]
+    [InlineData(false, false, false, false, false, false, false)]
+    [InlineData(false, false, false, true, false, true, false)]
+    [InlineData(false, true, true, false, false, false, false)]
+    [InlineData(true, false, true, false, true, false, false)]
+    [InlineData(true, true, false, false, true, true, false)]
+    [InlineData(true, true, true, false, true, true, true)]
+    public void FullscreenTransportMatchesTheNativeSource(bool fileMode, bool loaded, bool video, bool recording,
+        bool playback, bool clock, bool step) =>
+        Assert.Equal(new FullscreenTransport(playback, clock, step), FullscreenTransport.ForSource(fileMode, loaded, video, recording));
+
+    [Theory]
     [InlineData(false, false, 0, null, null, null, "StudioNoRfFile", null, TelemetrySeverity.Info)]
     [InlineData(false, false, 0, null, "missing", null, "PreviewFailed", "missing", TelemetrySeverity.Danger)]
     [InlineData(true, true, 25, "new.s16", null, "read error", "StudioRfOpeningFile", "new.s16", TelemetrySeverity.Info)]

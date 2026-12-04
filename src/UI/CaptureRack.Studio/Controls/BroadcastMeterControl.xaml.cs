@@ -423,13 +423,9 @@ public sealed partial class BroadcastMeterControl : UserControl
                 : $"{visibleChannels.Length}/{totalChannels}";
         }
 
-        MonitorRouteTag.Visibility = multiChannel ? Visibility.Visible : Visibility.Collapsed;
-        if (multiChannel)
-        {
-            MonitorRouteTagText.Text = monitorRoute.Mode == AudioMonitorMode.Downmix
-                ? localize("AudioMonitorDownmixShort")
-                : AudioChannelLayoutHelper.PairCompactLabel(monitorRoute.PairIndex, totalChannels);
-        }
+        var routeLabel = monitorRoute.BadgeLabel(totalChannels, localize, includeDefaultPair: true);
+        MonitorRouteTag.Visibility = routeLabel != null ? Visibility.Visible : Visibility.Collapsed;
+        if (routeLabel != null) MonitorRouteTagText.Text = routeLabel;
 
         RefreshPairRouteVisuals();
     }

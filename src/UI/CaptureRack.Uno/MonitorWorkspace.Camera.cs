@@ -223,10 +223,6 @@ public sealed partial class MonitorWorkspace
         if (feed.RenderScopes) feed.VisitScopes(PaintScope);
         var levels = input.ReadAudioLevels();
         if (InstrumentDeck.SpectrumBody.Visibility == Visibility.Visible) PaintSpectrum(levels);
-        if (AudioPanel.Visibility == Visibility.Visible && levels != null)
-        {
-            AudioPanel.UpdateLevels(levels, StudioLabels.Culture);
-            AudioPanel.StepBallistics();
-        }
+        ShowMonitorLevels(levels);
     }
 }

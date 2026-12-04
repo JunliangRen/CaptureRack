@@ -30,6 +30,16 @@ public readonly record struct AudioMonitorRoute(AudioMonitorMode Mode, int PairI
         return Pair(Math.Clamp(PairIndex, 0, maxPair));
     }
 
+    public string? BadgeLabel(int channels, Func<string, string> localize, bool includeDefaultPair = false)
+    {
+        if (channels <= 2) return null;
+        var route = ClampForChannels(channels);
+        if (!includeDefaultPair && route == Default) return null;
+        return route.Mode == AudioMonitorMode.Downmix
+            ? localize("AudioMonitorDownmixShort")
+            : AudioChannelLayoutHelper.PairCompactLabel(route.PairIndex, channels);
+    }
+
     internal int Pack() => Mode == AudioMonitorMode.Downmix ? -1 : Math.Clamp(PairIndex, 0, MaxSupportedPairs - 1);
 
     internal static AudioMonitorRoute Unpack(int packed) =>
