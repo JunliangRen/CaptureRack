@@ -18,6 +18,16 @@ public static partial class StartupHook
         Descendants(owner).OfType<FrameworkElement>().FirstOrDefault(e => e.Name == name) ??
         throw new InvalidOperationException($"Missing {owner.Name}.{name}");
 
+    private static RecordedClipQcQueue RecordingQc(FrameworkElement page) =>
+        (RecordedClipQcQueue)page.GetType().GetField("recordedQc", Members)!.GetValue(page)!;
+
+    private static TaskCompletionSource HoldQc(RecordedClipQcQueue queue)
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = queue.EnqueueOnWorker(Path.Combine(Evidence, "held-qc.mov"), () => release.Task);
+        return release;
+    }
+
     private static async Task CheckCameraFullscreenAsync(FrameworkElement monitor, Func<long> displayed)
     {
         var picture = Part(Part(monitor, "MonitorViewport"), "MonitorPicture");
@@ -431,7 +441,7 @@ public static partial class StartupHook
             int Frame() => Convert.ToInt32(Field<CaptureRack.DeckLink.PreviewFrame>("frame")?.SourceTag ?? -1);
             await Until(() => record.IsEnabled && Frame() >= 0, "first multi-channel picture");
             var receiver = Field<TestSignalMonitorSession>("session")!;
-            var slot = (SemaphoreSlim)page.GetType().GetField("clipQcSlot", Members)!.GetValue(page)!;
+            var checks = RecordingQc(page);
             var options = Part(workspace, "MonitorOptions");
             var mute = (Button)Part(options, "AudioMonitorMuteButton");
             var route = (ComboBox)Part(options, "AudioMonitorRoutePicker");
@@ -444,12 +454,11 @@ public static partial class StartupHook
             var checkFile = page.GetType().GetMethod("CheckFileAsync", Members)!;
             Task OpenQcFile(string path) => (Task)checkFile.Invoke(page, [path])!;
             var status = (InfoBar)page.FindName("Status");
-            bool slotHeld = false;
+            if (checks.Count != 0) throw new InvalidOperationException("Unexpected pending QC at startup.");
+            var release = HoldQc(checks);
             try
             {
                 // Hold the real QC queue deterministically until the second encoder is receiving samples.
-                slotHeld = slot.Wait(0);
-                if (!slotHeld) throw new InvalidOperationException("Unexpected pending QC at startup.");
                 for (int index = 0; index < 2; index++)
                 {
                     var videoCodec = FlyoutControl<ComboBox>("VideoCodec");
@@ -485,8 +494,7 @@ public static partial class StartupHook
                     {
                         if (File.Exists(Path.ChangeExtension(files[0], ".capture.json")))
                             throw new InvalidOperationException("QC gate did not hold the first clip.");
-                        slot.Release();
-                        slotHeld = false;
+                        release.TrySetResult();
                     }
                     ChooseLayout(workspace, index == 0 ? "Scopes" : "Spectrum");
                     route.SelectedIndex = 3;
@@ -566,11 +574,15 @@ public static partial class StartupHook
                     "published clip and checkpoint in failed history entry");
                 if (!File.Exists(savedWithReportError) || File.ReadAllText(savedWithReportError + ".encoding.json") != "prior report")
                     throw new InvalidOperationException("The collision changed the published media or earlier encoding report.");
+                Navigate(page, "CaptureModeButton");
+                Control<TextBox>("OutputDirectory").Text = Directory.CreateDirectory(Path.Combine(Evidence, "closing-clip")).FullName;
+                Button("RecordButton");
+                await Until(() => Field<TestSignalRecording>("recording")?.VideoFrames >= 5, "active clip before window close");
                 File.WriteAllText(Path.Combine(Evidence, "window.json"), JsonSerializer.Serialize(new { files, frameAfterStop = Frame(), savedWithReportError, priorMovie, caseSensitive }));
             }
             finally
             {
-                if (slotHeld) slot.Release();
+                release.TrySetResult();
                 route.SelectedIndex = originalRoute;
                 if (Muted() != originalMute) Press(mute);
             }

@@ -23,9 +23,8 @@ public sealed partial class MainPage : Page
     private bool savingReport;
 
     private readonly List<(Task<TestSignalRecording> Opening, Task Check)> clipChecks = [];
-    private readonly Dictionary<string, Task> cameraChecks = [];
-    private readonly CancellationTokenSource clipQcCancellation = new();
-    private readonly SemaphoreSlim clipQcSlot = new(1);
+    private readonly RecordedClipQcQueue recordedQc = new();
+    private Task? closingChecks;
     private bool monitoring;
     private bool closing;
     private bool loadingDevices;
@@ -280,21 +279,18 @@ public sealed partial class MainPage : Page
     private void QueueCameraQc(string path, QcCaptureLog? capture)
     {
         var dispatcher = DispatcherQueue;
-        foreach (var key in cameraChecks.Where(pair => pair.Value.IsCompleted).Select(pair => pair.Key).ToArray())
-            cameraChecks.Remove(key);
         var entry = QcSessionHistoryEntry.ForRecording(Guid.NewGuid(), path, "ClipQcQueued", "", TelemetrySeverity.Info);
         PublishBackground(entry);
-        cameraChecks[path] = Task.Run(async () =>
+        _ = recordedQc.EnqueueOnWorker(path, async () =>
         {
-            await clipQcSlot.WaitAsync();
             try
             {
                 dispatcher.TryEnqueue(() => { if (!closing) PublishBackground(entry with { TitleKey = "QcChecking" }); });
                 var kind = OfflineFileQc.Identify(path);
                 var result = kind == OfflineFileKind.Media
-                    ? new OfflineQcResult.Media(capture == null ? await QcReports.RunRecordedMediaAsync(path, clipQcCancellation.Token)
-                        : await QcReports.RunAsync(path, capture, cancellation: clipQcCancellation.Token))
-                    : await new OfflineFileQc(path).RunAsync(cancellation: clipQcCancellation.Token);
+                    ? new OfflineQcResult.Media(capture == null ? await QcReports.RunRecordedMediaAsync(path)
+                        : await QcReports.RunAsync(path, capture))
+                    : await new OfflineFileQc(path).RunAsync();
                 dispatcher.TryEnqueue(() =>
                 {
                     if (!closing) PublishBackground(QcSessionHistoryEntry.FromResult(path,
@@ -307,7 +303,6 @@ public sealed partial class MainPage : Page
                 dispatcher.TryEnqueue(() => { if (!closing) PublishBackground(entry with
                     { TitleKey = "RecordingFailed", Severity = TelemetrySeverity.Danger, Summary = ex.Message }); });
             }
-            finally { clipQcSlot.Release(); }
         });
     }
 
@@ -333,18 +328,16 @@ public sealed partial class MainPage : Page
                 var clip = await handle.Completion;
                 entry = entry with { FilePath = clip.Path, FileName = Path.GetFileName(clip.Path) };
                 Publish(entry with { TitleKey = "ClipQcQueued", Summary = clip.Capture.CaptureError ?? "" });
-                await clipQcSlot.WaitAsync();
-                try
+                await recordedQc.EnqueueOnWorker(clip.Path, async () =>
                 {
                     Publish(entry with { TitleKey = "QcChecking" });
-                    var result = await clip.RunQcAsync(clipQcCancellation.Token);
+                    var result = await clip.RunQcAsync();
                     dispatcher.TryEnqueue(() =>
                     {
                         if (!closing) PublishBackground(QcSessionHistoryEntry.FromResult(clip.Path, QcEntryKind.Mov, new OfflineQcResult.Media(result),
                                 clip.Capture, null, StudioLabels.Get, StudioLabels.Culture) with { Id = entry.Id });
                     });
-                }
-                finally { clipQcSlot.Release(); }
+                });
             }
             catch (Exception ex)
             {
@@ -475,12 +468,15 @@ public sealed partial class MainPage : Page
         ArrangeInspector();
     }
 
-    internal bool CameraNeedsClose => MonitorContent.CameraNeedsClose;
+    internal bool NeedsDeferredClose => MonitorContent.CameraNeedsClose || recordedQc.Count != 0 ||
+        clipChecks.Any(work => !work.Check.IsCompleted);
     internal Task StopCameraForCloseAsync() => MonitorContent.StopCameraForCloseAsync();
 
-    internal void Close()
+    internal Task FinishCloseAsync()
     {
+        if (closingChecks != null) return closingChecks;
         closing = true;
+        IsEnabled = false;
         DeckLinkInspector.UpdateModeDetection();
         RfContent.ClipChanged -= UpdateRfClip;
         MonitorContent.CameraRecordingPublished -= QueueCameraQc;
@@ -489,12 +485,9 @@ public sealed partial class MainPage : Page
         RfContent.SourceAvailabilityChanged -= UpdateSourceAvailability;
         RfContent.Close();
         runningQc?.Cancel();
-        clipQcCancellation.Cancel();
         MonitorContent.Close();
-        // QC writes a terminal report even for a cancelled check. It never awaits the UI dispatcher.
-        Task.WhenAll(clipChecks.Select(work => work.Check).Concat(cameraChecks.Values)).GetAwaiter().GetResult();
-        clipQcCancellation.Dispose();
-        clipQcSlot.Dispose();
+        // An opening clip can publish after this snapshot. Its observer also awaits that clip's queued check.
+        return closingChecks = Task.WhenAll(clipChecks.Select(work => work.Check).Append(recordedQc.Completion));
     }
 
     private void Page_DragOver(object sender, DragEventArgs e)
@@ -623,18 +616,6 @@ public sealed partial class MainPage : Page
     private async Task<bool> ShowPendingRecordingAsync(string selectedPath)
     {
         var pending = QcRecordingPathMatch.Independent;
-        foreach (var pair in cameraChecks.Where(pair => !pair.Value.IsCompleted).ToArray())
-        {
-            var match = await QcRecordingPaths.CompareAsync(selectedPath, pair.Key, pair.Key);
-            if (closing) return true;
-            if (match == QcRecordingPathMatch.PublishedMedia)
-            {
-                ShowStatus(StudioLabels.Get("StudioRecordedClip"), StudioLabels.Get("QcChecking"));
-                return true;
-            }
-            if (!pair.Value.IsCompleted && match != QcRecordingPathMatch.Independent)
-                pending = match;
-        }
         foreach (var work in clipChecks.Where(work => !work.Check.IsCompleted && work.Opening.IsCompletedSuccessfully).ToArray())
         {
             var handle = work.Opening.Result;
@@ -652,6 +633,14 @@ public sealed partial class MainPage : Page
             if (!work.Check.IsCompleted && match != QcRecordingPathMatch.Independent)
                 pending = match;
         }
+        var queued = await recordedQc.MatchReportPathAsync(selectedPath);
+        if (closing) return true;
+        if (queued == QcRecordingPathMatch.PublishedMedia)
+        {
+            ShowStatus(StudioLabels.Get("StudioRecordedClip"), StudioLabels.Get("QcChecking"));
+            return true;
+        }
+        if (queued != QcRecordingPathMatch.Independent) pending = queued;
         if (pending == QcRecordingPathMatch.SharedReportNames)
             ShowStatus(StudioLabels.Get("StudioQcNameCollision"), StudioLabels.Get("StudioQcCollisionHint"));
         else if (pending == QcRecordingPathMatch.Unresolved)

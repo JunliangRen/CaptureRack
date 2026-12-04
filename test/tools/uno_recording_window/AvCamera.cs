@@ -107,8 +107,7 @@ public static partial class StartupHook
         var drop = Marshal.GetDelegateForFunctionPointer<FinishRequest>(NativeLibrary.GetExport(handle, "fixture_camera_drop"));
         var opens = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(handle, "fixture_camera_sessions"));
         long Displayed() => (long)monitor.GetType().GetField("displayedPictures", Members)!.GetValue(monitor)!;
-        var slot = (SemaphoreSlim)page.GetType().GetField("clipQcSlot", Members)!.GetValue(page)!;
-        var checks = (System.Collections.IDictionary)page.GetType().GetField("cameraChecks", Members)!.GetValue(page)!;
+        var checks = RecordingQc(page);
         var clips = new List<string>();
         int before = opens();
         Press(preview);
@@ -133,8 +132,7 @@ public static partial class StartupHook
             await CheckLiveCameraDetailsAsync(Part(card, "FormatDetails"));
             await CheckCameraFullscreenAsync(monitor, Displayed);
         }
-        bool holding = true;
-        await slot.WaitAsync();
+        var release = HoldQc(checks);
         try
         {
             for (int clip = 0; clip < 2; ++clip)
@@ -144,10 +142,9 @@ public static partial class StartupHook
                 if (apply.IsEnabled) throw new InvalidDataException("Camera properties editable during recording.");
                 if (clip == 1)
                 {
-                    if (checks[clips[0]] is not Task { IsCompleted: false })
+                    if (!await checks.UsesReportPathsAsync(clips[0]))
                         throw new InvalidDataException("First camera clip missing from background QC.");
-                    slot.Release();
-                    holding = false;
+                    release.TrySetResult();
                 }
                 long first = Displayed();
                 await Until(() => Displayed() >= first + 2, "first recorded pictures");
@@ -177,8 +174,8 @@ public static partial class StartupHook
             await Until(() => !input.IsCapturing && preview.IsEnabled, "AVFoundation session closed");
             if (opens() != before + 1) throw new InvalidDataException("Camera reopened between recordings.");
         }
-        finally { if (holding) slot.Release(); }
-        await Until(() => checks.Values.Cast<Task>().All(t => t.IsCompleted), "both camera QC jobs finished");
+        finally { release.TrySetResult(); }
+        await Until(() => checks.Completion.IsCompleted, "both camera QC jobs finished");
         File.WriteAllText(Path.Combine(Evidence, withAudio ? "pcm-clips.json" : "clips.json"), JsonSerializer.Serialize(clips));
     }
 }

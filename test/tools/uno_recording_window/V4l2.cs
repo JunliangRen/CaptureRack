@@ -162,9 +162,9 @@ public static partial class StartupHook
             var record = (Button)commands.FindName("RecordButton");
             ((TextBox)Part(monitor, "OutputDirectory")).Text = Evidence;
             var clips = new List<string>();
-            var slot = (SemaphoreSlim)page.GetType().GetField("clipQcSlot", Members)!.GetValue(page)!;
+            var checks = RecordingQc(page);
             bool holdQc = true;
-            await slot.WaitAsync();
+            var release = HoldQc(checks);
             try
             {
                 long Displayed() => (long)monitor.GetType().GetField("displayedPictures", Members)!.GetValue(monitor)!;
@@ -195,11 +195,10 @@ public static partial class StartupHook
                         if (apply.IsEnabled || property.IsEnabled || ((Button)Part(details, "CopyDiagnosticsButton")).IsEnabled) throw new InvalidDataException("Camera edits enabled during recording.");
                         if (i == 1 && holdQc)
                         {
-                            var checks = (System.Collections.IDictionary)page.GetType().GetField("cameraChecks", Members)!.GetValue(page)!;
-                            if (checks[clips[0]] is not Task { IsCompleted: false })
+                            if (!await checks.UsesReportPathsAsync(clips[0]))
                                 throw new InvalidOperationException("The first clip was not queued for independent QC.");
                             holdQc = false;
-                            slot.Release();
+                            release.TrySetResult();
                         }
                         var first = Displayed();
                         await Until(() => Displayed() >= first + 6, "V4L2 picture during clip");
@@ -214,9 +213,8 @@ public static partial class StartupHook
                     await Until(() => !source.IsCapturing && preview.IsEnabled, "release V4L2 stream");
                 }
             }
-            finally { if (holdQc) slot.Release(); }
-            var pending = (System.Collections.IDictionary)page.GetType().GetField("cameraChecks", Members)!.GetValue(page)!;
-            await Until(() => pending.Values.Cast<Task>().All(t => t.IsCompleted), "all camera clip checks completed");
+            finally { if (holdQc) release.TrySetResult(); }
+            await Until(() => checks.Completion.IsCompleted, "all camera clip checks completed");
             File.WriteAllText(Path.Combine(Evidence, "clips.json"), JsonSerializer.Serialize(clips));
             var outputCard = Part(monitor, "OutputCard");
             ((ComboBox)Part(outputCard, "RecordingOutputPicker")).SelectedIndex = 1;
@@ -269,7 +267,7 @@ public static partial class StartupHook
                 Press(preview);
                 await Until(() => !source.IsCapturing && preview.IsEnabled, fourCc + " release");
             }
-            await Until(() => pending.Values.Cast<Task>().All(t => t.IsCompleted), "raw format clip QC completed");
+            await Until(() => checks.Completion.IsCompleted, "raw format clip QC completed");
             File.WriteAllText(Path.Combine(Evidence, "format-clips.json"), JsonSerializer.Serialize(formatClips));
             color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == "YUYV");
             output.SelectedIndex = 0;
@@ -306,7 +304,7 @@ public static partial class StartupHook
             await Until(() => source.DecodedFrames >= 3 && record.IsEnabled && source.AudioInfo?.Channels == 2, "reopened V4L2 camera with stereo input");
             output.SelectedIndex = 0;
             var pcmClips = new List<string>();
-            await slot.WaitAsync();
+            release = HoldQc(checks);
             holdQc = true;
             try
             {
@@ -316,10 +314,10 @@ public static partial class StartupHook
                     await Until(() => source.IsRecording, "camera and PCM clip start");
                     if (i == 1)
                     {
-                        if (pending[pcmClips[0]] is not Task { IsCompleted: false })
+                        if (!await checks.UsesReportPathsAsync(pcmClips[0]))
                             throw new InvalidOperationException("Second PCM clip did not overlap the first clip's QC.");
                         holdQc = false;
-                        slot.Release();
+                        release.TrySetResult();
                     }
                     long start = source.ReceivedUnits;
                     await Until(() => source.ReceivedUnits >= start + 16, "ongoing PCM recording");
@@ -331,7 +329,7 @@ public static partial class StartupHook
                     await Until(() => source.DecodedFrames >= held + 3 && source.AudioInfo?.Channels == 2, "live preview after PCM clip");
                 }
             }
-            finally { if (holdQc) slot.Release(); }
+            finally { if (holdQc) release.TrySetResult(); }
             File.WriteAllText(Path.Combine(Evidence, "pcm-clips.json"), JsonSerializer.Serialize(pcmClips));
             output.SelectedIndex = 1;
             Press(record);

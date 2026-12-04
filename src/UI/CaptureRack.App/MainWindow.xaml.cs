@@ -1835,19 +1835,10 @@ public sealed partial class MainWindow : Window
             {
                 var check = new OfflineFileQc(path);
                 var result = (OfflineQcResult.Media)await check.RunAsync(log);
-                var outcome = QcOutcome.From(result, log);
-                entry = entry with
+                entry = QcSessionHistoryEntry.FromResult(path, QcEntryKind.Mov, result, log, null, L, settingsCulture) with
                 {
-                    TitleKey = outcome.TitleKey,
-                    Summary = outcome.Detail.Format(L, settingsCulture),
-                    Severity = outcome.Severity switch
-                    {
-                        QcSeverity.Success => TelemetrySeverity.Normal,
-                        QcSeverity.Warning => TelemetrySeverity.Caution,
-                        _ => TelemetrySeverity.Danger
-                    },
-                    Warnings = (string[])[.. outcome.Warnings.Select(w => w.Format(L, settingsCulture))],
-                    MovResult = result.Report
+                    Id = entry.Id,
+                    CheckedAt = entry.CheckedAt
                 };
             }
             catch (Exception ex)

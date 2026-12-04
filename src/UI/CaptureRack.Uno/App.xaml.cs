@@ -17,23 +17,29 @@ public sealed partial class App : Application
             Content = page
         };
         page.AttachWindow(window);
-        var closingCamera = false;
-        var cameraDrained = false;
+        var preparingClose = false;
+        var readyToClose = false;
         window.AppWindow.Closing += async (_, e) =>
         {
-            if (cameraDrained || !page.CameraNeedsClose) return;
+            if (readyToClose || (!preparingClose && !page.NeedsDeferredClose)) return;
             e.Cancel = true;
-            if (closingCamera) return;
-            closingCamera = true;
-            try { await page.StopCameraForCloseAsync(); }
+            if (preparingClose) return;
+            preparingClose = true;
+            try
+            {
+                page.IsEnabled = false;
+                await page.StopCameraForCloseAsync();
+                await page.FinishCloseAsync();
+            }
             catch (Exception error) { System.Diagnostics.Trace.TraceError("{0}", error); }
             finally
             {
-                cameraDrained = true;
+                readyToClose = true;
                 window.DispatcherQueue.TryEnqueue(window.Close);
             }
         };
-        window.Closed += (_, _) => page.Close();
+        // Programmatic closes can bypass the cancellable event. Queued checks run independently of the dispatcher.
+        window.Closed += (_, _) => page.FinishCloseAsync().GetAwaiter().GetResult();
         window.Activate();
     }
 }

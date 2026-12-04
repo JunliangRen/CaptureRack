@@ -46,13 +46,11 @@ public static partial class StartupHook
         await Until(() => !input.HasInput && input.ReceivedUnits > input.DecodedFrames, "DeckLink signal loss");
         signal(1);
         await Until(() => input.HasInput && record.IsEnabled, "DeckLink signal recovery");
-        var slot = (SemaphoreSlim)page.GetType().GetField("clipQcSlot", Members)!.GetValue(page)!;
-        var checks = (System.Collections.IDictionary)page.GetType().GetField("cameraChecks", Members)!.GetValue(page)!;
+        var checks = RecordingQc(page);
         var clips = new List<string>();
         var outputCard = Part(monitor, "OutputCard");
         var outputPicker = (ComboBox)Part(outputCard, "RecordingOutputPicker");
-        await slot.WaitAsync();
-        bool held = true;
+        var release = HoldQc(checks);
         try
         {
             for (int i = 0; i < 2; i++)
@@ -70,9 +68,8 @@ public static partial class StartupHook
                     throw new InvalidDataException("DeckLink depth controls remained enabled while recording.");
                 if (i == 1)
                 {
-                    if (checks[clips[0]] is not Task { IsCompleted: false }) throw new InvalidDataException("Previous DeckLink QC was not queued.");
-                    slot.Release();
-                    held = false;
+                    if (!await checks.UsesReportPathsAsync(clips[0])) throw new InvalidDataException("Previous DeckLink QC was not queued.");
+                    release.TrySetResult();
                 }
                 int attached = pairs();
                 long started = Displayed();
@@ -85,7 +82,7 @@ public static partial class StartupHook
                 await Until(() => Displayed() >= stopped + 3 && record.IsEnabled, "continued DeckLink preview");
             }
         }
-        finally { if (held) slot.Release(); }
+        finally { release.TrySetResult(); }
         if (sessions() != 1) throw new InvalidDataException("Consecutive clips reopened the stream.");
         outputPicker.SelectedIndex = 0;
         Press(pcm32);
@@ -139,7 +136,7 @@ public static partial class StartupHook
             "preserved media and error after a failed SDK read");
         if (route() != 1) throw new InvalidDataException("DeckLink route was not restored after failure.");
         File.WriteAllText(Path.Combine(Evidence, "decklink-stops.json"), JsonSerializer.Serialize(new { switched, closed, failed = input.SavedPath }));
-        await Until(() => checks.Values.Cast<Task>().All(t => t.IsCompleted), "completed DeckLink reports");
+        await Until(() => checks.Completion.IsCompleted, "completed DeckLink reports");
         await Until(() => preview.IsEnabled, "ready after a failed SDK read");
         Press(preview);
         await Until(() => input.CanRecord && video10.IsEnabled, "input ready to change depth");

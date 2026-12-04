@@ -261,6 +261,10 @@ def main(app, evidence):
     saved = json.loads((evidence / "settings.json").read_bytes())
     assert saved["SoftwareEncoding"] and saved["CustomEncoding"]["Output"] == 6 and saved["CustomEncoding"]["AudioCodec"] == 2, saved
     assert (saved["Theme"], saved["LanguageOverride"]) == ("Dark", "en"), saved
+    closing_report, = (evidence / "closing-clip").glob("*.capture.json")
+    closed = json.loads(closing_report.read_bytes())
+    assert Path(closed["file"]).is_file() and closed["qc"]["status"] == "Passed", closed
+    assert closed["qc"]["decoded"]["videoFrames"] == closed["capture"]["expected"]["videoFrames"] >= 5, closed
     checks = [check_clip(path, prores=index == 1) for index, path in enumerate(paths)]
     (evidence / "verified.json").write_text(json.dumps(checks, indent=2))
     print(checks)
