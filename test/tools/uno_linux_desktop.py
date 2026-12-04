@@ -375,7 +375,10 @@ def verify_monitor(ui, app, endpoint):
     ui.click_control("CloseInspectorButton")
     preview()
     _, frame1 = shot("monitor-focus", bars, lambda n: n >= 0)
+    # The lock badge grows on the first frame and moves the adjacent speaker button.
+    ui.bounds("StageSignalText.Video locked")
     ui.click_control("AudioMonitorMuteButton")
+    wait("speaker listening enabled", lambda: preferences_match(AudioMonitorEnabled=True))
     playing = check_output(endpoint, (440, 660), (3277, 2333))
     app_image(ui).save(ui.evidence / "speaker-playing.png")
     mouse("key", "Escape")
@@ -425,8 +428,15 @@ def verify_monitor(ui, app, endpoint):
         for name in (("ScopeParadeBtn", "ScopeScaleIreBtn") if key == "End" else ("ScopeLumaBtn", "ScopeScaleCodeBtn")):
             ui.click_control(name)
 
+    def scope_text(prefix):
+        bounds = json.loads((ui.evidence / "studio-bounds.json").read_bytes())
+        return any(name.startswith(prefix) for name in bounds)
+
+    wait("10-bit native code range", lambda: scope_text("LumaScaleDescription.Y′ 0–1023 (10-bit)"))
+    wait("measured luma excursions", lambda: scope_text("ScopeStatus.Luma out of range "))
     select_scopes("End")
     wait("window selected RGB parade and IRE", lambda: preferences_match(ScopeWaveformMode="RgbParade", ScopeLumaScale="Ire"))
+    wait("RGB parade IRE caption", lambda: scope_text("LumaScaleDescription.R · G · B · 0–100 IRE"))
     rgb_area = tuple(ui.bounds("WaveformPlot"))
     vector_area = tuple(ui.bounds("VectorPlot"))
     shot("rgb-and-chroma", lambda im: not bars(im) and min(parade_traces(im, rgb_area)) > 10

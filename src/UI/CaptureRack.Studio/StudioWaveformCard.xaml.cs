@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Numerics;
+using CaptureRack.App;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Video;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace CaptureRack.Studio;
@@ -15,6 +17,44 @@ public sealed partial class StudioWaveformCard : UserControl
     {
         InitializeComponent();
         LumaAxis.SizeChanged += (_, _) => PositionLumaAxis(currentAxis);
+    }
+
+    internal void ApplyLanguage(Func<string, string> label)
+    {
+        ScopeScaleCodeBtn.Content = label("ScopeScaleCode");
+        ToolTipService.SetToolTip(ScopeLumaBtn, label("LumaHeading"));
+        ToolTipService.SetToolTip(ScopeParadeBtn, label("RgbParadeHeading"));
+    }
+
+    internal void SelectScale(VideoScopeWaveformMode mode, bool ire, Func<string, string> label)
+    {
+        bool parade = mode == VideoScopeWaveformMode.RgbParade;
+        LumaHeading.Text = label(parade ? "RgbParadeHeading" : "LumaHeading");
+        StudioNavigation.ApplySegmentState(this, ScopeLumaBtn, !parade);
+        StudioNavigation.ApplySegmentState(this, ScopeParadeBtn, parade);
+        StudioNavigation.ApplySegmentState(this, ScopeScaleCodeBtn, !ire);
+        StudioNavigation.ApplySegmentState(this, ScopeScaleIreBtn, ire);
+    }
+
+    internal void ShowScale(VideoScopeAxis axis, int? inputBits, Func<string, string> label, CultureInfo culture)
+    {
+        RenderAxis(axis, culture);
+        var (description, name) = VideoScopeLabels.Scale(axis, inputBits, label, culture);
+        LumaScaleDescription.Text = description;
+        AutomationProperties.SetName(WaveformPlot, name);
+    }
+
+    internal void ShowRange(VideoScopes? scopes, bool sourceLost, Func<string, string> label, CultureInfo culture)
+    {
+        var (text, severity) = VideoScopeLabels.Range(scopes, sourceLost, label, culture);
+        ScopeStatus.Text = text;
+        ScopeStatus.Foreground = StudioBrushes.Resolve(this, severity switch
+        {
+            TelemetrySeverity.Danger => "StudioDangerBrush",
+            TelemetrySeverity.Caution => "StudioCautionBrush",
+            TelemetrySeverity.Normal => "StudioSignalLockBrush",
+            _ => "StudioTextMutedBrush"
+        });
     }
 
     private void PositionLumaAxis(VideoScopeAxis axis)

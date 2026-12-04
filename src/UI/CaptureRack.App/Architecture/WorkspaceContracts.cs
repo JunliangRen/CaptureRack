@@ -213,12 +213,8 @@ public static class RecordingFileNaming
 
 public static class MonitoringSeverity
 {
-    public static TelemetrySeverity ClassifyLumaExcursion(double? outsideLegalFraction) => outsideLegalFraction switch
-    {
-        null or <= 0 => TelemetrySeverity.Normal,
-        < 0.05 => TelemetrySeverity.Caution,
-        _ => TelemetrySeverity.Danger
-    };
+    public static TelemetrySeverity ClassifyLumaExcursion(double? outsideLegalFraction) =>
+        VideoScopeLabels.ClassifyExcursion(outsideLegalFraction);
 }
 
 public static class FullscreenRenderPolicy

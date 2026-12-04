@@ -172,14 +172,8 @@ public sealed partial class MainWindow
         SettingsChanged();
     }
 
-    private void UpdateScopeModeButtons()
-    {
-        ApplySegmentState(ScopeLumaBtn, scopeWaveformMode == VideoScopeWaveformMode.Luma);
-        ApplySegmentState(ScopeParadeBtn, scopeWaveformMode == VideoScopeWaveformMode.RgbParade);
-        ApplySegmentState(ScopeScaleCodeBtn, scopeLumaScale == ScopeLumaScaleMode.Code);
-        ApplySegmentState(ScopeScaleIreBtn, scopeLumaScale == ScopeLumaScaleMode.Ire);
-        LumaHeading.Text = L(scopeWaveformMode == VideoScopeWaveformMode.RgbParade ? "RgbParadeHeading" : "LumaHeading");
-    }
+    private void UpdateScopeModeButtons() =>
+        LumaCard.SelectScale(scopeWaveformMode, scopeLumaScale == ScopeLumaScaleMode.Ire, L);
 
     private void RenderEvents()
     {
@@ -291,13 +285,8 @@ public sealed partial class MainWindow
         InstrumentDeck.PaintVideo(scopes);
     }
 
-    private TextBlock LumaHeading => LumaCard.LumaHeading;
     private TextBlock LumaScaleDescription => LumaCard.LumaScaleDescription;
     private TextBlock ScopeStatus => LumaCard.ScopeStatus;
-    private Button ScopeLumaBtn => LumaCard.ScopeLumaBtn;
-    private Button ScopeParadeBtn => LumaCard.ScopeParadeBtn;
-    private Button ScopeScaleCodeBtn => LumaCard.ScopeScaleCodeBtn;
-    private Button ScopeScaleIreBtn => LumaCard.ScopeScaleIreBtn;
     private Image WaveformPlot => LumaCard.WaveformPlot;
 
     private Image VectorPlot => VectorBody.VectorPlot;
@@ -308,52 +297,13 @@ public sealed partial class MainWindow
 
     private void RenderScopeLabels(VideoScopes scopes)
     {
-        RenderScopeScaleAxis(scopes);
-        if (scopeWaveformMode == VideoScopeWaveformMode.RgbParade)
-        {
-            LumaScaleDescription.Text = scopeLumaScale == ScopeLumaScaleMode.Ire
-                ? "R · G · B · 0–100 IRE" : "R · G · B · 0–255";
-            AutomationProperties.SetName(WaveformPlot, L("RgbParadeHeading"));
-        }
-        else if (scopeLumaScale == ScopeLumaScaleMode.Ire)
-        {
-            LumaScaleDescription.Text = $"Y′ 0–100 IRE ({scopes.InputBits}-bit)";
-            AutomationProperties.SetName(WaveformPlot, L("LumaHeading"));
-        }
-        else
-        {
-            var maximum = (1 << scopes.LumaScaleBits) - 1;
-            LumaScaleDescription.Text = scopes.LumaScaleBits == scopes.InputBits
-                ? LocalFormat("LumaNative", maximum, scopes.InputBits)
-                : LocalFormat("LumaScaled", maximum, scopes.LumaScaleBits, scopes.InputBits);
-            AutomationProperties.SetName(WaveformPlot, LocalFormat("LumaPlotRange", maximum));
-        }
+        LumaCard.ShowScale(new VideoScopeAxis(scopeWaveformMode, scopeLumaScale == ScopeLumaScaleMode.Ire,
+            scopes.LumaScaleBits), scopes.InputBits, L, settingsCulture);
         RenderLumaRange(scopes);
     }
 
-    private void RenderLumaRange(VideoScopes? scopes)
-    {
-        var noInput = displayedStats?.Signal == VideoSignal.NoInput || scopes?.NoInput == true;
-        if (noInput)
-        {
-            ScopeStatus.Text = L("ScopeNoInput");
-            ScopeStatus.Foreground = ThemeBrush("StudioCautionBrush");
-            return;
-        }
-        if (scopes?.LumaOutsideLegalFraction is { } fraction)
-        {
-            ScopeStatus.Text = LocalFormat("ScopeLumaOutOfRange", fraction);
-            ScopeStatus.Foreground = MonitoringSeverity.ClassifyLumaExcursion(fraction) switch
-            {
-                TelemetrySeverity.Danger => ThemeBrush("StudioDangerBrush"),
-                TelemetrySeverity.Caution => ThemeBrush("StudioCautionBrush"),
-                _ => ThemeBrush("StudioSignalLockBrush")
-            };
-            return;
-        }
-        ScopeStatus.Text = L("ScopeWaiting");
-        ScopeStatus.Foreground = ThemeBrush("StudioTextMutedBrush");
-    }
+    private void RenderLumaRange(VideoScopes? scopes) =>
+        LumaCard.ShowRange(scopes, displayedStats?.Signal == VideoSignal.NoInput, L, settingsCulture);
 
     private void SpectrumPlot_SizeChanged(object sender, SizeChangedEventArgs e)
     {

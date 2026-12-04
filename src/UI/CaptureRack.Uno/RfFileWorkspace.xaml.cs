@@ -99,7 +99,7 @@ public sealed partial class RfFileWorkspace : UserControl
         SpectrumPlot.IdleText = StudioLabels.Get("ScopeWaiting");
         InstrumentDeck.SplitRightSwitcher.ApplyLanguage(StudioLabels.Get);
         InstrumentDeck.VectorBody.VectorAxes.Text = StudioLabels.Get("VectorAxes");
-        InstrumentDeck.LumaCard.ScopeScaleCodeBtn.Content = StudioLabels.Get("ScopeScaleCode");
+        InstrumentDeck.LumaCard.ApplyLanguage(StudioLabels.Get);
         RefreshVideoScopeAxis();
         FileTransport.ApplyLanguage(StudioLabels.Get);
         DecoderToolbar.Bind(StudioLabels.Get);

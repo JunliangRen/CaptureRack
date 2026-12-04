@@ -61,15 +61,10 @@ public sealed partial class RfFileWorkspace
     private void RefreshVideoScopeAxis()
     {
         var card = InstrumentDeck.LumaCard;
-        card.RenderAxis(new VideoScopeAxis(ScopeMode, ScopeIre, videoScopes?.LumaScaleBits), StudioLabels.Culture);
-        bool parade = ScopeMode == VideoScopeWaveformMode.RgbParade;
-        card.LumaHeading.Text = StudioLabels.Get(parade ? "RgbParadeHeading" : "LumaHeading");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(card.WaveformPlot, card.LumaHeading.Text);
-        card.LumaScaleDescription.Text = videoScopes == null ? "—" : $"{videoScopes.InputBits}-bit";
-        Studio.StudioNavigation.ApplySegmentState(this, card.ScopeLumaBtn, !parade);
-        Studio.StudioNavigation.ApplySegmentState(this, card.ScopeParadeBtn, parade);
-        Studio.StudioNavigation.ApplySegmentState(this, card.ScopeScaleIreBtn, ScopeIre);
-        Studio.StudioNavigation.ApplySegmentState(this, card.ScopeScaleCodeBtn, !ScopeIre);
+        card.ShowScale(new VideoScopeAxis(ScopeMode, ScopeIre, videoScopes?.LumaScaleBits), videoScopes?.InputBits,
+            StudioLabels.Get, StudioLabels.Culture);
+        card.ShowRange(videoScopes, false, StudioLabels.Get, StudioLabels.Culture);
+        card.SelectScale(ScopeMode, ScopeIre, StudioLabels.Get);
     }
 
     private void PaintVideoScopes(VideoScopes scopes)
@@ -80,6 +75,7 @@ public sealed partial class RfFileWorkspace
         videoScopes = scopes;
         InstrumentDeck.PaintVideo(scopes);
         if (updateAxis) RefreshVideoScopeAxis();
+        else InstrumentDeck.LumaCard.ShowRange(scopes, false, StudioLabels.Get, StudioLabels.Culture);
     }
 
     private void ClearVideoScopes()

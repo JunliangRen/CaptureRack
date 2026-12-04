@@ -24,9 +24,7 @@ public sealed partial class MainWindow
         SourceRackHeading.Text = L("SourceRackHeading");
         LayoutSegmentTrack.ApplyLanguage(L);
 
-        ScopeScaleCodeBtn.Content = L("ScopeScaleCode");
-        ToolTipService.SetToolTip(ScopeLumaBtn, L("LumaHeading"));
-        ToolTipService.SetToolTip(ScopeParadeBtn, L("RgbParadeHeading"));
+        LumaCard.ApplyLanguage(L);
         MonitorViewport.Localize(L("SplitResizeTooltip"));
 
         SplitRightSwitcher.ApplyLanguage(L);

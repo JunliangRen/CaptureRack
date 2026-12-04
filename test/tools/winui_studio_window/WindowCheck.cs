@@ -92,6 +92,31 @@ public sealed partial class MainWindow
                 }
                 return;
             }
+            var captions = new List<object>();
+            var originalCulture = settingsCulture;
+            var originalMode = scopeWaveformMode;
+            var originalScale = scopeLumaScale;
+            foreach (var language in new[] { "en", "zh-Hans", "zh-Hant", "ja" })
+            foreach (var mode in Enum.GetValues<VideoScopeWaveformMode>())
+            foreach (var scale in Enum.GetValues<ScopeLumaScaleMode>())
+            foreach (var (bits, input, lost, fraction) in new (int, int, bool, double?)[]
+                { (8, 8, false, 0), (10, 10, false, .049), (10, 8, false, .05), (8, 8, true, 0), (8, 8, false, null) })
+            {
+                settingsCulture = System.Globalization.CultureInfo.GetCultureInfo(language);
+                scopeWaveformMode = mode;
+                scopeLumaScale = scale;
+                RenderScopeLabels(new VideoScopes([], [], lost)
+                    { LumaScaleBits = bits, InputBits = input, LumaOutsideLegalFraction = fraction });
+                captions.Add(new { language, mode, scale, bits, input, lost, fraction,
+                    text = LumaCard.LumaScaleDescription.Text, status = LumaCard.ScopeStatus.Text,
+                    color = ((SolidColorBrush)LumaCard.ScopeStatus.Foreground).Color.ToString(),
+                    name = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(WaveformPlot) });
+            }
+            settingsCulture = originalCulture;
+            scopeWaveformMode = originalMode;
+            scopeLumaScale = originalScale;
+            RefreshLocalizedMonitoring();
+            File.WriteAllText(Path.Combine(evidence, "scope-labels.json"), JsonSerializer.Serialize(captions));
             var profiles = new List<object>();
             var initialProfile = ReadRecordingEncoding(savePreference: true);
             foreach (var video in Enum.GetValues<CaptureRack.Recording.RecordingOutput>())

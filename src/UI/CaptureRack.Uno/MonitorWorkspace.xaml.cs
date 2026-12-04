@@ -81,7 +81,7 @@ public sealed partial class MonitorWorkspace : UserControl
     {
         MonitorViewport.Localize(StudioLabels.Get("SplitResizeTooltip"));
         PictureHud.ShowAudio(displayedAudio, StudioLabels.Get, StudioLabels.Culture);
-        LumaCard.ScopeScaleCodeBtn.Content = StudioLabels.Get("ScopeScaleCode");
+        LumaCard.ApplyLanguage(StudioLabels.Get);
         AudioPanel.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
         SplitRightSwitcher.ApplyLanguage(StudioLabels.Get);
         UpdateInstrumentHeader(Presentation.Arrange(requestedLayout, splitInstrument).PanelInstrument);
@@ -681,6 +681,7 @@ public sealed partial class MonitorWorkspace : UserControl
             frame.SignalScanMode, ++displayedPictures, StudioLabels.Get, StudioLabels.Culture, null);
         PictureLayers.Guides.Visibility = !frame.NoInput && SpeakerPreferences.ShowSafeArea ? Visibility.Visible : Visibility.Collapsed;
         inputState = StudioLabels.Get(frame.NoInput ? "NoInputSignal" : "SignalPresent");
+        if (previousNoInput != frame.NoInput) RefreshScopeRange();
         if (previousNoInput != frame.NoInput && !WritingClip && !recordingTransition)
         {
             ShowClipStatus(inputState, StudioLabels.Get(frame.NoInput ? (camera is null ? "TestSignalSimulatedNoInput" : "NoInputSignal") : "ReceivingVideo"));

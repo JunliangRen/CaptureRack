@@ -1,8 +1,6 @@
-using System.Globalization;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Video;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace CaptureRack.Uno;
@@ -61,24 +59,22 @@ public sealed partial class MonitorWorkspace
         if (ReferenceEquals(visibleScopes, scopes) || scopes.WaveformMode != SelectedScopeMode || scopes.IreScale != IreScale)
             return;
         InstrumentDeck.PaintVideo(scopes);
-        var updateAxis = visibleScopes?.LumaScaleBits != scopes.LumaScaleBits;
+        var updateAxis = visibleScopes?.LumaScaleBits != scopes.LumaScaleBits || visibleScopes?.InputBits != scopes.InputBits;
         visibleScopes = scopes;
         if (updateAxis)
             RefreshScopeAxis();
+        else
+            RefreshScopeRange();
     }
+
+    private void RefreshScopeRange() =>
+        LumaCard.ShowRange(visibleScopes, frame?.NoInput == true, StudioLabels.Get, StudioLabels.Culture);
 
     private void RefreshScopeAxis()
     {
         var axis = new VideoScopeAxis(SelectedScopeMode, IreScale, visibleScopes?.LumaScaleBits);
-        LumaCard.RenderAxis(axis, StudioLabels.Culture);
-        bool parade = SelectedScopeMode == VideoScopeWaveformMode.RgbParade;
-        LumaCard.LumaHeading.Text = StudioLabels.Get(parade ? "RgbParadeHeading" : "LumaHeading");
-        LumaCard.LumaScaleDescription.Text = visibleScopes is { } scopes
-            ? $"{scopes.InputBits}-bit" : "—";
-        AutomationProperties.SetName(Waveform, LumaCard.LumaHeading.Text);
-        CaptureRack.Studio.StudioNavigation.ApplySegmentState(this, LumaCard.ScopeLumaBtn, !parade);
-        CaptureRack.Studio.StudioNavigation.ApplySegmentState(this, LumaCard.ScopeParadeBtn, parade);
-        CaptureRack.Studio.StudioNavigation.ApplySegmentState(this, LumaCard.ScopeScaleCodeBtn, !IreScale);
-        CaptureRack.Studio.StudioNavigation.ApplySegmentState(this, LumaCard.ScopeScaleIreBtn, IreScale);
+        LumaCard.ShowScale(axis, visibleScopes?.InputBits, StudioLabels.Get, StudioLabels.Culture);
+        RefreshScopeRange();
+        LumaCard.SelectScale(SelectedScopeMode, IreScale, StudioLabels.Get);
     }
 }

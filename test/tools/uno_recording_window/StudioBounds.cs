@@ -14,8 +14,8 @@ public static partial class StartupHook
         {
             "CaptureModeButton", "QcModeButton", "QcHistoryList", "QuickSourceButton", "DeviceBox", "ToggleInspectorButton", "CloseInspectorButton", "InspectorPanel", "PictureSlot", "InstrumentFft", "QcCancelButton", "CheckFileButton", "QcToggleInlineLogButton", "QcInlineLogText", "SaveTsJsonButton",
             "ScenarioPicker", "FileRate", "RfOpenFile", "RfPlayPauseButton", "RfPlayPauseLabel", "RfSeek", "BrowseButton", "BackButton", "AudioOutputPicker", "StartButton", "RecordButton", "PreviewDetail", "Metrics", "SplitResizeHandle",
-            "OpenSettingsButton", "LayoutEventsBtn", "LayoutFocusBtn", "LayoutSplitBtn", "LayoutScopesBtn",
-            "AudioMonitorMuteButton", "AudioMonitorVolumeButton", "MonitorOptionsButton", "LayoutSpectrumBtn", "PictureLayers", "ScopeLumaBtn", "ScopeParadeBtn", "ScopeScaleIreBtn", "ScopeScaleCodeBtn", "RfScopeViewbox", "WaveformPlot", "VectorPlot", "SpectrumPlot", "MeterRailsHost"
+            "OpenSettingsButton", "StageSignalText", "LayoutEventsBtn", "LayoutFocusBtn", "LayoutSplitBtn", "LayoutScopesBtn",
+            "AudioMonitorMuteButton", "AudioMonitorVolumeButton", "MonitorOptionsButton", "LayoutSpectrumBtn", "PictureLayers", "ScopeLumaBtn", "ScopeParadeBtn", "ScopeScaleIreBtn", "ScopeScaleCodeBtn", "RfScopeViewbox", "WaveformPlot", "LumaScaleDescription", "ScopeStatus", "VectorPlot", "SpectrumPlot", "MeterRailsHost"
         };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         string? previous = null;
@@ -34,6 +34,8 @@ public static partial class StartupHook
                         boxes[e.Name] = [Px(rect.Left), Px(rect.Top), Px(rect.Right), Px(rect.Bottom)];
                         if (e is Microsoft.UI.Xaml.Controls.TextBlock { Name: "RfPlayPauseLabel" } action)
                             boxes["RfAction." + action.Text] = boxes[e.Name];
+                        if (e is Microsoft.UI.Xaml.Controls.TextBlock { Name: "LumaScaleDescription" or "ScopeStatus" or "StageSignalText" } caption)
+                            boxes[e.Name + "." + caption.Text] = boxes[e.Name];
                         int Px(double dip) => (int)Math.Round(dip * scale);
                     }
                 }
