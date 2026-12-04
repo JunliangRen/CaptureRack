@@ -388,8 +388,35 @@ public static partial class StartupHook
             throw new InvalidDataException($"Restored custom RTL tune: {request}");
         string file = Path.Combine(Evidence, "profile_40.000msps.s16");
         await File.WriteAllBytesAsync(file, new byte[65536]);
-        Func<Task<string?>> choose = () => Task.FromResult<string?>(file);
-        await (Task)type.GetMethod("OpenAsync", Members)!.Invoke(rf, [choose])!;
+        async Task Open(string path)
+        {
+            Func<Task<string?>> choose = () => Task.FromResult<string?>(path);
+            await (Task)type.GetMethod("OpenAsync", Members)!.Invoke(rf, [choose])!;
+        }
+
+        var footer = Part(rf, "StatusFooter");
+        var bar = (InfoBar)Part(footer, "SignalStatus");
+        var details = (Button)Part(footer, "StatusDetailsButton");
+        var title = (TextBlock)Part(footer, "StatusTitleText");
+        void CheckFooter(InfoBarSeverity severity, string message)
+        {
+            if (bar.Severity != severity || bar.Message != message || string.IsNullOrWhiteSpace(title.Text) ||
+                bar.Title != title.Text || Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(details) != title.Text ||
+                !Equals(ToolTipService.GetToolTip(details), message))
+                throw new InvalidDataException($"RF footer: {bar.Severity} / {title.Text} / {bar.Title} / {bar.Message}");
+        }
+        string broken = Path.Combine(Evidence, "incomplete.s16");
+        await File.WriteAllBytesAsync(broken, [0]);
+        await Open(broken);
+        CheckFooter(InfoBarSeverity.Error, "Incomplete RF sample file.");
+        await Open(file);
+        CheckFooter(InfoBarSeverity.Informational, file);
+        await Open(broken);
+        CheckFooter(InfoBarSeverity.Error, "Incomplete RF sample file.");
+        if (Control<TextBlock>("PlaybackPath").Text != file)
+            throw new InvalidDataException("Failed replacement detached the previous file.");
+        await Open(file);
+        CheckFooter(InfoBarSeverity.Informational, file);
         var selected = type.GetField("selectedMode", Members)!.GetValue(rf) ?? throw new InvalidDataException("Restored decoder unavailable");
         var options = (VHSDecode.Preview.RealtimePreviewOptions)selected.GetType().GetProperty("Options")!.GetValue(selected)!;
         var result = new { format = options.SourceFormat.ToString(), standard = options.Standard.ToString(),

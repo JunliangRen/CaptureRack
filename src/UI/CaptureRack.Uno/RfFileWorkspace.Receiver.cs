@@ -216,12 +216,12 @@ public sealed partial class RfFileWorkspace
                 finally { bindingTuning = false; }
                 boundProtocol = v1;
             }
-            State.Text = $"{usb.Model} {probe.FirmwareRelease ?? probe.Firmware.ToString()} · {probe.LinkSpeedHint}";
+            ShowRfStatus($"{usb.Model} {probe.FirmwareRelease ?? probe.Firmware.ToString()} · {probe.LinkSpeedHint}");
             return;
         }
         if (SelectedDevice?.Capabilities is not { } capabilities) return;
         supportsVga = capabilities.SupportsManualVga;
-        State.Text = string.Format(StudioLabels.Culture, StudioLabels.Get("StudioRtlManualGain"), capabilities.Tuner);
+        ShowRfStatus(string.Format(StudioLabels.Culture, StudioLabels.Get("StudioRtlManualGain"), capabilities.Tuner));
     }
 
     private void Vga_Changed(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs args)
@@ -322,7 +322,7 @@ public sealed partial class RfFileWorkspace
             transitioning = true;
             UpdateReceiverCommands();
             try { await receiver.DisposeAsync(); }
-            catch (Exception ex) { if (!closed) State.Text = ex.GetBaseException().Message; }
+            catch (Exception ex) { if (!closed) ShowRfStatus(StudioLabels.Get("PreviewFailed"), ex.GetBaseException().Message, InfoBarSeverity.Error); }
             finally { transitioning = false; if (!closed) UpdateReceiverCommands(); }
             return;
         }
@@ -353,11 +353,11 @@ public sealed partial class RfFileWorkspace
                 ReplaceDecoder();
                 if (domesdayMode) active.PreviewSamples += OfferDecode;
                 if (selectedVga is int gain) active.SetVga(gain);
-                State.Text = StudioLabels.Get("StudioRfOpening");
+                ShowRfStatus(StudioLabels.Get("StudioRfOpening"));
                 UpdateReceiverCommands();
                 clock.Start();
                 await active.Completion;
-                if (!closed) { Telemetry.SetTelemetry(""); State.Text = StudioLabels.Get("StudioMonitorStopped"); }
+                if (!closed) { Telemetry.SetTelemetry(""); ShowRfStatus(StudioLabels.Get("StudioMonitorStopped")); }
             }
             finally
             {
@@ -365,7 +365,7 @@ public sealed partial class RfFileWorkspace
                 await active.DisposeAsync();
             }
         }
-        catch (Exception ex) { if (!closed) State.Text = ex.GetBaseException().Message; }
+        catch (Exception ex) { if (!closed) ShowRfStatus(StudioLabels.Get("PreviewFailed"), ex.GetBaseException().Message, InfoBarSeverity.Error); }
         finally
         {
             receiver = null;
@@ -453,9 +453,9 @@ public sealed partial class RfFileWorkspace
                 {
                     var telemetry = RfFifoPresentation.From(reading, StudioLabels.Get, StudioLabels.Culture);
                     Telemetry.SetTelemetry(telemetry.Reading, telemetry.Percent);
-                    State.Text = string.Format(StudioLabels.Culture, StudioLabels.Get("StudioRfReceiving"), reading.Frames);
+                    ShowRfStatus(string.Format(StudioLabels.Culture, StudioLabels.Get("StudioRfReceiving"), reading.Frames), severity: InfoBarSeverity.Success);
                 }
-                else State.Text = string.Format(StudioLabels.Culture, StudioLabels.Get("StudioRfReceivingIq"), reading.Frames);
+                else ShowRfStatus(string.Format(StudioLabels.Culture, StudioLabels.Get("StudioRfReceivingIq"), reading.Frames), severity: InfoBarSeverity.Success);
                 if (recording is { } activeClip && rfHistory.Latest is { Stage: RfClipStage.Recording } entry)
                     ClipStatus.Text = string.Format(StudioLabels.Culture, StudioLabels.Get(entry.IsIq ? "StudioRfRecordedIq" : "StudioRfRecordedSamples"), Path.GetFileName(entry.Path), activeClip.InputSamples);
                 ShowRfMetrics(reading);

@@ -92,7 +92,8 @@ public sealed partial class RfFileWorkspace : UserControl
     private bool working;
     private bool presented;
     private bool closed;
-    private string? notice;
+    private string? fileError;
+    private string? openingPath;
 
     internal event Action<double>? SplitRatioCommitted;
     internal void ApplyDecoderLanguage()
@@ -211,8 +212,7 @@ public sealed partial class RfFileWorkspace : UserControl
         FullCommands.PlaybackButton.Click += Play_Click;
         FullCommands.StepBackButton.Click += (_, e) => Step_Click(PreviousField, e);
         FullCommands.StepForwardButton.Click += (_, e) => Step_Click(NextField, e);
-        State.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => { StatusFooter.SignalStatus.Title = State.Text; StatusFooter.SignalStatus.Message = ""; });
-        State.Text = StudioLabels.Get("RfReadyHint");
+        ShowRfStatus(StudioLabels.Get("Idle"), StudioLabels.Get("RfReadyHint"));
         FooterLayout.SizeChanged += (_, args) => FooterLayout.ArrangeTelemetry(MeterSummary,
             StudioShellLayout.Footer(args.NewSize.Width, true).Compact);
         Loaded += (_, _) => RefreshMeterTheme();
@@ -390,6 +390,7 @@ public sealed partial class RfFileWorkspace : UserControl
         ReceiverOutput.RecordingLabelBox.PlaceholderText = StudioLabels.Get("RecordingLabelPlaceholder");
         ReceiverOutput.OutputHelpText.Text = StudioLabels.Get("OutputHelp");
         Toolbar.LayoutSegmentTrack.ApplyLanguage(StudioLabels.Get);
+        if (!receiverMode) ShowPlaybackStatus(session?.Snapshot);
         ShowRfMetrics(latestMetrics);
         UpdatePlaceholder();
     }
@@ -517,8 +518,9 @@ public sealed partial class RfFileWorkspace : UserControl
         {
             string? path = await choose();
             if (closed || path == null) return;
-            notice = StudioLabels.Get("StudioRfOpeningFile");
-            State.Text = notice;
+            fileError = null;
+            openingPath = path;
+            ShowPlaybackStatus();
             var token = lifetime.Token;
             var source = await Task.Run(() =>
             {
@@ -528,9 +530,10 @@ public sealed partial class RfFileWorkspace : UserControl
             }, token);
             if (!closed) await SetFileAsync(source, 0);
         }
-        catch (Exception ex) { notice = $"Could not open RF file. {ex.GetBaseException().Message}"; }
+        catch (Exception ex) { fileError = ex.GetBaseException().Message; }
         finally
         {
+            openingPath = null;
             working = false;
             if (!closed) RefreshNow();
         }
@@ -566,7 +569,7 @@ public sealed partial class RfFileWorkspace : UserControl
             Progress.Value = position;
         }
         finally { updating = false; }
-        notice = null;
+        fileError = null;
         ResetInstruments();
         await session.SeekAsync(position);
         await InspectAsync();
@@ -584,7 +587,7 @@ public sealed partial class RfFileWorkspace : UserControl
         working = true;
         UpdateCommands();
         try { await SetFileAsync(edited, active.Snapshot.Position); }
-        catch (Exception ex) { notice = ex.GetBaseException().Message; }
+        catch (Exception ex) { fileError = ex.GetBaseException().Message; }
         finally
         {
             working = false;
@@ -596,7 +599,7 @@ public sealed partial class RfFileWorkspace : UserControl
     {
         if (!CanOpenFile || session is not { } active) return;
         working = true;
-        notice = null;
+        fileError = null;
         UpdateCommands();
         try
         {
@@ -606,7 +609,7 @@ public sealed partial class RfFileWorkspace : UserControl
             }
             else StartPlayback(active);
         }
-        catch (Exception ex) { notice = ex.GetBaseException().Message; }
+        catch (Exception ex) { fileError = ex.GetBaseException().Message; }
         finally
         {
             working = false;
@@ -636,7 +639,7 @@ public sealed partial class RfFileWorkspace : UserControl
         seekDebounce.Stop();
         if (closed || seeking || session is not { } active || pendingSeek == null) return;
         seeking = true;
-        notice = null;
+        fileError = null;
         UpdateCommands();
         try
         {
@@ -652,7 +655,7 @@ public sealed partial class RfFileWorkspace : UserControl
                 else if (pendingSeek == null) await InspectAsync();
             }
         }
-        catch (Exception ex) { notice = ex.GetBaseException().Message; }
+        catch (Exception ex) { fileError = ex.GetBaseException().Message; }
         finally
         {
             seeking = false;
@@ -711,7 +714,7 @@ public sealed partial class RfFileWorkspace : UserControl
         externalPreview?.SetRecordingTally(recording != null);
         bool playing = session?.Snapshot.IsPlaying == true;
         bool audioOn = SpeakerListening.ShowActiveIcon(settings.AudioMonitorEnabled, settings.AudioMonitorVolume);
-        FullCommands.UpdateChrome(State.Text, "StudioSignalLockBrush", recording != null, transitioning,
+        FullCommands.UpdateChrome(State.Text, StatusFooter.SignalBrushKey, recording != null, transitioning,
             receiverMode ? ClipClock.RecordingElapsed.Text : Time.Text, !receiverMode || recording != null, receiverMode, ReceiverCommands.RecordButtonPart.IsEnabled,
             ReceiverCommands.RecordActionLabelPart.Text, ReceiverCommands.RecordButtonPart.Style, StudioLabels.Get("ExitPreviewFullScreen"),
             showAudioMute: HasMonitorAudio, audioMonitorActive: audioOn,
@@ -722,13 +725,34 @@ public sealed partial class RfFileWorkspace : UserControl
             switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));
     }
 
+    private void ShowPlaybackStatus(RfFileMonitorSnapshot? snapshot = null)
+    {
+        var status = RfPlaybackStatus.From(file, snapshot, openingPath, fileError);
+        ShowRfStatus(StudioLabels.Get(status.TitleKey), status.Detail, status.Severity switch
+        {
+            global::CaptureRack.App.TelemetrySeverity.Danger => InfoBarSeverity.Error,
+            global::CaptureRack.App.TelemetrySeverity.Normal => InfoBarSeverity.Success,
+            _ => InfoBarSeverity.Informational
+        });
+    }
+
+    private void ShowRfStatus(string title, string? detail = null, InfoBarSeverity severity = InfoBarSeverity.Informational)
+    {
+        var bar = StatusFooter.SignalStatus;
+        if (bar.Title == title && bar.Message == (detail ?? "") && bar.Severity == severity && State.Text == title) return;
+        bar.Severity = severity;
+        StatusFooter.SetDetails(title, detail ?? "");
+        StatusFooter.ShowSignalSummary(false, false, detail ?? title, StudioLabels.Get);
+        UpdateFullscreenControls();
+    }
+
     private void RefreshNow()
     {
         UpdateCommands();
         if (receiverMode) return;
         if (session == null)
         {
-            State.Text = notice ?? StudioLabels.Get("StudioNoRfFile");
+            ShowPlaybackStatus();
             return;
         }
         if (presented)
@@ -780,7 +804,7 @@ public sealed partial class RfFileWorkspace : UserControl
             nextTextUpdate = now + 100;
             UpdateCommands();
             if (!seeking && !dragging && pendingSeek == null) ShowPosition(state.Position);
-            State.Text = notice ?? state.Error ?? StudioLabels.Get(state.IsPlaying ? "StudioRfPlaying" : state.Position == source.Samples ? "StudioRfFileEnd" : "StudioRfPaused");
+            ShowPlaybackStatus(state);
             ShowRfMetrics(state.Measurement);
         }
         if (!state.IsPlaying && !working && !seeking && pendingSeek == null && !spectrumPending)

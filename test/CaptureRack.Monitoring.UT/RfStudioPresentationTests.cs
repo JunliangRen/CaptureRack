@@ -1,10 +1,30 @@
+using CaptureRack.App;
+using CaptureRack.Monitoring.Rf;
 using CaptureRack.Monitoring.Session;
+using CaptureRack.SignalCapture;
 using Xunit;
 
 namespace CaptureRack.Monitoring.UT;
 
 public sealed class RfStudioPresentationTests
 {
+    [Theory]
+    [InlineData(false, false, 0, null, null, null, "StudioNoRfFile", null, TelemetrySeverity.Info)]
+    [InlineData(false, false, 0, null, "missing", null, "PreviewFailed", "missing", TelemetrySeverity.Danger)]
+    [InlineData(true, true, 25, "new.s16", null, "read error", "StudioRfOpeningFile", "new.s16", TelemetrySeverity.Info)]
+    [InlineData(true, true, 25, null, "open error", "read error", "PreviewFailed", "open error", TelemetrySeverity.Danger)]
+    [InlineData(true, false, 100, null, null, "read error", "PreviewFailed", "read error", TelemetrySeverity.Danger)]
+    [InlineData(true, true, 25, null, null, null, "StudioRfPlaying", "live.s16", TelemetrySeverity.Normal)]
+    [InlineData(true, false, 25, null, null, null, "StudioRfPaused", "live.s16", TelemetrySeverity.Info)]
+    [InlineData(true, false, 100, null, null, null, "StudioRfFileEnd", "live.s16", TelemetrySeverity.Info)]
+    public void PlaybackStatusFollowsTheCurrentFileOperation(bool loaded, bool playing, long position, string? opening,
+        string? commandError, string? readerError, string title, string? detail, TelemetrySeverity severity)
+    {
+        RfPlaybackFile? file = loaded ? new("live.s16", 100, 40_000_000, false) : null;
+        RfFileMonitorSnapshot? snapshot = loaded ? new(position, playing, 0, null, readerError) : null;
+        Assert.Equal(new RfPlaybackStatus(title, detail, severity), RfPlaybackStatus.From(file, snapshot, opening, commandError));
+    }
+
     [Theory]
     [InlineData(false, false, false, false, false, false, false, "RfPlay", false, false)]
     [InlineData(true, false, false, false, false, false, true, "RfPause", true, false)]

@@ -109,6 +109,8 @@ Native WinUI and Uno compile the same studio recording output, video and audio s
 
 The native studio window comparison exercises all 32 video/audio choices, all 12 theme/language selections, and MOV, TS and DV reports before and after a change. The Uno configuration check exercises the shared page, translated headings, theme changes, recorded capacity and independent clip reports. The X11 test drives the native file dialogs for report export.
 
+The Uno RF file footer exposes the selected playback state, file path or failure detail through the shared status button and flyout. When a replacement file fails to open, keep the current file loaded. Its next successful open clears the error. The Uno window check exercises both failure paths and recovery using the saved S-VHS, Betamax and LaserDisc profiles.
+
 The WinUI file picker and QC center use OfflineFileQc to route MOV, MP4, MKV, TS, TS192, M2T and DV to the existing analyzers. Windows x64 before-and-after checks of all seven formats matched displayed severity, warnings, decode counts and stream reports. QcOutcome supplies severity and localizable messages. QcHistory replaces entries by ID and keeps the newest 30 by default. QcReportFiles resolves paths on demand so reports created after a recording become available.
 
 For linear 4:2:0 input, retain each V4L2 memory plane’s pitch and payload boundary. Contiguous three-plane input derives the chroma pitch from the luma pitch. Apple Core Video exposes the pitches independently. The Linux window regression verifies YU12 and YM21 native and FFV1 recordings by decoding all three components.

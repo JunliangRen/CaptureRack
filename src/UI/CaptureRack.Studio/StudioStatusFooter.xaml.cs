@@ -18,17 +18,20 @@ public sealed partial class StudioStatusFooter : UserControl
         ToolTipService.SetToolTip(StatusFileName, path);
     }
 
+    internal string SignalBrushKey { get; private set; } = "StudioInfoBrush";
+
     internal void ShowSignalSummary(bool recording, bool noInput, string? hint, Func<string, string> label)
     {
         var summary = StudioFooterPresentation.Signal(recording, noInput);
         var severity = summary.WarnRecordingLoss ? InfoBarSeverity.Warning : SignalStatus.Severity;
-        StatusDot.Fill = StudioBrushes.Resolve(this, severity switch
+        SignalBrushKey = severity switch
         {
             InfoBarSeverity.Error => "StudioDangerBrush",
             InfoBarSeverity.Warning => "StudioCautionBrush",
             InfoBarSeverity.Success => "StudioSignalLockBrush",
             _ => "StudioInfoBrush"
-        });
+        };
+        StatusDot.Fill = StudioBrushes.Resolve(this, SignalBrushKey);
         SetSummary(summary.TitleKey is { } key ? label(key) : SignalStatus.Title,
             summary.HintKey is { } detail ? label(detail) : hint);
     }
