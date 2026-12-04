@@ -345,6 +345,28 @@ public sealed class RfFileMonitorTests : IDisposable
     }
 
     [Fact]
+    public async Task PlayAfterExplicitEndSeekStartsAtSampleZeroWithFreshClipCounts()
+    {
+        var file = WriteSamples([short.MinValue, 0, 64, short.MaxValue], "1msps.s16");
+        await using var monitor = new RfFileMonitorSession(file, null);
+        await monitor.PlayAsync(2, null, Stop);
+        var tail = Assert.IsType<RfMeasurement>(monitor.TakeMeterReading());
+        Assert.Equal((1L, 0L), (tail.A.PositiveClips, tail.A.NegativeClips));
+        await monitor.PlayAsync(file.Samples, null, Stop);
+        var end = monitor.Snapshot;
+        Assert.Equal(file.Samples, end.Position);
+        Assert.Null(end.Measurement);
+        Assert.Null(monitor.TakeMeterReading());
+
+        var blocks = new List<(long First, int Samples)>();
+        await monitor.PlayAsync(null, (_, count, first) => blocks.Add((first, count / 2)), Stop);
+        Assert.Equal((0L, 4), Assert.Single(blocks));
+        Assert.Equal(end.Epoch + 1, monitor.Snapshot.Epoch);
+        var replay = Assert.IsType<RfMeasurement>(monitor.TakeMeterReading());
+        Assert.Equal((1L, 1L), (replay.A.PositiveClips, replay.A.NegativeClips));
+    }
+
+    [Fact]
     public async Task ThrottledFileSpectrumUsesTheLastReportedWindowOnPauseAndAtEof()
     {
         const int section = 12_800;

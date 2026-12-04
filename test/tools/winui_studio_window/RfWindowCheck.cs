@@ -207,6 +207,10 @@ public sealed partial class MainWindow
                 () => RfHasAudio, () => PreviewImage.Source != null, () => WaveformPlot.Source == null && VectorPlot.Source == null,
                 () => rfFileMonitor == gapSession && rfSession.PreviewActive, Until);
             if (rfFileMonitor != gapSession) throw new InvalidDataException("RF dropout replaced the reader.");
+            await StudioWindowContract.SeekPlayingVideoToEndAsync(gapSession.File.Samples, sample => RfSeek.Value = sample / (double)gapSession.File.Rate,
+                () => Press(RfPlayPauseButton), () => playbackPosition,
+                () => !rfSession.PreviewActive && RfPlayPauseButton.IsEnabled,
+                () => PreviewImage.Source != null, () => RfTraceA.Points.Count > 0, Until);
             Press(RfPlayPauseButton);
             await Until(() => !rfSession.PreviewActive, "pause recovered RF preview");
 

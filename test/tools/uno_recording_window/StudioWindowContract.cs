@@ -155,6 +155,18 @@ internal static class StudioWindowContract
             "picture and waveform reacquired at new file position");
     }
 
+    internal static async Task SeekPlayingVideoToEndAsync(long end, Action<long> seek, Action play, Func<long> position,
+        Func<bool> stopped, Func<bool> hasPicture, Func<bool> hasTrace, Func<Func<bool>, string, Task> until)
+    {
+        seek(end);
+        await until(() => stopped() && position() == end, "stopped at explicit end seek");
+        if (hasPicture() || hasTrace())
+            throw new InvalidDataException("An explicit end seek presented a field from before the requested position.");
+        play();
+        await until(() => !stopped() && position() > 0 && position() < end / 2 && hasPicture() && hasTrace(),
+            "play after explicit end seek restarts and decodes from the beginning");
+    }
+
     internal static async Task SeekPlayingHiFiAsync(Action<long> seek, Func<long> position, Func<bool> playing,
         Func<bool> hasStereo, Func<bool> silent, Func<Func<bool>, string, Task> until)
     {

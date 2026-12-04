@@ -521,6 +521,12 @@ public static partial class StartupHook
             () => (bool)workspace.GetType().GetProperty("HasDecodedAudio", Members)!.GetValue(workspace)!,
             () => gapPicture.Source != null, () => gapWaveform.Source == null && gapVector.Source == null,
             () => gapSessionField.GetValue(workspace) == gapSession && gapSession.Snapshot.IsPlaying, Until);
+        var gapPlay = Control<Button>("PlayButton");
+        await StudioWindowContract.SeekPlayingVideoToEndAsync(gapSession.File.Samples, sample => Control<Slider>("Progress").Value = sample,
+            () => Press(gapPlay), () => gapSession.Snapshot.Position,
+            () => !gapSession.Snapshot.IsPlaying && gapPlay.IsEnabled,
+            () => gapPicture.Source != null, () => gapTrace.Points.Count > 0, Until);
+        Control<Slider>("Progress").Value = 120_000_000;
         var heldField = workspace.GetType().GetField("held", Members)!;
         await Until(() => gapSession.Snapshot.Position == gapSession.File.Samples && !gapSession.Snapshot.IsPlaying &&
             heldField.GetValue(workspace) != null, "last decoded field at end of file");

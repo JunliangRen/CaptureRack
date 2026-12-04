@@ -632,7 +632,9 @@ public sealed partial class RfFileWorkspace : UserControl
                 }
                 if (resume) ClearInspection("");
                 await active.SeekAsync(position);
-                if (!closed && session == active && pendingSeek == null) await InspectAsync();
+                // An explicit playing seek to EOF has no destination frame. Only a paused
+                // inspection should search backwards from its cursor for a nearby field.
+                if (!resume && !closed && session == active && pendingSeek == null) await InspectAsync();
             }
         }
         catch (Exception ex) { fileError = ex.GetBaseException().Message; }
