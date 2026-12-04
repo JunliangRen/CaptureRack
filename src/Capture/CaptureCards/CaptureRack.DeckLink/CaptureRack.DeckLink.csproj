@@ -24,6 +24,7 @@
     <Compile Include="Recording/MovRecording.cs" />
     <Compile Include="Recording/PreviewRecorder.cs" />
     <Compile Include="Recording/DeckLinkClip.cs" />
+    <Compile Include="Recording/DeckLinkClipSession.cs" />
     <Compile Include="Recording/CaptureQcLog.cs" />
     <Compile Include="Capture/DeckLinkFormats.cs" />
     <Compile Include="Unix/*.cs" />

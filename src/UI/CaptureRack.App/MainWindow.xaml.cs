@@ -161,7 +161,7 @@ public sealed partial class MainWindow : Window
     private readonly Views.PlannedBackendInspectorView plannedInspectorView = new();
     private readonly QcSessionHistory qcHistory = new();
     private bool deckLinkScanned;
-    private DeckLinkClip? activeDeckLinkClip;
+    private readonly DeckLinkClipSession deckLinkClips = new();
     private bool IsDeckLinkActive => activeModule.Descriptor.BackendId == DeckLinkBackend.BackendId;
     private bool IsTestSignalActive => activeModule.Descriptor.BackendId == TestSignal.BackendId;
     private bool HasLiveCapture => IsDeckLinkActive || IsTestSignalActive || LiveMediaSource is not null;
@@ -194,8 +194,8 @@ public sealed partial class MainWindow : Window
     private bool loading;
     private bool closing;
     private bool closeAfterQc;
-    private bool recordingSession;
-    private bool recordingTransition;
+    private bool recordingSession => deckLinkClips.IsRecording;
+    private bool recordingTransition => deckLinkClips.IsTransitioning;
     private bool restartPreviewRequested;
     private bool previewReady;
     private PreviewRecorder? previewRecorder;
@@ -1378,7 +1378,7 @@ public sealed partial class MainWindow : Window
     {
         if (!previewReady || displayedStats?.CanStartRecording != true || !CanRecordSelectedAudio ||
             captureStop is not { IsCancellationRequested: false } ||
-            previewRecorder is not { } recorder || recordingTransition)
+            captureTask is not { IsCompleted: false } || previewRecorder is not { } recorder || recordingTransition)
             return;
 
         var directory = OutputPath.Text.Trim();
@@ -1394,35 +1394,35 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        recordingTransition = true;
-        SetStatus("StartingRecording", SelectedRecordingOutput == RecordingOutput.Native ? "OpeningMov" : "EncodingLive");
-        UpdateControls();
         try
         {
             var encoding = ReadRecordingEncoding();
-            var pixel = RecordingVideoFormat;
-            var audioFormat = RecordingAudioFormat;
-            var audioChannels = displayedStats?.AudioChannels ?? ActiveDeckLinkAudioChannels;
-            var label = GetRecordingLabel();
-            var source = IsTestSignalActive
-                ? ("CaptureRack test signal", "Built-in", SelectedTestScenario.ToString(),
-                    audioChannels > 2 ? $"{audioChannels}-channel test tone" : "Stereo test tone")
-                : (deckLinkInspector.SelectedDevice!.Name, $"Blackmagic DeckLink API {sdkVersion}",
-                    deckLinkInspector.SelectedVideoSource!.Name, deckLinkInspector.SelectedAudioSource!.Name);
-            var now = DateTime.Now;
-            var opened = await Task.Run(() => DeckLinkClip.Start(recorder, directory, label, now, pixel,
-                audioFormat, audioChannels, encoding, source));
-            if (captureTask is null)
-                throw new InvalidOperationException(L("PreviewStoppedOpening"));
-            activeDeckLinkClip = opened;
-            statusFilePath = opened.TargetPath;
-            recordingSession = true;
-            displayedRecordingSeconds = 0;
-            RecordingElapsed.Text = "00:00:00";
-            recordingClock.Restart();
-            UpdateRecordingIndicator(active: true);
-            SetStatus("RecordingActive", encoding.IsSoftware ? "EncodingLive" : "WritingMov");
-            SyncFullscreenPreviewWindow();
+            await deckLinkClips.StartAsync(() =>
+            {
+                SetStatus("StartingRecording", SelectedRecordingOutput == RecordingOutput.Native ? "OpeningMov" : "EncodingLive");
+                UpdateControls();
+                var pixel = RecordingVideoFormat;
+                var audioFormat = RecordingAudioFormat;
+                var audioChannels = displayedStats?.AudioChannels ?? ActiveDeckLinkAudioChannels;
+                var label = GetRecordingLabel();
+                var source = IsTestSignalActive
+                    ? ("CaptureRack test signal", "Built-in", SelectedTestScenario.ToString(),
+                        audioChannels > 2 ? $"{audioChannels}-channel test tone" : "Stereo test tone")
+                    : (deckLinkInspector.SelectedDevice!.Name, $"Blackmagic DeckLink API {sdkVersion}",
+                        deckLinkInspector.SelectedVideoSource!.Name, deckLinkInspector.SelectedAudioSource!.Name);
+                var now = DateTime.Now;
+                return Task.Run(() => DeckLinkClip.Start(recorder, directory, label, now, pixel,
+                    audioFormat, audioChannels, encoding, source));
+            }, opened =>
+            {
+                statusFilePath = opened.TargetPath;
+                displayedRecordingSeconds = 0;
+                RecordingElapsed.Text = "00:00:00";
+                recordingClock.Restart();
+                UpdateRecordingIndicator(active: true);
+                SetStatus("RecordingActive", encoding.IsSoftware ? "EncodingLive" : "WritingMov");
+                SyncFullscreenPreviewWindow();
+            });
         }
         catch (Exception ex) when (IsSessionError(ex))
         {
@@ -1431,7 +1431,6 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            recordingTransition = false;
             UpdateControls();
             CloseAfterRecordingIfRequested();
         }
@@ -1439,28 +1438,25 @@ public sealed partial class MainWindow : Window
 
     private async Task FinishRecordingAsync(string? captureError = null)
     {
-        if (!recordingSession || recordingTransition || activeDeckLinkClip is not { } clip)
+        if (!recordingSession || recordingTransition)
             return;
-
-        recordingTransition = true;
-        StopRecordingClock();
-        var stopped = DateTimeOffset.UtcNow;
-        if (Path.GetExtension(statusFilePath) == ".mkv")
-            SetStatus("StopRecording", "QcFinishing");
-        else
-            SetStatus("FinalizingMov", "WritingIndex");
-        UpdateControls();
         try
         {
-            var (published, log) = await Task.Run(() => clip.Finish(stopped, captureError));
-            if (IsTestSignalActive)
+            await deckLinkClips.FinishAsync(captureError, () =>
+            {
+                StopRecordingClock();
+                if (Path.GetExtension(statusFilePath) == ".mkv")
+                    SetStatus("StopRecording", "QcFinishing");
+                else
+                    SetStatus("FinalizingMov", "WritingIndex");
+                UpdateControls();
+            }, (published, log) =>
             {
                 statusFilePath = published;
                 SetStatus("RecordingSaved", () => published);
-                _ = QueueTestSignalQcAsync(published, log);
-            }
-            else if (!await RunMediaQcFileAsync(published, log))
-                closeAfterQc = false;
+                _ = QueueRecordingQcAsync(published, log);
+                return Task.CompletedTask;
+            });
         }
         catch (Exception ex) when (IsSessionError(ex))
         {
@@ -1472,9 +1468,6 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            activeDeckLinkClip = null;
-            recordingTransition = false;
-            recordingSession = false;
             holdRecordingStatus = true;
             UpdateControls();
             CloseAfterRecordingIfRequested();
@@ -1487,8 +1480,14 @@ public sealed partial class MainWindow : Window
             return;
 
         closeAfterQc = false;
-        DispatcherQueue.TryEnqueue(() => Close());
+        // Resume the regular closing handler so preview, device callbacks and background QC drain first.
+        const uint wmClose = 0x0010;
+        if (PostCloseMessage(WinRT.Interop.WindowNative.GetWindowHandle(this), wmClose, 0, 0) == 0)
+            Trace.TraceWarning("Could not request window close after recording. Win32 error {0}.", Marshal.GetLastPInvokeError());
     }
+
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
+    private static partial int PostCloseMessage(nint window, uint message, nuint wParam, nint lParam);
 
     private async Task RunPreviewAsync()
     {
@@ -1549,10 +1548,9 @@ public sealed partial class MainWindow : Window
             if (closing)
                 return;
             ShowCounts(stats);
-            if (recordingTransition)
-                return;
-            if (recordingSession)
-                await FinishRecordingAsync();
+            previewReady = false;
+            if (recordingTransition || recordingSession)
+                await deckLinkClips.DrainAsync(() => FinishRecordingAsync(stats.Error));
             else if (stats.Error is { } error)
             {
                 restartPreviewRequested = false;
@@ -1564,10 +1562,11 @@ public sealed partial class MainWindow : Window
         catch (Exception ex) when (IsSessionError(ex))
         {
             restartPreviewRequested = false;
-            if (!closing && !recordingTransition)
+            previewReady = false;
+            if (!closing)
             {
-                if (recordingSession)
-                    await FinishRecordingAsync(ex.Message);
+                if (recordingTransition || recordingSession)
+                    await deckLinkClips.DrainAsync(() => FinishRecordingAsync(ex.Message));
                 else
                     SetStatus("PreviewFailed", () => ex.Message, InfoBarSeverity.Error);
             }
@@ -1589,7 +1588,6 @@ public sealed partial class MainWindow : Window
             if (!recordingTransition)
             {
                 StopRecordingClock();
-                recordingSession = false;
                 previewRecorder = null;
             }
             if (!closing)
@@ -1821,7 +1819,7 @@ public sealed partial class MainWindow : Window
     private int BackgroundQcPendingCount => rfQcPendingCount + clipChecks.Count;
     private string BackgroundQcLabel => LocalFormat(clipChecks.Count == 0 ? "RfQcQueueRunning" : "ClipQcQueueRunning", BackgroundQcPendingCount);
 
-    private async Task QueueTestSignalQcAsync(string path, QcCaptureLog log)
+    private async Task QueueRecordingQcAsync(string path, QcCaptureLog log)
     {
         var entry = new QcSessionHistoryEntry(Guid.NewGuid(), path, Path.GetFileName(path),
             QcEntryKind.Mov, DateTimeOffset.Now, "QcChecking", "", TelemetrySeverity.Info, [], CaptureLog: log);

@@ -33,8 +33,7 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
     }
     private PreviewRecorder? recorder;
     private SpeakerMonitor? speaker;
-    private DeckLinkClip? clip;
-    private Task? transition;
+    private readonly DeckLinkClipSession clips = new();
     private CaptureStats? stats;
     private VideoMode? activeMode;
     private Func<string> outputFolder = () => "";
@@ -48,8 +47,8 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
     public bool SupportsRecording => inspector.HasCompleteSelection;
     public bool CanRecord => IsCapturing && !IsStopping && !IsFinalizing && stats?.CanStartRecording == true &&
         stats.SupportsRecordingAudioFormat(inspector.SelectedAudioFormat);
-    public bool IsRecording => clip != null;
-    public bool IsFinalizing => transition != null;
+    public bool IsRecording => clips.IsRecording;
+    public bool IsFinalizing => clips.IsTransitioning;
     public bool HasInput => stats?.Signal == VideoSignal.Present;
     internal global::CaptureRack.Monitoring.Session.TestSignalEvents? ReadEvents(long skipped) =>
         stats is { } s ? new(s.Signal switch { VideoSignal.Present => false, VideoSignal.NoInput => true, _ => null },
@@ -129,8 +128,7 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
         finally
         {
             run.RequestStop();
-            if (transition != null) await transition;
-            if (IsRecording) await ChangeClipAsync(PreviewFailure);
+            await clips.DrainAsync(() => ChangeClipAsync(PreviewFailure));
             stopRequested = false;
             operation = null;
             speaker = null;
@@ -143,24 +141,30 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
         }
     }
 
-    public Task ToggleRecordingAsync() => transition ?? (IsRecording || CanRecord ? ChangeClipAsync(null) : Task.CompletedTask);
+    public Task ToggleRecordingAsync()
+    {
+        if (IsFinalizing) return clips.WhenIdle;
+        return IsRecording || CanRecord ? ChangeClipAsync(null) : Task.CompletedTask;
+    }
 
     private async Task ChangeClipAsync(string? error)
     {
-        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        transition = changed.Task;
-        var recording = clip;
         try
         {
-            Changed();
-            if (recording != null)
+            if (IsRecording)
             {
-                var stopped = DateTimeOffset.UtcNow;
-                (SavedPath, CaptureLog) = await Task.Run(() => recording.Finish(stopped, error));
-                RecordingDetail = CaptureLog.CaptureError ?? SavedPath;
+                await clips.FinishAsync(error, Changed, (path, log) =>
+                {
+                    SavedPath = path;
+                    CaptureLog = log;
+                    RecordingDetail = log.CaptureError ?? path;
+                    return Task.CompletedTask;
+                });
+                return;
             }
-            else
+            await clips.StartAsync(() =>
             {
+                Changed();
                 var folder = outputFolder();
                 if (!Path.IsPathFullyQualified(folder) || !Directory.Exists(folder))
                     throw new IOException(StudioLabels.Get("ExistingOutput"));
@@ -174,18 +178,11 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
                 var now = DateTime.Now;
                 SavedPath = RecordingDetail = null;
                 CaptureLog = null;
-                clip = await Task.Run(() => DeckLinkClip.Start(writer, folder, label, now, pixel, audio, channels, encoding, source));
-                return;
-            }
+                return Task.Run(() => DeckLinkClip.Start(writer, folder, label, now, pixel, audio, channels, encoding, source));
+            });
         }
         catch (Exception ex) { RecordingDetail = ex.Message; }
-        finally
-        {
-            if (recording != null) clip = null;
-            transition = null;
-            changed.TrySetResult();
-            Changed();
-        }
+        finally { Changed(); }
     }
 
     private void Changed()
@@ -213,8 +210,7 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
             Changed();
             try
             {
-                if (transition != null) await transition;
-                if (IsRecording) await ChangeClipAsync(null);
+                await clips.DrainAsync(() => ChangeClipAsync(null));
             }
             finally { run.RequestStop(); }
         }

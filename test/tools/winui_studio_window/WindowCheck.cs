@@ -53,10 +53,18 @@ public sealed partial class MainWindow
         var geometry = new Dictionary<string, double[]>();
         var responsive = new Dictionary<string, double[]>();
         var clips = new List<string>();
+        bool closeRequested = false;
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             await Until(() => settingsReady && IsTestSignalActive && RootShell.ActualWidth > 0, "configured test source");
+#if STUDIO_CARD_CHECK
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_CARD") is { Length: > 0 } card)
+            {
+                closeRequested = await CheckPhysicalDeckLinkAsync(evidence, card, Press, Until);
+                return;
+            }
+#endif
             AppWindow.Move(new Windows.Graphics.PointInt32(80, 80));
             await Task.Delay(300);
             if (Environment.GetEnvironmentVariable("CAPTURERACK_CAPTURE_LAYOUT") == "1")
@@ -308,6 +316,6 @@ public sealed partial class MainWindow
             File.WriteAllText(Path.Combine(evidence, "window.json"), JsonSerializer.Serialize(new { geometry, responsive, clips }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }
-        finally { hold.TrySetResult(); Close(); }
+        finally { hold.TrySetResult(); if (!closeRequested) Close(); }
     }
 }

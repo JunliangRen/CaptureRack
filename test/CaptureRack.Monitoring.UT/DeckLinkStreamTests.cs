@@ -126,6 +126,94 @@ public sealed class DeckLinkStreamTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ClosingDuringOpenWaitsForTheAttachedClipAndPublishesOnce(bool disconnect, bool failPublication)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        using var feed = new PreviewFeed();
+        using var storage = new Storage(CapturePixelFormat.Uyvy, CaptureAudioFormat.Pcm16, 2);
+        var callback = new CaptureCallback(feed, CapturePixelFormat.Uyvy, CaptureAudioFormat.Pcm16, Mode, null, true, audioChannels: 2);
+        var recorder = new PreviewRecorder();
+        recorder.Connect(callback);
+        var session = new DeckLinkClipSession();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var publication = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var published = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var token = TestContext.Current.CancellationToken;
+        int files = 0;
+        DeckLinkClip Open() => DeckLinkClip.Start(recorder, folder.FullName, "capture", DateTime.Now,
+            CapturePixelFormat.Uyvy, CaptureAudioFormat.Pcm16, 2, new(), ("card", "sdk", "video", "audio"));
+        Task Finish() => session.FinishAsync(null, () => Assert.True(session.IsTransitioning), async (path, log) =>
+        {
+            Assert.True(File.Exists(path));
+            Assert.Equal(1, log.Expected.VideoFrames);
+            Assert.Equal(disconnect, log.CaptureError != null);
+            files++;
+            published.SetResult();
+            await publication.Task.WaitAsync(token);
+            if (failPublication) throw new IOException("could not publish report");
+        });
+        try
+        {
+            callback.AcceptSamples<Frame, Audio>(new(storage, 0, false), new(storage, 0));
+            var opening = session.StartAsync(async () =>
+            {
+                await release.Task.WaitAsync(token);
+                return Open();
+            }, _ =>
+            {
+                callback.AcceptSamples<Frame, Audio>(new(storage, 1, false), new(storage, 1));
+                if (disconnect) recorder.Disconnect();
+            });
+            Assert.True(session.IsTransitioning);
+            Assert.False(session.IsRecording);
+            var duplicate = session.StartAsync(() => throw new InvalidOperationException("duplicate open"));
+            var close = session.DrainAsync(Finish);
+            Assert.False(close.IsCompleted);
+            release.SetResult();
+            await Task.WhenAll(opening, duplicate).WaitAsync(token);
+            await published.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            var secondClose = session.DrainAsync(Finish);
+            Assert.False(secondClose.IsCompleted);
+            Assert.True(session.IsRecording);
+            publication.SetResult();
+            if (failPublication)
+                await Assert.ThrowsAsync<IOException>(() => close);
+            else
+                await close.WaitAsync(token);
+            await secondClose.WaitAsync(token);
+            Assert.False(session.IsTransitioning);
+            Assert.False(session.IsRecording);
+            Assert.Equal(1, files);
+        }
+        finally
+        {
+            release.TrySetResult();
+            publication.TrySetResult();
+            recorder.Disconnect();
+            folder.Delete(true);
+        }
+    }
+
+    [Fact]
+    public async Task FailedOpenReleasesTheWaitingCloseAndAllowsAnotherAttempt()
+    {
+        var session = new DeckLinkClipSession();
+        var release = new TaskCompletionSource<DeckLinkClip>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var open = session.StartAsync(() => release.Task);
+        var close = session.DrainAsync(() => throw new InvalidOperationException("no active writer"));
+        release.SetException(new IOException("cannot create media"));
+        await Assert.ThrowsAsync<IOException>(() => open);
+        await close.WaitAsync(TestContext.Current.CancellationToken);
+        Assert.False(session.IsRecording);
+        Assert.False(session.IsTransitioning);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => session.StartAsync(() => throw new UnauthorizedAccessException()));
+        Assert.True(session.WhenIdle.IsCompletedSuccessfully);
+    }
+
     [Fact]
     public void UnreadableLossAndReadFailureReleaseAccessAndPreserveFirstError()
     {

@@ -10,9 +10,9 @@ import subprocess
 import sys
 
 
-def exercise(checkout, output, background, *, rf=False):
+def exercise(checkout, output, background, *, rf=False, card=None):
     output.mkdir()
-    if not rf:
+    if not rf and not card:
         subprocess.run([sys.executable, Path(__file__).resolve().parents[1] / "create_uno_qc_fixtures.py", output / "fixtures"], check=True)
     binary = output / "app"
     targets = Path(__file__).with_name("Fixture.targets").resolve()
@@ -24,13 +24,31 @@ def exercise(checkout, output, background, *, rf=False):
     fixture_source.write_text(source.replace(sdk_read, "ReadFixtureDeckLinkMode"), encoding="utf-8")
     subprocess.run(["dotnet", "publish", checkout / "src/UI/CaptureRack.App", "-c", "Release",
                     "-p:Platform=x64", "-r", "win-x64", "--self-contained", "-o", binary,
+                    *(["-p:StudioCardCheck=true"] if card else []),
                     f"-p:StudioWindowFixtureSource={fixture_source}", f"-p:CustomAfterMicrosoftCommonTargets={targets}"], check=True)
     env = dict(os.environ, CAPTURERACK_STUDIO_CHECK=str(output),
                CAPTURERACK_EXPECT_BACKGROUND="1" if background else "0",
                CAPTURERACK_STUDIO_RF="1" if rf else "0")
+    if card:
+        env["CAPTURERACK_STUDIO_CARD"] = card
+    else:
+        env.pop("CAPTURERACK_STUDIO_CARD", None)
     subprocess.run([binary / "CaptureRack.App.exe"], env=env, timeout=180, check=True)
     if (error := output / "error.txt").exists():
         raise AssertionError(error.read_text(encoding="utf-8-sig"))
+    if card:
+        result = json.loads((output / "card.json").read_bytes())
+        if result["outcome"] == "close-requested":
+            paths = list(map(Path, result["paths"]))
+            assert len(set(paths)) == len(paths) == 3
+            for path in paths:
+                report = json.loads(path.with_suffix(".capture.json").read_text(encoding="utf-8-sig"))
+                assert Path(report["file"]) == path and path.exists()
+                for count in ("videoFrames", "audioSampleFrames"):
+                    assert report["qc"]["decoded"][count] == report["capture"]["expected"][count]
+                assert report["capture"]["expected"]["videoFrames"] > 0
+            result["outcome"] = "clips-and-close-verified"
+        return result
     result = "settings-window.json" if os.environ.get("CAPTURERACK_SETTINGS_CHECK") == "1" else "rf-window.json" if rf else "window.json"
     return json.loads((output / result).read_bytes())
 
@@ -54,6 +72,15 @@ def compare(before, after):
 
 if __name__ == "__main__":
     import argparse
+    if sys.argv[1:2] == ["--decklink-device"]:
+        hardware = argparse.ArgumentParser(description="Check consecutive native DeckLink recordings and closing during a third clip.")
+        hardware.add_argument("--decklink-device", required=True)
+        hardware.add_argument("checkout", type=Path)
+        hardware.add_argument("evidence", type=Path)
+        args = hardware.parse_args()
+        result = exercise(args.checkout.resolve(), args.evidence.resolve(), True, card=args.decklink_device)
+        print(json.dumps(result, ensure_ascii=False))
+        sys.exit(0 if result["outcome"] == "clips-and-close-verified" else 2)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)

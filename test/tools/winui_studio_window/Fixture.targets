@@ -1,6 +1,10 @@
 <Project>
+  <PropertyGroup Condition="'$(StudioCardCheck)' == 'true'">
+    <DefineConstants>$(DefineConstants);STUDIO_CARD_CHECK</DefineConstants>
+  </PropertyGroup>
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'CaptureRack.App'">
     <Compile Remove="App.xaml.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)DeckLinkHardwareCheck.cs" Condition="'$(StudioCardCheck)' == 'true'" />
     <Compile Remove="MainWindow.xaml.cs" Condition="'$(StudioWindowFixtureSource)' != ''" />
     <Compile Include="$(StudioWindowFixtureSource)" Link="MainWindow.xaml.cs" Condition="'$(StudioWindowFixtureSource)' != ''" />
     <Compile Include="$(MSBuildThisFileDirectory)App.cs;$(MSBuildThisFileDirectory)WindowCheck.cs;$(MSBuildThisFileDirectory)CameraWindowCheck.cs;$(MSBuildThisFileDirectory)RfWindowCheck.cs;$(MSBuildThisFileDirectory)../uno_recording_window/CompositeFixture.cs;$(MSBuildThisFileDirectory)../uno_recording_window/StudioWindowContract.cs" />
