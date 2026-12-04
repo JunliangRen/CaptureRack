@@ -14,6 +14,39 @@ using Windows.Foundation;
 // Both acceptance hosts inspect the rendered control tree through this same fixture.
 internal static class StudioWindowContract
 {
+    internal static async Task CheckRfFieldHoldAsync(ComboBox picker, Button next, Button reset,
+        Func<int> renderedMode, Action<Button> press, Func<Func<bool>, string, Task> until)
+    {
+        async Task Select(int mode)
+        {
+            picker.SelectedIndex = mode;
+            await until(() => renderedMode() == mode && reset.Visibility == Visibility.Collapsed && next.IsEnabled,
+                "manually selected RF field view " + mode);
+        }
+        foreach (int mode in new[] { 0, 1 })
+        {
+            await Select(mode);
+            press(next);
+            await until(() => picker.SelectedIndex is 2 or 3 && picker.SelectedIndex == renderedMode() &&
+                reset.Visibility == Visibility.Visible && reset.IsEnabled, "stepping updates the selector and held frame");
+            press(reset);
+            await until(() => picker.SelectedIndex == mode && renderedMode() == mode &&
+                reset.Visibility == Visibility.Collapsed, "restoring RF field view " + mode);
+        }
+        await Select(0);
+        press(next);
+        await until(() => reset.Visibility == Visibility.Visible && next.IsEnabled, "temporary RF field hold");
+        await Select(1); // An explicit choice cancels the pending restoration.
+        foreach (int mode in new[] { 2, 3 })
+        {
+            await Select(mode);
+            press(next);
+            await until(() => renderedMode() == 5 - mode && picker.SelectedIndex == renderedMode() &&
+                reset.Visibility == Visibility.Collapsed && next.IsEnabled, "step from an explicitly selected RF field");
+        }
+        await Select(0);
+    }
+
     internal static void CheckDeinterlace(ComboBox preview, ComboBox settings, bool locked, string preference)
     {
         foreach (var picker in new[] { preview, settings })

@@ -319,22 +319,41 @@ public static partial class StartupHook
                 active = active.PixelHeight, full = raster.PixelHeight, frames = liveFrames, waveform = trace.Points.Count,
                 target, anchor, next, returned = (long)progress.Value, decodedScopeWidth = ((WriteableBitmap)luma.Source).PixelWidth,
                 sessionPreserved = owner.GetValue(workspace) == session });
+            var decodedFrameSlot = workspace.GetType().GetField("decodedFrame", Members)!;
+            object? DisplayedPair() => decodedFrameSlot.GetValue(workspace) is { } frame
+                ? frame.GetType().GetProperty("SourceTag")!.GetValue(frame) : null;
+            int RenderedMode() => DisplayedPair() is { } pair ? (int)pair.GetType().GetProperty("FieldMode")!.GetValue(pair)! : -1;
+            var reset = Control<Button>("WholeFrame");
+            await StudioWindowContract.CheckRfFieldHoldAsync(fieldView, Control<Button>("NextField"), reset, RenderedMode, Press, Until);
+            if (real == null)
+            {
+                async Task HoldStackedView()
+                {
+                    fieldView.SelectedIndex = 1;
+                    await Until(() => RenderedMode() == 1 && play.IsEnabled, "paused stacked view");
+                    Press(Control<Button>("NextField"));
+                    await Until(() => reset.Visibility == Visibility.Visible && play.IsEnabled, "temporary hold from stacked view");
+                }
+                await HoldStackedView();
+                progress.Value = target;
+                await Until(() => fieldView.SelectedIndex == 1 && RenderedMode() == 1 &&
+                    reset.Visibility == Visibility.Collapsed && play.IsEnabled, "seek restores stacked view");
+                await HoldStackedView();
+            }
             Press(Control<Button>("PlayButton"));
             await Until(() => Frames() >= 2 && picture.Source != null, "decoded picture after seek");
             if (real == null)
             {
+                await Until(() => fieldView.SelectedIndex == 1 && RenderedMode() == 1 && owner.GetValue(workspace) == session &&
+                    reset.Visibility == Visibility.Collapsed, "resume restores stacked view on the same reader");
                 foreach (int mode in new[] { 2, 3, 0 })
                 {
                     fieldView.SelectedIndex = mode;
-                    var frameField = workspace.GetType().GetField("decodedFrame", Members)!;
-                    object? Pair() => frameField.GetValue(workspace) is { } frame
-                        ? frame.GetType().GetProperty("SourceTag")!.GetValue(frame) : null;
-                    await Until(() => Pair() is { } displayed &&
-                        Equals(displayed.GetType().GetProperty("FieldMode")!.GetValue(displayed), mode),
+                    await Until(() => RenderedMode() == mode,
                         "live field view " + mode);
                     StudioWindowContract.CheckDeinterlace(previewFilter, settingsFilter, mode != 0, "BobWeave2x");
                     if (mode == 0) continue;
-                    var pair = Pair()!;
+                    var pair = DisplayedPair()!;
                     var field = (PreviewField)pair.GetType().GetProperty(mode == 2 ? "Top" : "Bottom")!.GetValue(pair)!;
                     var rect = field.RasterRect;
                     int start = ((rect.Y + rect.Height / 2) * field.Width + rect.X) * 3 + 2;

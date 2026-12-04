@@ -1,5 +1,6 @@
 using CaptureRack.App;
 using CaptureRack.Monitoring.Rf;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -49,7 +50,7 @@ public sealed partial class StudioRfDecoderToolbar : UserControl
     private bool binding;
     private int? pendingPreviewTypeIndex;
     private int preferredVideoPreviewTypeIndex;
-    private int? fieldStepSavedMode;
+    private readonly RfFieldHold fieldHold = new();
     private string rfOnly = "RF";
     private Func<string, string> localize = key => key;
 
@@ -94,47 +95,29 @@ public sealed partial class StudioRfDecoderToolbar : UserControl
     private int StandardIndex => (PreviewTypeBox.SelectedIndex == 4 ? VhsStandard : VideoStandard).SelectedIndex;
     internal bool PalPreview => StandardIndex == 1;
     internal int FieldMode { get => FieldView.SelectedIndex; set => FieldView.SelectedIndex = Math.Clamp(value, 0, 3); }
-    internal bool IsTemporaryFieldHold => fieldStepSavedMode.HasValue;
+    internal bool IsTemporaryFieldHold => fieldHold.IsTemporary;
     internal bool FullRaster => Region.SelectedIndex == 1;
 
-    internal void EnterTemporaryFieldHold(int mode)
-    {
-        var clamped = Math.Clamp(mode, 2, 3);
-        if (fieldStepSavedMode is null && FieldView.SelectedIndex < 2)
-            fieldStepSavedMode = Math.Max(0, FieldView.SelectedIndex);
-        if (FieldView.SelectedIndex == clamped)
-            return;
-        var wasBinding = binding;
-        binding = true;
-        try
-        {
-            FieldView.SelectedIndex = clamped;
-        }
-        finally
-        {
-            binding = wasBinding;
-        }
-        UpdateOverrideDot();
-    }
+    internal void EnterTemporaryFieldHold(int mode) =>
+        SetHeldView(fieldHold.Step(FieldMode, mode));
 
     internal bool ExitTemporaryFieldHold()
     {
-        if (fieldStepSavedMode is not { } saved)
-            return false;
-        fieldStepSavedMode = null;
-        var wasBinding = binding;
-        binding = true;
-        try
-        {
-            FieldView.SelectedIndex = Math.Clamp(saved, 0, 3);
-        }
-        finally
-        {
-            binding = wasBinding;
-        }
-        UpdateOverrideDot();
+        if (fieldHold.Release() is not { } saved) return false;
+        SetHeldView(saved);
         return true;
     }
+
+    private void SetHeldView(int mode)
+    {
+        if (FieldMode == mode) return;
+        var wasBinding = binding;
+        binding = true;
+        try { FieldMode = mode; }
+        finally { binding = wasBinding; }
+        UpdateOverrideDot();
+    }
+
     internal bool RestoreCvbs => CvbsRestore.IsChecked == true;
     internal int LdAudioIndex => Math.Max(0, LdTrack.SelectedIndex);
 
@@ -172,7 +155,7 @@ public sealed partial class StudioRfDecoderToolbar : UserControl
         FieldView.SelectionChanged += (_, _) =>
         {
             if (binding) return;
-            fieldStepSavedMode = null;
+            fieldHold.Release();
             UpdateOverrideDot();
             DisplayChanged?.Invoke(true);
         };

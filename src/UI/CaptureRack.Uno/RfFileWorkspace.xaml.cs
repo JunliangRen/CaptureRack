@@ -107,7 +107,7 @@ public sealed partial class RfFileWorkspace : UserControl
         RfMeterRack.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
     }
 
-    private int SelectedFieldMode => Math.Max(0, DecoderMenu.FieldViewPart.SelectedIndex);
+    private int SelectedFieldMode => Math.Max(0, DecoderToolbar.FieldMode);
     private ComboBox Raster => DecoderMenu.RegionPart;
 
     internal event Action? ReceiverKindChanged;
@@ -672,7 +672,7 @@ public sealed partial class RfFileWorkspace : UserControl
             SourceAvailabilityChanged?.Invoke();
         }
         var transport = new RfPlaybackControls(playing, file != null && state?.Position == file.Samples,
-            !CanOpenFile, stepping, held is { Mode: 2 or 3 }, HasDecodedVideo && held != null, HasDecodedVideo && playing);
+            !CanOpenFile, stepping, DecoderToolbar.IsTemporaryFieldHold, HasDecodedVideo && held != null, HasDecodedVideo && playing);
         OpenButton.IsEnabled = CanOpenFile;
         FileTransport.SetPlayback(playing, CanOpenFile && commands.PreviewOrPlayback.Enabled, StudioLabels.Get(transport.ActionLabel));
         FileTransport.SetInspection(transport, StudioLabels.Get(held?.Mode == 2 ? "RfFieldTop" : "RfFieldBottom"));

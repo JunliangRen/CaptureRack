@@ -9,6 +9,26 @@ namespace CaptureRack.Monitoring.UT;
 public sealed class RfStudioPresentationTests
 {
     [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(2, null)]
+    [InlineData(3, null)]
+    public void FieldStepsRestoreTheOriginalFrameOrStackedViewOnce(int mode, int? restore)
+    {
+        var hold = new RfFieldHold();
+        Assert.Equal(3, hold.Step(mode, 3));
+        Assert.Equal(2, hold.Step(3, 2));
+        Assert.Equal(restore.HasValue, hold.IsTemporary);
+        Assert.Equal(restore ?? 2, hold.PreferredMode(2));
+        Assert.Equal(restore, hold.Release());
+        Assert.False(hold.IsTemporary);
+        Assert.Null(hold.Release());
+        Assert.Equal(2, hold.Step(1, 2));
+        Assert.Equal(1, hold.Release());
+    }
+
+    [Theory]
     [InlineData(false, false, false, false, false, false, false)]
     [InlineData(false, false, false, true, false, true, false)]
     [InlineData(false, true, true, false, false, false, false)]

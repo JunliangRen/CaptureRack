@@ -130,9 +130,8 @@ public sealed partial class RfFileWorkspace
         if (receiver != null || session?.Snapshot.IsPlaying == true) ReplaceDecoder();
         else
         {
-            var fieldMode = held?.Mode ?? SelectedFieldMode;
             RetireDecoder();
-            _ = InspectAsync(fieldMode: fieldMode);
+            _ = InspectAsync();
         }
     }
 

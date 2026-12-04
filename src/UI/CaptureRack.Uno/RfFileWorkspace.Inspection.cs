@@ -44,14 +44,13 @@ public sealed partial class RfFileWorkspace
         else if (held != null) _ = InspectAsync(held);
     }
 
-    private async Task InspectAsync(RfFieldInspection? selection = null, bool? forward = null, int? fieldMode = null)
+    private async Task InspectAsync(RfFieldInspection? selection = null, bool? forward = null)
     {
         if (!CanInspect || session is not { } active || selectedMode is not { Options: var options }) return;
         using var request = inspections.Begin(lifetime.Token);
         var token = request.Token;
         long target = active.Snapshot.Position;
         int fieldView = SelectedFieldMode;
-        int view = fieldMode ?? fieldView;
         bool full = Raster.SelectedIndex == 1;
         var filter = display.Deinterlace;
         bool renderScopes = instrumentLayout.ShowsLuma;
@@ -63,10 +62,14 @@ public sealed partial class RfFileWorkspace
             {
                 string? ffmpeg = active.File.ContainerRate == 0 ? null : FfmpegTools.FindTool("ffmpeg");
                 var cursor = selection ?? RfFieldInspection.Locate(active.File, options, target, ffmpeg, token);
-                if (selection == null && cursor != null && view != 0)
-                    cursor = cursor with { Mode = view };
-                if (forward is bool direction && cursor != null)
-                    cursor = cursor.Step(active.File, options, direction, ffmpeg, token) ?? cursor;
+                if (selection == null && cursor != null && fieldView != 0)
+                    cursor = cursor with { Mode = fieldView };
+                bool moved = false;
+                if (forward is bool direction && cursor?.Step(active.File, options, direction, ffmpeg, token) is { } adjacent)
+                {
+                    cursor = adjacent;
+                    moved = true;
+                }
                 token.ThrowIfCancellationRequested();
                 PreviewFrame? frame = null;
                 VideoScopes? scopes = null;
@@ -78,15 +81,15 @@ public sealed partial class RfFileWorkspace
                     feed.TryTakeLatest(ref frame);
                     if (renderScopes) scopes = feed.Scopes;
                 }
-                return (cursor, frame, scopes);
+                return (cursor, frame, scopes, moved);
             }, token);
             if (!request.IsCurrent || active != session || !CanInspect) return;
-            if (result is not ({ } next, { } picture, _))
+            if (result is not ({ } next, { } picture, _, _))
             {
                 ClearInspection("No locked field at this position");
                 return;
             }
-            if (forward.HasValue) await active.SeekAsync(next.Position(active.File));
+            if (result.moved) await active.SeekAsync(next.Position(active.File));
             if (!request.IsCurrent || active != session || !CanInspect) return;
             held = next;
             if (fieldView != SelectedFieldMode)
@@ -94,6 +97,7 @@ public sealed partial class RfFileWorkspace
                 await InspectAsync(next with { Mode = SelectedFieldMode });
                 return;
             }
+            if (result.moved) DecoderToolbar.EnterTemporaryFieldHold(next.Mode);
             if (full != (Raster.SelectedIndex == 1) || filter != display.Deinterlace ||
                 (instrumentLayout.ShowsLuma && (!renderScopes || mode != ScopeMode || ire != ScopeIre)))
             {
@@ -124,6 +128,7 @@ public sealed partial class RfFileWorkspace
 
     private void ClearInspection(string message)
     {
+        DecoderToolbar.ExitTemporaryFieldHold();
         held = null;
         decodedFrame = null;
         MonitorOptions.Scan.Observe(null);
@@ -153,9 +158,8 @@ public sealed partial class RfFileWorkspace
 
     private async void WholeFrame_Click(object sender, RoutedEventArgs e)
     {
-        if (held == null || stepping) return;
-        if (SelectedFieldMode != 0) DecoderMenu.FieldViewPart.SelectedIndex = 0;
-        else await InspectAsync(held with { Mode = 0 });
+        if (held == null || stepping || !DecoderToolbar.ExitTemporaryFieldHold()) return;
+        await InspectAsync(held with { Mode = SelectedFieldMode });
     }
 
     internal bool CanEnterFullscreen => StudioShortcutPolicy.CanEnterFullscreen(instrumentLayout.Mode, HasDecodedVideo);

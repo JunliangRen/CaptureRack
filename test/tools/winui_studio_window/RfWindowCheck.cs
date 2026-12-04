@@ -116,6 +116,7 @@ public sealed partial class MainWindow
                 var flyout = (FrameworkElement)((Flyout)decoderButton.Flyout).Content;
                 await Until(() => StudioWindowContract.FindVisible(flyout, "Region") is ComboBox, "arranged raster selector");
                 ((ComboBox)StudioWindowContract.FindVisible(flyout, "Region")!).SelectedIndex = 1;
+                var fieldView = (ComboBox)StudioWindowContract.FindVisible(flyout, "FieldView")!;
                 decoderButton.Flyout.Hide();
                 if (!Bounds(decoderButton).SequenceEqual(decodeButtonBounds)) throw new InvalidOperationException("Decoder button moved.");
                 RfSeek.Value = (double)target / rfInspector.PlaybackFile!.Rate;
@@ -169,6 +170,8 @@ public sealed partial class MainWindow
                 SetPreviewFullscreen(false);
                 await Until(() => !previewFullscreen, system + " return to paused studio");
                 File.WriteAllText(Path.Combine(evidence, system + ".json"), JsonSerializer.Serialize(new { anchor, rows, fullscreen }));
+                await StudioWindowContract.CheckRfFieldHoldAsync(fieldView, RfPlaybackBar.RfStepForward, RfFieldHoldButton,
+                    () => (previewFrame?.SourceTag as RfPreviewDecoder.FieldPair)?.FieldMode ?? -1, Press, Until);
             }
             // The generated PAL source is still paused on the calibrated field. Exercise the
             // normal transport and both window transitions without needing a private tape.

@@ -52,7 +52,7 @@ public sealed partial class StudioRfDecoderToolbar
         Ac3DelayMs = Ac3DelayMs,
         BetaMonitorAudio = BetaMonitorAudio.IsChecked == true,
         LdTrackIndex = LdAudioIndex,
-        FieldViewIndex = fieldStepSavedMode ?? Math.Max(0, FieldView.SelectedIndex),
+        FieldViewIndex = fieldHold.PreferredMode(FieldMode),
         FullRaster = FullRaster,
         CvbsRestore = RestoreCvbs
     };
