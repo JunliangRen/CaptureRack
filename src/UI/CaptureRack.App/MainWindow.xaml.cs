@@ -80,7 +80,6 @@ public sealed partial class MainWindow : Window
     private ContentPresenter RfOptionsSlot => StageToolbar.RfOptionsSlot;
     private ContentPresenter MonitorBarSlot => StageToolbar.MonitorBarSlot;
     private Border StageSignalBadge => StageToolbar.StageSignalBadge;
-    private Microsoft.UI.Xaml.Shapes.Rectangle StageSignalDot => StageToolbar.StageSignalDot;
     private TextBlock StageSignalText => StageToolbar.StageSignalText;
     private TextBlock OutputHeading => OutputStorageCard.OutputHeading;
     private Button BrowseButton => OutputStorageCard.BrowseButton;

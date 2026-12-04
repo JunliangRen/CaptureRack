@@ -1,3 +1,4 @@
+using CaptureRack.App;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -11,6 +12,16 @@ public sealed partial class StudioStageToolbar : Grid
         SizeChanged += (_, _) => ArrangeOptions();
         LayoutSegmentTrack.SizeChanged += (_, _) => ArrangeOptions();
         OptionsPanel.SizeChanged += (_, _) => ArrangeOptions();
+    }
+
+    internal string SignalDotKey { get; private set; } = "StudioTextMutedBrush";
+
+    internal void ShowSignal((string DotKey, string LabelKey, string SoftKey) badge, Func<string, string> label)
+    {
+        SignalDotKey = badge.DotKey;
+        StageSignalDot.Fill = StudioBrushes.Resolve(this, badge.DotKey);
+        StageSignalText.Text = label(badge.LabelKey);
+        StageSignalBadge.Background = StudioBrushes.Resolve(this, badge.SoftKey);
     }
 
     public UIElement Options

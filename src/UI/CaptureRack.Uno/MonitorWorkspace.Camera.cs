@@ -153,7 +153,7 @@ public sealed partial class MonitorWorkspace
         UpdateSpeakerRoutes();
         UpdateClock();
         if (input.RecordingDetail is { } detail) ShowClipStatus(detail, path: input.SavedPath);
-        if (input.PreviewFailure is { } error) ShowClipStatus(StudioLabels.Get("PreviewFailed"), error);
+        if (input.PreviewFailure is { } error) ShowClipStatus(StudioLabels.Get("PreviewFailed"), error, severity: InfoBarSeverity.Error);
     }
 
     private async Task StartCameraPreviewAsync(IStudioMediaInput input)
@@ -184,7 +184,7 @@ public sealed partial class MonitorWorkspace
         }
         catch (Exception ex)
         {
-            ShowClipStatus(StudioLabels.Get("PreviewFailed"), ex.Message);
+            ShowClipStatus(StudioLabels.Get("PreviewFailed"), ex.Message, severity: InfoBarSeverity.Error);
         }
         finally
         {

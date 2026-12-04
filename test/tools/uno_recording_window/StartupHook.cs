@@ -28,6 +28,47 @@ public static partial class StartupHook
         return release;
     }
 
+    private static async Task CheckFullscreenSignalAsync(FrameworkElement page)
+    {
+        var monitor = (FrameworkElement)page.FindName("MonitorContent");
+        var toolbar = Part(monitor, "Toolbar");
+        var commands = Part(monitor, "FullCommands");
+        var preview = (Button)Part(monitor, "PreviewButton");
+        var record = (Button)Part(monitor, "RecordButton");
+        var picture = Part(Part(monitor, "MonitorViewport"), "MonitorPicture");
+        ((ComboBox)Part(monitor, "Scenario")).SelectedIndex = 1;
+        bool Writing() => (bool)monitor.GetType().GetProperty("WritingClip", Members)!.GetValue(monitor)!;
+        var label = (TextBlock)Part(commands, "StatusText");
+        var stageLabel = (TextBlock)Part(toolbar, "StageSignalText");
+        var footer = (TextBlock)Part(Part(monitor, "StatusFooter"), "StatusTitleText");
+        var dot = (Microsoft.UI.Xaml.Shapes.Rectangle)Part(commands, "SignalDot");
+        var stageDot = (Microsoft.UI.Xaml.Shapes.Rectangle)Part(toolbar, "StageSignalDot");
+        bool Shows(string text) => label.Text == text && stageLabel.Text == text &&
+            dot.Fill is Microsoft.UI.Xaml.Media.SolidColorBrush full && stageDot.Fill is Microsoft.UI.Xaml.Media.SolidColorBrush stage &&
+            full.Color == stage.Color;
+
+        Press(preview);
+        await Until(() => record.IsEnabled, "recordable test signal");
+        Press(record);
+        await Until(Writing, "recording before fullscreen");
+        Press((Button)Part(picture, "PreviewFullscreenButton"));
+        await Until(() => toolbar.Visibility == Visibility.Collapsed && stageLabel.Text == "视频已锁定", "fullscreen lock");
+        var lockedColor = ((Microsoft.UI.Xaml.Media.SolidColorBrush)dot.Fill).Color;
+        string recordingTitle = footer.Text;
+        await Until(() => stageLabel.Text == "视频未锁定", "fullscreen signal loss");
+        var lossColor = ((Microsoft.UI.Xaml.Media.SolidColorBrush)dot.Fill).Color;
+        if (!Shows(stageLabel.Text) || lossColor == lockedColor || !Writing() || footer.Text != "无输入信号")
+            throw new InvalidDataException($"Loss during recording: stage={stageLabel.Text}, fullscreen={label.Text}, locked={lockedColor}, loss={lossColor}, footer={footer.Text}, writing={Writing()}.");
+        await Until(() => Shows("视频已锁定") && ((Microsoft.UI.Xaml.Media.SolidColorBrush)dot.Fill).Color == lockedColor, "fullscreen relock");
+        if (footer.Text != recordingTitle) throw new InvalidDataException("Relock did not restore the recording status.");
+        Press((Button)Part(commands, "ExitButton"));
+        await Until(() => toolbar.Visibility == Visibility.Visible && Writing() && record.IsEnabled, "return to recording");
+        Press(record);
+        await Until(() => !Writing() && preview.IsEnabled && record.IsEnabled, "finalized recording after relock");
+        Press(preview);
+        await Until(() => stageLabel.Text == "待机", "idle after fullscreen recovery");
+    }
+
     private static async Task CheckCameraFullscreenAsync(FrameworkElement monitor, Func<long> displayed)
     {
         var picture = Part(Part(monitor, "MonitorViewport"), "MonitorPicture");
@@ -525,6 +566,8 @@ public static partial class StartupHook
             if (Environment.GetEnvironmentVariable("CAPTURERACK_CAPTURE_LAYOUT") == "1")
             {
                 await StudioWindowContract.CaptureWorkspaceAsync(window, page, Evidence, "test-signal", Press);
+                if (Environment.GetEnvironmentVariable("CAPTURERACK_CAPTURE_LANGUAGE") == "zh-Hans")
+                    await CheckFullscreenSignalAsync(page);
                 await ChooseSourceAsync(page, "RfFile");
                 await StudioWindowContract.CaptureWorkspaceAsync(window, page, Evidence, "rf-file", Press);
                 await ChooseSourceAsync(page, "Domesday");

@@ -10,6 +10,24 @@ namespace CaptureRack.Monitoring.UT;
 
 public sealed class StudioPresentationTests
 {
+    [Theory]
+    [InlineData(false, VideoSignal.Unknown, "StudioTextMutedBrush", "Idle", "StudioNeutralPillBrush")]
+    [InlineData(false, VideoSignal.NoInput, "StudioTextMutedBrush", "Idle", "StudioNeutralPillBrush")]
+    [InlineData(false, VideoSignal.Present, "StudioTextMutedBrush", "Idle", "StudioNeutralPillBrush")]
+    [InlineData(true, VideoSignal.Unknown, "StudioInfoBrush", "WaitingFrames", "StudioNeutralPillBrush")]
+    [InlineData(true, VideoSignal.NoInput, "StudioCautionBrush", "VideoUnlocked", "StudioCautionSoftBrush")]
+    [InlineData(true, VideoSignal.Present, "StudioSignalLockBrush", "VideoLocked", "StudioSignalLockSoftBrush")]
+    public void VideoBadgePreservesNativeLabelsAndColors(bool active, VideoSignal signal, string dot, string label, string background) =>
+        Assert.Equal((dot, label, background), VideoTelemetry.StageBadge(active, signal));
+
+    [Theory]
+    [InlineData(false, false, VideoSignal.Unknown)]
+    [InlineData(false, true, VideoSignal.Unknown)]
+    [InlineData(true, true, VideoSignal.Unknown)]
+    [InlineData(true, false, VideoSignal.Present)]
+    public void IncomingTransportCanPrecedeTheFirstDecodedPicture(bool input, bool waiting, VideoSignal expected) =>
+        Assert.Equal(expected, VideoTelemetry.MediaSignal(input, waiting));
+
     private sealed record Settings : DesktopPreferences;
     private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
 

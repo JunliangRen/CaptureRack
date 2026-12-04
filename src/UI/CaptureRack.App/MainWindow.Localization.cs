@@ -11,7 +11,6 @@ namespace CaptureRack.App;
 public sealed partial class MainWindow
 {
     private string statusTitle = "Idle";
-    private string signalDotBrushKey = "StudioTextMutedBrush";
     private Func<string>? statusMessage;
     private string? sdkVersion;
     private CaptureStats? displayedStats;
@@ -122,35 +121,7 @@ public sealed partial class MainWindow
     {
         FooterRightCluster.ShowSignalSummary(recordingClock.IsRunning, liveSignal == VideoSignal.NoInput, SignalStatus.Message, L);
 
-        if (IsRfActive)
-        {
-            var (rfDotKey, rfLabelKey, rfSoftKey) = ResolveRfStageBadge();
-            signalDotBrushKey = rfDotKey;
-            StageSignalDot.Fill = ThemeBrush(signalDotBrushKey);
-            StageSignalText.Text = L(rfLabelKey);
-            StageSignalBadge.Background = ThemeBrush(rfSoftKey);
-        }
-        else if (IsCaptureInputActive)
-        {
-            var isLocked = liveSignal == VideoSignal.Present;
-            signalDotBrushKey = isLocked
-                ? "StudioSignalLockBrush"
-                : liveSignal == VideoSignal.NoInput
-                    ? "StudioCautionBrush"
-                    : "StudioInfoBrush";
-            StageSignalDot.Fill = ThemeBrush(signalDotBrushKey);
-            StageSignalText.Text = L(isLocked ? "VideoLocked" :
-                liveSignal == VideoSignal.NoInput ? "VideoUnlocked" : "WaitingFrames");
-            StageSignalBadge.Background = ThemeBrush(isLocked ? "StudioSignalLockSoftBrush" :
-                liveSignal == VideoSignal.NoInput ? "StudioCautionSoftBrush" : "StudioNeutralPillBrush");
-        }
-        else
-        {
-            signalDotBrushKey = "StudioTextMutedBrush";
-            StageSignalDot.Fill = ThemeBrush(signalDotBrushKey);
-            StageSignalText.Text = L("Idle");
-            StageSignalBadge.Background = ThemeBrush("StudioNeutralPillBrush");
-        }
+        StageToolbar.ShowSignal(IsRfActive ? ResolveRfStageBadge() : VideoTelemetry.StageBadge(IsCaptureInputActive, liveSignal), L);
         SyncFullscreenPreviewWindow();
     }
 

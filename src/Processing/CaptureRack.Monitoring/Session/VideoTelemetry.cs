@@ -1,7 +1,23 @@
+using CaptureRack.DeckLink;
+
 namespace CaptureRack.App;
 
 public static class VideoTelemetry
 {
+    public static VideoSignal MediaSignal(bool hasInput, bool waitingForFireWirePicture) =>
+        hasInput && !waitingForFireWirePicture ? VideoSignal.Present : VideoSignal.Unknown;
+
+    public static (string DotKey, string LabelKey, string SoftKey) StageBadge(bool active, VideoSignal signal)
+    {
+        if (!active) return ("StudioTextMutedBrush", "Idle", "StudioNeutralPillBrush");
+        return signal switch
+        {
+            VideoSignal.Present => ("StudioSignalLockBrush", "VideoLocked", "StudioSignalLockSoftBrush"),
+            VideoSignal.NoInput => ("StudioCautionBrush", "VideoUnlocked", "StudioCautionSoftBrush"),
+            _ => ("StudioInfoBrush", "WaitingFrames", "StudioNeutralPillBrush")
+        };
+    }
+
     public static TelemetryMetric[] IdleMetrics(Func<string, string> localize) =>
         [new("valid", localize("MetricValidFrames"), "—"), new("noinput", localize("MetricNoInput"), "—"),
          new("missing", localize("MetricMissing"), "—"), new("skipped", localize("MetricSkipped"), "—")];

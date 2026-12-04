@@ -341,6 +341,11 @@ public sealed partial class MainWindow
                             liveSignal = signal;
                             RenderCompactStatus();
                             var expectedTitle = signal == VideoSignal.NoInput ? L("NoInputSignal") : originalTitle;
+                            var locked = signal == VideoSignal.Present;
+                            if (StageSignalText.Text != L(locked ? "VideoLocked" : "VideoUnlocked") ||
+                                StageToolbar.StageSignalDot.Fill != ThemeBrush(locked ? "StudioSignalLockBrush" : "StudioCautionBrush") ||
+                                StageSignalBadge.Background != ThemeBrush(locked ? "StudioSignalLockSoftBrush" : "StudioCautionSoftBrush"))
+                                throw new InvalidDataException("Stage lock indicator did not follow the observed input.");
                             if (((TextBlock)Find(RootShell, "StatusTitleText")!).Text != expectedTitle ||
                                 SignalStatus.Title != originalTitle || !recordingSession ||
                                 StudioWindowContract.FindVisible(RootShell, "FooterQcActivePill") == null)

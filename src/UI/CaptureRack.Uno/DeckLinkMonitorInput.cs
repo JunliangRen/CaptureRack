@@ -50,7 +50,8 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
         stats.SupportsRecordingAudioFormat(inspector.SelectedAudioFormat);
     public bool IsRecording => clips.IsRecording;
     public bool IsFinalizing => clips.IsTransitioning;
-    public bool HasInput => stats?.Signal == VideoSignal.Present;
+    internal VideoSignal Signal => stats?.Signal ?? VideoSignal.Unknown;
+    public bool HasInput => Signal == VideoSignal.Present;
     internal global::CaptureRack.Monitoring.Session.TestSignalEvents? ReadEvents(long skipped) =>
         stats is { } s ? new(s.Signal switch { VideoSignal.Present => false, VideoSignal.NoInput => true, _ => null },
             s.NoInputFrames, s.MissingVideoFrames, skipped, s.VideoSignalLossCount, s.VideoSignalLossDuration, s.Events) : null;

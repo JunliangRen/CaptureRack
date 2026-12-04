@@ -202,7 +202,7 @@ public sealed partial class MainWindow
         window.UpdateChrome(
             L("PreviewImage"),
             StageSignalText.Text,
-            signalDotBrushKey,
+            StageToolbar.SignalDotKey,
             recordingActive,
             finalizing,
             clockText,

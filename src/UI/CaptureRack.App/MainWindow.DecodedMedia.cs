@@ -71,7 +71,7 @@ public sealed partial class MainWindow
         }
         decodedInputReady = media.HasInput;
         var waitingForFireWireVideo = IsFireWireActive && media.HasPreview && !media.HasDeinterlace;
-        liveSignal = decodedInputReady && !waitingForFireWireVideo ? VideoSignal.Present : VideoSignal.Unknown;
+        liveSignal = VideoTelemetry.MediaSignal(decodedInputReady, waitingForFireWireVideo);
         if (IsFireWireActive && media.IsCapturing && !media.IsRecording && qcStop is null &&
             liveSignal == VideoSignal.Unknown && statusTitle == "SignalPresent")
             SetStatus("WaitingFrames", media.PreviewHint ?? "WaitingFirstFrame");

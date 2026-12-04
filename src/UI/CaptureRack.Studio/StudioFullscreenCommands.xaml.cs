@@ -18,6 +18,17 @@ public sealed partial class StudioFullscreenCommands : UserControl
             ClockText.Text = clockText;
     }
 
+    internal void ShowSignal(string statusText, string signalDotBrushKey)
+    {
+        if (StatusText.Text != statusText)
+            StatusText.Text = statusText;
+        if (lastSignalDotBrushKey != signalDotBrushKey)
+        {
+            lastSignalDotBrushKey = signalDotBrushKey;
+            SignalDot.Fill = StudioBrushes.Resolve(this, signalDotBrushKey);
+        }
+    }
+
     internal Func<bool>? CanSwitchDisplay { get; set; }
 
     public void UpdateChrome(
@@ -47,13 +58,7 @@ public sealed partial class StudioFullscreenCommands : UserControl
         bool showSwitchDisplay = false,
         string switchDisplayTooltip = "")
     {
-        if (StatusText.Text != statusText)
-            StatusText.Text = statusText;
-        if (lastSignalDotBrushKey != signalDotBrushKey)
-        {
-            lastSignalDotBrushKey = signalDotBrushKey;
-            SignalDot.Fill = StudioBrushes.Resolve(this, signalDotBrushKey);
-        }
+        ShowSignal(statusText, signalDotBrushKey);
         UpdateClockText(clockText);
         ClockText.Visibility = showClock ? Visibility.Visible : Visibility.Collapsed;
 

@@ -56,7 +56,6 @@ public sealed partial class MonitorWorkspace : UserControl
     private bool stopping;
     private bool closed;
 
-    private string inputState = "";
     private CaptureRack.Core.CaptureAudioInfo? displayedAudio;
     private long displayedPictures;
     private TextBox OutputDirectory => OutputCard.OutputPath;
@@ -89,9 +88,9 @@ public sealed partial class MonitorWorkspace : UserControl
         if (session is null && camera?.IsCapturing != true)
         {
             Metrics.Show(camera?.BuildLiveTelemetry(0, StudioLabels.Get, StudioLabels.Culture) ?? VideoTelemetry.IdleMetrics(StudioLabels.Get));
-            Toolbar.StageSignalText.Text = inputState = StudioLabels.Get("Idle");
             if (frame == null && recording == null) ShowClipStatus(StudioLabels.Get("Idle"));
         }
+        ShowStageSignal();
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FullScreenButton, StudioLabels.Get("PreviewFullScreen"));
         IdlePreview.PreviewPlaceholderText.Text = StudioLabels.Get("WaitingPreview");
         IdlePreview.PreviewPlaceholderHint.Text = StudioLabels.Get("PreviewBeforeRecording");
@@ -244,7 +243,6 @@ public sealed partial class MonitorWorkspace : UserControl
         };
         session = TestSignalMonitorSession.Start(scenario, speaker, SpeakerPreferences.Route);
         ApplyDisplay();
-        inputState = StudioLabels.Get("StartingPreview");
         RefreshLayout();
         UpdateCommands();
         UpdateClock();
@@ -253,9 +251,9 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private async Task ObserveCompletionAsync(TestSignalMonitorSession active)
     {
-        string status = StudioLabels.Get("PreviewStopped");
+        string? failure = null;
         try { await active.Completion; }
-        catch (Exception ex) { status = $"{StudioLabels.Get("PreviewFailed")} · {ex.GetBaseException().Message}"; }
+        catch (Exception ex) { failure = ex.GetBaseException().Message; }
         if (closed || !ReferenceEquals(active, session))
             return;
 
@@ -264,8 +262,8 @@ public sealed partial class MonitorWorkspace : UserControl
         stopping = false;
         UpdateClock();
         ClearPreview();
-        inputState = status;
-        ShowClipStatus(status);
+        ShowClipStatus(StudioLabels.Get(failure == null ? "PreviewStopped" : "PreviewFailed"), failure,
+            severity: failure == null ? InfoBarSeverity.Informational : InfoBarSeverity.Error);
         UpdateCommands();
     }
 
@@ -280,9 +278,7 @@ public sealed partial class MonitorWorkspace : UserControl
         RefreshScopeAxis();
         PictureLayers.Guides.Visibility = Visibility.Collapsed;
         Metrics.Show(VideoTelemetry.IdleMetrics(StudioLabels.Get));
-        Toolbar.StageSignalText.Text = StudioLabels.Get("Idle");
-        Toolbar.StageSignalDot.Fill = global::CaptureRack.App.StudioBrushes.Resolve(this, "StudioTextMutedBrush");
-        Toolbar.StageSignalBadge.Background = global::CaptureRack.App.StudioBrushes.Resolve(this, "StudioNeutralPillBrush");
+        ShowStageSignal();
         displayedAudio = null;
         PictureHud.ShowAudio(null, StudioLabels.Get, StudioLabels.Culture);
         displayedEvents = null;
@@ -337,7 +333,7 @@ public sealed partial class MonitorWorkspace : UserControl
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or
             InvalidOperationException or NotSupportedException or NotImplementedException or COMException or Win32Exception)
         {
-            if (!closed) ShowClipStatus($"{StudioLabels.Get("ChooseFolder")} · {ex.Message}");
+            if (!closed) ShowClipStatus(StudioLabels.Get("ChooseFolder"), ex.Message, severity: InfoBarSeverity.Error);
         }
         finally
         {
@@ -392,7 +388,7 @@ public sealed partial class MonitorWorkspace : UserControl
         }
         catch (Exception ex)
         {
-            if (!closed) ShowClipStatus($"{StudioLabels.Get("RecordingFailed")} · {ex.Message}");
+            if (!closed) ShowClipStatus(StudioLabels.Get("RecordingFailed"), ex.Message, severity: InfoBarSeverity.Error);
         }
         finally
         {
@@ -404,7 +400,7 @@ public sealed partial class MonitorWorkspace : UserControl
     private async Task ObserveRecordingAsync(TestSignalRecording handle)
     {
         string title;
-        string? detail = null;
+        string? detail;
         string? path = null;
         try
         {
@@ -416,12 +412,13 @@ public sealed partial class MonitorWorkspace : UserControl
         catch (Exception ex) { title = StudioLabels.Get("RecordingFailed"); detail = ex.Message; }
         if (closed || !ReferenceEquals(recording, handle)) return;
         recording = null;
-        ShowClipStatus(title, detail, path);
+        ShowClipStatus(title, detail, path, detail == null ? InfoBarSeverity.Success : InfoBarSeverity.Error);
         UpdateCommands();
     }
 
-    private void ShowClipStatus(string text, string? message = null, string? path = null)
+    private void ShowClipStatus(string text, string? message = null, string? path = null, InfoBarSeverity severity = InfoBarSeverity.Informational)
     {
+        StatusFooter.SignalStatus.Severity = severity;
         StatusFooter.SetDetails(text, message ?? "", path, showFileName: path != null);
         summaryHint = message ?? path ?? text;
         RefreshFooterSignal();
@@ -429,8 +426,22 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private string? summaryHint;
 
+    private VideoSignal ObservedVideoSignal => camera switch
+    {
+        DeckLinkMonitorInput deckLink => deckLink.Signal,
+        { } media => VideoTelemetry.MediaSignal(media.HasInput, FireWireSelected && media.HasPreview && !media.HasDeinterlace),
+        _ => frame?.NoInput switch { true => VideoSignal.NoInput, false => VideoSignal.Present, null => VideoSignal.Unknown }
+    };
+
+    private void ShowStageSignal()
+    {
+        Toolbar.ShowSignal(VideoTelemetry.StageBadge(session != null || camera?.IsCapturing == true, ObservedVideoSignal), StudioLabels.Get);
+        if (fullscreen || externalPreview != null)
+            FullCommands.ShowSignal(Toolbar.StageSignalText.Text, Toolbar.SignalDotKey);
+    }
+
     private void RefreshFooterSignal() =>
-        StatusFooter.ShowSignalSummary(WritingClip, frame?.NoInput == true, summaryHint, StudioLabels.Get);
+        StatusFooter.ShowSignalSummary(WritingClip, ObservedVideoSignal == VideoSignal.NoInput, summaryHint, StudioLabels.Get);
 
     internal Action? ToggleSpeaker { get; set; }
 
@@ -440,6 +451,8 @@ public sealed partial class MonitorWorkspace : UserControl
         bool receiving = session != null || camera?.IsCapturing == true;
         bool writing = recording != null || camera?.IsRecording == true;
         bool transition = recordingTransition || camera?.IsFinalizing == true;
+        ShowStageSignal();
+        RefreshFooterSignal();
         StatusFooter.SetRecordingTransition(transition);
         MonitorViewport.MonitorPicture.ShowRecording(writing);
         ClipClock.Update(writing);
@@ -489,7 +502,7 @@ public sealed partial class MonitorWorkspace : UserControl
         externalPreview?.UpdatePlaceholder(IdlePreview.PreviewPlaceholderText.Text, receiving && frame == null);
         bool audioOn = SpeakerListening.ShowActiveIcon(SpeakerPreferences.AudioMonitorEnabled, SpeakerPreferences.AudioMonitorVolume);
         if (fullscreen || externalPreview != null)
-            FullCommands.UpdateChrome(inputState, "StudioSignalLockBrush", writing, transition,
+            FullCommands.UpdateChrome(Toolbar.StageSignalText.Text, Toolbar.SignalDotKey, writing, transition,
                 ClipClock.RecordingElapsed.Text, writing, true, RecordButton.IsEnabled, CaptureCommands.RecordActionLabelPart.Text,
                 RecordButton.Style, StudioLabels.Get("ExitPreviewFullScreen"),
                 showAudioMute: CurrentCapabilities.SupportsLocalAudioMonitor, audioMonitorActive: audioOn,
@@ -680,17 +693,19 @@ public sealed partial class MonitorWorkspace : UserControl
         PictureHud.Show(frame.NoInput, frame.SignalWidth, frame.SignalHeight, frame.SignalFormat ?? frame.Format.ToString(),
             frame.SignalScanMode, ++displayedPictures, StudioLabels.Get, StudioLabels.Culture, frame.FilterError);
         PictureLayers.Guides.Visibility = !frame.NoInput && SpeakerPreferences.ShowSafeArea ? Visibility.Visible : Visibility.Collapsed;
-        inputState = StudioLabels.Get(frame.NoInput ? "NoInputSignal" : "SignalPresent");
-        if (previousNoInput != frame.NoInput) RefreshScopeRange();
+        if (previousNoInput != frame.NoInput)
+        {
+            RefreshScopeRange();
+            ShowStageSignal();
+        }
         if (previousNoInput != frame.NoInput && !WritingClip && !recordingTransition)
         {
-            ShowClipStatus(inputState, StudioLabels.Get(frame.NoInput ? (camera is null ? "TestSignalSimulatedNoInput" : "NoInputSignal") : "ReceivingVideo"));
+            ShowClipStatus(StudioLabels.Get(frame.NoInput ? "NoInputSignal" : "SignalPresent"),
+                StudioLabels.Get(frame.NoInput ? (camera is null ? "TestSignalSimulatedNoInput" : "NoInputSignal") : "ReceivingVideo"),
+                severity: frame.NoInput ? InfoBarSeverity.Warning : InfoBarSeverity.Success);
         }
         else if (previousNoInput != frame.NoInput)
             RefreshFooterSignal();
-        Toolbar.StageSignalText.Text = StudioLabels.Get(frame.NoInput ? "VideoUnlocked" : "VideoLocked");
-        Toolbar.StageSignalDot.Fill = global::CaptureRack.App.StudioBrushes.Resolve(this, frame.NoInput ? "StudioCautionBrush" : "StudioSignalLockBrush");
-        Toolbar.StageSignalBadge.Background = global::CaptureRack.App.StudioBrushes.Resolve(this, frame.NoInput ? "StudioCautionSoftBrush" : "StudioSignalLockSoftBrush");
     }
 
     private void UpdateInstrumentHeader(SplitSecondaryInstrument panel, StereoLevels? levels = null)

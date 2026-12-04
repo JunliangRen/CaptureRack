@@ -665,11 +665,8 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private void ShowStageBadge()
     {
-        var (dot, label, background) = global::CaptureRack.App.RfMeterMetrics.StageBadge(recording != null,
-            receiverMode ? receiver != null : session?.Snapshot.IsPlaying == true, !receiverMode, file != null);
-        Toolbar.StageSignalText.Text = StudioLabels.Get(label);
-        Toolbar.StageSignalDot.Fill = global::CaptureRack.App.StudioBrushes.Resolve(this, dot);
-        Toolbar.StageSignalBadge.Background = global::CaptureRack.App.StudioBrushes.Resolve(this, background);
+        Toolbar.ShowSignal(global::CaptureRack.App.RfMeterMetrics.StageBadge(recording != null,
+            receiverMode ? receiver != null : session?.Snapshot.IsPlaying == true, !receiverMode, file != null), StudioLabels.Get);
     }
 
     private void UpdateCommands()
