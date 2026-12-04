@@ -5,6 +5,8 @@
 #include <assert.h>
 #include <fcntl.h>
 #include <stdlib.h>
+#include <stdatomic.h>
+#include <libraw1394/csr.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -12,8 +14,12 @@ struct raw1394_handle {
     int fd;
     unsigned generation, packet;
     raw1394_iso_recv_handler_t cb;
+    fcp_handler_t fcp;
 };
-static int mode, handles, disconnects, shutdowns;
+static int mode, disconnects, shutdowns;
+static atomic_int handles, queries, release_status;
+int fixture_queries(void) { return queries; }
+void fixture_release_status(void) { release_status = 1; }
 static unsigned char dv_frame[144000];
 static int dv_size;
 void fixture_dv(const unsigned char *data, int size) {
@@ -24,6 +30,7 @@ void fixture_dv(const unsigned char *data, int size) {
 void fixture_reset(int scenario) {
     assert(handles == 0);
     mode = scenario;
+    queries = release_status = 0;
     disconnects = shutdowns = 0;
 }
 int fixture_handles(void) { return handles; }
@@ -72,7 +79,41 @@ int raw1394_iso_recv_start(raw1394handle_t h, int cycle, int tags, int sync) {
 }
 void raw1394_iso_shutdown(raw1394handle_t h) { shutdowns++; }
 int raw1394_get_fd(raw1394handle_t h) { return h->fd; }
+fcp_handler_t raw1394_set_fcp_handler(raw1394handle_t h, fcp_handler_t cb) {
+    fcp_handler_t old = h->fcp;
+    h->fcp = cb;
+    return old;
+}
+int raw1394_start_fcp_listen(raw1394handle_t h) { return mode >= 10 ? 0 : -1; }
+int raw1394_stop_fcp_listen(raw1394handle_t h) { return 0; }
+int raw1394_write(raw1394handle_t h, nodeid_t node, nodeaddr_t addr, size_t len, quadlet_t *data) {
+    unsigned char reply[12];
+    assert(h->cb == NULL && h->fcp != NULL && node == 0xffc2);
+    assert(addr == CSR_REGISTER_BASE + CSR_FCP_COMMAND);
+    assert(len <= sizeof(reply) && len >= 4 && len % 4 == 0);
+    memcpy(reply, data, len);
+    assert(reply[0] == 1); /* STATUS only */
+    if (++queries == 1 && mode == 10)
+        for (int i = 0; i < 1000 && !release_status; i++) usleep(1000);
+    if (mode == 11) { h->generation++; return -1; }
+    reply[0] = 0x0c;
+    if (reply[2] == 0xd0) {
+        reply[2] = 0xc4; reply[3] = 0x65;
+        h->fcp(h, 0xffc1, 1, len, reply); /* wrong deck */
+        h->fcp(h, node, 0, len, reply); /* command, not a response */
+        reply[0] = 0x0f;
+        h->fcp(h, node, 1, len, reply); /* interim */
+        reply[0] = 0x0c; reply[2] = 0xc3; reply[3] = 0x75;
+    } else if (reply[2] == 0x57) {
+        reply[4] = 0x94; reply[5] = 0x35; reply[6] = 0x02; reply[7] = 0x01;
+    } else if (reply[2] == 0xb2) reply[3] = 0x70;
+    else reply[0] = 8;
+    h->fcp(h, node, 1, len, reply);
+    return 0;
+}
 int raw1394_loop_iterate(raw1394handle_t h) {
+    if (h->fcp) return 0;
+    if (mode >= 10) usleep(1000);
     unsigned n = h->packet++;
     if (mode == 9) {
         unsigned char dv[488] = {0};

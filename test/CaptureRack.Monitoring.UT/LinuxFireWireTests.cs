@@ -153,6 +153,102 @@ public sealed class LinuxFireWireTests
         finally { directory.Delete(true); }
     }
 
+    [Theory]
+    [InlineData(10)]
+    [InlineData(11)]
+    public async Task SlowOrDisconnectedStatusHandleDoesNotInterruptRecording(int scenario)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("CAPTURERACK_TEST_FIREWIRE_ABI") == "1",
+            "Requires the isolated libraw1394 ABI fixture.");
+        _ = FixtureLibrary.Value;
+        fixture_reset(scenario);
+        var session = new LinuxFireWireSession();
+        var directory = Directory.CreateTempSubdirectory();
+        var token = TestContext.Current.CancellationToken;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        stop.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            FireWireClipWriter? writer = null;
+            using var expected = new MemoryStream();
+            int concurrentPackets = 0;
+            session.Run(Assert.Single(LinuxFireWireSession.ListAttachedDevices()).Id, sample =>
+            {
+                if (writer is null)
+                    writer = session.StartRecording(Path.Combine(directory.FullName, "status.ts"));
+                else
+                    expected.Write(sample.Bytes);
+                if (fixture_queries() > 0 && ++concurrentPackets == 20)
+                {
+                    if (scenario == 10) Assert.Null(session.TransportInfo);
+                    fixture_release_status();
+                }
+                if (concurrentPackets >= 25 && session.TransportInfo is not null)
+                {
+                    session.StopRecording(writer);
+                    stop.Cancel();
+                }
+                return true;
+            }, stop.Token);
+            Assert.True(concurrentPackets >= 25);
+            var clip = await writer!.Completion.WaitAsync(token);
+            Assert.Null(clip.Error);
+            Assert.Equal(expected.ToArray(), await File.ReadAllBytesAsync(clip.Path, token));
+            if (scenario == 10)
+            {
+                var info = Assert.IsType<FireWireTransportInfo>(session.TransportInfo);
+                Assert.True(session.SupportsTransportInfo);
+                Assert.Equal("FwInfoPlaying", info.ModeKey);
+                Assert.Equal("−01:02:35:14", info.Counter);
+                Assert.Equal("ON", Assert.Single(info.Fields, f => f.Key == "FwInfoPower").Value);
+                Assert.Equal(FireWireReadState.Unsupported, Assert.Single(info.Fields, f => f.Key == "FwInfoMedium").State);
+            }
+            else
+            {
+                var info = Assert.IsType<FireWireTransportInfo>(session.TransportInfo);
+                Assert.Null(info.ModeKey);
+                Assert.Null(info.Counter);
+                Assert.Equal(FireWireReadState.Unavailable, Assert.Single(info.Fields).State);
+            }
+            Assert.Equal(0, fixture_handles());
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
+    public void DeviceNamesFollowTheGuidAndAvcUnitWhenNodeNumbersChange()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("CAPTURERACK_TEST_FIREWIRE_ABI") == "1",
+            "Requires the isolated libraw1394 ABI fixture.");
+        _ = FixtureLibrary.Value;
+        fixture_reset(0);
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var node = root.CreateSubdirectory("fw2");
+            File.WriteAllText(Path.Combine(node.FullName, "guid"), "0x0123456789abcdef\n");
+            File.WriteAllText(Path.Combine(node.FullName, "vendor_name"), "Tape vendor\n");
+            var unit = root.CreateSubdirectory("fw2.1");
+            File.WriteAllText(Path.Combine(unit.FullName, "specifier_id"), "0x00a02d\n");
+            File.WriteAllText(Path.Combine(unit.FullName, "version"), "0x010001\n");
+            File.WriteAllText(Path.Combine(unit.FullName, "model_name"), "Tape model\n");
+            var other = root.CreateSubdirectory("fw2.0");
+            File.WriteAllText(Path.Combine(other.FullName, "model_name"), "Unrelated unit");
+            var first = Assert.Single(LinuxFireWireSession.ListDevices(root.FullName));
+            Assert.Equal("Tape vendor", first.Vendor);
+            Assert.Equal("Tape model", first.Model);
+            Assert.Equal("/dev/fw2", first.DevicePath);
+            node.MoveTo(Path.Combine(root.FullName, "fw7"));
+            var second = Assert.Single(LinuxFireWireSession.ListDevices(root.FullName));
+            Assert.Equal(first.Id, second.Id);
+            Assert.Equal("/dev/fw7", second.DevicePath);
+            Assert.Empty(second.Model);
+        }
+        finally { root.Delete(true); }
+    }
+
+    [DllImport("capturerack_firewire_fixture")] private static extern int fixture_queries();
+    [DllImport("capturerack_firewire_fixture")] private static extern void fixture_release_status();
     [DllImport("capturerack_firewire_fixture")] private static extern void fixture_dv(byte[] bytes, int size);
     [DllImport("capturerack_firewire_fixture")] private static extern void fixture_reset(int scenario);
     [DllImport("capturerack_firewire_fixture")] private static extern int fixture_handles();

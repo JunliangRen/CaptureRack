@@ -9,18 +9,51 @@ public sealed partial class LinuxFireWireSession : FireWireReceiveSession
     private readonly TaskCompletionSource<bool> dv = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public Task<bool> NegotiatedDv => dv.Task;
 
-    public static IReadOnlyList<FireWireDevice> ListDevices()
+    public static IReadOnlyList<FireWireDevice> ListDevices() => ListDevices("/sys/bus/firewire/devices");
+
+    internal static IReadOnlyList<FireWireDevice> ListDevices(string sysfs)
     {
-        if (!OperatingSystem.IsLinux() || !Directory.Exists("/sys/bus/firewire/devices") ||
-            !Directory.EnumerateDirectories("/sys/bus/firewire/devices", "fw*").Any())
+        if (!OperatingSystem.IsLinux() || !Directory.Exists(sysfs) ||
+            !Directory.EnumerateDirectories(sysfs, "fw*").Any())
             return [];
-        return ListAttachedDevices();
+        return [.. ListAttachedDevices().Select(device => WithDeviceNames(device, sysfs))];
+    }
+
+    private static FireWireDevice WithDeviceNames(FireWireDevice device, string sysfs)
+    {
+        foreach (var node in Directory.EnumerateDirectories(sysfs, "fw*"))
+        {
+            var name = Path.GetFileName(node);
+            if (name.Contains('.') || !SameDeck()) continue;
+            string vendor = Attribute(node, "vendor_name");
+            string model = Attribute(node, "model_name");
+            foreach (var unit in Directory.EnumerateDirectories(sysfs, name + ".*"))
+            {
+                // Match an AV/C unit on composite devices before taking its model.
+                if (Attribute(unit, "specifier_id") != "0x00a02d" || Attribute(unit, "version") != "0x010001")
+                    continue;
+                if (vendor.Length == 0) vendor = Attribute(unit, "vendor_name");
+                if (model.Length == 0) model = Attribute(unit, "model_name");
+                break;
+            }
+            if (!SameDeck()) continue;
+            return device with { Vendor = vendor, Model = model, DevicePath = "/dev/" + name };
+
+            bool SameDeck() => string.Equals(Attribute(node, "guid"), "0x" + device.Id["ieee1394:".Length..], StringComparison.OrdinalIgnoreCase);
+        }
+        return device;
+
+        static string Attribute(string directory, string attribute)
+        {
+            try { return File.ReadAllText(Path.Combine(directory, attribute)).Trim().TrimEnd('\0'); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+        }
     }
 
     internal static IReadOnlyList<FireWireDevice> ListAttachedDevices()
     {
         var devices = new List<FireWireDevice>();
-        VisitDecks((_, _, guid) =>
+        VisitDecks((_, _, _, guid) =>
         {
             string id = $"ieee1394:{guid:x16}";
             devices.Add(new(id, $"AV/C Tape ({guid:x16})", "", "", id) { DetectFormatFromStream = true });
@@ -41,8 +74,7 @@ public sealed partial class LinuxFireWireSession : FireWireReceiveSession
     {
         if (!OperatingSystem.IsLinux())
             throw new PlatformNotSupportedException();
-        SetTransportSupported(false);
-        bool found = VisitDecks((handle, node, guid) =>
+        bool found = VisitDecks((port, handle, node, guid) =>
         {
             if (!deviceId.Equals($"ieee1394:{guid:x16}", StringComparison.OrdinalIgnoreCase))
                 return false;
@@ -51,14 +83,22 @@ public sealed partial class LinuxFireWireSession : FireWireReceiveSession
                 SetFormat(format);
                 dv.TrySetResult(format.IsDv);
             }, receive);
-            ReceiveFromDeck(handle, node, guid, parser, stop, failure);
+            using var statusStop = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            var statusToken = statusStop.Token;
+            var poller = Task.Run(() => PollTransport(port, node, guid, statusToken), CancellationToken.None);
+            try { ReceiveFromDeck(handle, node, guid, parser, failure, stop); }
+            finally
+            {
+                statusStop.Cancel();
+                poller.GetAwaiter().GetResult();
+            }
             return true;
         }, stop);
         if (!found)
             throw new IOException("Selected FireWire tape device is no longer available.");
     }
 
-    private static bool VisitDecks(Func<nint, ushort, ulong, bool> visit, CancellationToken stop)
+    private static bool VisitDecks(Func<int, nint, ushort, ulong, bool> visit, CancellationToken stop)
     {
         nint probe = Native.raw1394_new_handle();
         if (probe == 0)
@@ -86,7 +126,7 @@ public sealed partial class LinuxFireWireSession : FireWireReceiveSession
                     ulong guid = Native.rom1394_get_guid(handle, node);
                     if (generation != Native.raw1394_get_generation(handle))
                         throw new IOException("FireWire bus changed during device discovery.");
-                    if (guid is not (0 or ulong.MaxValue) && visit(handle, node, guid))
+                    if (guid is not (0 or ulong.MaxValue) && visit(port, handle, node, guid))
                         return true;
                 }
             }
@@ -95,8 +135,8 @@ public sealed partial class LinuxFireWireSession : FireWireReceiveSession
         return false;
     }
 
-    private static unsafe void ReceiveFromDeck(nint handle, ushort node, ulong guid, Iec61883Receiver parser, CancellationToken stop,
-        Action<string> failure)
+    private static unsafe void ReceiveFromDeck(nint handle, ushort node, ulong guid, Iec61883Receiver parser, Action<string> failure,
+        CancellationToken stop)
     {
         uint generation = Native.raw1394_get_generation(handle);
         if (Native.rom1394_get_guid(handle, node) != guid || generation != Native.raw1394_get_generation(handle))
@@ -173,6 +213,14 @@ public sealed partial class LinuxFireWireSession : FireWireReceiveSession
     {
         private const string Raw = "libraw1394.so.11";
         private const string Cmp = "libiec61883.so.0";
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        internal unsafe delegate int FcpHandler(nint handle, ushort node, int response, nuint length, byte* bytes);
+        [LibraryImport(Raw)] internal static partial nint raw1394_set_fcp_handler(nint handle, nint handler);
+        [LibraryImport(Raw, SetLastError = true)] internal static partial int raw1394_start_fcp_listen(nint handle);
+        [LibraryImport(Raw)] internal static partial int raw1394_stop_fcp_listen(nint handle);
+        [LibraryImport(Raw, SetLastError = true)]
+        internal static unsafe partial int raw1394_write(nint handle,
+            ushort node, ulong address, nuint length, uint* data);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal unsafe delegate int Receive(nint handle, byte* data, uint length, byte channel, byte tag, byte sy, uint cycle, uint dropped);
         [LibraryImport(Raw)] internal static partial nint raw1394_new_handle();
