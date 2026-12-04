@@ -79,10 +79,10 @@ internal sealed class LiveEncodedRecording : IDisposable
             var available = NativeRecordingContainer.ReadEncoderListAsync(executable).GetAwaiter().GetResult();
             VerifyEncoders(codecArgs, available);
         }
-        // The MJPEG decoder exposes full-range yuvj formats. Convert the layout without rescaling the signal.
-        if (options.Output == RecordingOutput.Ffv1 && video.BitmapHeader.AsSpan().Length >= 20 &&
-            video.BitmapHeader.AsSpan(16, 4).SequenceEqual("MJPG"u8))
-            codecArgs = [..codecArgs, "-vf", "scale=in_range=full:out_range=full", "-color_range", "pc"];
+        // Preserve full-range samples during the conversion to an FFV1-supported pixel layout.
+        bool jpeg = video.BitmapHeader.Length >= 20 && video.BitmapHeader.AsSpan(16, 4).SequenceEqual("MJPG"u8);
+        if (options.Output == RecordingOutput.Ffv1 && (video.FullRange == true || jpeg))
+            codecArgs = [.. codecArgs, "-vf", "scale=in_range=full:out_range=full", "-color_range", "pc"];
         var start = new ProcessStartInfo(executable)
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
@@ -342,6 +342,7 @@ internal sealed class LiveEncodedRecording : IDisposable
             captureVideoPackets = queue.CapturedVideoPackets,
             captureEstimatedMissingVideoFrames = queue.ComparableVideoIntervals > 0 ? queue.EstimatedMissingFrames : (long?)null,
             captureComparableVideoIntervals = queue.ComparableVideoIntervals,
+            driverDroppedVideoFrames = CaptureDiagnostics.DriverDroppedVideoFrames,
             captureVideoDiscontinuities = queue.CaptureDiscontinuities,
             captureVideoTimestampsMissing = queue.TimestampsMissing,
             captureVideoTimestampsRepeated = queue.TimestampsRepeated,

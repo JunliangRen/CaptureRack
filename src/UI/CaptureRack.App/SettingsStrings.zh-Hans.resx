@@ -2002,7 +2002,7 @@
     <value>AVFoundation 摄像头</value>
   </data>
   <data name="AvCameraDescription" xml:space="preserve">
-    <value>查看 macOS 视频设备和支持的采集格式。</value>
+    <value>预览并录制 macOS 摄像头和采集设备的视频。</value>
   </data>
   <data name="AvCameraRequestAccess" xml:space="preserve">
     <value>点击“刷新”以请求摄像头权限。</value>
@@ -2016,4 +2016,5 @@
   <data name="AvCameraNoDevices" xml:space="preserve">
     <value>未找到视频采集设备。</value>
   </data>
+  <data name="CameraInputDrops" xml:space="preserve"><value>采集掉帧</value></data>
 </root>

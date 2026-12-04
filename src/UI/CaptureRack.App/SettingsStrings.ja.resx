@@ -2001,7 +2001,7 @@
     <value>AVFoundation カメラ</value>
   </data>
   <data name="AvCameraDescription" xml:space="preserve">
-    <value>macOS の映像デバイスと対応するキャプチャ形式を確認します。</value>
+    <value>macOS のカメラやキャプチャデバイスの映像をプレビュー、録画します。</value>
   </data>
   <data name="AvCameraRequestAccess" xml:space="preserve">
     <value>「更新」を選択してカメラへのアクセスを許可してください。</value>
@@ -2015,4 +2015,5 @@
   <data name="AvCameraNoDevices" xml:space="preserve">
     <value>映像キャプチャデバイスが見つかりません。</value>
   </data>
+  <data name="CameraInputDrops" xml:space="preserve"><value>キャプチャ欠落</value></data>
 </root>

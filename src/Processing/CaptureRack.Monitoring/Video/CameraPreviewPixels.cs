@@ -16,7 +16,8 @@ public static class CameraPreviewPixels
         if (width is not (> 0 and <= 8192) || height is not (> 0 and <= 8192) ||
             outputWidth is not (> 0 and <= 1280) || outputHeight is not (> 0 and <= 720))
             return false;
-        var planar = encoding is "NV12" or "I420" or "IYUV" or "YV12";
+        var biPlanar = encoding is "NV12" or "420f";
+        var planar = biPlanar || encoding is "I420" or "IYUV" or "YV12";
         if (planar && ((width | height) & 1) != 0)
             return false;
         var minimumStride = encoding switch
@@ -29,7 +30,7 @@ public static class CameraPreviewPixels
             _ => width
         };
         int stride = minimumStride;
-        int chromaStride = encoding == "NV12" ? stride : stride / 2;
+        int chromaStride = biPlanar ? stride : stride / 2;
         int chromaRows = height / 2;
         var available = imageBytes is > 0 && imageBytes.Value <= source.Length
             ? (int)imageBytes.Value : source.Length;
@@ -38,7 +39,7 @@ public static class CameraPreviewPixels
             if (pitch < minimumStride || (long)pitch * (height + (planar ? chromaRows : 0)) > int.MaxValue ||
                 (planar && (pitch & 1) != 0)) return false;
             stride = pitch;
-            chromaStride = encoding == "NV12" ? pitch : pitch / 2;
+            chromaStride = biPlanar ? pitch : pitch / 2;
         }
         else if (planar)
         {
@@ -46,7 +47,7 @@ public static class CameraPreviewPixels
             int inferred = available / (height + chromaRows);
             if (inferred >= stride && (inferred & 1) == 0 && inferred * (height + chromaRows) == available)
                 stride = inferred;
-            chromaStride = encoding == "NV12" ? stride : stride / 2;
+            chromaStride = biPlanar ? stride : stride / 2;
         }
         else if (available % height == 0 && available / height >= stride)
         {
@@ -54,7 +55,7 @@ public static class CameraPreviewPixels
         }
         int lumaBytes = stride * height;
         int chromaBytes = chromaStride * chromaRows;
-        int required = planar ? lumaBytes + chromaBytes * (encoding == "NV12" ? 1 : 2) :
+        int required = planar ? lumaBytes + chromaBytes * (biPlanar ? 1 : 2) :
             bytesPerLine.HasValue ? (height - 1) * stride + minimumStride : lumaBytes;
         if (source.Length < required || bgra.Length < outputWidth * outputHeight * 4)
             return false;
@@ -76,7 +77,9 @@ public static class CameraPreviewPixels
                 if (planar)
                 {
                     int uv = lumaBytes + (y / 2) * chromaStride;
-                    if (encoding == "NV12")
+                    if (encoding == "420f")
+                        WriteFullRangeYuv(pixel, scanline[x], source[uv + (x & ~1)], source[uv + (x & ~1) + 1], hd);
+                    else if (biPlanar)
                         WriteYuv(pixel, scanline[x], source[uv + (x & ~1)], source[uv + (x & ~1) + 1], hd);
                     else
                     {
@@ -142,6 +145,14 @@ public static class CameraPreviewPixels
         y = (int)((offset switch { 0 => a >> 10, 1 => b, 2 => b >> 20, 3 => c >> 10, 4 => d, _ => d >> 20 }) & 1023);
         u = (int)((offset < 2 ? a : offset < 4 ? b >> 10 : c >> 20) & 1023);
         v = (int)((offset < 2 ? a >> 20 : offset < 4 ? c : d >> 10) & 1023);
+    }
+
+    private static void WriteFullRangeYuv(Span<byte> pixel, int y, int u, int v, bool hd)
+    {
+        int cb = u - 128, cr = v - 128;
+        pixel[0] = Clip(256 * y + (hd ? 475 : 454) * cb);
+        pixel[1] = Clip(256 * y - (hd ? 48 : 88) * cb - (hd ? 120 : 183) * cr);
+        pixel[2] = Clip(256 * y + (hd ? 403 : 359) * cr);
     }
 
     private static void WriteYuv(Span<byte> pixel, int y, int u, int v, bool hd)

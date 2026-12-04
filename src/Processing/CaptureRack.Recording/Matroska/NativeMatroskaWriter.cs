@@ -58,6 +58,8 @@ internal sealed class NativeMatroskaWriter
                 {
                     UInt(v, 0xB0, (ulong)video.Width);
                     UInt(v, 0xBA, (ulong)video.Height);
+                    if (video.FullRange is { } fullRange)
+                        Master(v, 0x55B0, colour => UInt(colour, 0x55B9, fullRange ? 2UL : 1UL));
                     if (video.ColourSpace is { } colourSpace)
                         Binary(v, 0x2EB524, colourSpace);
                     if (video.FieldOrder is { } order)
@@ -238,6 +240,8 @@ internal sealed class NativeMatroskaWriter
 internal sealed record NativeVideoTrack(byte[] BitmapHeader, int Width, int Height, long FrameTicks, uint? FieldOrder,
     byte[]? ColourSpace, bool Mpeg2 = false)
 {
+    internal bool? FullRange { get; init; }
+
     internal static NativeVideoTrack FromQuickTime(QuickTimeVideoFormat format)
     {
         var bitmap = new byte[40];

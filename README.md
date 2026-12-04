@@ -50,7 +50,7 @@ FireWire / i.LINK and general DirectShow devices are separate capture sources. T
 
 ### macOS camera discovery
 
-In Uno Desktop, select **AVFoundation camera** to inspect video devices and their formats. On first use, choose **Refresh** to request camera access. After changing camera access in System Settings, refresh to reload the list. The inspector shows the active format and frame duration alongside the available selections. Live macOS camera preview and recording are pending.
+In Uno Desktop, select **AVFoundation camera** to inspect video devices and their formats. On first use, choose **Refresh** to request camera access. After changing camera access in System Settings, refresh to reload the list. The inspector shows the active format and frame duration alongside the available selections. Start preview to monitor UYVY, YUY2, Motion JPEG or bi-planar 4:2:0 video. With a selected frame interval, record consecutive clips on the same camera session using the original video or a software encoder. The recording report counts AVFoundation drop notifications per clip. Full-range and video-range bi-planar inputs retain their range in native and FFV1 files. Camera audio capture is pending.
 
 ### Linux camera discovery
 

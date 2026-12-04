@@ -5,6 +5,17 @@ namespace CaptureRack.Recording;
 internal sealed class LiveEncodingDiagnostics
 {
     private readonly Lock gate = new();
+    private long driverDropped = -1;
+    internal void ReportDriverDrops(long count) => Interlocked.Exchange(ref driverDropped, count);
+    internal long? DriverDroppedVideoFrames
+    {
+        get
+        {
+            long count = Interlocked.Read(ref driverDropped);
+            return count < 0 ? null : count;
+        }
+    }
+
     private long queueBytes, queuePeakBytes, queueRejectedPackets, queueRejectedVideoPackets;
     private int queuePackets, queuePeakPackets;
     private long capturedVideoPackets, estimatedMissingFrames, captureDiscontinuities, comparableVideoIntervals;

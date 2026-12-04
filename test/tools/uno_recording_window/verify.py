@@ -133,6 +133,7 @@ def main(app, evidence):
                     subprocess.run([app], env=dict(env, CAPTURERACK_WINDOW_CHECK=str(case),
                                    CAPTURERACK_WINDOW_AVCAMERA=str(library), CAPTURERACK_UNO_PREFERENCES=str(prefs)),
                                    stdout=log, stderr=subprocess.STDOUT, timeout=180, check=True)
+                subprocess.run([sys.executable, fixture.with_name("verify_camera_clips.py"), case], check=True)
                 assert json.loads((case / "camera-catalog.json").read_bytes()) == {"requests": 2, "cameras": 2}
         try:
             with (evidence / "window.log").open("wb") as log:

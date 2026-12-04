@@ -51,6 +51,10 @@ jobs:
         with:
           global-json-file: global.json
           architecture: arm64
+      - name: Validate AVFoundation camera sample delivery
+        run: |
+          xcrun clang -fobjc-arc -fblocks -Wall -Wextra -framework Foundation -framework AVFoundation -framework CoreMedia -framework CoreVideo test/tools/mac/camera_samples.m -o "$RUNNER_TEMP/camera-samples"
+          "$RUNNER_TEMP/camera-samples"
       - name: Restore pinned RF decoder
         env:
           NuGetPackageSourceCredentials_RealtimePreview: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
@@ -102,9 +106,15 @@ jobs:
           [[ "$(readlink "$corelib")" == ../Resources/System.Private.CoreLib.dll ]]
           plist="$app/Contents/Info.plist"
           plutil -lint "$plist"
-          test -n "$(/usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$plist")"
+          python3 -c 'import plistlib, sys; p = plistlib.load(open(sys.argv[1], "rb")); assert p["NSCameraUsageDescription"].strip() and p["NSCameraUseContinuityCameraDeviceType"]' "$plist"
+          # The project builds a universal bridge. Uno packages the slice for the selected application RID.
+          bridge=src/Capture/CaptureRack.Camera/obj/Release/avfoundation/libCaptureRackAvCamera.dylib
+          lipo -info "$bridge"
+          lipo "$bridge" -verify_arch arm64 x86_64
           camera=$(find "$app/Contents" -type f -name libCaptureRackAvCamera.dylib -print -quit)
-          lipo "$camera" -verify_arch arm64 x86_64
+          test -f "$camera" || { echo "Missing AVFoundation bridge in restored bundle"; exit 1; }
+          lipo -info "$camera"
+          lipo "$camera" -verify_arch arm64
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
           lipo "$app/Contents/MacOS/$executable" -verify_arch arm64
           signature=$(codesign -dvv "$app" 2>&1 || true)
@@ -153,6 +163,9 @@ jobs:
             bin/uno-macos/monitor/encoded/camera/
             bin/uno-macos/monitor/encoded/*.log
             bin/uno-macos/monitor/encoded/error.txt
+            bin/uno-macos/monitor/encoded/camera/*.json
+            bin/uno-macos/monitor/encoded/camera/*.log
+            bin/uno-macos/monitor/encoded/camera/*.txt
             bin/uno-macos/monitor/encoded/*.json
       - name: Expose the full test viewport
         id: dock

@@ -1,0 +1,97 @@
+using CaptureRack.Camera;
+using CaptureRack.Camera.MacOS;
+using CaptureRack.Monitoring.Video;
+using Xunit;
+
+namespace CaptureRack.Monitoring.UT;
+
+public sealed class AvCameraStreamTests
+{
+    private static CameraInspectorMode Mode(uint code = 0x32767579, uint width = 2, uint height = 2) =>
+        new(0, 1, code, "", new CameraSize(width, height), new FrameInterval(1, 25));
+
+    [Theory]
+    [InlineData(0x32767579u, "UYVY", 8, true)]
+    [InlineData(0x79757673u, "YUY2", 8, true)]
+    [InlineData(0x34323076u, "NV12", 6, true)]
+    [InlineData(0x34323066u, "420f", 6, true)]
+    [InlineData(0x6a706567u, "MJPG", 17, true)]
+    [InlineData(0x646d6231u, "MJPG", 17, true)]
+    public void NegotiatesOnceBeforeDeliveryAndPreservesEveryByte(uint code, string tag, int count, bool recordable)
+    {
+        byte[] bytes = [.. Enumerable.Range(0, count).Select(i => (byte)i)];
+        var events = new List<string>();
+        var receiver = new AvCameraStream.Receiver(Mode(code), format =>
+        {
+            Assert.Equal(tag, format.Encoding);
+            Assert.Equal(recordable, format.CanRecord);
+            Assert.False((format with { Interval = null }).CanRecord);
+            Assert.Equal(CameraScan.BottomFirst, format.Scan);
+            events.Add("format");
+        }, (sample, scan, corrupt) =>
+        {
+            Assert.Equal(bytes, sample.Bytes.ToArray());
+            Assert.Equal(CameraScan.BottomFirst, scan);
+            Assert.False(corrupt);
+            events.Add("frame");
+        }, () => throw new InvalidOperationException());
+        receiver.Deliver(bytes, CameraScan.BottomFirst, 1000, 400000);
+        receiver.Deliver(bytes, CameraScan.BottomFirst, 401000, 400000);
+        Assert.Equal(["format", "frame", "frame"], events);
+    }
+
+    [Fact]
+    public void CountsEveryDropEvenAtStopAndMarksOnlyTheNextDeliveredSample()
+    {
+        var packets = new List<(long?, long?, bool)>();
+        int drops = 0;
+        var receiver = new AvCameraStream.Receiver(Mode(), _ => { }, (sample, _, _) =>
+            packets.Add((sample.StartTime?.Ticks, sample.EndTime?.Ticks, sample.Discontinuity)), () => drops++);
+        void Send(long pts, long duration) => receiver.Deliver(new byte[8], CameraScan.Unknown, pts, duration);
+        Send(long.MinValue, 0);
+        receiver.Drop();
+        receiver.Drop();
+        Send(5000, 100);
+        Send(5200, long.MinValue);
+        Send(5100, 100);
+        Send(5300, 100);
+        receiver.Drop();
+        Assert.Equal(3, drops);
+        Assert.Equal([(null, null, false), (0L, 100L, true), (200L, null, false),
+            (100L, 200L, true), (300L, 400L, false)], packets);
+    }
+
+    [Fact]
+    public void RejectsTruncatedPicturesAndChangesInFieldOrderBeforeDelivery()
+    {
+        int negotiations = 0, deliveries = 0;
+        var receiver = new AvCameraStream.Receiver(Mode(), _ => negotiations++, (_, _, _) => deliveries++, () => { });
+        Assert.Throws<InvalidDataException>(() => receiver.Deliver(new byte[7], CameraScan.TopFirst, 0, 1));
+        Assert.Equal(0, negotiations);
+        receiver.Deliver(new byte[8], CameraScan.TopFirst, 0, 1);
+        Assert.Throws<InvalidDataException>(() => receiver.Deliver(new byte[8], CameraScan.BottomFirst, 1, 1));
+        Assert.Equal(1, deliveries);
+    }
+
+    [Theory]
+    [InlineData(0u, 2u, 2u)]
+    [InlineData(0x34323066u, 3u, 2u)]
+    [InlineData(0x34323076u, 2u, 3u)]
+    [InlineData(0x32767579u, 0u, 2u)]
+    [InlineData(0x32767579u, 8193u, 2u)]
+    public void RejectsInvalidLayoutBeforeOpeningCamera(uint code, uint width, uint height) =>
+        Assert.Throws<NotSupportedException>(() => new AvCameraStream.Receiver(
+            Mode(code, width, height), _ => { }, (_, _, _) => { }, () => { }));
+
+    [Theory]
+    [InlineData("420f", 16, 235)]
+    [InlineData("NV12", 0, 255)]
+    public void UsesNegotiatedLumaRangeAndIgnoresPlanePadding(string encoding, int black, int white)
+    {
+        byte[] planes = [0, 16, 99, 99, 235, 255, 99, 99, 128, 128, 99, 99];
+        var pixels = new byte[16];
+        Assert.True(CameraPreviewPixels.TryConvert(2, 2, null, false, false, encoding, planes, pixels, 2, 2, 4));
+        Assert.Equal(new byte[] { 0, 0, 0, 255, (byte)black, (byte)black, (byte)black, 255,
+            (byte)white, (byte)white, (byte)white, 255, 255, 255, 255, 255 }, pixels);
+    }
+}

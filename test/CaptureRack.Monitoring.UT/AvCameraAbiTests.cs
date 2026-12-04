@@ -1,0 +1,99 @@
+using System.Runtime.InteropServices;
+using CaptureRack.Camera;
+using CaptureRack.Camera.MacOS;
+using CaptureRack.QualityControl;
+using CaptureRack.Recording;
+using Xunit;
+
+namespace CaptureRack.Monitoring.UT;
+
+public sealed class AvCameraAbiTests
+{
+    public static bool Simulated => OperatingSystem.IsLinux() &&
+        Environment.GetEnvironmentVariable("CAPTURERACK_TEST_AV_CAMERA_ABI") == "1";
+
+    private delegate void DropFrame();
+
+    [Fact(Skip = "Requires the isolated Linux camera ABI fixture.", SkipUnless = nameof(Simulated))]
+    public async Task RetiresCallbacksAndKeepsTheDriverDropOnTheCorrectClip()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        var fixture = NativeLibrary.Load("libCaptureRackAvCamera.so");
+        try
+        {
+            var dropFrame = Marshal.GetDelegateForFunctionPointer<DropFrame>(NativeLibrary.GetExport(fixture, "fixture_camera_drop"));
+            var token = TestContext.Current.CancellationToken;
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+            stop.CancelAfter(TimeSpan.FromSeconds(15));
+            var mode = new CameraInspectorMode(0, 1, 0x32767579, "2vuy", new CameraSize(1280, 720), new FrameInterval(1, 25));
+            List<CameraPacketRecording> clips = [];
+            CameraPacketRecording? writer = null;
+            int frames = 0, drops = 0;
+            // The isolated test process loads a C fixture with the macOS bridge ABI.
+#pragma warning disable CA1416
+            await Task.Run(() => AvCameraStream.Run("B", mode, f => Assert.Equal("UYVY", f.Encoding),
+                (sample, _, _) =>
+                {
+                    if (frames is 1 or 12)
+                    {
+                        writer = CameraPacketRecording.StartPackedVideo(Path.Combine(folder.FullName, frames + ".mkv"),
+                            "AVFoundation", "camera", "UYVY", 1280, 720, 400000, 0, new RecordingEncoding(), default);
+                        writer.ReportDriverDrops(0);
+                        clips.Add(writer);
+                    }
+                    writer?.Accept(true, sample);
+                    if (frames == 3) dropFrame();
+                    if (frames is 9 or 18)
+                    {
+                        writer!.Complete();
+                        writer = null;
+                    }
+                    if (++frames == 21) stop.Cancel();
+                }, () => writer!.ReportDriverDrops(++drops), stop.Token), token);
+#pragma warning restore CA1416
+            Assert.Equal(21, frames);
+            Assert.Equal(1, drops);
+            Assert.Equal(2, clips.Count);
+            var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+            {
+                Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+            };
+            for (int i = 0; i < clips.Count; i++)
+            {
+                var path = await clips[i].Completion.WaitAsync(TimeSpan.FromSeconds(10), token);
+                var json = await File.ReadAllTextAsync(NativeCaptureReport.PathFor(path), token);
+                var report = System.Text.Json.JsonSerializer.Deserialize<NativeCaptureReport>(json, options)!;
+                Assert.Equal(i == 0 ? 9 : 7, report.VideoCounts.WrittenPackets);
+                Assert.Equal(i == 0 ? 1 : 0, report.DriverDroppedVideoFrames);
+                Assert.Equal(report.DriverDroppedVideoFrames, report.VideoCounts.Discontinuities);
+                Assert.Equal(0, report.WriterRejectedPackets);
+            }
+        }
+        finally
+        {
+            NativeLibrary.Free(fixture);
+            folder.Delete(true);
+        }
+    }
+
+    [Fact(Skip = "Requires the isolated Linux camera ABI fixture.", SkipUnless = nameof(Simulated))]
+    public void ConfigurationErrorsAndManagedCallbackFailuresReleaseTheSession()
+    {
+        var mode = new CameraInspectorMode(0, 1, 0x32767579, "2vuy", new CameraSize(1280, 720), new FrameInterval(1, 25));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        stop.CancelAfter(TimeSpan.FromSeconds(10));
+        var failure = new InvalidDataException("test callback rejected this sample");
+#pragma warning disable CA1416 // The fixture implements the platform ABI on Linux.
+        Assert.Throws<IOException>(() => AvCameraStream.Run("missing", mode, _ => { }, (_, _, _) => { }, () => { }, stop.Token));
+        Assert.Same(failure, Assert.Throws<InvalidDataException>(() => AvCameraStream.Run("B", mode, _ => { },
+            (_, _, _) => throw failure, () => { }, stop.Token)));
+        int frames = 0;
+        AvCameraStream.Run("B", mode, _ => { }, (_, _, _) =>
+        {
+            ++frames;
+            stop.Cancel();
+        }, () => { }, stop.Token);
+#pragma warning restore CA1416
+        Assert.Equal(1, frames);
+    }
+}

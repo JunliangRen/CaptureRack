@@ -2002,7 +2002,7 @@
     <value>AVFoundation camera</value>
   </data>
   <data name="AvCameraDescription" xml:space="preserve">
-    <value>Inspect video devices and supported capture formats on macOS.</value>
+    <value>Preview and record video from macOS cameras and capture devices.</value>
   </data>
   <data name="AvCameraRequestAccess" xml:space="preserve">
     <value>Choose Refresh to allow camera access.</value>
@@ -2016,4 +2016,5 @@
   <data name="AvCameraNoDevices" xml:space="preserve">
     <value>No video capture devices found.</value>
   </data>
+  <data name="CameraInputDrops" xml:space="preserve"><value>Capture drops</value></data>
 </root>

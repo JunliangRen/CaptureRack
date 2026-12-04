@@ -82,17 +82,26 @@ public sealed class CameraPacketRecording
         (string? FfmpegPath, string? FfprobePath) tools)
     {
         bool jpeg = encodingTag == "MJPG";
-        if (!(jpeg || encodingTag is "YUY2" or "UYVY") || width <= 0 || height <= 0 || frameTicks <= 0)
+        bool nv12 = encodingTag is "NV12" or "420f";
+        if (!(jpeg || nv12 || encodingTag is "YUY2" or "UYVY") || width <= 0 || height <= 0 || frameTicks <= 0 ||
+            nv12 && ((width | height) & 1) != 0)
             throw new NotSupportedException("Unsupported camera recording format.");
         var bitmap = new byte[40];
         BinaryPrimitives.WriteInt32LittleEndian(bitmap, bitmap.Length);
         BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(4), width);
         BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(8), height);
         BinaryPrimitives.WriteUInt16LittleEndian(bitmap.AsSpan(12), 1);
-        BinaryPrimitives.WriteUInt16LittleEndian(bitmap.AsSpan(14), jpeg ? (ushort)24 : (ushort)16);
-        System.Text.Encoding.ASCII.GetBytes(encodingTag, bitmap.AsSpan(16, 4));
-        if (!jpeg) BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(20), checked(((width + 1) / 2) * 4 * height));
-        var track = new NativeVideoTrack(bitmap, width, height, frameTicks, fieldOrder, null);
+        BinaryPrimitives.WriteUInt16LittleEndian(bitmap.AsSpan(14), (ushort)(jpeg ? 24 : nv12 ? 12 : 16));
+        System.Text.Encoding.ASCII.GetBytes(nv12 ? "NV12" : encodingTag, bitmap.AsSpan(16, 4));
+        if (!jpeg)
+        {
+            int frameBytes = checked(nv12 ? width * (height + height / 2) : ((width + 1) / 2) * 4 * height);
+            BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(20), frameBytes);
+        }
+        var track = new NativeVideoTrack(bitmap, width, height, frameTicks, fieldOrder, null)
+        {
+            FullRange = nv12 ? encodingTag == "420f" : null
+        };
         var format = new NativeCaptureFormat("Video", encodingTag, Guid.Empty, width, height, frameTicks,
             fieldOrder switch { 0 => "progressive", 1 => "top-first", 6 => "bottom-first", _ => null }, null, null, null);
         return Start(path, track, null, format, null, jpeg, source, tools, device, null, encoding);
@@ -109,6 +118,19 @@ public sealed class CameraPacketRecording
         var file = new FileStream(path + ".partial", FileMode.CreateNew, FileAccess.Write,
             FileShare.Read, 256 * 1024);
         return new CameraPacketRecording(path, file, null, videoTrack, audioTrack, video, audio, compressed, source, tools, device, reportProgress);
+    }
+
+    private long driverDropped = -1;
+
+    public void ReportDriverDrops(long clipCount)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(clipCount);
+        lock (gate)
+        {
+            if (completed) return;
+            Interlocked.Exchange(ref driverDropped, clipCount);
+            encodingDiagnostics?.ReportDriverDrops(clipCount);
+        }
     }
 
     public void Accept(bool isVideo, CaptureSample sample)
@@ -261,7 +283,7 @@ public sealed class CameraPacketRecording
                         video.Mpeg2 ? null : videoEvidence.WrittenPackets,
                         audio is null ? 0 : audioEvidence.WrittenBytes / audio.BlockAlign,
                         attempts, failure)
-                    { WriterRejectedPackets = RejectedPackets }.SaveAsync(reportMedia).ConfigureAwait(false);
+                    { WriterRejectedPackets = RejectedPackets, DriverDroppedVideoFrames = driverDropped >= 0 ? driverDropped : null }.SaveAsync(reportMedia).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

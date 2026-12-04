@@ -1,4 +1,6 @@
 #include <stdatomic.h>
+#include <stdint.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -46,4 +48,34 @@ void fixture_camera_finish(void)
     pending(pending_context);
     pending = NULL;
     pending_context = NULL;
+}
+
+static atomic_int sessions, drop_requested;
+int fixture_camera_sessions(void) { return atomic_load(&sessions); }
+void fixture_camera_drop(void) { atomic_store(&drop_requested, 1); }
+
+char *cr_camera_run(const char *id, uint32_t index, uint32_t subtype, uint32_t width, uint32_t height,
+                    uint32_t numerator, uint32_t denominator, void *context, int (*stop)(void *),
+                    void (*frame)(void *, const uint8_t *, size_t, int, int64_t, int64_t, int))
+{
+    if (strcmp(id, "B") || index != 1 || subtype != 0x32767579 || width != 1280 || height != 720 ||
+        numerator != 1 || denominator != 25) return strdup("Unexpected camera configuration.");
+    size_t size = (size_t)width * height * 2;
+    uint8_t *bytes = malloc(size);
+    if (!bytes) return strdup("Camera fixture allocation failed.");
+    atomic_fetch_add(&sessions, 1);
+    for (int64_t i = 0; !stop(context); ++i) {
+        if (atomic_exchange(&drop_requested, 0)) {
+            frame(context, NULL, 0, 0, INT64_MIN, INT64_MIN, 1);
+        } else {
+            for (size_t offset = 0; offset < size; offset += 2) {
+                bytes[offset] = 128;
+                bytes[offset + 1] = (uint8_t)(16 + i % 200);
+            }
+            frame(context, bytes, size, 1, 50000000 + i * 400000, 400000, 0);
+        }
+        usleep(40000);
+    }
+    free(bytes);
+    return NULL;
 }

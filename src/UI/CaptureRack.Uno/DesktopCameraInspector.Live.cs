@@ -3,7 +3,6 @@ using System.Threading.Channels;
 using CaptureRack.App;
 using CaptureRack.Audio;
 using CaptureRack.Camera;
-using CaptureRack.Camera.Linux;
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Video;
@@ -19,8 +18,9 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     private CameraPacketRecording? writer;
     private Task? finalization;
     private CaptureOperation? capture;
-    private volatile CameraStreamFormat? actual;
-    private long received, decoded, unreadable, skipped;
+    private volatile CameraVideoFormat? actual;
+    private long received, decoded, unreadable, skipped, dropped;
+    private long clipDropOrigin;
     private long? rejected;
     private Func<string> directory = () => "";
     private Func<string> label = () => "";
@@ -31,15 +31,15 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     public bool IsStopping => capture?.IsStopping == true;
     public bool CanStart => !disposed && operation == null && capture == null && HasPreview;
     public bool HasInput => IsCapturing && ReceivedUnits > 0;
-    public bool HasPreview => OperatingSystem.IsLinux() && Tag(actual?.FourCc ?? selected?.PixelCode) != null;
+    public bool HasPreview => actual != null || (OperatingSystem.IsMacOS()
+        ? CameraVideoStream.AppleEncoding(selected?.PixelCode) : CameraVideoStream.LinuxEncoding(selected?.PixelCode)) != null;
     public bool CanRecord => HasInput && !IsStopping && SupportsRecording && !IsFinalizing;
-    public bool SupportsRecording => actual is { Interval: not null, Planes.Count: 1 } fmt &&
-        (Tag(fmt.FourCc) == "MJPG" || (Tag(fmt.FourCc) is "YUY2" or "UYVY" && fmt.Planes[0].BytesPerLine == ((fmt.Size.Width + 1) / 2) * 4));
+    public bool SupportsRecording => actual?.CanRecord == true;
     public bool IsRecording => writer != null;
     public bool IsFinalizing => finalization != null && !IsRecording;
     public long ReceivedUnits => Interlocked.Read(ref received);
     public long DecodedFrames => Interlocked.Read(ref decoded);
-    public bool HasDeinterlace => actual?.Field is 8 or 9;
+    public bool HasDeinterlace => actual?.Scan is CameraScan.TopFirst or CameraScan.BottomFirst;
     public bool HasAudio => false;
     public CaptureAudioInfo? AudioInfo => null;
     public int RecordingAudioRate => 0;
@@ -64,22 +64,23 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     }
     public void SetRecordingTarget(Func<string> directory, Func<string> label, Func<RecordingEncoding> encoding,
         Func<RecordingEncoding> output) => (this.directory, this.label, this.encoding) = (directory, label, encoding);
-    private static string? Tag(uint? code) => code switch
+    public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long previewSkippedFrames, Func<string, string> localize, IFormatProvider formatProvider)
     {
-        0x56595559 => "YUY2", 0x59565955 => "UYVY", 0x47504a4d => "MJPG", _ => null
-    };
-
-    public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long previewSkippedFrames, Func<string, string> localize, IFormatProvider formatProvider) =>
-        CameraTelemetry.BuildLiveTelemetry(ReceivedUnits, DecodedFrames, Interlocked.Read(ref unreadable),
+        var metrics = CameraTelemetry.BuildLiveTelemetry(ReceivedUnits, DecodedFrames, Interlocked.Read(ref unreadable),
             previewSkippedFrames + Interlocked.Read(ref skipped), localize, formatProvider, writer?.RejectedPackets ?? rejected);
+        if (!OperatingSystem.IsMacOS() || capture == null) return metrics;
+        long count = Interlocked.Read(ref dropped);
+        return [.. metrics, new("camera-input-drops", localize("CameraInputDrops"), count.ToString("N0", formatProvider),
+            count > 0 ? TelemetrySeverity.Danger : TelemetrySeverity.Normal)];
+    }
 
     public async Task StartAsync(PreviewFeed feed)
     {
-        if (!OperatingSystem.IsLinux() || !CanStart || selected is not { } mode || Card.DevicePicker.SelectedItem is not CameraInspectorDevice node) return;
+        if (!CanStart || selected is not { } mode || Card.DevicePicker.SelectedItem is not CameraInspectorDevice node) return;
         using var run = capture = new CaptureOperation();
         Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = false;
         Card.EnableFormats(false);
-        received = decoded = unreadable = skipped = 0;
+        received = decoded = unreadable = skipped = dropped = 0;
         PreviewFailure = RecordingDetail = SavedPath = RecordingReportPath = null;
         rejected = null;
         var channel = Channel.CreateBounded<Packet>(new BoundedChannelOptions(1)
@@ -113,24 +114,20 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         {
             await Task.Run(() =>
             {
-                if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
-                V4l2Stream.Run(node.Id, mode.ToV4l2Mode(), fmt =>
+                CameraVideoStream.Run(node.Id, mode, fmt =>
                 {
-                    if (Tag(fmt.FourCc) == null || fmt.Planes.Count != 1 || fmt.Size.Width > 8192 || fmt.Size.Height > 8192 ||
-                        fmt.Field is 2 or 3 or 5 or 6 or 7)
-                        throw new NotSupportedException("Unsupported negotiated V4L2 picture layout.");
                     actual = fmt;
                     Card.DispatcherQueue.TryEnqueue(() => { if (capture == run) StateChanged?.Invoke(this, EventArgs.Empty); });
-                }, (sample, lengths, sequence, flags, field) =>
+                }, (sample, scan, corrupt) =>
                 {
                     var fmt = actual!;
                     Interlocked.Increment(ref received);
-                    bool corrupt = (flags & 0x40) != 0 || sample.Bytes.IsEmpty;
+                    corrupt |= sample.Bytes.IsEmpty;
                     lock (writerGate)
                     {
                         if (writer is { } target)
                         {
-                            if (corrupt || (Tag(fmt.FourCc) != "MJPG" && sample.Bytes.Length != (long)fmt.Planes[0].BytesPerLine * fmt.Size.Height))
+                            if (corrupt || !fmt.IsComplete(sample.Bytes.Length))
                                 target.Complete(new InvalidDataException("Incomplete camera frame during recording."));
                             else target.Accept(true, sample);
                         }
@@ -138,7 +135,14 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
                     if (corrupt) { Interlocked.Increment(ref unreadable); return; }
                     var bytes = ArrayPool<byte>.Shared.Rent(sample.Bytes.Length);
                     sample.Bytes.CopyTo(bytes);
-                    if (!channel.Writer.TryWrite(new(bytes, sample.Bytes.Length, fmt, field))) ArrayPool<byte>.Shared.Return(bytes);
+                    if (!channel.Writer.TryWrite(new(bytes, sample.Bytes.Length, fmt, scan))) ArrayPool<byte>.Shared.Return(bytes);
+                }, () =>
+                {
+                    lock (writerGate)
+                    {
+                        long count = Interlocked.Increment(ref dropped);
+                        writer?.ReportDriverDrops(count - clipDropOrigin);
+                    }
                 }, run.Token);
             });
         }
@@ -163,35 +167,38 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         }
     }
 
-    private sealed record Packet(byte[] Bytes, int Length, CameraStreamFormat Format, uint Field);
+    private sealed record Packet(byte[] Bytes, int Length, CameraVideoFormat Format, CameraScan Scan);
     private static void Decode(PreviewFeed feed, Packet packet)
     {
         var fmt = packet.Format;
         int width = checked((int)fmt.Size.Width), height = checked((int)fmt.Size.Height);
         var (w, h) = CameraPreviewPixels.DisplaySize(width, height);
-        var tag = Tag(fmt.FourCc)!;
-        bool? top = packet.Field switch { 8 => true, 9 => false, _ => null };
+        var tag = fmt.Encoding;
+        bool? top = packet.Scan switch { CameraScan.TopFirst => true, CameraScan.BottomFirst => false, _ => null };
         if (top.HasValue && h > 1) h &= ~1;
         if (tag == "MJPG")
         {
             var jpeg = CameraJpegDecoder.Decode(packet.Bytes, packet.Length, w, h);
-            feed.SubmitDecodedFrame(jpeg, w, h, top, fmt.Interval?.FramesPerSecond ?? 0, width, height, 0, tag, Scan(packet.Field));
+            feed.SubmitDecodedFrame(jpeg, w, h, top, fmt.Interval?.FramesPerSecond ?? 0, width, height, 0, tag, Scan(packet.Scan));
             return;
         }
         var pixels = ArrayPool<byte>.Shared.Rent(w * h * 4);
         try
         {
             if (!CameraPreviewPixels.TryConvert(width, height, null, false, top.HasValue, tag,
-                packet.Bytes.AsSpan(0, packet.Length), pixels, w, h, checked((int)fmt.Planes[0].BytesPerLine)))
-                throw new InvalidDataException("Incomplete V4L2 preview frame.");
-            feed.SubmitDecodedFrame(pixels, w, h, top, fmt.Interval?.FramesPerSecond ?? 0, width, height, 0, tag, Scan(packet.Field));
+                packet.Bytes.AsSpan(0, packet.Length), pixels, w, h, fmt.Stride))
+                throw new InvalidDataException("Incomplete camera preview frame.");
+            feed.SubmitDecodedFrame(pixels, w, h, top, fmt.Interval?.FramesPerSecond ?? 0, width, height, 0, tag, Scan(packet.Scan));
         }
         finally { ArrayPool<byte>.Shared.Return(pixels); }
     }
 
-    private static PreviewScanMode Scan(uint field) => field switch
+    private static PreviewScanMode Scan(CameraScan scan) => scan switch
     {
-        1 => PreviewScanMode.Progressive, 8 => PreviewScanMode.TopFirst, 9 => PreviewScanMode.BottomFirst, _ => PreviewScanMode.Unknown
+        CameraScan.Progressive => PreviewScanMode.Progressive,
+        CameraScan.TopFirst => PreviewScanMode.TopFirst,
+        CameraScan.BottomFirst => PreviewScanMode.BottomFirst,
+        _ => PreviewScanMode.Unknown
     };
 
     public Task ToggleRecordingAsync()
@@ -203,13 +210,19 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         {
             string folder = directory();
             Directory.CreateDirectory(folder);
-            string path = Path.Combine(folder, RecordingPaths.BuildPrefix(label(), DateTime.Now) + "_V4L2_" + Tag(fmt.FourCc) + ".mkv");
+            string backend = OperatingSystem.IsMacOS() ? "AVFoundation" : "V4L2";
+            string path = Path.Combine(folder, RecordingPaths.BuildPrefix(label(), DateTime.Now) + "_" + backend + "_" + fmt.Encoding + ".mkv");
             var profile = encoding();
-            var target = CameraPacketRecording.StartPackedVideo(path, "V4L2", node.Name, Tag(fmt.FourCc)!,
+            var target = CameraPacketRecording.StartPackedVideo(path, backend, node.Name, fmt.Encoding,
                 checked((int)fmt.Size.Width), checked((int)fmt.Size.Height),
                 (long)Math.Round(TimeSpan.TicksPerSecond * ((double)rate.Numerator / rate.Denominator)),
-                fmt.Field switch { 1 => 0u, 8 => 1u, 9 => 6u, _ => null }, profile, QcReports.FindTools());
-            lock (writerGate) writer = target;
+                fmt.Scan switch { CameraScan.Progressive => 0u, CameraScan.TopFirst => 1u, CameraScan.BottomFirst => 6u, _ => null }, profile, QcReports.FindTools());
+            lock (writerGate)
+            {
+                clipDropOrigin = Interlocked.Read(ref dropped);
+                if (OperatingSystem.IsMacOS()) target.ReportDriverDrops(0);
+                writer = target;
+            }
             SavedPath = RecordingReportPath = RecordingDetail = null;
             rejected = null;
             finalization = ObserveWriterAsync(target, profile);

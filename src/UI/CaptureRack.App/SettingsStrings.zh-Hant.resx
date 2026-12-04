@@ -2002,7 +2002,7 @@
     <value>AVFoundation 攝影機</value>
   </data>
   <data name="AvCameraDescription" xml:space="preserve">
-    <value>查看 macOS 視訊裝置和支援的擷取格式。</value>
+    <value>預覽並錄製 macOS 攝影機與擷取裝置的視訊。</value>
   </data>
   <data name="AvCameraRequestAccess" xml:space="preserve">
     <value>按一下「重新整理」以要求攝影機權限。</value>
@@ -2016,4 +2016,5 @@
   <data name="AvCameraNoDevices" xml:space="preserve">
     <value>找不到視訊擷取裝置。</value>
   </data>
+  <data name="CameraInputDrops" xml:space="preserve"><value>擷取掉格</value></data>
 </root>

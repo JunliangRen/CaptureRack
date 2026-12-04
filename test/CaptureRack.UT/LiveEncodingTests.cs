@@ -173,6 +173,42 @@ public sealed class LiveEncodingTests
     }
 
     [Theory]
+    [InlineData("420f", "pc", RecordingOutput.Native)]
+    [InlineData("420f", "pc", RecordingOutput.Ffv1)]
+    [InlineData("NV12", "tv", RecordingOutput.Native)]
+    [InlineData("NV12", "tv", RecordingOutput.Ffv1)]
+    [Trait("Category", "FFmpegIntegration")]
+    public async Task CameraRecordingPreservesBiPlanarSamplesAndColorRange(string tag, string range, RecordingOutput output)
+    {
+        var tools = QcReports.FindTools();
+        Assert.SkipWhen(tools is not (string, string), "Requires FFmpeg and FFprobe.");
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var token = TestContext.Current.CancellationToken;
+            const int width = 128, height = 96;
+            byte[] pixels = [.. Enumerable.Range(0, width * height * 3 / 2).Select(i => (byte)(i % 256))];
+            var writer = CameraPacketRecording.StartPackedVideo(Path.Combine(folder.FullName, "camera.mkv"),
+                "AVFoundation", "sample", tag, width, height, 400000, 0, new RecordingEncoding(output), tools);
+            writer.ReportDriverDrops(0);
+            writer.Accept(true, new CaptureRack.Core.CaptureSample(pixels, false, TimeSpan.Zero, TimeSpan.FromTicks(400000)));
+            writer.ReportDriverDrops(3); // Drops after the final delivered frame still belong to this clip.
+            writer.Complete();
+            writer.ReportDriverDrops(4);
+            var saved = await writer.Completion.WaitAsync(TimeSpan.FromSeconds(30), token);
+            Assert.Equal(range, (await Run(tools.FfprobePath!, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                "stream=color_range", "-of", "csv=p=0", saved)).Trim());
+            var actual = (await Run(tools.FfmpegPath!, "-v", "error", "-i", saved, "-pix_fmt", "nv12",
+                "-vf", $"scale=in_range={range}:out_range={range}", "-threads:v", "1", "-f", "hash", "-hash", "sha256", "-")).Trim();
+            Assert.Equal("SHA256=" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(pixels)), actual);
+            var report = output == RecordingOutput.Native ? NativeCaptureReport.PathFor(saved) : saved + ".encoding.json";
+            using var data = System.Text.Json.JsonDocument.Parse(await File.ReadAllBytesAsync(report, token));
+            Assert.Equal(3, data.RootElement.GetProperty("driverDroppedVideoFrames").GetInt64());
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Theory]
     [InlineData(RecordingOutput.Ffv1, "ffv1", null)]
     [InlineData(RecordingOutput.Ffv1, "ffv1", null, 32)]
     [InlineData(RecordingOutput.H264, "h264", "3.0")]
