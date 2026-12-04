@@ -57,6 +57,35 @@ public static partial class StartupHook
             await Until(() => busy.Visibility == Visibility.Collapsed, "refreshed V4L2 formats");
             if (Label(size.SelectedItem) != "1280 × 720" || Label(color.SelectedItem) != "MJPG")
                 throw new InvalidOperationException("Refresh lost a supported selection.");
+            var settings = Part(card, "CameraSettings");
+            var property = (ComboBox)Part(settings, "CameraControlPicker");
+            var automatic = (CheckBox)Part(settings, "CameraControlAuto");
+            var value = (Slider)Part(settings, "CameraControlValue");
+            var apply = (Button)Part(settings, "ApplyCameraControlButton");
+            var reset = (Button)Part(settings, "ResetCameraControlButton");
+            var fixture = NativeLibrary.Load(Path.Combine(Evidence, "catalog.so"));
+            var focusValue = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(fixture, "fixture_focus"));
+            var focusMode = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(fixture, "fixture_auto_focus"));
+            var exposureMode = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(fixture, "fixture_exposure_mode"));
+            Press((Button)Part(settings, "CameraControlsToggleButton"));
+            await Until(() => property.Items.Count == 3 && apply.IsEnabled, "camera property enumeration");
+            void SelectProperty(string label) => property.SelectedItem = property.Items.Cast<object>().Single(o => Label(o) == label);
+            if (automatic.IsChecked != true || value.IsEnabled || exposureMode() != 3) throw new InvalidDataException("Exposure priority was lost.");
+            automatic.IsChecked = false;
+            Press(apply);
+            await Until(() => apply.IsEnabled && exposureMode() == 1, "manual exposure");
+            automatic.IsChecked = true;
+            Press(apply);
+            await Until(() => apply.IsEnabled && exposureMode() == 3, "supported automatic exposure menu entry");
+            SelectProperty("Focus");
+            automatic.IsChecked = false;
+            value.Value = 85;
+            Press(apply);
+            await Until(() => apply.IsEnabled && ((TextBlock)Part(card, "NoticeMessage")).Text.Contains("V4L2 rejected"), "rejected focus write");
+            if (focusMode() != 1 || focusValue() != 25) throw new InvalidDataException("Manual switch was not rolled back.");
+            value.Value = 55;
+            Press(apply);
+            await Until(() => apply.IsEnabled && focusMode() == 0 && focusValue() == 55, "idle focus readback");
             var source = (ILiveMediaSource)input;
             var commands = (FrameworkElement)monitor.GetType().GetProperty("CaptureCommands", Members)!.GetValue(monitor)!;
             var preview = (Button)commands.FindName("StartButton");
@@ -80,11 +109,19 @@ public static partial class StartupHook
                     Press(preview);
                     await Until(() => source.DecodedFrames >= 3 && Displayed() >= 2 && record.IsEnabled,
                         "live V4L2 picture and recording readiness: " + resolution);
-                    if (resolution == "1280 × 720") await CheckCameraFullscreenAsync(monitor, Displayed);
+                    if (resolution == "1280 × 720")
+                    {
+                        long prior = source.DecodedFrames;
+                        Press(reset);
+                        await Until(() => apply.IsEnabled && focusValue() == 25 && value.Value == 25 && source.DecodedFrames > prior,
+                            "live focus reset on the streaming descriptor");
+                        await CheckCameraFullscreenAsync(monitor, Displayed);
+                    }
                     for (int i = 0; i < 2; i++)
                     {
                         Press(record);
                         await Until(() => source.IsRecording, "V4L2 clip start");
+                        if (apply.IsEnabled || property.IsEnabled) throw new InvalidDataException("Camera edits enabled during recording.");
                         if (i == 1 && holdQc)
                         {
                             var checks = (System.Collections.IDictionary)page.GetType().GetField("cameraChecks", Members)!.GetValue(page)!;

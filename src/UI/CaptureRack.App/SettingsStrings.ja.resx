@@ -2028,4 +2028,13 @@
   <data name="DeckLinkCatalog" xml:space="preserve"><value>入力機能</value></data>
   <data name="DeckLinkCatalogHint" xml:space="preserve"><value>デバイスを選択すると入力端子と対応モードを確認できます。</value></data>
   <data name="DeckLinkInputLocked" xml:space="preserve"><value>入力信号ロック</value></data>
+  <data name="CameraLockedMode" xml:space="preserve">
+    <value>現在の値を固定</value>
+  </data>
+  <data name="CameraOnceMode" xml:space="preserve">
+    <value>一度だけ自動調整</value>
+  </data>
+  <data name="CameraContinuousMode" xml:space="preserve">
+    <value>連続自動調整</value>
+  </data>
 </root>

@@ -267,7 +267,7 @@ public sealed partial class MainWindow
             Press("StartButton");
             await Until(() => captureTask == null, "preview stopped");
             var camera = new Views.DirectShowCapabilitiesView();
-            var cameraEvidence = camera.CheckFormats(L, () => InspectorSlot.Content = camera);
+            var cameraEvidence = await camera.CheckFormats(L, () => InspectorSlot.Content = camera);
             File.WriteAllText(Path.Combine(evidence, "camera-formats.json"), JsonSerializer.Serialize(cameraEvidence));
             var deckLink = new Views.DeckLinkInspectorView();
             InspectorSlot.Content = deckLink;

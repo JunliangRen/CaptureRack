@@ -58,7 +58,11 @@ public static class CameraVideoStream
         Run(device, mode, negotiated, receive, dropped, cancellation, null);
 
     public static void Run(string device, CameraInspectorMode mode, Action<CameraVideoFormat> negotiated,
-        CameraVideoHandler receive, Action dropped, CancellationToken cancellation, long? hostOrigin)
+        CameraVideoHandler receive, Action dropped, CancellationToken cancellation, long? hostOrigin) =>
+        Run(device, mode, negotiated, receive, dropped, cancellation, hostOrigin, null);
+
+    public static void Run(string device, CameraInspectorMode mode, Action<CameraVideoFormat> negotiated,
+        CameraVideoHandler receive, Action dropped, CancellationToken cancellation, long? hostOrigin, Action<CameraPropertyAccess>? controlsReady)
     {
         if (OperatingSystem.IsMacOS())
         {
@@ -72,6 +76,6 @@ public static class CameraVideoStream
                 format.Size.Width > 8192 || format.Size.Height > 8192 || format.Field is 2 or 3 or 5 or 6 or 7)
                 throw new NotSupportedException("Unsupported negotiated V4L2 picture layout.");
             negotiated(new(format.Size, tag, format.Interval, checked((int)format.Planes[0].BytesPerLine), LinuxScan(format.Field)));
-        }, (sample, _, _, flags, field) => receive(sample, LinuxScan(field), (flags & 0x40) != 0), cancellation, hostOrigin);
+        }, (sample, _, _, flags, field) => receive(sample, LinuxScan(field), (flags & 0x40) != 0), cancellation, hostOrigin, controlsReady);
     }
 }

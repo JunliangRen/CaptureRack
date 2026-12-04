@@ -21,6 +21,63 @@ static unsigned extent, width, height;
 static int window_source;
 static int fail(int error) { errno = error; return -1; }
 
+// Device-wide controls are visible on idle descriptors and the active MMAP descriptor.
+static int focus = 25, auto_focus = 1, exposure = 110, exposure_mode = V4L2_EXPOSURE_APERTURE_PRIORITY;
+static int wb = 4500, auto_wb = 1;
+static int *control_value(unsigned id)
+{
+    switch (id) {
+    case V4L2_CID_FOCUS_ABSOLUTE: return &focus;
+    case V4L2_CID_FOCUS_AUTO: return &auto_focus;
+    case V4L2_CID_EXPOSURE_ABSOLUTE: return &exposure;
+    case V4L2_CID_EXPOSURE_AUTO: return &exposure_mode;
+    case V4L2_CID_WHITE_BALANCE_TEMPERATURE: return &wb;
+    case V4L2_CID_AUTO_WHITE_BALANCE: return &auto_wb;
+    default: return NULL;
+    }
+}
+int fixture_focus(void) { return focus; }
+int fixture_auto_focus(void) { return auto_focus; }
+int fixture_exposure_mode(void) { return exposure_mode; }
+
+int properties_ioctl(unsigned long request, void *arg)
+{
+    if (request == VIDIOC_QUERYCTRL) {
+        struct v4l2_queryctrl *q = arg;
+        if (!control_value(q->id)) return fail(EINVAL);
+        q->type = V4L2_CTRL_TYPE_BOOLEAN; q->minimum = 0; q->maximum = 1; q->step = 1; q->default_value = 1;
+        if (q->id == V4L2_CID_FOCUS_ABSOLUTE) {
+            q->type = V4L2_CTRL_TYPE_INTEGER; q->maximum = 100; q->step = 5; q->default_value = 25;
+            if (auto_focus) q->flags = V4L2_CTRL_FLAG_INACTIVE;
+        } else if (q->id == V4L2_CID_EXPOSURE_AUTO) {
+            q->type = V4L2_CTRL_TYPE_MENU; q->maximum = 3; q->default_value = 3;
+        } else if (q->id == V4L2_CID_EXPOSURE_ABSOLUTE) {
+            q->type = V4L2_CTRL_TYPE_INTEGER; q->minimum = 10; q->maximum = 500; q->default_value = 110;
+            if (exposure_mode == 3) q->flags = V4L2_CTRL_FLAG_INACTIVE;
+        } else if (q->id == V4L2_CID_WHITE_BALANCE_TEMPERATURE) {
+            q->type = V4L2_CTRL_TYPE_INTEGER; q->minimum = 3000; q->maximum = 6500; q->step = 50; q->default_value = 4500;
+            if (auto_wb) q->flags = V4L2_CTRL_FLAG_INACTIVE;
+        }
+        return 0;
+    }
+    if (request == VIDIOC_QUERYMENU) {
+        const struct v4l2_querymenu *q = arg;
+        return q->id == V4L2_CID_EXPOSURE_AUTO && (q->index == 1 || q->index == 3) ? 0 : fail(EINVAL);
+    }
+    if (request == VIDIOC_G_CTRL || request == VIDIOC_S_CTRL) {
+        struct v4l2_control *c = arg;
+        int *v = control_value(c->id);
+        if (!v) return fail(EINVAL);
+        if (request == VIDIOC_G_CTRL) c->value = *v;
+        else {
+            if (c->id == V4L2_CID_FOCUS_ABSOLUTE && (auto_focus || c->value == 85)) return fail(EINVAL);
+            *v = c->value;
+        }
+        return 0;
+    }
+    return fail(ENOTTY);
+}
+
 int open(const char *path, int flags, ...)
 {
     if (strncmp(path, "fixture/", 8) || strlen(path + 8) >= sizeof(scenario) ||
@@ -54,6 +111,8 @@ int poll(struct pollfd *fds, nfds_t count, int timeout)
 
 int ioctl(int fd, unsigned long request, void *value)
 {
+    if (request == VIDIOC_QUERYCTRL || request == VIDIOC_QUERYMENU || request == VIDIOC_G_CTRL || request == VIDIOC_S_CTRL)
+        return properties_ioctl(request, value);
     struct v4l2_format *fmt = value;
     struct v4l2_streamparm *parm = value;
     struct v4l2_buffer *b = value;

@@ -61,7 +61,7 @@ public static unsafe partial class V4l2Stream
         CameraFrameHandler receive, CancellationToken cancellation) => Run(path, mode, negotiated, receive, cancellation, null);
 
     internal static void Run(string path, CameraMode mode, Action<CameraStreamFormat> negotiated,
-        CameraFrameHandler receive, CancellationToken cancellation, long? hostOrigin)
+        CameraFrameHandler receive, CancellationToken cancellation, long? hostOrigin, Action<CameraPropertyAccess>? controlsReady = null)
     {
         if (IntPtr.Size != 8 || !BitConverter.IsLittleEndian) throw new PlatformNotSupportedException();
         uint type = mode.Format.BufferType;
@@ -105,6 +105,7 @@ public static unsafe partial class V4l2Stream
                 }
                 Call(fd, StreamCommand(18), ref type);
                 started = true;
+                controlsReady?.Invoke((change, token) => V4l2Controls.Access(fd, change, token));
                 negotiated(format);
                 Pump(fd, type, maps, planes, planePointer, receive, cancellation, hostOrigin);
             }
@@ -166,7 +167,7 @@ public static unsafe partial class V4l2Stream
     }
 
     private static void Pump(SafeFileHandle fd, uint type, Mapping[,] maps, Span<Plane> planes, Plane* pointer,
-        CameraFrameHandler receive, CancellationToken cancellation, long? hostOrigin)
+        CameraFrameHandler receive, CancellationToken cancellation, long? hostOrigin, Action<CameraPropertyAccess>? controlsReady = null)
     {
         var poll = new PollFd { Fd = fd.DangerousGetHandle().ToInt32(), Events = 1 };
         Span<int> lengths = stackalloc int[planes.Length];

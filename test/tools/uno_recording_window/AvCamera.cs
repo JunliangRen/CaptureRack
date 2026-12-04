@@ -110,7 +110,25 @@ public static partial class StartupHook
         int before = opens();
         Press(preview);
         await Until(() => Displayed() >= 2 && record.IsEnabled && (!withAudio || input.AudioInfo?.Channels == 2), "live AVFoundation preview");
-        if (!withAudio) await CheckCameraFullscreenAsync(monitor, Displayed);
+        var card = (FrameworkElement)((ContentPresenter)Part(monitor, "CameraInspector")).Content;
+        var properties = Part(card, "CameraSettings");
+        var apply = (Button)Part(properties, "ApplyCameraControlButton");
+        if (!withAudio)
+        {
+            var mode = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(handle, "fixture_focus_mode"));
+            Press((Button)Part(properties, "CameraControlsToggleButton"));
+            var choices = (ComboBox)Part(properties, "CameraControlChoices");
+            await Until(() => choices.Items.Count == 2 && apply.IsEnabled, "AVFoundation camera properties");
+            if (choices.SelectedIndex != 1 || Part(properties, "ResetCameraControlButton").Visibility == Visibility.Visible)
+                throw new InvalidDataException("AVFoundation modes or unknown default changed.");
+            choices.SelectedIndex = 0;
+            Press(apply);
+            await Until(() => apply.IsEnabled && mode() == 0 && choices.SelectedIndex == 0, "lock current focus");
+            choices.SelectedIndex = 1;
+            Press(apply);
+            await Until(() => apply.IsEnabled && mode() == 2, "continuous autofocus");
+            await CheckCameraFullscreenAsync(monitor, Displayed);
+        }
         bool holding = true;
         await slot.WaitAsync();
         try
@@ -119,6 +137,7 @@ public static partial class StartupHook
             {
                 Press(record);
                 await Until(() => input.IsRecording, "AVFoundation recording started");
+                if (apply.IsEnabled) throw new InvalidDataException("Camera properties editable during recording.");
                 if (clip == 1)
                 {
                     if (checks[clips[0]] is not Task { IsCompleted: false })

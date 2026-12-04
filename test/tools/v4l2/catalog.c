@@ -31,10 +31,14 @@ int open(const char *path, int flags, ...)
 
 static int end_list(void) { errno = EINVAL; return -1; }
 
+int properties_ioctl(unsigned long request, void *arg);
+
 int ioctl(int fd, unsigned long request, void *arg)
 {
     struct stat st;
     if (fstat(fd, &st) < 0) return -1;
+    if (request == VIDIOC_QUERYCTRL || request == VIDIOC_QUERYMENU || request == VIDIOC_G_CTRL || request == VIDIOC_S_CTRL)
+        return properties_ioctl(request, arg);
     if (S_ISREG(st.st_mode)) return stream_ioctl(fd, request, arg);
     switch (request) {
     case VIDIOC_QUERYCAP: {

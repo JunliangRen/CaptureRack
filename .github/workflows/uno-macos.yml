@@ -58,6 +58,8 @@ jobs:
         run: |
           xcrun clang -fobjc-arc -fblocks -Wall -Wextra -framework Foundation -framework AVFoundation -framework CoreMedia -framework CoreVideo test/tools/mac/camera_samples.m -o "$RUNNER_TEMP/camera-samples"
           "$RUNNER_TEMP/camera-samples"
+          xcrun clang -fobjc-arc -Wall -Wextra -framework Foundation -framework AVFoundation test/tools/mac/camera_properties.m -o "$RUNNER_TEMP/camera-properties"
+          "$RUNNER_TEMP/camera-properties"
       - name: Restore pinned RF decoder
         env:
           NuGetPackageSourceCredentials_RealtimePreview: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}

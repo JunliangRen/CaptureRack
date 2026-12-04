@@ -35,14 +35,12 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     private InfoBarSeverity? activeNoticeSeverity;
     private bool populated;
     private bool updatingPickers;
-    private bool cameraControlsExpanded;
     private bool detailsExpanded;
 
     public bool HasOpenDropdown =>
         DevicePicker.IsDropDownOpen ||
         SourceCard.HasOpenFormatDropdown ||
-        CameraControlPicker.IsDropDownOpen ||
-        CameraControlChoices.IsDropDownOpen ||
+        CameraSettings.HasOpenDropdown ||
         VideoStreamPicker.IsDropDownOpen ||
         VideoFormatPicker.IsDropDownOpen ||
         AudioPicker.IsDropDownOpen;
@@ -52,6 +50,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     public DirectShowCapabilitiesView()
     {
         InitializeComponent();
+        CameraSettings.Access = AccessCameraControlsAsync;
         SourceCard.RefreshButton.Click += RefreshClicked;
         DevicePicker.SelectionChanged += DeviceChanged;
         SourceCard.FormatChanged += VideoOptionsChanged;
@@ -112,7 +111,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         SampleHeading.Text = L("DsSampleResult");
         CopyDiagnosticsLabel.Text = L("DsCopyDiagnostics");
         AutomationProperties.SetName(CopyDiagnosticsButton, L("DsCopyDiagnostics"));
-        BindCameraControls();
+        CameraSettings.ApplyLanguage(localize);
         if (capabilities is not null)
             PopulateFormats();
         RenderEvidence();
@@ -347,7 +346,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         updatingPickers = false;
         capabilities = null;
         formatDiscoveryFailure = null;
-        ResetCameraControls();
+        CameraSettings.ResetControls();
         ClearTests();
     }
 

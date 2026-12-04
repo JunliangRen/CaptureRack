@@ -26,6 +26,8 @@ internal sealed partial class DesktopCameraInspector : IDisposable
     {
         speakerBackend = output;
         readSpeakerDevice = outputDevice;
+        Card.CameraSettings.Access = AccessCameraPropertiesAsync;
+        StateChanged += (_, _) => UpdatePropertyAvailability();
         Localize();
         Card.AudioSourcePicker.SelectionChanged += (_, _) =>
         {
@@ -61,6 +63,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
     {
         if (language == StudioLabels.Culture.Name) return;
         language = StudioLabels.Culture.Name;
+        Card.CameraSettings.ApplyLanguage(StudioLabels.Get);
         Card.ApplyLanguage(StudioLabels.Get, OperatingSystem.IsMacOS() ? "AvCameraName" : "V4l2CameraName");
         RefreshAudioChoices();
         DisplayNotice();
@@ -69,10 +72,12 @@ internal sealed partial class DesktopCameraInspector : IDisposable
 
     private void DisplayNotice()
     {
-        Card.NoticeBanner.Visibility = noticeKey == null ? Visibility.Collapsed : Visibility.Visible;
-        Card.NoticeTitle.Text = noticeKey == null ? "" : StudioLabels.Get(noticeKey);
-        Card.NoticeMessage.Text = detail ?? "";
-        Card.NoticeMessage.Visibility = string.IsNullOrEmpty(detail) ? Visibility.Collapsed : Visibility.Visible;
+        var key = propertyError == null ? noticeKey : "CameraInspectionFailed";
+        var message = propertyError ?? detail;
+        Card.NoticeBanner.Visibility = key == null ? Visibility.Collapsed : Visibility.Visible;
+        Card.NoticeTitle.Text = key == null ? "" : StudioLabels.Get(key);
+        Card.NoticeMessage.Text = message ?? "";
+        Card.NoticeMessage.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void SelectFormat(ComboBox? changed)
@@ -131,9 +136,11 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         var previous = Card.DevicePicker.SelectedItem as CameraInspectorDevice;
         var previousMode = refresh ? selected : null;
         probe = null;
+        Card.CameraSettings.ResetControls();
+        UpdatePropertyAvailability();
         selected = null;
         Card.AudioSourcePanel.Visibility = Card.MicrophoneControls.Visibility = Visibility.Collapsed;
-        noticeKey = detail = null;
+        noticeKey = detail = propertyError = null;
         DisplayNotice();
         SelectFormat(null);
         Card.BusyBar.Visibility = Visibility.Visible;

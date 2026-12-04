@@ -9,7 +9,7 @@ namespace CaptureRack.App.Views;
 
 public sealed partial class DirectShowCapabilitiesView
 {
-    internal object CheckFormats(Func<string, string> localize, Action mount)
+    internal async Task<object> CheckFormats(Func<string, string> localize, Action mount)
     {
         populated = true;
         Bind(localize);
@@ -64,6 +64,60 @@ public sealed partial class DirectShowCapabilitiesView
         Snapshot(6);
         resolutionPicker.SelectedIndex = 0;
         Snapshot(2);
+        DirectShowControl[] properties =
+        [
+            new("Focus", 0, 255, 5, 25, 50, DirectShowControlMode.Auto | DirectShowControlMode.Manual, DirectShowControlMode.Auto),
+            new("FieldOfView", 65, 90, 1, 78, 90, DirectShowControlMode.Manual, DirectShowControlMode.Manual) { Choices = [65, 78, 90] },
+            new("ColorEnable", 0, 1, 1, 0, 1, DirectShowControlMode.Manual, DirectShowControlMode.Manual),
+            new("Brightness", -4, 4, 1, null, -2, DirectShowControlMode.Manual, DirectShowControlMode.Manual),
+        ];
+        using var busy = new CancellationTokenSource();
+        operation = busy;
+        SetCameraControls(properties, null);
+        UpdateCameraControlState();
+        UpdateLayout();
+        var toggle = (Button)StudioWindowContract.FindVisible(this, "CameraControlsToggleButton")!;
+        var peer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(toggle);
+        ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(
+            Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
+        for (int attempts = 0; attempts < 100 && StudioWindowContract.FindVisible(this, "CameraControlPicker") == null; attempts++)
+        {
+            await Task.Delay(20);
+            UpdateLayout();
+        }
+        operation = null;
+        UpdateCameraControlState();
+        var property = Picker("CameraControlPicker");
+        FrameworkElement? Visible(string name) => StudioWindowContract.FindVisible(this, name);
+        void CameraSnapshot()
+        {
+            UpdateLayout();
+            var slider = Visible("CameraControlValue") as Slider;
+            var choices = Visible("CameraControlChoices") as ComboBox;
+            var automatic = Visible("CameraControlAuto") as CheckBox;
+            result.Add(new { property = property.SelectedIndex, editable = property.IsEnabled,
+                auto = automatic?.IsChecked, value = slider?.Value, step = slider?.StepFrequency, valueEnabled = slider?.IsEnabled,
+                choices = choices?.Items.Select(item => item.GetType().GetProperty("Label")!.GetValue(item)).ToArray(),
+                choice = choices?.SelectedIndex, pending = Visible("CameraPendingBadge") != null,
+                reset = (Visible("ResetCameraControlButton") as Button)?.IsEnabled, apply = (Visible("ApplyCameraControlButton") as Button)?.IsEnabled });
+        }
+        CameraSnapshot();
+        ((CheckBox)Visible("CameraControlAuto")!).IsChecked = false;
+        ((Slider)Visible("CameraControlValue")!).Value = 75;
+        CameraSnapshot();
+        property.SelectedIndex = 1;
+        UpdateLayout();
+        Picker("CameraControlChoices").SelectedIndex = 1;
+        CameraSnapshot();
+        property.SelectedIndex = 2;
+        CameraSnapshot();
+        property.SelectedIndex = 3;
+        CameraSnapshot();
+        operation = busy;
+        UpdateCameraControlState();
+        CameraSnapshot();
+        operation = null;
+        UpdateCameraControlState();
         return result;
     }
 }

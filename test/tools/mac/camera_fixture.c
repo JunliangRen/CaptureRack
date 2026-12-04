@@ -1,4 +1,5 @@
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -24,6 +25,26 @@ char *cr_camera_catalog(void)
     };
     int value = atomic_load(&state);
     return strdup(responses[value == 5 ? 0 : value]);
+}
+
+static atomic_int focus = 2;
+int fixture_focus_mode(void) { return atomic_load(&focus); }
+
+char *cr_camera_properties(const char *id, const char *edit, int mode, char **failure)
+{
+    *failure = NULL;
+    if (atomic_load(&state) != 4 || strcmp(id, "B")) {
+        *failure = strdup("Camera disconnected."); return NULL;
+    }
+    if (edit) {
+        if (strcmp(edit, "Focus") || (mode != 0 && mode != 2)) {
+            *failure = strdup("Unsupported mode."); return NULL;
+        }
+        atomic_store(&focus, mode);
+    }
+    char json[192];
+    snprintf(json, sizeof(json), "[{\"id\":\"Focus\",\"current\":%d,\"modes\":[0,2]}]", atomic_load(&focus));
+    return strdup(json);
 }
 
 void cr_camera_free(void *value) { free(value); }

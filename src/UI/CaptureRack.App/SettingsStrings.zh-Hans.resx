@@ -2029,4 +2029,13 @@
   <data name="DeckLinkCatalog" xml:space="preserve"><value>输入能力</value></data>
   <data name="DeckLinkCatalogHint" xml:space="preserve"><value>选择设备可查看输入接口和支持的视频模式。</value></data>
   <data name="DeckLinkInputLocked" xml:space="preserve"><value>输入信号已锁定</value></data>
+  <data name="CameraLockedMode" xml:space="preserve">
+    <value>锁定当前值</value>
+  </data>
+  <data name="CameraOnceMode" xml:space="preserve">
+    <value>单次自动</value>
+  </data>
+  <data name="CameraContinuousMode" xml:space="preserve">
+    <value>连续自动</value>
+  </data>
 </root>

@@ -33,7 +33,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     public bool HasInput => IsCapturing && ReceivedUnits > 0;
     public bool HasPreview => actual != null || (OperatingSystem.IsMacOS()
         ? CameraVideoStream.AppleEncoding(selected?.PixelCode) : CameraVideoStream.LinuxEncoding(selected?.PixelCode)) != null;
-    public bool CanRecord => HasInput && !IsStopping && SupportsRecording && !IsFinalizing && (pcmInput == null || pcmReady);
+    public bool CanRecord => operation == null && HasInput && !IsStopping && SupportsRecording && !IsFinalizing && (pcmInput == null || pcmReady);
     public bool SupportsRecording => actual?.CanRecord == true;
     public bool IsRecording => writer != null;
     public bool IsFinalizing => finalization != null && !IsRecording;
@@ -152,13 +152,15 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
                 if (OperatingSystem.IsMacOS() && input != null)
                     CameraVideoStream.RunWithAudio(node.Id, mode, Negotiated, Receive, Dropped, run.Token, input,
                         sample => ReceivePcm(input, run, sample), error => FailPcm(run, error));
-                else CameraVideoStream.Run(node.Id, mode, Negotiated, Receive, Dropped, run.Token, input == null ? null : hostOrigin);
+                else CameraVideoStream.Run(node.Id, mode, Negotiated, Receive, Dropped, run.Token, input == null ? null : hostOrigin,
+                    access => liveProperties = access);
             });
         }
         catch (OperationCanceledException) when (run.IsStopping) { }
         catch (Exception ex) { PreviewFailure = ex.Message; }
         finally
         {
+            liveProperties = null;
             Detach(PreviewFailure == null ? null : new IOException(PreviewFailure));
             run.RequestStop();
             await audioTask;

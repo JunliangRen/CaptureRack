@@ -14,6 +14,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Capture/CaptureRack.SignalCapture/CaptureRack.SignalCapture.csproj" />
+    <Compile Include="../CaptureRack.App/Controls/StudioFeedback.cs" Link="Controls/StudioFeedback.cs" />
     <EmbeddedResource Include="../CaptureRack.App/SettingsStrings.resx" LogicalName="CaptureRack.Studio.Labels.resources" />
     <EmbeddedResource Include="../CaptureRack.App/SettingsStrings.zh-Hans.resx" LogicalName="CaptureRack.Studio.Labels.zh-Hans.resources" />
     <EmbeddedResource Include="../CaptureRack.App/SettingsStrings.zh-Hant.resx" LogicalName="CaptureRack.Studio.Labels.zh-Hant.resources" />
@@ -37,7 +38,6 @@
     <Page Include="../CaptureRack.App/Views/DirectShowCapabilitiesView.xaml" Link="Views/DirectShowCapabilitiesView.xaml" />
     <Compile Include="../CaptureRack.App/Views/DirectShowCapabilitiesView.*.cs" Link="Views/%(Filename)%(Extension)" />
     <Compile Include="../CaptureRack.App/Architecture/ILiveMediaInspector.cs" Link="Views/ILiveMediaInspector.cs" />
-    <Compile Include="../CaptureRack.App/Controls/StudioFeedback.cs" Link="Controls/StudioFeedback.cs" />
   </ItemGroup>
   <Import Project="../../../RtlSdrAssets.props" Condition="'$(WindowsCapture)' == 'true'" />
 

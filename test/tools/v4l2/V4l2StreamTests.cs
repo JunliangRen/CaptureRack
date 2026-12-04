@@ -37,6 +37,30 @@ public sealed class V4l2StreamTests
     }
 
     [Theory]
+    [InlineData("Focus", 55, 85)]
+    [InlineData("WhiteBalance", 5250, 5151)]
+    [InlineData("Exposure", 330, 600)]
+    public void ControlChangesValidateRangesReadBackAndRestoreModeOnRejection(string id, int manual, int rejected)
+    {
+        using var handle = File.OpenHandle("/dev/null");
+        var token = TestContext.Current.CancellationToken;
+        CameraProperty Apply(CameraPropertyChange? change) =>
+            Assert.Single(V4l2Controls.Access(handle, change, token), p => p.Id == id);
+        var original = Apply(null);
+        Assert.True(original.SupportsManual && original.SupportsAuto);
+        Assert.True(Apply(new(id, manual, true)).IsAutomatic);
+        if (id == "Focus") Assert.Throws<IOException>(() => Apply(new(id, rejected, false)));
+        else Assert.Throws<ArgumentOutOfRangeException>(() => Apply(new(id, rejected, false)));
+        Assert.True(Apply(null).IsAutomatic);
+        Assert.Equal(original.Value, Apply(null).Value);
+        var readback = Apply(new(id, manual, false));
+        Assert.False(readback.IsAutomatic);
+        Assert.Equal(manual, readback.Value);
+        Apply(new(id, original.Value, false));
+        Apply(new(id, original.Value, true));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void NegotiatesActualRateAndDeliversBorrowedFramesWithDriverTiming(bool multi)
