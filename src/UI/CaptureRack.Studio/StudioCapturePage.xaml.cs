@@ -1,6 +1,9 @@
+using System.Numerics;
 using CaptureRack.Monitoring.Session;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 
 namespace CaptureRack.Studio;
 
@@ -28,28 +31,64 @@ public sealed partial class StudioCapturePage : Grid
         StereoMeter.Visibility = !fullscreen && presentation.ShowsAudioMeter(width, rfAudio)
             ? Visibility.Visible : Visibility.Collapsed;
 
-    // The native host overlays QC/settings above capture and can show clip finalization in the footer.
+    // The native host overlays QC/settings above capture.
     public UIElement? Navigation
     {
         get;
-        set { Replace(Children, field, value, 1); field = value; }
+        set
+        {
+            if (field != null) Children.Remove(field);
+            if (value != null) Children.Insert(1, value);
+            field = value;
+        }
     }
 
-    public UIElement? Finalizing
+    private bool sweepAnimated;
+    private double lastSweepTrackWidth;
+
+    internal void ShowRecordingSweep(bool writing, bool animate)
     {
-        get;
-        set { Replace(Commands.Children, field, value, 1); field = value; }
+        RecordingSweepTrack.Visibility = writing ? Visibility.Visible : Visibility.Collapsed;
+        bool run = writing && animate && CaptureRack.App.Controls.StudioFeedback.AnimationsEnabled;
+        if (run == sweepAnimated) return;
+        sweepAnimated = run;
+        StartRecordingSweepAnimation();
     }
 
-    public UIElement? RecordingIndicator
+    internal void ShowRecordingTransition(string? text)
     {
-        get;
-        set { Replace(CaptureFooter.Children, field, value, 0); field = value; }
+        FooterFinalizingText.Text = text ?? "";
+        FooterFinalizingSpinner.IsActive = text != null;
+        FooterFinalizingPill.Visibility = text != null ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private static void Replace(UIElementCollection children, UIElement? previous, UIElement? next, int index)
+    private void RecordingSweepTrack_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (previous != null) children.Remove(previous);
-        if (next != null) children.Insert(index, next);
+        if (sweepAnimated && Math.Abs(Math.Max(300, e.NewSize.Width) - lastSweepTrackWidth) >= 16)
+            StartRecordingSweepAnimation();
+    }
+
+    private void StartRecordingSweepAnimation()
+    {
+        var beamVisual = ElementCompositionPreview.GetElementVisual(RecordingSweepBeam);
+        beamVisual.StopAnimation(nameof(Visual.Offset));
+        if (!sweepAnimated)
+        {
+            beamVisual.Offset = Vector3.Zero;
+            lastSweepTrackWidth = 0;
+            return;
+        }
+
+        var trackWidth = (float)Math.Max(300, RecordingSweepTrack.ActualWidth);
+        lastSweepTrackWidth = trackWidth;
+        var beamWidth = (float)RecordingSweepBeam.Width;
+        var compositor = beamVisual.Compositor;
+        var linear = compositor.CreateLinearEasingFunction();
+        var sweep = compositor.CreateVector3KeyFrameAnimation();
+        sweep.InsertKeyFrame(0f, new Vector3(-beamWidth, 0f, 0f));
+        sweep.InsertKeyFrame(1f, new Vector3(trackWidth, 0f, 0f), linear);
+        sweep.Duration = TimeSpan.FromMilliseconds(2100);
+        sweep.IterationBehavior = AnimationIterationBehavior.Forever;
+        beamVisual.StartAnimation(nameof(Visual.Offset), sweep);
     }
 }

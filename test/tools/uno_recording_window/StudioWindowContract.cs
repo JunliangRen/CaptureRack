@@ -427,11 +427,42 @@ internal static class StudioWindowContract
         writer.Write(pixels);
     }
 
+    internal static async Task CheckRecordingTransitionAsync(Border pill, ProgressRing spinner, TextBlock label,
+        string expected, Action press, Func<Task> settle)
+    {
+        // The writer can finish between two dispatcher ticks. Observe the real controls during the command.
+        bool shown = false;
+        void Observe(DependencyObject sender, DependencyProperty property) =>
+            shown |= pill.Visibility == Visibility.Visible && spinner.IsActive && label.Text == expected;
+
+        long visibility = pill.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, Observe);
+        long active = spinner.RegisterPropertyChangedCallback(ProgressRing.IsActiveProperty, Observe);
+        long text = label.RegisterPropertyChangedCallback(TextBlock.TextProperty, Observe);
+        try
+        {
+            press();
+            await settle();
+            if (!shown || pill.Visibility != Visibility.Collapsed || spinner.IsActive)
+                throw new InvalidDataException($"Recording transition '{expected}': shown={shown}, pill={pill.Visibility}, active={spinner.IsActive}, label={label.Text}");
+        }
+        finally
+        {
+            label.UnregisterPropertyChangedCallback(TextBlock.TextProperty, text);
+            spinner.UnregisterPropertyChangedCallback(ProgressRing.IsActiveProperty, active);
+            pill.UnregisterPropertyChangedCallback(UIElement.VisibilityProperty, visibility);
+        }
+    }
+
     internal static void CheckCaptureActions(FrameworkElement root, bool recording)
     {
         root.UpdateLayout();
         var start = FindVisible(root, "StartButton") as Button ?? throw new InvalidDataException("Preview action not arranged");
         var record = FindVisible(root, "RecordButton") as Button ?? throw new InvalidDataException("Recording action not arranged");
+        var sweep = FindVisible(root, "RecordingSweepTrack");
+        if ((sweep != null) != recording || sweep is { Height: not 2 } ||
+            sweep != null && (sweep.IsHitTestVisible || FindVisible(sweep, "RecordingSweepBeam") is not { Width: 220 }) ||
+            FindVisible(root, "FooterFinalizingPill") != null)
+            throw new InvalidDataException($"Unexpected recording footer while recording={recording}.");
         var label = FindVisible(record, "RecordActionLabel") as TextBlock ?? throw new InvalidDataException("Recording label not arranged");
         if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(record) != label.Text ||
             string.IsNullOrEmpty(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(start)) ||

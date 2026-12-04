@@ -199,7 +199,6 @@ public sealed partial class MainWindow : Window
     private bool IsInspectorOpen => inspectorState.IsOpen(lastWindowWidth);
     private bool showSafeArea;
     private double lastWindowWidth = 1320;
-    private double lastSweepTrackWidth;
 
     private Border StartButtonHost => CaptureCommands.StartButtonHostPart;
     private Button StartButton => CaptureCommands.StartButtonPart;
@@ -2083,37 +2082,6 @@ public sealed partial class MainWindow : Window
         UpdateRecordingClock();
     }
 
-    private void RecordingSweepTrack_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (recordingClock.IsRunning && Math.Abs(Math.Max(300, e.NewSize.Width) - lastSweepTrackWidth) >= 16)
-            StartRecordingSweepAnimation();
-    }
-
-    private void StartRecordingSweepAnimation()
-    {
-        var beamVisual = ElementCompositionPreview.GetElementVisual(RecordingSweepBeam);
-        beamVisual.StopAnimation(nameof(Visual.Offset));
-        if (!recordingClock.IsRunning || !Controls.StudioFeedback.AnimationsEnabled ||
-            !FullscreenRenderPolicy.ShouldRunMainWindowAnimations(PauseMainWindowRendering))
-        {
-            beamVisual.Offset = Vector3.Zero;
-            lastSweepTrackWidth = 0;
-            return;
-        }
-
-        var trackWidth = (float)Math.Max(300, RecordingSweepTrack.ActualWidth);
-        lastSweepTrackWidth = trackWidth;
-        var beamWidth = (float)RecordingSweepBeam.Width;
-        var compositor = beamVisual.Compositor;
-        var linear = compositor.CreateLinearEasingFunction();
-        var sweep = compositor.CreateVector3KeyFrameAnimation();
-        sweep.InsertKeyFrame(0f, new Vector3(-beamWidth, 0f, 0f));
-        sweep.InsertKeyFrame(1f, new Vector3(trackWidth, 0f, 0f), linear);
-        sweep.Duration = TimeSpan.FromMilliseconds(2100);
-        sweep.IterationBehavior = AnimationIterationBehavior.Forever;
-        beamVisual.StartAnimation(nameof(Visual.Offset), sweep);
-    }
-
     private void UpdateRecordingIndicator(bool active)
     {
         var animationsEnabled = Controls.StudioFeedback.AnimationsEnabled &&
@@ -2186,8 +2154,7 @@ public sealed partial class MainWindow : Window
             glowVisual.StartAnimation(nameof(Visual.Opacity), breathe);
         }
 
-        RecordingSweepTrack.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        StartRecordingSweepAnimation();
+        CapturePage.ShowRecordingSweep(active, animationsEnabled);
 
         PreviewRecTally.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         PreviewMonitorHousing.BorderBrush = active

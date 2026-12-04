@@ -44,13 +44,14 @@ public sealed partial class MonitorWorkspace : UserControl
     private TestSignalEvents? displayedEvents;
     private WorkspaceLayoutMode requestedLayout = WorkspaceLayoutMode.Focus;
     private TestSignalRecording? recording;
-    private bool recordingTransition;
+    private string? recordingTransitionKey;
+    private bool ChangingRecording => recordingTransitionKey != null;
     private bool pickingOutput;
     private bool canRecord;
     internal event Action<double>? SplitRatioCommitted;
     internal event Action<Task<TestSignalRecording>>? RecordingStarted;
     internal event Action? SourceAvailabilityChanged;
-    internal bool WritingClip => (recording != null || camera?.IsRecording == true) && !recordingTransition;
+    internal bool WritingClip => (recording != null || camera?.IsRecording == true) && !ChangingRecording;
     internal bool CanSwitchSource => Scenario.IsEnabled;
     private bool presented;
     private bool stopping;
@@ -202,9 +203,13 @@ public sealed partial class MonitorWorkspace : UserControl
         clock.Tick += Paint;
     }
 
+    private void UpdateRecordingSweep() =>
+        CapturePage.ShowRecordingSweep(WritingClip && camera?.IsFinalizing != true, presented && !fullscreen);
+
     internal void SetPresented(bool visible)
     {
         presented = visible;
+        UpdateRecordingSweep();
         if (visible) spaceTimer.Start(); else spaceTimer.Stop();
         RefreshCapacity(true);
         RefreshLayout();
@@ -346,9 +351,10 @@ public sealed partial class MonitorWorkspace : UserControl
                 await input.ToggleRecordingAsync();
             return;
         }
-        if (closed || stopping || recordingTransition || session is not { } active)
+        if (closed || stopping || ChangingRecording || session is not { } active)
             return;
-        recordingTransition = true;
+        recordingTransitionKey = recording is null ? "StartingRecording" :
+            Path.GetExtension(recording.Path) == ".mov" ? "FinalizingMov" : "StopRecording";
         UpdateCommands();
         try
         {
@@ -388,7 +394,7 @@ public sealed partial class MonitorWorkspace : UserControl
         }
         finally
         {
-            recordingTransition = false;
+            recordingTransitionKey = null;
             if (!closed) UpdateCommands();
         }
     }
@@ -456,10 +462,19 @@ public sealed partial class MonitorWorkspace : UserControl
         if (CaptureCommands is null || OutputDirectory is null || !encodingControlsReady) return;
         bool receiving = session != null || camera?.IsCapturing == true;
         bool writing = recording != null || camera?.IsRecording == true;
-        bool transition = recordingTransition || camera?.IsFinalizing == true;
+        bool transition = ChangingRecording || camera?.IsFinalizing == true;
         ShowStageSignal();
         RefreshFooterSignal();
         StatusFooter.SetRecordingTransition(transition);
+        UpdateRecordingSweep();
+        string? transitionKey = camera switch
+        {
+            DeckLinkMonitorInput { IsRecording: false } => "StartingRecording",
+            not null => "DsRecordFinalizing",
+            _ => recordingTransitionKey
+        };
+        CapturePage.ShowRecordingTransition(RecordingTransitionText.Resolve(transition, transitionKey,
+            camera is { IsFinalizing: true } and not DeckLinkMonitorInput ? camera.RecordingDetail : null, StudioLabels.Get));
         MonitorViewport.MonitorPicture.ShowRecording(writing);
         ClipClock.Update(writing);
         canRecord = camera?.CanRecord ?? (session?.CanStartRecording == true);
@@ -698,7 +713,7 @@ public sealed partial class MonitorWorkspace : UserControl
             RefreshScopeRange();
             ShowStageSignal();
         }
-        if (previousNoInput != frame.NoInput && !WritingClip && !recordingTransition)
+        if (previousNoInput != frame.NoInput && !WritingClip && !ChangingRecording)
         {
             ShowClipStatus(StudioLabels.Get(frame.NoInput ? "NoInputSignal" : "SignalPresent"),
                 StudioLabels.Get(frame.NoInput ? (camera is null ? "TestSignalSimulatedNoInput" : "NoInputSignal") : "ReceivingVideo"),

@@ -411,10 +411,21 @@ public sealed partial class RfFileWorkspace
         ClipChanged?.Invoke(entry);
     }
 
+    private void UpdateRecordingSweep() =>
+        CapturePage.ShowRecordingSweep(receiverMode && recording != null && rfHistory.Latest?.Stage == RfClipStage.Recording,
+            presented && !fullscreen);
+
     private void UpdateReceiverCommands()
     {
         ShowStageBadge();
         StatusFooter.SetRecordingTransition(transitioning);
+        UpdateRecordingSweep();
+        CapturePage.ShowRecordingTransition(rfHistory.Latest?.Stage switch
+        {
+            RfClipStage.Opening => StudioLabels.Get("StartingRecording"),
+            RfClipStage.Finalizing => StudioLabels.Get("DsRecordFinalizing"),
+            _ => null
+        });
         MonitorViewport.MonitorPicture.ShowRecording(recording != null);
         ClipClock.Update(recording != null);
         bool idle = receiver == null && !transitioning && !discovering && !pickingFolder && recording == null;

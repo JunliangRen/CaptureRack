@@ -393,10 +393,12 @@ public sealed partial class MainWindow
                 var queue = GetType().GetField("clipChecks", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(this)!;
                 queue.GetType().GetMethod("Enqueue")!.Invoke(queue, [Path.Combine(evidence, "gate.mov"), (Func<Task>)(() => hold.Task)]);
             }
+            Task CheckTransition(string key, Func<Task> settle) => StudioWindowContract.CheckRecordingTransitionAsync(
+                (Border)Find(RootShell, "FooterFinalizingPill")!, (ProgressRing)Find(RootShell, "FooterFinalizingSpinner")!,
+                (TextBlock)Find(RootShell, "FooterFinalizingText")!, L(key), () => Press("RecordButton"), settle);
             for (int i = 0; i < 2; i++)
             {
-                Press("RecordButton");
-                await Until(() => recordingSession && !recordingTransition, "start segment " + i);
+                await CheckTransition("StartingRecording", () => Until(() => recordingSession && !recordingTransition, "start segment " + i));
                 if (i == 1 && Environment.GetEnvironmentVariable("CAPTURERACK_EXPECT_BACKGROUND") == "1" &&
                     File.Exists(Path.ChangeExtension(clips[0], ".capture.json")))
                     throw new InvalidOperationException("Second recording failed to overlap first QC.");
@@ -434,8 +436,8 @@ public sealed partial class MainWindow
                 if (Button("QcModeButton").IsEnabled) throw new InvalidOperationException("QC navigation unlocked during recording.");
                 await Task.Delay(i == 0 ? 1700 : 600);
                 clips.Add(statusFilePath!);
-                Press("RecordButton");
-                await Until(() => !recordingSession && !recordingTransition && RecordButton.IsEnabled, "finish segment " + i);
+                await CheckTransition(Path.GetExtension(clips[i]) == ".mkv" ? "StopRecording" : "FinalizingMov",
+                    () => Until(() => !recordingSession && !recordingTransition && RecordButton.IsEnabled, "finish segment " + i));
                 if (Environment.GetEnvironmentVariable("CAPTURERACK_EXPECT_BACKGROUND") == "1" &&
                     (statusTitle != "RecordingSaved" || statusMessage?.Invoke() != statusFilePath))
                     throw new InvalidOperationException("The stopped clip did not display its published media path.");

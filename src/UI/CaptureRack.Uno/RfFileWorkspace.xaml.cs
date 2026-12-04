@@ -306,6 +306,7 @@ public sealed partial class RfFileWorkspace : UserControl
     internal void SetPresented(bool visible)
     {
         presented = visible;
+        UpdateRecordingSweep();
         if (visible && !scanned)
         {
             scanned = true;
@@ -643,6 +644,8 @@ public sealed partial class RfFileWorkspace : UserControl
     private void UpdateCommands()
     {
         if (receiverMode) { UpdateReceiverCommands(); return; }
+        CapturePage.ShowRecordingSweep(false, false);
+        CapturePage.ShowRecordingTransition(null);
         ShowStageBadge();
         var state = session?.Snapshot;
         bool playing = state?.IsPlaying == true;

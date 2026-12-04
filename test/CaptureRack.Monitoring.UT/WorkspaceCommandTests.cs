@@ -5,6 +5,22 @@ namespace CaptureRack.Monitoring.UT;
 
 public sealed class WorkspaceCommandTests
 {
+    [Theory]
+    [InlineData(false, "FinalizingMov", null, null)]
+    [InlineData(false, "RecordingActive", "old clip", null)]
+    [InlineData(false, "QcRunning", null, null)]
+    [InlineData(true, "StartingRecording", null, "@StartingRecording")]
+    [InlineData(true, "FinalizingMov", "", "@FinalizingMov")]
+    [InlineData(true, "StopRecording", null, "@StopRecording")]
+    [InlineData(true, "DsRecordFinalizing", null, "@DsRecordFinalizing")]
+    [InlineData(true, "RecordingActive", " ", "@QcFinishing")]
+    [InlineData(true, null, null, "@QcFinishing")]
+    [InlineData(true, "StopRecording", "Writer detail", "Writer detail")]
+    public void ClipTransitionCaptionFollowsTheWriter(bool changing, string? status, string? detail, string? expected)
+    {
+        Assert.Equal(expected, RecordingTransitionText.Resolve(changing, status, detail, key => "@" + key));
+    }
+
     private static WorkspaceCommandState Selected(WorkspaceInputKind input) => new()
     {
         Input = input,

@@ -67,7 +67,7 @@ public static partial class StartupHook
         await Until(() =>
         {
             if (Writing()) return true;
-            if ((bool)monitor.GetType().GetField("recordingTransition", Members)!.GetValue(monitor)!) return false;
+            if (((ProgressRing)Part(Part(monitor, "CapturePage"), "FooterFinalizingSpinner")).IsActive) return false;
             var detail = monitor.GetType().GetField("summaryHint", Members)!.GetValue(monitor);
             var session = (TestSignalMonitorSession?)monitor.GetType().GetField("session", Members)!.GetValue(monitor);
             throw new InvalidOperationException($"Fullscreen recording did not start: {detail}; footer={footer.Text}, " +
@@ -302,6 +302,7 @@ public static partial class StartupHook
             long start = live.Latest!.Frames;
             ChooseLayout(workspace, i == 0 ? "Scopes" : "Spectrum");
             await Until(() => live.Latest.Frames > start + 1_024_000, "one second of I/Q input");
+            StudioWindowContract.CheckCaptureActions(workspace, true);
             if (i == 0 && Control<Microsoft.UI.Xaml.Shapes.Polyline>("TraceA").Points.Count < 4)
                 throw new InvalidOperationException("No live I/Q waveform.");
             if (i == 1 && Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RTL_FIXTURE") == "1")
@@ -314,6 +315,8 @@ public static partial class StartupHook
             paths.Add(clip.Path);
             long stopped = live.Latest.Frames;
             await Until(() => record.IsEnabled && Clip() == null && live.Latest.Frames > stopped, "continued monitoring");
+            await Until(() => StudioWindowContract.FindVisible(workspace, "FooterFinalizingPill") == null, "I/Q writer published");
+            StudioWindowContract.CheckCaptureActions(workspace, false);
             afterStop.Add(live.Latest.Frames - stopped);
         }
         Press(preview);
@@ -393,6 +396,7 @@ public static partial class StartupHook
                 receiver.ReadSpectrum(null) != null, index == 0 ? "live ADC waveform" : "live ADC spectrum");
             if (Field<CaptureRack.SignalCapture.RfReceiverMonitor>("receiver") != receiver)
                 throw new InvalidOperationException("Layout change reopened the receiver during recording.");
+            StudioWindowContract.CheckCaptureActions(workspace, true);
             string status = Control<TextBlock>("ClipStatus").Text;
             if (!status.Contains(Path.GetFileName(clip.Path)) || !status.Contains("Recording") || clip.InputSamples <= 0)
                 throw new InvalidOperationException($"Current clip status: {status}");
@@ -764,8 +768,10 @@ public static partial class StartupHook
                     // The generated signal carries six distinct tones together in these intervals.
                     await Until(() => Frame() is var frame && frame >= 0 && (frame / 150) % 2 == 1 &&
                         frame % 150 < 100 && frame % 270 is >= 90 and < 230, "multi-tone signal");
-                    Button("RecordButton");
-                    await Until(() => Field<TestSignalRecording>("recording")?.VideoFrames > 5, "first encoded packets");
+                    Task CheckTransition(string caption, Func<Task> settle) => StudioWindowContract.CheckRecordingTransitionAsync(
+                        (Border)Part(workspace, "FooterFinalizingPill"), (ProgressRing)Part(workspace, "FooterFinalizingSpinner"),
+                        (TextBlock)Part(workspace, "FooterFinalizingText"), caption, () => Button("RecordButton"), settle);
+                    await CheckTransition("Starting recording", () => Until(() => Field<TestSignalRecording>("recording")?.VideoFrames > 5, "first encoded packets"));
                     StudioWindowContract.CheckCaptureActions(workspace, true);
                     if (format.IsEnabled || videoCodec.IsEnabled || audioCodec.IsEnabled ||
                         new[] { "BitratePresetAutoBtn", "BitratePreset15Btn", "BitratePreset25Btn", "BitratePreset50Btn",
@@ -795,8 +801,7 @@ public static partial class StartupHook
                         await clip.Completion;
                         throw new InvalidOperationException("The recording ended before the stop command.");
                     }
-                    Button("RecordButton");
-                    await Until(() => record.IsEnabled && Field<TestSignalRecording>("recording") is null, "finalization");
+                    await CheckTransition("Stop recording", () => Until(() => record.IsEnabled && Field<TestSignalRecording>("recording") is null, "finalization"));
                     files.Add((await clip.Completion).Path);
                     if (index == 0)
                     {

@@ -1,5 +1,6 @@
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.QualityControl;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -99,14 +100,8 @@ public sealed partial class MainWindow
         CaptureCommands.ShowActions(previewLabel, L(recordingActive ? "StopRecording" : "StartRecording"),
             previewActive, recordingActive, finalizing, playback);
 
-        FooterFinalizingPill.Visibility = finalizing && qcStop is null ? Visibility.Visible : Visibility.Collapsed;
-        FooterFinalizingSpinner.IsActive = FooterFinalizingPill.Visibility == Visibility.Visible;
-        if (FooterFinalizingPill.Visibility == Visibility.Visible)
-        {
-            FooterFinalizingText.Text = LiveMediaSource is { IsFinalizing: true } media && !string.IsNullOrWhiteSpace(media.RecordingDetail)
-                ? media.RecordingDetail!
-                : L(statusTitle is "StartingRecording" or "FinalizingMov" or "StopRecording" ? statusTitle : "QcFinishing");
-        }
+        CapturePage.ShowRecordingTransition(RecordingTransitionText.Resolve(finalizing && qcStop is null, statusTitle,
+            LiveMediaSource is { IsFinalizing: true } media ? media.RecordingDetail : null, L));
 
         ToolTipService.SetToolTip(CancelQcButton, L("CancelQc"));
         AutomationProperties.SetName(CancelQcButton, L("CancelQc"));
