@@ -34,7 +34,11 @@ public sealed partial class MainPage
         DeckLinkInspector.SelectionChanged += SaveSelection;
         DeckLinkInspector.AudioChannelsChanged += SaveSelection;
         DeckLinkInspector.AudioFormatChanged += SaveSelection;
-        DeckLinkInspector.VideoFormatChanged += SaveSelection;
+        DeckLinkInspector.VideoFormatChanged += (sender, args) =>
+        {
+            deckLinkInput.VideoFormatChanged();
+            SaveSelection(sender, args);
+        };
         DeckLinkInspector.AnalogSettingsChanged += SaveSelection;
         DeckLinkInspector.VancSettingsChanged += SaveSelection;
     }

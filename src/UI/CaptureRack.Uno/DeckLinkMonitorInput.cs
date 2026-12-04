@@ -14,6 +14,23 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
 {
     private CaptureOperation? operation;
     private bool stopRequested;
+    private bool restartRequested;
+    private bool CanChangeFormat => IsCapturing && stats != null && !IsStopping && !IsRecording && !IsFinalizing;
+
+    internal void VideoFormatChanged()
+    {
+        if (!CanChangeFormat) return;
+        restartRequested = true;
+        operation!.RequestStop();
+        Changed();
+    }
+
+    internal bool TakePreviewRestart()
+    {
+        var restart = restartRequested && PreviewFailure == null;
+        restartRequested = false;
+        return restart;
+    }
     private PreviewRecorder? recorder;
     private SpeakerMonitor? speaker;
     private DeckLinkClip? clip;
@@ -85,7 +102,6 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
         CaptureLog = null;
         try
         {
-            inspector.UpdateEnabledState(false, false, null);
             Changed();
             void Progress(VideoMode video, CaptureStats current) => dispatcher.TryEnqueue(() =>
             {
@@ -170,14 +186,24 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
         }
     }
 
-    private void Changed() => StateChanged?.Invoke(this, EventArgs.Empty);
+    private void Changed()
+    {
+        if (IsCapturing)
+        {
+            bool editable = CanChangeFormat;
+            inspector.UpdateEnabledState(false, editable, editable ? stats!.InputAudioFormat : null);
+        }
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
     public void StopPreview() => _ = StopForCloseAsync();
     public async Task StopForCloseAsync()
     {
+        restartRequested = false;
         if (operation is not { } run) return;
         if (!stopRequested)
         {
             stopRequested = true;
+            Changed();
             try
             {
                 if (transition != null) await transition;

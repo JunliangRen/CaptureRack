@@ -94,6 +94,8 @@ def check_decklink_window(app, evidence, env, folder):
     with (case / "window.log").open("wb") as log:
         subprocess.run([app], env=dict(env, CAPTURERACK_WINDOW_CHECK=str(case), CAPTURERACK_WINDOW_DECKLINK=str(library),
                        CAPTURERACK_UNO_PREFERENCES=str(prefs)), stdout=log, stderr=subprocess.STDOUT, timeout=150, check=True)
+    if (error := case / "error.txt").is_file():
+        raise AssertionError(error.read_text(encoding="utf-8-sig"))
     paths = json.loads((case / "decklink-window.json").read_bytes())
     assert len(set(paths)) == len(paths) == 2
     for index, name in enumerate(paths):
@@ -119,6 +121,21 @@ def check_decklink_window(app, evidence, env, folder):
             assert video[n * 512:(n + 1) * 512] == bytes([value]) * 512
             sample = ((first + n) * 257 % 65536).to_bytes(2, "little")
             assert pcm[n * 7680:(n + 1) * 7680] == sample * 3840
+    depth_path = Path(json.loads((case / "decklink-depth.json").read_bytes()))
+    depth_report = json.loads(depth_path.with_suffix(".capture.json").read_bytes())
+    expected = depth_report["capture"]["expected"]
+    assert depth_report["qc"]["status"] == "Passed" and expected["audioBits"] == 32, depth_report
+    streams = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams", "-of", "json", depth_path]))["streams"]
+    assert [stream["codec_name"] for stream in streams] == ["v210", "pcm_s32le"], streams
+    packed = subprocess.check_output(["ffmpeg", "-v", "error", "-i", depth_path, "-map", "0:v:0", "-c:v", "copy", "-f", "data", "-"])
+    pcm32 = subprocess.check_output(["ffmpeg", "-v", "error", "-i", depth_path, "-map", "0:a:0", "-f", "s32le", "-"])
+    count = expected["videoFrames"]
+    assert count >= 5 and len(packed) == count * 1024 and len(pcm32) == count * 1920 * 8
+    first = (int.from_bytes(pcm32[:4], "little") >> 16) * pow(257, -1, 65536) % 65536
+    for n in range(count):
+        assert packed[n * 1024:(n + 1) * 1024] == bytes([(first + n) & 255]) * 1024
+        value = (((first + n) * 257 & 65535) << 16) | 123
+        assert pcm32[n * 15360:(n + 1) * 15360] == value.to_bytes(4, "little") * 3840
     stops = json.loads((case / "decklink-stops.json").read_bytes())
     assert len(set(paths + list(stops.values()))) == 5
     for reason, name in stops.items():

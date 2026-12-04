@@ -29,6 +29,10 @@ public static partial class StartupHook
         ((TextBox)Part(monitor, "OutputDirectory")).Text = Evidence;
         var input = (ILiveMediaSource)monitor.GetType().GetField("camera", Members)!.GetValue(monitor)!;
         long Displayed() => (long)monitor.GetType().GetField("displayedPictures", Members)!.GetValue(monitor)!;
+        var video8 = (Button)Part(card, "VideoFormat8Button");
+        var video10 = (Button)Part(card, "VideoFormat10Button");
+        var pcm16 = (Button)Part(card, "AudioFormat16Button");
+        var pcm32 = (Button)Part(card, "AudioFormat32Button");
         Press(preview);
         await Until(() => input.PreviewFailure != null ? throw new InvalidOperationException(input.PreviewFailure) :
             Displayed() >= 3 && record.IsEnabled && input.AudioInfo?.Channels == 2, "received DeckLink picture and PCM");
@@ -58,6 +62,8 @@ public static partial class StartupHook
                 }
                 Press(record);
                 await Until(() => input.IsRecording, "DeckLink recording attached");
+                if (video8.IsEnabled || video10.IsEnabled || pcm16.IsEnabled || pcm32.IsEnabled)
+                    throw new InvalidDataException("DeckLink depth controls remained enabled while recording.");
                 if (i == 1)
                 {
                     if (checks[clips[0]] is not Task { IsCompleted: false }) throw new InvalidDataException("Previous DeckLink QC was not queued.");
@@ -75,9 +81,26 @@ public static partial class StartupHook
             }
         }
         finally { if (held) slot.Release(); }
+        if (sessions() != 1) throw new InvalidDataException("Consecutive clips reopened the stream.");
+        outputPicker.SelectedIndex = 0;
+        Press(pcm32);
+        if (sessions() != 1 || !input.CanRecord || !record.IsEnabled)
+            throw new InvalidDataException("Selecting 32-bit recording interrupted the input.");
+        Press(video10);
+        await Until(() => sessions() == 2 && input.CanRecord && record.IsEnabled && Displayed() >= 3, "preview reopened at 10 bits");
+        await StartClip();
+        Press(record);
+        await Until(() => !input.IsRecording && !input.IsFinalizing && File.Exists(input.SavedPath), "published 10-bit video and 32-bit PCM");
+        var depthClip = input.SavedPath!;
+        await Until(() => input.CanRecord && record.IsEnabled, "input ready after publishing 32-bit PCM");
+        Press(pcm16);
+        if (sessions() != 2 || !input.CanRecord) throw new InvalidDataException("Selecting 16-bit PCM reopened the stream.");
+        Press(video8);
+        await Until(() => sessions() == 3 && input.CanRecord && record.IsEnabled, "preview returned to 8 bits");
+        File.WriteAllText(Path.Combine(Evidence, "decklink-depth.json"), JsonSerializer.Serialize(depthClip));
         Press(preview);
         await Until(() => !input.IsCapturing && devices.IsEnabled, "DeckLink closed");
-        if (sessions() != 1 || route() != 1) throw new InvalidDataException("Session count or restored DeckLink route is incorrect.");
+        if (sessions() != 3 || route() != 1) throw new InvalidDataException("Session count or restored DeckLink route is incorrect.");
         outputPicker.SelectedIndex = 0;
         // Auto detection must finish the old clip before switching the running SDK stream.
         var modes = (ComboBox)Part(card, "ModePicker");
@@ -93,7 +116,7 @@ public static partial class StartupHook
         }
         await StartClip();
         Marshal.GetDelegateForFunctionPointer<FinishRequest>(NativeLibrary.GetExport(handle, "fixture_change_mode"))();
-        await Until(() => !input.IsRecording && sessions() == 3 && record.IsEnabled && input.SavedPath != null,
+        await Until(() => !input.IsRecording && sessions() == 5 && record.IsEnabled && input.SavedPath != null,
             "published original mode and followed detected input");
         var switched = input.SavedPath!;
         await StartClip();
@@ -111,6 +134,27 @@ public static partial class StartupHook
         if (route() != 1) throw new InvalidDataException("DeckLink route was not restored after failure.");
         File.WriteAllText(Path.Combine(Evidence, "decklink-stops.json"), JsonSerializer.Serialize(new { switched, closed, failed = input.SavedPath }));
         await Until(() => checks.Values.Cast<Task>().All(t => t.IsCompleted), "completed DeckLink reports");
+        await Until(() => preview.IsEnabled, "ready after a failed SDK read");
+        Press(preview);
+        await Until(() => input.CanRecord && video10.IsEnabled, "input ready to change depth");
+        int beforeClose = sessions();
+        Press(video10);
+        await input.StopForCloseAsync();
+        await Until(() => !input.IsCapturing && devices.IsEnabled, "close superseded the depth switch");
+        if (sessions() != beforeClose || route() != 1) throw new InvalidDataException("Closing reopened the SDK stream.");
+        Press(video8);
+        Press(preview);
+        await Until(() => input.CanRecord && video10.IsEnabled, "reopened manually at 8 bits");
+        int beforeFailure = sessions();
+        Marshal.GetDelegateForFunctionPointer<FinishRequest>(NativeLibrary.GetExport(handle, "fixture_fail_open"))();
+        Press(video10);
+        await Until(() => !input.IsCapturing && input.PreviewFailure != null && devices.IsEnabled, "failed depth switch released input");
+        if (sessions() != beforeFailure || route() != 1) throw new InvalidDataException("Failed format change leaked a session or route.");
+        Press(video8);
+        Press(preview);
+        await Until(() => sessions() == beforeFailure + 1 && input.CanRecord, "manual recovery after failed depth switch");
+        Press(preview);
+        await Until(() => !input.IsCapturing, "closed recovered DeckLink input");
         await ChooseSourceAsync(page, "TestSignal");
         File.WriteAllText(Path.Combine(Evidence, "decklink-window.json"), JsonSerializer.Serialize(clips));
     }

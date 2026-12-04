@@ -48,7 +48,7 @@ public:
 };
 
 std::atomic<int> sessions{0}, videoRoute{1}, signalPresent{1};
-std::atomic<bool> switchMode{false}, failRead{false};
+std::atomic<bool> switchMode{false}, failRead{false}, failVideoOpen{false};
 
 class Attributes final : public Object<IDeckLinkProfileAttributes> {
 public:
@@ -76,6 +76,8 @@ class Card final : public IDeckLink, public IDeckLinkInput, public IDeckLinkConf
     cr_decklink::Owned<IDeckLinkInputCallback> callback;
     std::atomic<bool> receiving{false};
     std::thread worker;
+    BMDPixelFormat activePixel = bmdFormat8BitYUV;
+    bool wideAudio = false;
 public:
     HRESULT QueryInterface(REFIID id, LPVOID* out) override {
         if (!std::memcmp(&id, &IID_IDeckLinkInput, sizeof(id))) *out = static_cast<IDeckLinkInput*>(this);
@@ -90,14 +92,23 @@ public:
     HRESULT GetDisplayName(Text* out) override { *out = text("Studio SDK fixture"); return S_OK; }
     HRESULT DoesSupportVideoMode(BMDVideoConnection, BMDDisplayMode requested, BMDPixelFormat pixel,
         BMDVideoInputConversionMode, BMDSupportedVideoModeFlags, BMDDisplayMode* mode, bool* ok) override {
-        *mode = requested; *ok = (requested == bmdModePALp || requested == bmdModeHD1080p25) && pixel == bmdFormat8BitYUV; return S_OK;
+        *mode = requested;
+        *ok = (requested == bmdModePALp || requested == bmdModeHD1080p25) &&
+            (pixel == bmdFormat8BitYUV || pixel == bmdFormat10BitYUV);
+        return S_OK;
     }
     HRESULT GetDisplayModeIterator(IDeckLinkDisplayModeIterator** out) override { *out = new Modes(); return S_OK; }
     HRESULT EnableVideoInput(BMDDisplayMode mode, BMDPixelFormat pixel, BMDVideoInputFlags) override {
-        return (mode == bmdModePALp || mode == bmdModeHD1080p25) && pixel == bmdFormat8BitYUV ? S_OK : E_FAIL;
+        if ((mode != bmdModePALp && mode != bmdModeHD1080p25) ||
+            (pixel != bmdFormat8BitYUV && pixel != bmdFormat10BitYUV)) return E_FAIL;
+        if (failVideoOpen.exchange(false)) return E_FAIL;
+        activePixel = pixel;
+        return S_OK;
     }
     HRESULT EnableAudioInput(BMDAudioSampleRate rate, BMDAudioSampleType depth, uint32_t channels) override {
-        return rate == 48000 && depth == 16 && channels == 2 ? S_OK : E_FAIL;
+        if (rate != 48000 || (depth != 16 && depth != 32) || channels != 2) return E_FAIL;
+        wideAudio = depth == 32;
+        return S_OK;
     }
     HRESULT SetCallback(IDeckLinkInputCallback* next) override {
         if (next) next->AddRef();
@@ -115,8 +126,8 @@ public:
                     Mode nextMode(bmdModeHD1080p25);
                     callback->VideoInputFormatChanged(bmdVideoInputDisplayModeChanged, &nextMode, 0);
                 }
-                Frame frame(i, !signalPresent.load(), failRead.exchange(false));
-                Pcm audio(i);
+                Frame frame(i, !signalPresent.load(), failRead.exchange(false), activePixel);
+                Pcm audio(i, wideAudio);
                 callback->VideoInputFrameArrived(&frame, &audio);
                 next += std::chrono::milliseconds(40);
                 std::this_thread::sleep_until(next);
@@ -190,4 +201,5 @@ extern "C" int fixture_sessions() { return sessions.load(); }
 extern "C" int fixture_route() { return videoRoute.load(); }
 extern "C" void fixture_signal(int value) { signalPresent = value; }
 extern "C" void fixture_change_mode() { switchMode = true; }
+extern "C" void fixture_fail_open() { failVideoOpen = true; }
 extern "C" void fixture_fail_read() { failRead = true; }

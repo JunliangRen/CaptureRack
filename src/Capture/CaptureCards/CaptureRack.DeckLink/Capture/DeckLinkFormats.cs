@@ -113,6 +113,12 @@ public sealed record VideoInputSource(uint Id, string Name, IReadOnlyList<VideoM
 {
     public IReadOnlyList<VideoMode> ModesFor(CapturePixelFormat format) =>
         format == CapturePixelFormat.V210 ? TenBitModes : EightBitModes;
+
+    public bool SupportsMode(CapturePixelFormat format, uint? modeId)
+    {
+        var modes = ModesFor(format);
+        return modeId.HasValue ? modes.Any(mode => mode.Id == modeId.Value) : modes.Count > 0;
+    }
 }
 
 public sealed record AudioInputSource(uint Id, string Name);

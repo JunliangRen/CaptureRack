@@ -93,6 +93,7 @@ public sealed partial class DeckLinkInspectorView
             }
             result.Add(new { device = SelectedDevice?.PersistentId, video = SelectedVideoSource?.Id,
                 audio = SelectedAudioSource?.Id, mode = SelectedMode?.Id, SelectedVideoFormat, SelectedAudioChannels,
+                depths = new[] { VideoFormat8Button.IsEnabled, VideoFormat10Button.IsEnabled, AudioFormat16Button.IsEnabled, AudioFormat32Button.IsEnabled },
                 modes = ModePicker.Items.Cast<DeckLinkModeOption>().Select(m => m.Label).ToArray(),
                 channels = new[] { AudioChannels2Button.IsEnabled, AudioChannels8Button.IsEnabled, AudioChannels16Button.IsEnabled },
                 bounds = new[] { Bounds(DevicePicker), Bounds(VideoInputPicker), Bounds(AudioInputPicker), Bounds(ModePicker) } });
@@ -103,6 +104,16 @@ public sealed partial class DeckLinkInspectorView
         UpdateEnabledState(true, false, null);
         if (SelectedMode?.Id != 2 || SelectedAudioChannels != 16 || !AudioChannels16Button.IsEnabled)
             throw new InvalidOperationException("DeckLink could not restore the SDI routing.");
+        Snapshot();
+        foreach (var pcm in new CaptureAudioFormat?[] { null, CaptureAudioFormat.Pcm16, CaptureAudioFormat.Pcm32 })
+        {
+            UpdateEnabledState(false, true, pcm);
+            if (VideoFormat8Button.IsEnabled || !VideoFormat10Button.IsEnabled ||
+                AudioFormat16Button.IsEnabled != pcm.HasValue || AudioFormat32Button.IsEnabled != (pcm == CaptureAudioFormat.Pcm32))
+                throw new InvalidOperationException("Unexpected DeckLink preview depth choices.");
+            Snapshot();
+        }
+        UpdateEnabledState(false, false, null);
         Snapshot();
         AudioInputPicker.SelectedIndex = 1;
         UpdateEnabledState(true, false, null);

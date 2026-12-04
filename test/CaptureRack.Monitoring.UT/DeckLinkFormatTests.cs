@@ -27,6 +27,29 @@ public class DeckLinkFormatTests
             DeckLinkCapture.EstimateRecordingBytesPerSecond(mode, format, CaptureAudioFormat.Pcm32, 8));
     }
 
+    [Theory]
+    [InlineData(CapturePixelFormat.Uyvy, null, true)]
+    [InlineData(CapturePixelFormat.Uyvy, 1u, true)]
+    [InlineData(CapturePixelFormat.Uyvy, 2u, false)]
+    [InlineData(CapturePixelFormat.V210, 1u, false)]
+    [InlineData(CapturePixelFormat.V210, 2u, true)]
+    public void PreviewDepthMustSupportTheSelectedMode(CapturePixelFormat pixel, uint? selected, bool expected)
+    {
+        var sd = new VideoMode(1, "SD", 720, 576, 1, 25, 0);
+        var hd = new VideoMode(2, "HD", 1920, 1080, 1, 25, 0);
+        var input = new VideoInputSource(1, "SDI", [hd], [sd]);
+        Assert.Equal(expected, input.SupportsMode(pixel, selected));
+        Assert.False(new VideoInputSource(1, "SDI", [], []).SupportsMode(pixel, null));
+    }
+
+    [Theory]
+    [InlineData(CaptureAudioFormat.Pcm16, CaptureAudioFormat.Pcm16, true)]
+    [InlineData(CaptureAudioFormat.Pcm16, CaptureAudioFormat.Pcm32, false)]
+    [InlineData(CaptureAudioFormat.Pcm32, CaptureAudioFormat.Pcm16, true)]
+    [InlineData(CaptureAudioFormat.Pcm32, CaptureAudioFormat.Pcm32, true)]
+    public void RecordingDepthFollowsNegotiatedInput(CaptureAudioFormat input, CaptureAudioFormat output, bool expected) =>
+        Assert.Equal(expected, CaptureAudio.SupportsRecordingFormat(input, output));
+
     [Fact]
     public void ModeListsAndVancLineMappingRetainTheirSelectionRules()
     {

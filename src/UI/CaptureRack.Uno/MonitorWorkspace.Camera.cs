@@ -108,6 +108,16 @@ public sealed partial class MonitorWorkspace
     private async Task StartCameraPreviewAsync(IStudioCameraInput input)
     {
         if (cameraFeed != null || !input.CanStart) return;
+        do
+        {
+            await RunCameraPreviewAsync(input);
+        }
+        while (input is DeckLinkMonitorInput deckLink && deckLink.TakePreviewRestart() &&
+            !closed && ReferenceEquals(camera, input) && cameraFeed == null && input.CanStart);
+    }
+
+    private async Task RunCameraPreviewAsync(IStudioCameraInput input)
+    {
         using var feed = new PreviewFeed();
         cameraFeed = feed;
         try

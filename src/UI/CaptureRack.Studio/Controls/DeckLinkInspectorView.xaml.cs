@@ -317,8 +317,8 @@ public sealed partial class DeckLinkInspectorView : UserControl
         ModePicker.IsEnabled = idle && ModePicker.Items.Count != 0;
         VideoFormat10Button.IsEnabled = idle || (canReopenPreview && SupportsSelectedMode(CapturePixelFormat.V210));
         VideoFormat8Button.IsEnabled = idle || (canReopenPreview && SupportsSelectedMode(CapturePixelFormat.Uyvy));
-        AudioFormat16Button.IsEnabled = idle || previewAudioFormat is CaptureAudioFormat.Pcm16 or CaptureAudioFormat.Pcm32;
-        AudioFormat32Button.IsEnabled = idle || previewAudioFormat == CaptureAudioFormat.Pcm32;
+        AudioFormat16Button.IsEnabled = idle || previewAudioFormat is { } input16 && CaptureAudio.SupportsRecordingFormat(input16, CaptureAudioFormat.Pcm16);
+        AudioFormat32Button.IsEnabled = idle || previewAudioFormat is { } input32 && CaptureAudio.SupportsRecordingFormat(input32, CaptureAudioFormat.Pcm32);
         var supportedChannels = SupportedAudioChannelsForSelection();
         AudioChannels2Button.IsEnabled = idle;
         AudioChannels8Button.IsEnabled = idle && supportedChannels.Contains(8u);
@@ -351,8 +351,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
         if (SelectedVideoSource is not { } source || SelectedMode is not { } mode)
             return false;
 
-        var modes = source.ModesFor(format);
-        return mode.Id is { } id ? modes.Any(candidate => candidate.Id == id) : modes.Count > 0;
+        return source.SupportsMode(format, mode.Id);
     }
 
     public void UpdateBitrateBadge(VideoMode? mode)
