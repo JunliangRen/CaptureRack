@@ -97,9 +97,31 @@ public static partial class StartupHook
             throw new InvalidDataException("Active camera inspection commands changed.");
         using var report = await CopyCameraDiagnosticsAsync(copy);
         var preview = report.RootElement.GetProperty("Preview");
+        CheckCameraReport(preview, "active", unreadable: !firstComplete, audio: false);
         if (preview.GetProperty("FirstSample").GetProperty("Complete").GetBoolean() != firstComplete ||
             preview.GetProperty("Received").GetInt64() < 2 || preview.GetProperty("Decoded").GetInt64() < 1)
             throw new InvalidDataException("Active camera diagnostics lost the actual stream.");
+    }
+
+    private static void CheckCameraReport(JsonElement preview, string state, bool unreadable, bool audio)
+    {
+        var pcm = preview.GetProperty("NegotiatedAudio");
+        if (preview.GetProperty("State").GetString() != state ||
+            !JsonElement.DeepEquals(preview.GetProperty("NegotiatedVideo"), preview.GetProperty("Format")) ||
+            preview.GetProperty("Format").ValueKind != JsonValueKind.Object ||
+            preview.GetProperty("ReceivedFrames").GetInt64() != preview.GetProperty("Received").GetInt64() ||
+            preview.GetProperty("DecodedFrames").GetInt64() != preview.GetProperty("Decoded").GetInt64() ||
+            preview.GetProperty("DecodedFrames").GetInt64() == 0 ||
+            (preview.GetProperty("UnreadableFrames").GetInt64() > 0) != unreadable ||
+            (audio ? pcm.GetProperty("Channels").GetInt32() != 2 : pcm.ValueKind != JsonValueKind.Null) ||
+            preview.GetProperty("Failure").ValueKind != JsonValueKind.Null)
+            throw new InvalidDataException($"Invalid camera diagnostic for {state}: {preview}");
+    }
+
+    private static async Task CheckStoppedCameraReportAsync(FrameworkElement details, bool unreadable, bool audio)
+    {
+        using var report = await CopyCameraDiagnosticsAsync((Button)Part(details, "CopyDiagnosticsButton"));
+        CheckCameraReport(report.RootElement.GetProperty("Preview"), "cancelled", unreadable, audio);
     }
 
     private static async Task CheckCameraListeningAsync(FrameworkElement monitor)
@@ -329,6 +351,7 @@ public static partial class StartupHook
                     }
                     Press(preview);
                     await Until(() => !source.IsCapturing && preview.IsEnabled, "release V4L2 stream");
+                    await CheckStoppedCameraReportAsync(details, unreadable: resolution == "1280 × 720", audio: false);
                 }
             }
             finally { if (holdQc) release.TrySetResult(); }
@@ -413,6 +436,7 @@ public static partial class StartupHook
             await Until(() => source.DecodedFrames >= afterDisconnect + 3, "video continues after PCM input removal");
             Press(preview);
             await Until(() => !source.IsCapturing && preview.IsEnabled, "release preview after input removal");
+            await CheckStoppedCameraReportAsync(details, unreadable: false, audio: true);
             output.SelectedIndex = 1;
             SelectInput("CaptureRackB.monitor");
             await Until(() => Part(outputCard, "AudioCodecPanel").Visibility == Visibility.Visible, "selected PCM input offers audio codecs");

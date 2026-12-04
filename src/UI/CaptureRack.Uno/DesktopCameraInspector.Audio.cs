@@ -105,6 +105,7 @@ internal sealed partial class DesktopCameraInspector
             PackedPcm.Monitor(input.Channels, input.Bits, align, sample.Bytes, meter, pcmSpeaker, sample.EndTime);
         }
         if (pcmReady) return;
+        observedAudio = input.Format;
         pcmReady = true;
         Card.DispatcherQueue.TryEnqueue(() => { if (capture == run) StateChanged?.Invoke(this, EventArgs.Empty); });
     }

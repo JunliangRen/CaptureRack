@@ -110,6 +110,7 @@ public static partial class StartupHook
         await StartWithUnreadableCameraFramesAsync(monitor, source, preview, handle);
         Press(preview);
         await Until(() => !source.IsCapturing && preview.IsEnabled, "release the recovered JPEG stream");
+        await CheckStoppedCameraReportAsync(details, unreadable: true, audio: false);
         encoding.SelectedItem = encoding.Items.Cast<object>().Single(item => Value(item, "Label") == "2vuy");
         Press(access);
         await Until(() => busy.Visibility == Visibility.Collapsed && Part(card, "MicrophoneNotice").Visibility == Visibility.Visible,
@@ -270,6 +271,7 @@ public static partial class StartupHook
             }
             Press(preview);
             await Until(() => !input.IsCapturing && preview.IsEnabled, "AVFoundation session closed");
+            await CheckStoppedCameraReportAsync(Part(card, "FormatDetails"), unreadable: false, audio: withAudio);
             if (opens() != before + 1) throw new InvalidDataException("Camera reopened between recordings.");
         }
         finally { release.TrySetResult(); }

@@ -110,6 +110,7 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
                     const char *audio_id, int rate, int channels, int bits,
                     void (*pcm)(void *, const uint8_t *, size_t, int64_t, int64_t, const char *))
 {
+    if (atomic_load(&picture_state) == 3) return strdup("Camera disconnected.");
     int jpeg = index == 2 && subtype == 0x6a706567;
     if (strcmp(id, "B") || (!jpeg && (index != 1 || subtype != 0x32767579)) || width != 1280 || height != 720 ||
         numerator != 1 || denominator != 25) return strdup("Unexpected camera configuration.");

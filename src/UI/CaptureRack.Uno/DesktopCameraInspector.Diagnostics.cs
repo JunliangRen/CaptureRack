@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CaptureRack.Camera;
+using CaptureRack.Core;
+using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 
 namespace CaptureRack.Uno;
@@ -9,14 +11,18 @@ internal sealed partial class DesktopCameraInspector
 {
     private static readonly JsonSerializerOptions DiagnosticJson = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
     private CameraFormatCheck? negotiationCheck, sampleCheck, latestCheck;
-    private bool showPreviewEvidence, hasPreviewAttempt;
+    private bool showPreviewEvidence;
+    private string? previewState;
+    private volatile CaptureAudioInfo? observedAudio;
     private volatile CameraVideoFormat? observedFormat;
     private volatile CameraSampleEvidence? observedSample;
 
     private void ClearFormatChecks()
     {
         negotiationCheck = sampleCheck = latestCheck = null;
-        hasPreviewAttempt = showPreviewEvidence = false;
+        showPreviewEvidence = false;
+        previewState = null;
+        observedAudio = null;
         observedFormat = null;
         observedSample = null;
     }
@@ -95,13 +101,24 @@ internal sealed partial class DesktopCameraInspector
             Card.FormatDetails.CopyReport(JsonSerializer.Serialize(new { ReportVersion = 1, Backend = OperatingSystem.IsMacOS() ? "AVFoundation" : "V4L2",
                 CapturedAt = DateTimeOffset.Now, Device = device.Name, SelectedVideo = selected, SelectedAudio = pcmInput?.Name,
                 Negotiation = Check(negotiationCheck), Sample = Check(sampleCheck),
-                Preview = !hasPreviewAttempt ? null : new { Format = observedFormat, FirstSample = observedSample, Received = ReceivedUnits,
-                    Decoded = DecodedFrames, InputVideoSequence = inputSequence.Snapshot(), Failure = Redact(PreviewFailure) } }, DiagnosticJson));
+                Preview = previewState == null ? null : new CameraReport(previewState, observedFormat, observedAudio, ReceivedUnits,
+                    DecodedFrames, Interlocked.Read(ref unreadable), Redact(PreviewFailure), observedSample, inputSequence.Snapshot()) }, DiagnosticJson));
         }
         catch (Exception error)
         {
             propertyError = error.Message;
             DisplayNotice();
         }
+    }
+
+    private sealed record CameraReport(string State, CameraVideoFormat? NegotiatedVideo, CaptureAudioInfo? NegotiatedAudio,
+        long ReceivedFrames, long DecodedFrames, long UnreadableFrames, string? Failure, CameraSampleEvidence? FirstSample,
+        VideoSequenceStats? InputVideoSequence) : CameraPreviewDiagnostic<CameraVideoFormat, CaptureAudioInfo, string>(
+            State, NegotiatedVideo, NegotiatedAudio, ReceivedFrames, DecodedFrames, UnreadableFrames, Failure)
+    {
+        // Keep the original Unix report keys available alongside the shared fields.
+        public CameraVideoFormat? Format => NegotiatedVideo;
+        public long Received => ReceivedFrames;
+        public long Decoded => DecodedFrames;
     }
 }

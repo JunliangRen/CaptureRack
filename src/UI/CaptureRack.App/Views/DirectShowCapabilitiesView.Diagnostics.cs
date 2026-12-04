@@ -2,6 +2,8 @@ using System.Text.Json;
 using CaptureRack.DirectShow.Windows.Capture;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using PreviewDiagnostic = CaptureRack.Monitoring.Session.CameraPreviewDiagnostic<CaptureRack.DirectShow.Windows.Capture.DirectShowFormat,
+    CaptureRack.DirectShow.Windows.Capture.DirectShowFormat, CaptureRack.DirectShow.Windows.Capture.DirectShowDiagnosticFailure>;
 
 namespace CaptureRack.App.Views;
 
@@ -96,7 +98,4 @@ public sealed partial class DirectShowCapabilitiesView
         DriverDroppedFrames = check.Result?.DriverDroppedFrames,
         Failure = Redact(check.Failure, deviceId)
     };
-
-    private sealed record PreviewDiagnostic(string State, DirectShowFormat? NegotiatedVideo, DirectShowFormat? NegotiatedAudio,
-        long ReceivedFrames, long DecodedFrames, long UnreadableFrames, DirectShowDiagnosticFailure? Failure);
 }

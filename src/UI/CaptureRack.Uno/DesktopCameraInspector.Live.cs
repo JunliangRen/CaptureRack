@@ -82,7 +82,9 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         using var run = capture = new CaptureOperation();
         Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = false;
         Card.EnableFormats(false);
-        hasPreviewAttempt = showPreviewEvidence = true;
+        showPreviewEvidence = true;
+        previewState = "active";
+        observedAudio = null;
         observedFormat = null;
         observedSample = null;
         inputSequence = new();
@@ -174,6 +176,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         catch (Exception ex) { PreviewFailure = ex.Message; }
         finally
         {
+            bool requestedStop = run.IsStopping;
             liveProperties = null;
             Detach(PreviewFailure == null ? null : new IOException(PreviewFailure));
             run.RequestStop();
@@ -187,6 +190,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             {
                 while (channel.Reader.TryRead(out var pending)) ArrayPool<byte>.Shared.Return(pending.Bytes);
                 if (finalization != null) await finalization;
+                previewState = PreviewFailure != null ? "error" : requestedStop ? "cancelled" : "end_of_stream";
                 capture = null;
                 actual = null;
                 Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = true;

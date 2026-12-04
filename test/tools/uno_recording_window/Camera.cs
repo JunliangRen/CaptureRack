@@ -11,9 +11,22 @@ public static partial class StartupHook
         Button preview, IntPtr fixture)
     {
         var setPicture = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(fixture, "fixture_picture_state"));
-        setPicture(1);
+        setPicture(3);
         try
         {
+            Press(preview);
+            await Until(() => !input.IsCapturing && preview.IsEnabled && input.PreviewFailure != null, "camera failed before the first sample");
+            var inspector = (FrameworkElement)((ContentPresenter)Part(monitor, "CameraInspector")).Content;
+            var details = Part(inspector, "FormatDetails");
+            using var report = await CopyCameraDiagnosticsAsync((Button)Part(details, "CopyDiagnosticsButton"));
+            var failed = report.RootElement.GetProperty("Preview");
+            if (failed.GetProperty("State").GetString() != "error" ||
+                string.IsNullOrWhiteSpace(failed.GetProperty("Failure").GetString()) ||
+                failed.GetProperty("ReceivedFrames").GetInt64() != 0 || failed.GetProperty("DecodedFrames").GetInt64() != 0 ||
+                failed.GetProperty("UnreadableFrames").GetInt64() != 0 || failed.GetProperty("FirstSample").ValueKind != JsonValueKind.Null ||
+                failed.GetProperty("NegotiatedAudio").ValueKind != JsonValueKind.Null)
+                throw new InvalidDataException("Camera failure retained the previous session: " + failed);
+            setPicture(1);
             Press(preview);
             await CheckWaitingCameraAsync(monitor, input);
             setPicture(2);

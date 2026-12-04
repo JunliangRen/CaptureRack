@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CaptureRack.DirectShow.Windows.Capture;
 using CaptureRack.Audio;
 using CaptureRack.DeckLink;
@@ -10,6 +11,9 @@ namespace CaptureRack.App.Views;
 public sealed partial class DirectShowCapabilitiesView
 {
     internal ComboBox CheckDevicePicker => DevicePicker;
+
+    internal JsonElement CheckRunningPreviewDiagnostic() =>
+        JsonSerializer.SerializeToElement(SnapshotPreview(liveSession.Preview!, "active"), DiagnosticJsonOptions);
 
     internal async Task<object> CheckFormats(Func<string, string> localize, Action mount)
     {

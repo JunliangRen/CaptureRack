@@ -28,6 +28,17 @@ public sealed partial class MainWindow
         await until(() => input.DecodedFrames >= 5 && RecordButton.IsEnabled && previewBitmap != null, "live preview");
         if (!tape)
         {
+            var diagnostic = directShowCapabilitiesView.CheckRunningPreviewDiagnostic();
+            string[] keys = ["State", "NegotiatedVideo", "NegotiatedAudio", "ReceivedFrames", "DecodedFrames", "UnreadableFrames", "Failure"];
+            if (!diagnostic.EnumerateObject().Select(property => property.Name).SequenceEqual(keys) ||
+                diagnostic.GetProperty("State").GetString() != "active" ||
+                diagnostic.GetProperty("NegotiatedVideo").ValueKind != JsonValueKind.Object ||
+                diagnostic.GetProperty("DecodedFrames").GetInt64() < 5 ||
+                diagnostic.GetProperty("ReceivedFrames").GetInt64() < 5 ||
+                diagnostic.GetProperty("UnreadableFrames").GetInt64() < 0 ||
+                diagnostic.GetProperty("Failure").ValueKind != JsonValueKind.Null)
+                throw new InvalidDataException("The DirectShow v1 preview report changed: " + diagnostic);
+            File.WriteAllText(Path.Combine(evidence, "active-preview.json"), diagnostic.GetRawText());
             if (input.PreviewHint != "DsWaitingForFrames") throw new InvalidDataException("Unexpected DirectShow preview hint.");
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, false, false);
         }

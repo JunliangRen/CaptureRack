@@ -135,7 +135,7 @@ int poll(struct pollfd *fds, nfds_t count, int timeout)
         usleep(33333);
         if (atomic_load(&picture_state) == 1) return 0;
     }
-    fds->revents = !strcmp(scenario, "disconnect") ? POLLHUP : POLLIN;
+    fds->revents = !strcmp(scenario, "disconnect") || (window_source && atomic_load(&picture_state) == 3) ? POLLHUP : POLLIN;
     return 1;
 }
 
