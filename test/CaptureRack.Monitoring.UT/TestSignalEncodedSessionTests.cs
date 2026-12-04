@@ -121,6 +121,7 @@ public sealed class TestSignalEncodedSessionTests : IDisposable
 
     [Theory(Skip = "The live encoder requires FFmpeg.", SkipUnless = nameof(HasMediaTools))]
     [InlineData(19, false)] // 634 ms of incoming signal covers the observed 602 ms encoder stall.
+    [InlineData(33, false)] // First rejected pair in the Apple Silicon concurrent-QC capture.
     [InlineData(TestSignalMonitorSession.EncodedQueueCapacity, false)]
     [InlineData(TestSignalMonitorSession.EncodedQueueCapacity + 1, true)]
     public async Task ProResStallPreservesTheAcceptedVideoAndAudioPackets(int queuedFrames, bool overflow)

@@ -73,8 +73,8 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
         }
     }
 
-    // 32 queued frame/PCM pairs cover 1.07 s at 30000/1001 fps and rent at most 32 MiB for the test signal.
-    internal const int EncodedQueueCapacity = 32;
+    // 64 queued frame/PCM pairs cover 2.14 s at 30000/1001 fps and rent at most 64 MiB for the test signal.
+    internal const int EncodedQueueCapacity = 64;
 
     public TestSignalRecording StartRecording(string outputPath) => StartRecording(outputPath, 16, null);
 
