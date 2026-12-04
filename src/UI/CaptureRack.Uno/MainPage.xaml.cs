@@ -52,6 +52,7 @@ public sealed partial class MainPage : Page
         inspector = new(MonitorContent.SpeakerPreferences.InspectorPinned);
         StudioHeader.TitleBarRightInset.Width = new GridLength(0);
         StudioHeader.SourceSelected += SelectSource;
+        BindDeckLinkInspector();
         SourceInfoStage.SwitchToDeckLinkRequested += (_, _) => SelectSource(StudioSourceCatalog.TestSignal.Id);
         RfContent.ReceiverKindChanged += UpdateMonitorPresentation;
         StudioHeader.SourceRackFlyout.Opening += (_, _) => UpdateSourceHeader();
@@ -378,7 +379,9 @@ public sealed partial class MainPage : Page
         var source = Sources.FirstOrDefault(s => s.Id == id);
         if (source == null) return;
         MonitorContent.SelectCamera(source == DesktopCamera || source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable);
+        bool enteringDeckLink = source != selectedSource && source == StudioSourceCatalog.DeckLink && UnixDeckLinkAvailable;
         selectedSource = source;
+        if (enteringDeckLink) _ = RefreshDeckLinkCatalog();
         ShowWorkspace(true);
         UpdateSourceHeader();
     }
@@ -388,7 +391,15 @@ public sealed partial class MainPage : Page
         var header = StudioHeader;
         string Label(string key) => StudioLabels.Get(key);
         var selected = selectedSource;
-        if (!SourceHasMonitor)
+        bool showDeckLink = UnixDeckLinkAvailable && selected == StudioSourceCatalog.DeckLink;
+        DeckLinkInspector.Visibility = VisibleWhen(showDeckLink);
+        SourceInfoInspector.Visibility = VisibleWhen(!showDeckLink);
+        if (showDeckLink)
+        {
+            DeckLinkInspector.ApplyLanguage(Label, StudioLabels.Culture, true);
+            RenderDeckLinkCatalog();
+        }
+        else if (!SourceHasMonitor)
         {
             bool planned = selected.Support == StudioSourceSupport.Planned;
             string status = planned ? "SourceStatusPlanned" : "StudioNativeSource";
@@ -406,6 +417,7 @@ public sealed partial class MainPage : Page
             bool writing = active && (rfSelected ? RfContent.WritingClip : MonitorContent.WritingClip);
             var badge = writing ? "RecordingClock" : source.Support switch
             {
+                StudioSourceSupport.Native when source == StudioSourceCatalog.DeckLink && UnixDeckLinkAvailable => null,
                 StudioSourceSupport.Native when source == DesktopCamera => null,
                 StudioSourceSupport.Native when source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable => null,
                 StudioSourceSupport.Native => "StudioNativeSource",

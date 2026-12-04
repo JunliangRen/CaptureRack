@@ -11,6 +11,8 @@ CaptureRack is a .NET 11 video capture and preservation tool. The Windows deskto
 | Linux x64 (X11) | [Uno Desktop prototype](../../actions/workflows/uno-linux.yml) | Test-signal scopes, raw MOV and software recording, live RTL-SDR I/Q monitoring and recording, RF file playback and offline media, TS and DV checks. Build from source with the .NET 11 SDK. |
 | macOS ARM64 | [Uno Desktop prototype](../../actions/workflows/uno-macos.yml?query=branch%3Amain+is%3Asuccess) | Test-signal scopes, raw MOV and software recording, live RTL-SDR I/Q monitoring and recording, RF file playback, offline media, TS and DV checks, QC log viewing and structural JSON export |
 
+On Linux and macOS, select **Blackmagic DeckLink** to inspect the input connectors, video modes and PCM channel choices reported by the installed Blackmagic Desktop Video runtime. Live DeckLink preview and recording are currently available in native WinUI on Windows x64.
+
 Open a successful run and download the matching package from **Artifacts**. The Windows artifacts contain the app and managed command-line probe. Run `Probe/CaptureRack.Probe.exe firewire` to access the FireWire commands. The macOS artifact contains the Apple Silicon test app.
 
 ## Project structure

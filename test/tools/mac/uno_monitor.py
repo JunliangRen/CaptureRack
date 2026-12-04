@@ -957,20 +957,13 @@ def check_configuration(ui, profile, preferences):
             def file_row():
                 return next((word for word in ui.words if row_pattern.search(word["text"].strip())), None)
             ui.wait(label + "-file", "Open", exact=True, ready=file_row)
-            # Activate the observed file row directly. Looking up the separate Open button
-            # races AppKit's selection change and can leave the native sheet open.
-            deadline = time.monotonic() + 30
-            while True:
-                row = file_row()
-                command(ui.helper, "double-click", round(row["left"] + row["width"] / 2), round(row["y"]))
-                try:
-                    ui.wait(label + "-report", title, seconds=4)
-                    break
-                except AssertionError:
-                    if time.monotonic() >= deadline or not ui.locate("Cancel", exact=True) or not file_row():
-                        ui.wait(label + "-report", title)
-                        break
-            assert any(label.casefold() in word["text"].casefold() for word in ui.words), (filename, ui.words)
+            # Confirm the selection with the keyboard. A second mouse click can reach
+            # the underlying Check MOV button as AppKit dismisses the sheet.
+            row = file_row()
+            command(ui.helper, "click", round(row["left"] + row["width"] / 2), round(row["y"]))
+            command(ui.helper, "return")
+            ui.wait(label + "-report", title, ready=lambda: not ui.locate("Cancel", exact=True)
+                    and any(label.casefold() in word["text"].casefold() for word in ui.words))
 
     ui.header_icon("configuration-settings", 24)
 
@@ -1049,6 +1042,16 @@ def main(endpoint):
         mode = sys.argv[3:4]
         if mode in (["--configuration"], ["--rf"], ["--encoded"], ["--rtl"], ["--ddd"]):
             if mode == ["--configuration"]:
+                ui.click("decklink-sources", "Test signal")
+                ui.click("select-decklink", "Blackmagic DeckLink")
+                ui.inspector(False)
+                ui.wait("decklink-driver", "Desktop Video")
+                ui.inspector(True)
+                ui.click("decklink-refresh", "Refresh")
+                ui.wait("decklink-routing", "Video source")
+                ui.inspector(False)
+                ui.wait("decklink-refreshed", "Desktop Video")
+                ui.click("leave-decklink", "Return to test signal")
                 # Exercise the distribution's real AVFoundation bridge without asking the runner for permission.
                 ui.click("camera-sources", "Test signal")
                 ui.click("choose-avfoundation", "AVFoundation camera")

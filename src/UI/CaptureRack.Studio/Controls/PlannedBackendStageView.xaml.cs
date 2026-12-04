@@ -37,6 +37,7 @@ public sealed partial class PlannedBackendStageView : UserControl
         if (caps.SupportsTransportControl) labels.Add(localize("CapTransportControl"));
         if (caps.SupportsStandaloneAudioOverlay) labels.Add(localize("CapAudioOverlay"));
         CapabilitiesList.ItemsSource = labels.ToArray();
+        CapabilitiesCard.Visibility = labels.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
         if (!string.IsNullOrWhiteSpace(command))
         {

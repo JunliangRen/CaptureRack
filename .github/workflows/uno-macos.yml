@@ -12,6 +12,7 @@ on:
       - 'src/Capture/CaptureRack.SignalCapture/**'
       - 'src/Capture/CaptureRack.Camera/**'
       - 'src/Capture/CaptureCards/CaptureRack.DeckLink/**'
+      - 'third_party/decklink/**'
       - 'RtlSdrAssets.props'
       - 'RealtimePreview.props'
       - 'src/Processing/CaptureRack.RfPreview/**'
@@ -116,6 +117,9 @@ jobs:
           test -f "$camera" || { echo "Missing AVFoundation bridge in restored bundle"; exit 1; }
           lipo -info "$camera"
           lipo "$camera" -verify_arch arm64
+          decklink=$(find "$app/Contents" -type f -name libCaptureRackDeckLink.dylib -print -quit)
+          test -f "$decklink"
+          lipo "$decklink" -verify_arch arm64
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
           lipo "$app/Contents/MacOS/$executable" -verify_arch arm64
           signature=$(codesign -dvv "$app" 2>&1 || true)

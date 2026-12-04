@@ -2026,4 +2026,7 @@
   <data name="AvMicrophoneRestricted" xml:space="preserve">
     <value>這部 Mac 限制了麥克風存取。</value>
   </data>
+  <data name="DeckLinkCatalog" xml:space="preserve"><value>輸入能力</value></data>
+  <data name="DeckLinkCatalogHint" xml:space="preserve"><value>選擇裝置可查看輸入介面及支援的視訊模式。</value></data>
+  <data name="DeckLinkInputLocked" xml:space="preserve"><value>輸入訊號已鎖定</value></data>
 </root>

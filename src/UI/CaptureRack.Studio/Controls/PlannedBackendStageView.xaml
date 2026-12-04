@@ -27,7 +27,7 @@
                 </StackPanel>
             </StackPanel>
 
-            <Border Style="{StaticResource StudioInspectorCardStyle}" Padding="14">
+            <Border x:Name="CapabilitiesCard" Style="{StaticResource StudioInspectorCardStyle}" Padding="14">
                 <StackPanel Spacing="8">
                     <TextBlock x:Name="CapabilitiesHeading" Style="{StaticResource StudioSectionHeadingStyle}" />
                     <ItemsRepeater x:Name="CapabilitiesList">

@@ -82,7 +82,7 @@ When editing code, review compiler diagnostics for obsolete APIs and run both Ro
 
 Review findings from both tools together. Merge duplicates and assess each relevant recommendation against actual callers, supported platforms, public contracts, implicit uses such as reflection or XAML, and interop or resource lifetime requirements. Apply and retain targeted changes when source review and verification show that they preserve behavior and compatibility. Recheck affected diagnostics and run relevant builds or tests. Leave risky or uncertain recommendations for separate work and explain why in the handoff.
 
-Both desktop projects compile the same DeckLinkInspectorView, analog input mapping and DeckLink format models. The WinUI before-and-after window check compares device, input, mode, PCM channels and control bounds through SDI, analog audio, HDMI and empty-device transitions. Unix device discovery and real-card capture require separate verification.
+Both desktop projects compile the same DeckLinkInspectorView, analog input mapping and DeckLink format models. The WinUI before-and-after window check compares device, input, mode, PCM channels and control bounds through SDI, analog audio, HDMI and empty-device transitions. Uno enumerates devices through the Unix SDK bridge, reads input capabilities and the routed input lock, and persists the same DeckLink settings model as native WinUI. On Linux the published app distinguished an unavailable runtime from Desktop Video 16.5 with zero cards. Input routing and clip delivery on physical Unix cards require separate verification.
 
 DeckLink COM and the Win32 window callbacks use runtime marshalling. Keep their declarations compatible with the current activation, casting, callback and release paths.
 

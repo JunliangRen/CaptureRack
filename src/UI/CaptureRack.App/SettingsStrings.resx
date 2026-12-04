@@ -2026,4 +2026,7 @@
   <data name="AvMicrophoneRestricted" xml:space="preserve">
     <value>Microphone access is restricted on this Mac.</value>
   </data>
+  <data name="DeckLinkCatalog" xml:space="preserve"><value>Input capabilities</value></data>
+  <data name="DeckLinkCatalogHint" xml:space="preserve"><value>Select a device to inspect its input connections and supported modes.</value></data>
+  <data name="DeckLinkInputLocked" xml:space="preserve"><value>Input signal locked</value></data>
 </root>

@@ -239,39 +239,7 @@ public sealed partial class MainWindow
 
         settingsSaveTimer.Stop();
         settingsPending = false;
-        var deckLink = settings.DeckLink;
-        if (deckLinkInspector.SelectedDevice is { } device)
-        {
-            var sameDevice = deckLink.DeviceId is { } id ? device.PersistentId == id : deckLink.DeviceName == device.Name;
-            var video = deckLinkInspector.SelectedVideoSource;
-            var audio = deckLinkInspector.SelectedAudioSource;
-            var mode = deckLinkInspector.SelectedMode;
-            var keepMode = sameDevice && (video is null || video.Id == deckLink.VideoSource) && deckLink.ModeSelected;
-            deckLink = deckLink with
-            {
-                DeviceId = device.PersistentId,
-                DeviceName = device.Name,
-                VideoSource = video?.Id ?? (sameDevice ? deckLink.VideoSource : null),
-                AudioSource = audio?.Id ?? (sameDevice ? deckLink.AudioSource : null),
-                ModeSelected = mode is not null || keepMode,
-                ModeId = mode is not null ? mode.Id : keepMode ? deckLink.ModeId : null
-            };
-        }
-
-        deckLink = deckLink with
-        {
-            VideoFormat = (uint)deckLinkInspector.SelectedVideoFormat,
-            AudioFormat = (uint)deckLinkInspector.SelectedAudioFormat,
-            AudioChannels = deckLinkInspector.SelectedAudioChannels,
-            AnalogNtscIre = deckLinkInspector.AnalogNtscIre,
-            AnalogComponentLevel = deckLinkInspector.AnalogComponentLevel,
-            AnalogAudioLevel = deckLinkInspector.AnalogAudioLevel,
-            AnalogAudioGainOverride = deckLinkInspector.AnalogAudioGainOverride,
-            AnalogAudioGainLeftDb = deckLinkInspector.AnalogAudioGainLeftDb,
-            AnalogAudioGainRightDb = deckLinkInspector.AnalogAudioGainRightDb,
-            AnalogAudioGainLinked = deckLinkInspector.AnalogAudioGainLinked,
-            VancInput = deckLinkInspector.VancInput
-        };
+        var deckLink = deckLinkInspector.ExportSettings(settings.DeckLink);
         var savedLayout = workspaceLayout == WorkspaceLayoutMode.Focus ? "Focus" : "Split";
         var updated = settings with
         {

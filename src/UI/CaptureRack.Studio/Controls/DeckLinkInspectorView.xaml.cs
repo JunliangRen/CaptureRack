@@ -51,6 +51,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
         SelectedDevice is not null && SelectedVideoSource is not null &&
         SelectedAudioSource is not null && SelectedMode is not null;
 
+    public bool SupportsVancScan { get; set; } = true;
     public event EventHandler? RefreshDevicesRequested;
     public event EventHandler? SelectionChanged;
     public event EventHandler? VideoFormatChanged;
@@ -65,6 +66,42 @@ public sealed partial class DeckLinkInspectorView : UserControl
         InitializeComponent();
         ActualThemeChanged += (_, _) => RefreshTheme();
         Loaded += (_, _) => RefreshTheme();
+    }
+
+    internal DeckLinkSettings ExportSettings(DeckLinkSettings deckLink)
+    {
+        if (SelectedDevice is { } device)
+        {
+            var sameDevice = deckLink.DeviceId is { } id ? device.PersistentId == id : deckLink.DeviceName == device.Name;
+            var video = SelectedVideoSource;
+            var audio = SelectedAudioSource;
+            var mode = SelectedMode;
+            var keepMode = sameDevice && (video is null || video.Id == deckLink.VideoSource) && deckLink.ModeSelected;
+            deckLink = deckLink with
+            {
+                DeviceId = device.PersistentId,
+                DeviceName = device.Name,
+                VideoSource = video?.Id ?? (sameDevice ? deckLink.VideoSource : null),
+                AudioSource = audio?.Id ?? (sameDevice ? deckLink.AudioSource : null),
+                ModeSelected = mode is not null || keepMode,
+                ModeId = mode is not null ? mode.Id : keepMode ? deckLink.ModeId : null
+            };
+        }
+
+        return deckLink with
+        {
+            VideoFormat = (uint)SelectedVideoFormat,
+            AudioFormat = (uint)SelectedAudioFormat,
+            AudioChannels = SelectedAudioChannels,
+            AnalogNtscIre = AnalogNtscIre,
+            AnalogComponentLevel = AnalogComponentLevel,
+            AnalogAudioLevel = AnalogAudioLevel,
+            AnalogAudioGainOverride = AnalogAudioGainOverride,
+            AnalogAudioGainLeftDb = AnalogAudioGainLeftDb,
+            AnalogAudioGainRightDb = AnalogAudioGainRightDb,
+            AnalogAudioGainLinked = AnalogAudioGainLinked,
+            VancInput = VancInput
+        };
     }
 
     public AnalogInputOptions BuildAnalogInputOptions() =>
@@ -622,7 +659,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
 
     private void UpdateVancControlsState()
     {
-        var canScanInput = SelectedVideoSource is { } source && DeckLinkCapture.IsVancScanInput(source.Id);
+        var canScanInput = SupportsVancScan && SelectedVideoSource is { } source && DeckLinkCapture.IsVancScanInput(source.Id);
         var supported = CanMapVancInput;
         VancCard.Visibility = canScanInput || supported ? Visibility.Visible : Visibility.Collapsed;
         VancScanGroup.Visibility = canScanInput ? Visibility.Visible : Visibility.Collapsed;

@@ -7,6 +7,42 @@ namespace CaptureRack.DeckLink;
 
 public static partial class DeckLinkCapture
 {
+    internal static IEnumerable<uint> Connections(long mask)
+    {
+        for (var bit = 0; bit < 32; bit++)
+        {
+            var flag = 1u << bit;
+            if ((mask & flag) != 0)
+                yield return flag;
+        }
+    }
+
+    internal static string DescribeVideo(uint video) => video switch
+    {
+        1 => "SDI",
+        2 => "HDMI",
+        4 => "Optical SDI",
+        8 => "Component",
+        16 => "Composite",
+        32 => "S-Video",
+        64 => "Ethernet",
+        128 => "Optical Ethernet",
+        256 => "Internal",
+        _ => $"0x{video:X}"
+    };
+
+    internal static string DescribeAudio(uint audio) => audio switch
+    {
+        1 => "Embedded",
+        2 => "AES/EBU",
+        4 => "Analog",
+        8 => "Analog XLR",
+        16 => "Analog RCA",
+        32 => "Microphone",
+        64 => "Headphones",
+        _ => $"0x{audio:X}"
+    };
+
     public static bool IsVancScanInput(uint connection) => connection is 1 or 4 or 8 or 16 or 32;
 
     public static double EstimateRecordingBytesPerSecond(VideoMode mode, CapturePixelFormat video,

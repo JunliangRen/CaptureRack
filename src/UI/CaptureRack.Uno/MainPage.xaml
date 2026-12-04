@@ -18,7 +18,10 @@
             <studio:StudioCaptureWorkbench x:Name="SourceInfoWorkbench" Grid.Row="1" Visibility="Collapsed">
                 <studio:StudioCaptureWorkbench.Stage><views:PlannedBackendStageView x:Name="SourceInfoStage" /></studio:StudioCaptureWorkbench.Stage>
                 <studio:StudioCaptureWorkbench.Inspector>
-                    <views:PlannedBackendInspectorView x:Name="SourceInfoInspector" />
+                    <Grid>
+                        <views:PlannedBackendInspectorView x:Name="SourceInfoInspector" />
+                        <views:DeckLinkInspectorView x:Name="DeckLinkInspector" Visibility="Collapsed" />
+                    </Grid>
                 </studio:StudioCaptureWorkbench.Inspector>
             </studio:StudioCaptureWorkbench>
             <local:MonitorWorkspace x:Name="MonitorContent" Grid.Row="1" Visibility="Collapsed" />
