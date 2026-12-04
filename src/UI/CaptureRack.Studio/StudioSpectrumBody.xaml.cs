@@ -15,6 +15,8 @@ public sealed partial class StudioSpectrumBody : UserControl
     private IReadOnlyList<float>? lastPaintedSpectrum;
     private long lastSpectrumPaint;
 
+    private Size rfPcmPlotSize;
+
     public StudioSpectrumBody() => InitializeComponent();
 
     internal void Clear()
@@ -22,6 +24,7 @@ public sealed partial class StudioSpectrumBody : UserControl
         spectrumPeakHoldValues = null;
         lastPaintedSpectrum = null;
         lastSpectrumPaint = 0;
+        rfPcmPlotSize = default;
         SpectrumTrace.Points.Clear();
         SpectrumPeakHold.Points.Clear();
         SpectrumFill.Points.Clear();
@@ -91,6 +94,17 @@ public sealed partial class StudioSpectrumBody : UserControl
 
     private static double SpectrumLevelY(double dbfs, double floorDbfs, double height) =>
         1 + Math.Clamp(dbfs / floorDbfs, 0, 1) * height;
+
+    internal void PaintRfPcm(StereoLevels window, CultureInfo culture)
+    {
+        var size = new Size(SpectrumPlot.ActualWidth, SpectrumPlot.ActualHeight);
+        if (size.Width <= 2 || size.Height <= 2) return;
+        bool resized = size != rfPcmPlotSize;
+        if (resized || SpectrumLevelAxis.Children.Count == 0)
+            SetScale(window.SampleRate, window.SpectrumFloorDbfs, culture);
+        rfPcmPlotSize = size;
+        Paint(window, force: resized);
+    }
 
     internal void Paint(StereoLevels? window, bool force = false)
     {

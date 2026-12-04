@@ -1,4 +1,5 @@
 using CaptureRack.App;
+using CaptureRack.Audio;
 using Xunit;
 
 namespace CaptureRack.UT;
@@ -59,34 +60,69 @@ public class RfPreviewAudioTests
         Assert.Equal(0, mono.Levels.TotalClips);
     }
 
-    [Fact]
-    public async Task NonBlockingDisplayReadProducesSpectrumAndDropsStaleTrack()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LastPcmBlockCanFinishItsSpectrumWithoutRepeatingMeterPeaks(bool initiallyVisible)
     {
         var sink = new RfPreviewAudio();
-        var track = sink.SelectTrack("PCM", 1, 48000);
-        short[] tone = [.. Enumerable.Range(0, 2048)
-            .Select(i => (short)(16000 * Math.Sin(2 * Math.PI * i / 16)))];
-        sink.SubmitPcm(track, tone);
-
-        // Kick off background spectrum analysis while immediately returning peak levels.
-        var initial = sink.ReadForDisplay(spectrum: true);
-        Assert.True(initial.Locked);
-        Assert.NotNull(initial.Levels);
-
-        float[]? bins = null;
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (DateTime.UtcNow < deadline && bins is null)
-        {
-            sink.SubmitPcm(track, tone);
-            bins = sink.ReadForDisplay(spectrum: true).Levels?.Spectrum?.ToArray();
-            if (bins is null)
-                await Task.Delay(5, TestContext.Current.CancellationToken);
-        }
-
-        Assert.NotNull(bins);
+        long token = sink.SelectTrack("Hi-Fi", 1, 48000);
+        short[] pcm = [.. Enumerable.Range(0, 2048).Select(i => (short)(16000 * Math.Sin(2 * Math.PI * i / 16)))];
+        sink.SubmitPcm(token, pcm);
+        var first = sink.ReadForDisplay(initiallyVisible);
+        Assert.True(first.Locked);
+        Assert.True(first.Levels!.LeftPeak > 0);
+        var spectrum = await WaitForSpectrum(sink);
+        float[] bins = [.. spectrum.Spectrum!];
         Assert.Equal(32, Array.IndexOf(bins, bins.Max()));
+        Assert.Null(sink.ReadForDisplay(false).SpectrumWindow);
+        var restored = sink.ReadForDisplay(true);
+        Assert.Same(spectrum, restored.SpectrumWindow);
+        Assert.Null(restored.Levels);
+        Assert.True(restored.Locked);
 
-        sink.LoseLock(track);
-        Assert.Null(sink.ReadForDisplay(spectrum: true).Levels);
+        sink.LoseLock(token);
+        Assert.Null(sink.ReadForDisplay(false).SpectrumWindow);
+        Assert.Null(sink.ReadForDisplay(true).SpectrumWindow);
+        long replacement = sink.SelectTrack("Hi-Fi", 2, 44100);
+        sink.SubmitPcm(token, pcm);
+        Assert.False(sink.ReadForDisplay(true).Locked);
+        sink.SubmitPcm(replacement, new short[4096]);
+        var silence = await WaitForSpectrum(sink);
+        Assert.Equal(44100u, silence.SampleRate);
+        Assert.Equal(2, silence.ChannelCount);
+        Assert.All(silence.Spectrum!, db => Assert.Equal((float)silence.SpectrumFloorDbfs, db));
+    }
+
+    [Fact]
+    public async Task ReplacingTrackAfterRequestingItsFftOnlyPublishesTheSelectedTrack()
+    {
+        var sink = new RfPreviewAudio();
+        long token = sink.SelectTrack("Beta Hi-Fi", 2, 48000);
+        sink.SubmitPcm(token, new short[4096]);
+        sink.ReadForDisplay(true);
+        long next = sink.SelectTrack("Digital PCM", 1, 44100);
+        sink.LoseLock(token);
+        var waiting = sink.ReadForDisplay(true);
+        Assert.False(waiting.Locked);
+        Assert.Null(waiting.SpectrumWindow);
+        Assert.Equal("Digital PCM", waiting.Track);
+        sink.SubmitPcm(next, [16000]);
+        var spectrum = await WaitForSpectrum(sink);
+        Assert.Equal(44100u, spectrum.SampleRate);
+        Assert.Equal(1, spectrum.ChannelCount);
+        Assert.Equal(16000d / 32768, spectrum.LeftPeak);
+    }
+
+    private static async Task<StereoLevels> WaitForSpectrum(RfPreviewAudio sink)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        while (true)
+        {
+            var reading = sink.ReadForDisplay(true);
+            if (reading.SpectrumWindow is { } completed) return completed;
+            await Task.Delay(5, timeout.Token);
+        }
     }
 }

@@ -138,6 +138,11 @@ if __name__ == "__main__":
         print("Verified two native recordings and continuing preview for each of DV, TS188 and TS192.")
         sys.exit(0)
     if args.rf:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "uno_recording_window"))
+        from hifi_fixture import stereo_fixture
+        audio = evidence / "stereo_RTL-1500000Hz_hifi_8.000msps.s16"
+        stereo_fixture(audio)
+        os.environ["CAPTURERACK_STUDIO_HIFI"] = str(audio)
         before = exercise(baseline, evidence / "before", True, rf=True)
         after = exercise(candidate, evidence / "after", True, rf=True)
         assert before == after, "Native RF geometry, playhead, ADC trace or FFT changed"

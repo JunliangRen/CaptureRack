@@ -47,6 +47,14 @@ public sealed partial class MainWindow
             using (var output = new BinaryWriter(File.Create(path)))
                 for (int i = 0; i < 65536; i++) output.Write((short)((i % 4) switch { 1 => 16384, 3 => -16384, _ => 0 }));
             await OpenRfPlaybackPathAsync(path);
+            Press(LayoutFocusBtn);
+            await Until(() => AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+                    { State: Microsoft.UI.Windowing.OverlappedPresenterState.Maximized } &&
+                Math.Abs(RootShell.ActualWidth * RootShell.XamlRoot.RasterizationScale - AppWindow.ClientSize.Width) < 2 &&
+                StudioWindowContract.FindVisible(RootShell, "PreviewSurface") == PreviewSurface &&
+                Math.Abs(PreviewSurface.ActualWidth - PreviewSurface.Width) < 1, "maximized focus picture");
+            // The RF-only split can collapse the picture and leave its previous arranged bounds on WinUI.
+            var geometry = new Dictionary<string, double[]> { [PreviewSurface.Name] = Bounds(PreviewSurface) };
             Press(LayoutSplitBtn);
             RfScopeSource.SelectedIndex = 0;
             await Until(() => RfTraceA.Points.Count == 256 && RfScopeViewbox.ActualHeight > 0, "paused ADC waveform");
@@ -54,8 +62,7 @@ public sealed partial class MainWindow
             RootShell.UpdateLayout();
             var points = RfTraceA.Points.Select(p => new[] { p.X, p.Y }).ToArray();
             var monitor = rfFileMonitor!;
-            var geometry = new Dictionary<string, double[]>();
-            foreach (var element in new FrameworkElement[] { PreviewSurface, RfScopeViewbox, RfMeterA, RfSeek, RfPlayPauseButton })
+            foreach (var element in new FrameworkElement[] { RfScopeViewbox, RfMeterA, RfSeek, RfPlayPauseButton })
                 geometry[element.Name] = Bounds(element);
             var sample = monitor.Snapshot.Position;
             var options = rfInspector.PreviewOptions;
@@ -242,6 +249,30 @@ public sealed partial class MainWindow
                 rfInspector.RestoreSettings(saved);
                 options.Update(true, true, false, 40_000_000);
                 restored.Add(rfInspector.ExportSettings());
+            }
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_HIFI") is { Length: > 0 } hifi)
+            {
+                await OpenRfPlaybackPathAsync(hifi);
+                await Until(() => IsRfHifiFile && RfPlayPauseButton.IsEnabled, "opened stereo Hi-Fi fixture");
+                Press(LayoutSpectrumBtn);
+                await Until(() => RfSpectrumSwitcher.Visibility == Visibility.Visible, "RF spectrum selector");
+                if (!ShowRfPcmSpectrum) Press(RfSpectrumPcmBtn);
+                var left = (TextBlock)StereoMeter.FindName("LeftLevel");
+                var right = (TextBlock)StereoMeter.FindName("RightLevel");
+                var waiting = (FrameworkElement)StereoMeter.FindName("WaitingStatusOverlay");
+                bool Peak(TextBlock label) => double.TryParse(label.Text, out var db) && double.IsFinite(db);
+                bool AudibleTrace() => waiting.Visibility == Visibility.Collapsed && Peak(left) && Peak(right) &&
+                    SpectrumBody.SpectrumTrace.Points.Count > 0;
+                Press(RfPlayPauseButton);
+                await Until(AudibleTrace, "locked Hi-Fi stereo and decoded PCM spectrum");
+                await Until(() => waiting.Visibility == Visibility.Visible && !Peak(left) && !Peak(right) &&
+                    SpectrumBody.SpectrumTrace.Points.Count == 0, "cleared Hi-Fi meters and trace during carrier loss");
+                Press(LayoutFocusBtn);
+                await Until(() => waiting.Visibility == Visibility.Collapsed && Peak(left) && Peak(right), "relocked in focus");
+                Press(LayoutSpectrumBtn);
+                await Until(AudibleTrace, "restored PCM spectrum after focus");
+                Press(RfPlayPauseButton);
+                await Until(() => !rfSession.PreviewActive, "paused Hi-Fi fixture");
             }
             File.WriteAllText(Path.Combine(evidence, "rf-window.json"), JsonSerializer.Serialize(new { geometry, points, bin, peak, sample, decoderChoices, listeningStates, restored }));
         }

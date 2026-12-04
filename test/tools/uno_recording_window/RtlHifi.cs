@@ -128,6 +128,30 @@ public static partial class StartupHook
         await Until(() => StudioWindowContract.FindVisible(workspace, "RfSpectrumPcmBtn") == switcher, "RF/PCM switcher");
         Press(switcher);
         var pcmTrace = Control<Microsoft.UI.Xaml.Shapes.Polyline>("SpectrumTrace");
+        var body = Control<FrameworkElement>("SpectrumBody");
+        var plot = (Grid)body.FindName("SpectrumPlot");
+        var grid = (Canvas)body.FindName("SpectrumGridLines");
+        var paint = body.GetType().GetMethod("PaintRfPcm", Members)!;
+        var held = new StereoLevels(.5, .5, 0, 0, null, [-96f, -6f, -96f]) { SampleRate = 48000, SpectrumFloorDbfs = -96 };
+        double originalWidth = plot.Width;
+        try
+        {
+            foreach (int width in new[] { 146, 108 })
+            {
+                plot.Width = width;
+                workspace.UpdateLayout();
+                await Until(() => Math.Abs(plot.ActualWidth - width) < .5, "resize PCM spectrum");
+                paint.Invoke(body, [held, System.Globalization.CultureInfo.InvariantCulture]);
+                if (pcmTrace.Points.Count != 3 || Math.Abs(pcmTrace.Points[2].X - (width - 1)) > .5 ||
+                    grid.Children[0] is not Microsoft.UI.Xaml.Shapes.Line line || Math.Abs(line.X2 - (width - 1)) > .5)
+                    throw new InvalidDataException("Resizing a held RF audio window left its trace or axis at the old width.");
+            }
+        }
+        finally
+        {
+            plot.Width = originalWidth;
+            body.GetType().GetMethod("Clear", Members)!.Invoke(body, null);
+        }
         var ordinary = Part(page, "MonitorContent");
         bool CaptureListening() => ((CaptureRack.Core.Settings.DesktopPreferences)ordinary.GetType()
             .GetProperty("SpeakerPreferences", Members)!.GetValue(ordinary)!).AudioMonitorEnabled;
@@ -160,7 +184,10 @@ public static partial class StartupHook
         lock (peaks)
             if (peaks.Any(peak => peak > 2)) throw new InvalidDataException("Audible PCM during carrier loss.");
 #endif
-        await Until(() => Locked() && pcmTrace.Points.Count > 0, "Hi-Fi stereo and PCM spectrum reacquired");
+        ChooseLayout(workspace, "Focus");
+        await Until(Locked, "Hi-Fi stereo reacquired with the spectrum hidden");
+        ChooseLayout(workspace, "Spectrum");
+        await Until(() => Locked() && pcmTrace.Points.Count > 0, "Hi-Fi PCM spectrum restored");
 #if WINDOW_LOOPBACK
         if (hasOutput) await Until(Audible, "WASAPI process loopback recovered");
         File.WriteAllText(Path.Combine(Evidence, "rtl-speaker.json"), JsonSerializer.Serialize(new { available = hasOutput, peaks, silentGap = hasOutput ? true : (bool?)null }));

@@ -4,6 +4,8 @@ namespace CaptureRack.App;
 
 internal sealed record RfAudioReading(long Generation, string? Track, bool Locked, StereoLevels? Levels)
 {
+    internal StereoLevels? SpectrumWindow { get; init; }
+
     internal string? MeterStatus(string waiting) =>
         Locked ? Track : string.IsNullOrEmpty(Track) ? waiting : $"{Track} · {waiting}";
 }
@@ -20,8 +22,7 @@ internal sealed class RfPreviewAudio(string? initialTrack = null)
     private StereoMonitor.AudioWindow? pendingWindow;
     private long pendingWindowGeneration;
     private bool analyzingSpectrum;
-    private long spectrumGeneration = -1;
-    private IReadOnlyList<float>? cachedSpectrum;
+    private StereoLevels? cachedSpectrum;
 
     public long SelectTrack(string name, int channels, uint sampleRate)
     {
@@ -33,7 +34,6 @@ internal sealed class RfPreviewAudio(string? initialTrack = null)
             locked = false;
             pendingWindow = null;
             cachedSpectrum = null;
-            spectrumGeneration = -1;
             return ++generation;
         }
     }
@@ -48,7 +48,6 @@ internal sealed class RfPreviewAudio(string? initialTrack = null)
             locked = false;
             pendingWindow = null;
             cachedSpectrum = null;
-            spectrumGeneration = -1;
         }
     }
 
@@ -84,8 +83,8 @@ internal sealed class RfPreviewAudio(string? initialTrack = null)
         RfAudioReading reading;
         lock (gate)
         {
-            StereoMonitor.AudioWindow? window = spectrum ? monitor?.Read() : null;
-            var levels = window?.Level ?? monitor?.ReadMeterLevels();
+            var levels = monitor?.ReadMeterLevels();
+            var window = spectrum ? monitor?.ReadLatestSpectrumWindow() : null;
             if (window is not null)
             {
                 pendingWindow = window;
@@ -96,9 +95,7 @@ internal sealed class RfPreviewAudio(string? initialTrack = null)
                     startAnalyzer = true;
                 }
             }
-            if (spectrum && levels is not null && spectrumGeneration == generation && cachedSpectrum is { } bins)
-                levels = levels with { Spectrum = bins };
-            reading = new(generation, track, locked, levels);
+            reading = new(generation, track, locked, levels) { SpectrumWindow = spectrum ? cachedSpectrum : null };
         }
 
         if (startAnalyzer)
@@ -127,11 +124,7 @@ internal sealed class RfPreviewAudio(string? initialTrack = null)
             var analyzed = work.Analyze();
             lock (gate)
             {
-                if (workGen == generation)
-                {
-                    spectrumGeneration = workGen;
-                    cachedSpectrum = analyzed.Spectrum;
-                }
+                if (workGen == generation) cachedSpectrum = analyzed;
             }
         }
     }

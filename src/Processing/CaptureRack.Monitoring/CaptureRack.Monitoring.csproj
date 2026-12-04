@@ -12,6 +12,7 @@
     <InternalsVisibleTo Include="CaptureRack.Monitoring.UT" />
     <InternalsVisibleTo Include="CaptureRack.SignalCapture" />
     <InternalsVisibleTo Include="CaptureRack.Audio" />
+    <InternalsVisibleTo Include="CaptureRack.RfPreview" />
     <InternalsVisibleTo Include="CaptureRack.DeckLink" />
     <InternalsVisibleTo Include="CaptureRack.UT" />
   </ItemGroup>

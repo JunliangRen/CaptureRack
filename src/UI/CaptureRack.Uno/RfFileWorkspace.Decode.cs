@@ -21,13 +21,11 @@ public sealed partial class RfFileWorkspace
     private PreviewFrame? decodedFrame;
     private RfPreviewAudio? decodedAudio;
     private SpeakerMonitor? decodedSpeaker;
-    private long meterGeneration = -1;
 
     private void ClearAudioMeter()
     {
-        meterGeneration = -1;
+        InstrumentDeck.ResetRfAudio(AudioMeter);
         InstrumentDeck.SpectrumBody.Clear();
-        AudioMeter.Reset();
         ShowDecodedSpeakerStatus();
         AudioMeter.SetPreviewTrackStatus(StudioLabels.Get("RfWaitingAudio"), waiting: true);
     }
@@ -248,26 +246,8 @@ public sealed partial class RfFileWorkspace
         DrawDecodedFrame(active);
         if (feed.RenderScopes) feed.VisitScopes(PaintVideoScopes);
         if (decodedAudio is { } audio)
-        {
-            var reading = audio.ReadForDisplay(ShowPcm);
-            if (reading.Generation != meterGeneration)
-            {
-                AudioMeter.Reset();
-                InstrumentDeck.SpectrumBody.Clear();
-                meterGeneration = reading.Generation;
-            }
-            AudioMeter.SetPreviewTrackStatus(reading.MeterStatus(StudioLabels.Get("RfWaitingAudio")), waiting: !reading.Locked);
-            if (reading.Locked && reading.Levels is { } levels)
-                AudioMeter.UpdateLevels(levels, System.Globalization.CultureInfo.CurrentCulture);
-            if (ShowPcm && reading is { Locked: true, Levels: { Spectrum: not null } pcm })
-            {
-                if (InstrumentDeck.SpectrumBody.SpectrumLevelAxis.Children.Count == 0)
-                    InstrumentDeck.SpectrumBody.SetScale(pcm.SampleRate, pcm.SpectrumFloorDbfs, StudioLabels.Culture);
-                InstrumentDeck.ShowRfTrack(reading.Track);
-                InstrumentDeck.SpectrumBody.Paint(pcm);
-            }
-            AudioMeter.StepBallistics();
-        }
+            InstrumentDeck.PaintRfAudio(audio, AudioMeter, ShowPcm, StudioLabels.Get("RfWaitingAudio"),
+                System.Globalization.CultureInfo.CurrentCulture, StudioLabels.Culture);
     }
 
     private void DrawDecodedFrame(RfPreviewDecoder active)

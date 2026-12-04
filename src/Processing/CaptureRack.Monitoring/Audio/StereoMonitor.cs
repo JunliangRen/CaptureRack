@@ -73,6 +73,7 @@ public sealed class StereoMonitor(CaptureAudioFormat format, uint sampleRate = 4
     private int activePairMask = 1;
     private long receivedSamples;
     private long lastDisplaySample;
+    private long lastSpectrumSample;
     private StereoLevels? lastLevel;
     private long monitoredLeftPeak;
     private long monitoredRightPeak;
@@ -216,6 +217,14 @@ public sealed class StereoMonitor(CaptureAudioFormat format, uint sampleRate = 4
     public StereoLevels? ReadMeterLevels() => receivedAudio ? ReadLevels() : null;
 
     public AudioWindow? Read() => receivedAudio ? ReadWindow(receivedSamples, ReadLevels()) : null;
+
+    // The RF display reads the peaks independently, even when its spectrum panel is hidden.
+    internal AudioWindow? ReadLatestSpectrumWindow()
+    {
+        if (lastLevel is null || receivedSamples == lastSpectrumSample) return null;
+        lastSpectrumSample = receivedSamples;
+        return ReadWindow(receivedSamples, lastLevel);
+    }
 
     // Use overlapping windows so one capture packet can feed several display frames.
     // If the display falls behind, stay within the most recent buffered audio.

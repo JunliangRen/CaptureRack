@@ -348,11 +348,17 @@ public static partial class StartupHook
             var left = Control<TextBlock>("LeftLevel");
             var right = Control<TextBlock>("RightLevel");
             bool Locked() => state.Text == "SuperBetaHiFi · Hi-Fi audio" && HasPeak(left) && HasPeak(right);
+            ChooseLayout(workspace, "Spectrum");
+            Press(Control<Button>("RfSpectrumPcmBtn"));
+            var pcm = Control<Microsoft.UI.Xaml.Shapes.Polyline>("SpectrumTrace");
             Press(Control<Button>("PlayButton"));
-            await Until(Locked, "SuperBeta Hi-Fi stereo meter");
+            await Until(() => Locked() && pcm.Points.Count > 0, "SuperBeta Hi-Fi stereo and spectrum");
+            ChooseLayout(workspace, "Focus");
             await Until(() => Control<FrameworkElement>("WaitingStatusOverlay").Visibility == Visibility.Visible && !HasPeak(left) && !HasPeak(right),
                 "both meters clear during the RF gap");
-            await Until(Locked, "stereo re-locks after the RF gap");
+            if (pcm.Points.Count != 0) throw new InvalidDataException("Hi-Fi loss left a hidden PCM trace.");
+            ChooseLayout(workspace, "Spectrum");
+            await Until(() => Locked() && pcm.Points.Count > 0, "restored spectrum and stereo after the RF gap");
             Press(Control<Button>("PlayButton"));
             await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PlayButton")), "Play") && Control<Button>("PlayButton").IsEnabled &&
                 Control<TextBlock>("DecoderStatus").Text.StartsWith("Field pair", StringComparison.Ordinal) &&

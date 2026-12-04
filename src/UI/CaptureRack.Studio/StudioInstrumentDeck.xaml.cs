@@ -1,3 +1,6 @@
+using System.Globalization;
+using CaptureRack.App;
+using CaptureRack.App.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
 using System.Runtime.InteropServices.WindowsRuntime;
 using CaptureRack.Monitoring.Session;
@@ -8,6 +11,8 @@ namespace CaptureRack.Studio;
 
 public sealed partial class StudioInstrumentDeck : Grid
 {
+    private long rfAudioGeneration = -1;
+
     public StudioInstrumentDeck() => InitializeComponent();
 
     internal void Apply(WorkspaceLayout layout)
@@ -64,7 +69,32 @@ public sealed partial class StudioInstrumentDeck : Grid
 
     internal void ShowRfInput(bool iq) => SetSubtitle(iq ? "RF · I/Q" : "RF · ADC");
 
-    internal void ShowRfTrack(string? track) => SetSubtitle(track ?? "PCM");
+    internal void ResetRfAudio(BroadcastMeterControl meter)
+    {
+        rfAudioGeneration = -1;
+        meter.Reset();
+    }
+
+    internal void PaintRfAudio(RfPreviewAudio source, BroadcastMeterControl meter, bool showSpectrum,
+        string waiting, CultureInfo meterCulture, CultureInfo scaleCulture)
+    {
+        var reading = source.ReadForDisplay(showSpectrum);
+        if (reading.Generation != rfAudioGeneration)
+        {
+            meter.Reset();
+            SpectrumBody.Clear();
+            rfAudioGeneration = reading.Generation;
+        }
+        meter.SetPreviewTrackStatus(reading.MeterStatus(waiting), waiting: !reading.Locked);
+        if (reading is { Locked: true, Levels: { } levels }) meter.UpdateLevels(levels, meterCulture);
+        if (showSpectrum)
+        {
+            SetSubtitle(reading.Track ?? "PCM");
+            if (reading is { Locked: true, SpectrumWindow: { } pcm })
+                SpectrumBody.PaintRfPcm(pcm, scaleCulture);
+        }
+        meter.StepBallistics();
+    }
 
     private void SetSubtitle(string text)
     {

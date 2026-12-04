@@ -200,10 +200,6 @@ public sealed partial class RfFileWorkspace : UserControl
         SwitchPlane = CaptureRack.Studio.StudioRfScopeChoices.Populate(SignalPlane, StudioLabels.Get);
         InstrumentDeck.RfSpectrumRfBtn.Click += SpectrumSourceChanged;
         InstrumentDeck.RfSpectrumPcmBtn.Click += SpectrumSourceChanged;
-        InstrumentDeck.SpectrumBody.SpectrumPlot.SizeChanged += (_, _) =>
-        {
-            if (ShowPcm) InstrumentDeck.SpectrumBody.Clear();
-        };
         RfMeasurements.RfMeasureFlyout.Opened += (_, _) => UpdateMeasurementDetails();
         ShowRfMetrics(null);
         FullCommands.AudioMuteButton.Click += (_, _) => ToggleSpeaker?.Invoke();

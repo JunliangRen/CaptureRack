@@ -583,6 +583,7 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
         async Task<long> Replay()
         {
             long generation = 0;
+            bool sawSpectrum = false;
             var changes = new int[4];
             var last = new int[4];
             int pairs = 0;
@@ -592,8 +593,10 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
             await Task.Run(() => file.Play(0, null, _ => { }, (data, length, first) =>
             {
                 decoder.Offer(data, length, offset + first);
-                if (audio.Read() is { Locked: true, Levels: { ChannelCount: 2, LeftPeak: > 0, RightPeak: > 0 } } reading)
+                var reading = audio.ReadForDisplay(spectrum: hifi);
+                if (reading is { Locked: true, Levels: { ChannelCount: 2, LeftPeak: > 0, RightPeak: > 0 } })
                     generation = reading.Generation;
+                sawSpectrum |= reading.SpectrumWindow?.Spectrum is { Count: > 1 };
                 if (!decoder.ScopeFeed.TryTakeLatest(ref frame)) return;
                 var pair = Assert.IsType<RfPreviewDecoder.FieldPair>(frame!.SourceTag);
                 var field = pair.Second;
@@ -639,6 +642,7 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
             Assert.True(pairs >= 8 && worstGap < 250);
             Assert.All(changes, count => Assert.True(count >= 5));
             Assert.Equal(hifi, generation > 0);
+            Assert.Equal(hifi, sawSpectrum);
             return generation;
         }
 
@@ -655,7 +659,7 @@ public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
                     await Task.Delay(1);
                 }
                 Assert.True(SpinWait.SpinUntil(() => decoder.Locks is { AudioLocked: false }
-                    && audio.Read() is { Locked: false, Levels: null }, TimeSpan.FromSeconds(5)));
+                    && audio.ReadForDisplay(true) is { Locked: false, Levels: null, SpectrumWindow: null }, TimeSpan.FromSeconds(5)));
                 Assert.True(await Replay() > initial);
             }
         }

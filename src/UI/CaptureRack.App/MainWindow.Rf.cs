@@ -68,7 +68,6 @@ public sealed partial class MainWindow
     private PreviewLockStatus? rfLocks;
 #endif
     private RfPreviewType? meterPreviewType;
-    private long displayedAudioGeneration = -1;
     private bool renderingRfFrames;
     private long nextRfFrame;
     private RfMeasurement? pendingRfInstruments;
@@ -190,8 +189,7 @@ public sealed partial class MainWindow
             meterPreviewType = type;
             bool supported = RfHasAudio;
             rfAudio = supported ? new RfPreviewAudio(rfInspector.PreviewOptions.AudioTrackLabel) : null;
-            displayedAudioGeneration = -1;
-            StereoMeter.Reset();
+            InstrumentDeck.ResetRfAudio(StereoMeter);
             if (IsRfActive)
             {
                 monitorOptionsBar.ApplyCapabilities(ActiveWorkspaceCapabilities, !IsRfHifiFile, false, reserveRfControls: true);
@@ -212,22 +210,7 @@ public sealed partial class MainWindow
         UpdateSpeakerStatus();
         if (rfAudio is null) return;
         bool spectrum = ShowRfPcmSpectrum && InstrumentsHost.Visibility == Visibility.Visible && SpectrumBody.Visibility == Visibility.Visible;
-        var audio = rfAudio.ReadForDisplay(spectrum);
-        if (audio.Generation != displayedAudioGeneration)
-        {
-            StereoMeter.Reset();
-            displayedAudioGeneration = audio.Generation;
-            if (spectrum) ResetRfSpectrum();
-        }
-        StereoMeter.SetPreviewTrackStatus(audio.MeterStatus(L("RfWaitingAudio")), waiting: !audio.Locked);
-        if (audio.Locked && audio.Levels is { } levels) StereoMeter.UpdateLevels(levels, settingsCulture);
-        if (spectrum && audio.Levels is { Spectrum: not null } pcm)
-        {
-            if (SpectrumBody.SpectrumLevelAxis.Children.Count == 0) RenderSpectrumLabels(pcm);
-            InstrumentDeck.ShowRfTrack(audio.Track);
-            SpectrumBody.Paint(pcm);
-        }
-        StereoMeter.StepBallistics();
+        InstrumentDeck.PaintRfAudio(rfAudio, StereoMeter, spectrum, L("RfWaitingAudio"), settingsCulture, settingsCulture);
     }
 
     private void ClearRfVideoScopes()
