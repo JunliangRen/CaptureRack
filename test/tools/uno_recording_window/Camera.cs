@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CaptureRack.Monitoring.Session;
+using CaptureRack.QualityControl;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -17,9 +18,19 @@ public static partial class StartupHook
         ((TextBox)Part(card, "RecordingLabelBox")).Text = "FireWireTest";
         var record = (Button)Part(workspace, "RecordButton");
         long Displayed() => (long)workspace.GetType().GetField("displayedPictures", Members)!.GetValue(workspace)!;
+        var device = Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_FIREWIRE_ID");
+        void SaveInspector(string id, string path)
+        {
+            string Read(string name) => ((TextBlock)Part(view, name)).Text;
+            File.WriteAllText(path + ".inspector.json", JsonSerializer.Serialize(new
+            {
+                id, displayed = Displayed(), device = Read("DeviceDetails"), format = Read("FormatBadgeText"),
+                status = Read("InfoSummary"), statistics = Read("StatsDetails"), raw = Read("RawDetails")
+            }));
+        }
         await FireWireWindowContract.Run(Evidence, (CaptureRack.Monitoring.Session.ILiveMediaSource)view, (ComboBox)Part(view, "DevicePicker"),
             Part(card, "RecordingEncodingPanel"), () => Press((Button)Part(workspace, "PreviewButton")),
-            () => Press(record), () => record.IsEnabled, Until, Displayed);
+            () => Press(record), () => record.IsEnabled, Until, Displayed, device, SaveInspector);
         await ChooseSourceAsync(page, cameraSource);
         if (Part(card, "RecordingEncodingPanel").Visibility != Visibility.Visible)
             throw new InvalidDataException("Camera encoding choices did not return after leaving FireWire.");
@@ -27,10 +38,19 @@ public static partial class StartupHook
         if (!files.All(file => Path.GetFileName(file).Contains("FireWireTest", StringComparison.Ordinal)))
             throw new InvalidDataException("FireWire label missing from published path.");
         await RecordingQc(page).Completion;
-        await Until(() => ClipEntries(page).Count(entry => entry.GetType().GetProperty("DvReport")?.GetValue(entry) != null &&
-            entry.GetType().GetProperty("Kind")?.GetValue(entry)?.ToString() == "Dv") == 2 &&
-            ClipEntries(page).Count(entry => entry.GetType().GetProperty("TsReport")?.GetValue(entry) != null &&
-            entry.GetType().GetProperty("Kind")?.GetValue(entry)?.ToString() == "TransportStream") == 4, "six completed FireWire checks");
+        foreach (var file in files)
+        {
+            string? ClipReport()
+            {
+                var entry = ClipEntries(page).SingleOrDefault(row => Equals(row.GetType().GetProperty("FilePath")?.GetValue(row), file));
+                if (entry == null) return null;
+                if (entry.GetType().GetProperty("DvReport")?.GetValue(entry) is DvFileReport dv) return dv.ToJson();
+                return (entry.GetType().GetProperty("TsReport")?.GetValue(entry) as TsFileReport)?.ToJson();
+            }
+            string? report = null;
+            await Until(() => (report = ClipReport()) != null, "QC report for " + Path.GetFileName(file));
+            File.WriteAllText(file + ".window-qc.json", report!);
+        }
     }
 
     private static async Task ExerciseCameraAsync(FrameworkElement page, string name)

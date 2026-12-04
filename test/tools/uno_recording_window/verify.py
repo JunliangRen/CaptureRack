@@ -156,9 +156,9 @@ def check_decklink_window(app, evidence, env, folder):
         assert bool(capture.get("captureError")) == (reason == "failed")
 
 
-def main(app, evidence):
+def main(app, evidence, *, firewire_device=None):
     evidence.mkdir(parents=True, exist_ok=False)
-    firewire = os.environ.get("CAPTURERACK_WINDOW_FIREWIRE") == "1"
+    firewire = firewire_device is not None or os.environ.get("CAPTURERACK_WINDOW_FIREWIRE") == "1"
     runtime = app.parent
     if not (runtime / "Uno.UI.dll").is_file():
         runtime = runtime.parent / "Resources"
@@ -199,6 +199,11 @@ def main(app, evidence):
         env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook), CAPTURERACK_WINDOW_CHECK=str(evidence),
                    CAPTURERACK_UNO_PREFERENCES=str(evidence / "settings.json"),
                    CAPTURERACK_WINDOW_PRIOR_MOV=str(prior), CAPTURERACK_WINDOW_DIRECTORY_ALIAS=str(alias))
+        if firewire_device is not None:
+            env["CAPTURERACK_WINDOW_FIREWIRE"] = "1"
+            env["CAPTURERACK_WINDOW_FIREWIRE_ID"] = firewire_device
+        else:
+            env.pop("CAPTURERACK_WINDOW_FIREWIRE_ID", None)
         if sys.platform == "darwin":
             env.pop("DOTNET_STARTUP_HOOKS")
             if not firewire and not os.environ.get("CAPTURERACK_CAPTURE_LAYOUT"):
@@ -231,7 +236,7 @@ def main(app, evidence):
         raise AssertionError(error.read_text(encoding="utf-8-sig"))
     if firewire:
         from verify_firewire import check_clips
-        check_clips(evidence)
+        check_clips(evidence, uno=True, device=firewire_device)
         return
     if os.environ.get("CAPTURERACK_CAMERA_DEVICE"):
         state = json.loads((evidence / "camera-window.json").read_bytes())
@@ -276,4 +281,16 @@ def main(app, evidence):
 
 
 if __name__ == "__main__":
-    main(*(Path(arg).resolve() for arg in sys.argv[1:]))
+    import argparse
+    import re
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path)
+    parser.add_argument("evidence", type=Path)
+    parser.add_argument("--firewire-device", metavar="ieee1394:GUID",
+                        help="record two clips from this playing Linux tape device through the desktop window")
+    args = parser.parse_args()
+    device = args.firewire_device
+    if device is not None and (sys.platform != "linux" or not re.fullmatch(r"ieee1394:[0-9a-fA-F]{16}", device)):
+        parser.error("--firewire-device requires Linux and the device ID ieee1394: followed by 16 hexadecimal digits")
+    main(args.app.resolve(), args.evidence.resolve(), firewire_device=device.lower() if device else None)

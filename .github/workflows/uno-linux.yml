@@ -74,6 +74,8 @@ jobs:
           python3 -m unittest discover -s test/tools/speaker
           dotnet build test/tools/speaker/Loopback.csproj -c Release
           python3 test/tools/speaker/verify_loopback.py test/tools/speaker/bin/Release/net11.0/Loopback.dll bin/uno-linux-audio/speaker-loopback.json
+      - name: Verify desktop window checks
+        run: python3 -B -m unittest discover -s test/tools/uno_recording_window
       - name: Publish desktop app for Linux
         run: dotnet publish src/UI/CaptureRack.Uno -c Release -r linux-x64 --no-self-contained -o bin/uno-linux-app
       - name: Exercise X11 QC and live test-signal monitoring
