@@ -23,11 +23,19 @@ public sealed class UnoQcPresentationTests
         Assert.Equal(QcOutcome.From(media).Severity, banner.Severity);
     }
 
-    [Theory]
-    [InlineData(0, null, QcSeverity.Success)]
-    [InlineData(2, null, QcSeverity.Warning)]
-    [InlineData(0, "Recording queue filled", QcSeverity.Warning)]
-    public void FinishedSegmentKeepsCaptureDiagnosticsWhenItsFileDecodes(long missingFrames, string? error, QcSeverity severity)
+    [Fact]
+    public void CleanSegmentReportsSuccessAfterDecoding() =>
+        CheckFinishedSegment(0, null, QcSeverity.Success);
+
+    [Fact]
+    public void DecodedSegmentRetainsMissingFramesWarning() =>
+        CheckFinishedSegment(2, null, QcSeverity.Warning);
+
+    [Fact]
+    public void DecodedSegmentRetainsQueueFailureWarning() =>
+        CheckFinishedSegment(0, "Recording queue filled", QcSeverity.Warning);
+
+    private static void CheckFinishedSegment(long missingFrames, string? error, QcSeverity severity)
     {
         var capture = new QcCaptureLog("Test source", "", "", "", "", DateTimeOffset.UnixEpoch,
             DateTimeOffset.UnixEpoch.AddSeconds(1), new(30, 48_048, "bt", 16, "v210", 720, 486),
