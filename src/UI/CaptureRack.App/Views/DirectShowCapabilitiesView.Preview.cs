@@ -121,6 +121,7 @@ public sealed partial class DirectShowCapabilitiesView
     private Task RunPreviewAsync(PreviewFeed feed, DirectShowDevice device, DirectShowFormat video, DirectShowFormat? audio) =>
         liveSession.RunPreviewAsync(new(device.Id, video.Index, audio?.Index, TimeSpan.Zero)
         {
+            InputRoute = capabilities?.CurrentInput,
             ExpectedVideo = video,
             ExpectedAudio = audio
         }, feed, () =>

@@ -31,7 +31,7 @@ public sealed class DirectShowRecordingTests
     public async Task SimulatedGraphCanReplacePreviewFramesAndRecordTwoCompleteClips()
     {
         var graph = new DirectShowSampleSession();
-        var format = Video(4, 2);
+        var format = Video(4, 2) with { InputConnector = new(2, "S-Video") };
         graph.SetFormats(format, Audio());
         var folder = Directory.CreateTempSubdirectory();
         byte[] pixels = new byte[16];
@@ -72,6 +72,10 @@ public sealed class DirectShowRecordingTests
                 using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(NativeCaptureReport.PathFor(path), TestContext.Current.CancellationToken));
                 Assert.Equal(clip * 3, report.RootElement.GetProperty("expectedVideoFrames").GetInt64());
                 Assert.Equal(clip * 3, report.RootElement.GetProperty("pcmSampleFrames").GetInt64());
+                var connector = report.RootElement.GetProperty("video").GetProperty("inputConnector");
+                Assert.Equal(2u, connector.GetProperty("index").GetUInt32());
+                Assert.Equal("S-Video", connector.GetProperty("name").GetString());
+                Assert.False(report.RootElement.GetProperty("audio").TryGetProperty("inputConnector", out _));
                 Assert.Equal(0, writer.RejectedPackets);
                 if (Environment.GetEnvironmentVariable("CAPTURERACK_TEST_SIGNAL_QC") == "1")
                     await AssertDecodedPixelsAsync(path, expected);
@@ -181,7 +185,7 @@ public sealed class DirectShowRecordingTests
             var path = Path.Combine(folder.FullName, "encoded.mkv");
             var video = new byte[128 * 96 * 2];
             var audio = new byte[1920 * 6];
-            var recording = DirectShowRecording.Start(path, Video(128, 96) with { FrameInterval100ns = 400000 },
+            var recording = DirectShowRecording.Start(path, Video(128, 96) with { FrameInterval100ns = 400000, InputConnector = new(2, "S-Video") },
                 Audio(), tools, encoding: new(RecordingOutput.Ffv1));
             for (var i = 0; i < 25; i++)
             {
@@ -197,6 +201,9 @@ public sealed class DirectShowRecordingTests
             Assert.Equal(25, result.DecodedVideoFrames);
             Assert.Equal(48000, result.DecodedAudioSampleFrames);
             using var sidecar = JsonDocument.Parse(await File.ReadAllTextAsync(path + ".encoding.json", TestContext.Current.CancellationToken));
+            var connector = sidecar.RootElement.GetProperty("inputConnector");
+            Assert.Equal(2u, connector.GetProperty("index").GetUInt32());
+            Assert.Equal("S-Video", connector.GetProperty("name").GetString());
             Assert.Equal(25, sidecar.RootElement.GetProperty("captureVideoPackets").GetInt64());
             Assert.Equal(1, sidecar.RootElement.GetProperty("captureEstimatedMissingVideoFrames").GetInt64());
             Assert.Equal(1, sidecar.RootElement.GetProperty("captureVideoDiscontinuities").GetInt64());

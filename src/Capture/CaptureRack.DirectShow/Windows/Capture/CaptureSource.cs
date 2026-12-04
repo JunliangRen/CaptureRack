@@ -7,7 +7,12 @@ namespace CaptureRack.DirectShow.Windows.Capture;
 
 public sealed record DirectShowDevice(int Index, string Id, string Name);
 public sealed record DirectShowDeviceCapabilities(DirectShowDevice Device, bool HasDroppedFrameCounter,
-    IReadOnlyList<DirectShowFormat> Formats);
+    IReadOnlyList<DirectShowFormat> Formats)
+{
+    public DirectShowInputRoute[] Inputs { get; init; } = [];
+    public DirectShowInputRoute? CurrentInput { get; init; }
+    public string? InputError { get; init; }
+}
 
 internal sealed unsafe class CaptureSource : IDisposable
 {
@@ -119,7 +124,7 @@ internal sealed unsafe class CaptureSource : IDisposable
             config.Value, entry.MediaType), $"Set DirectShow {entry.Format.Kind} format");
     }
 
-    private void ReadFormats()
+    internal void ReadFormats()
     {
         nint enumeration = 0;
         Check(PointerOut(Filter, 10, &enumeration), "Enumerate DirectShow filter pins");

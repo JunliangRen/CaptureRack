@@ -21,7 +21,8 @@ public sealed class DirectShowRecording
         new(format.PinName, format.IsMpeg2Video ? "MPEG2" : DirectShowPreviewVideo.Encoding(format)
             ?? (format.IsPcm ? "PCM" : format.Description), format.Subtype,
             format.Width, format.Height, format.FrameInterval100ns, format.FieldOrder,
-            format.SampleRate, format.Channels, format.BitsPerSample);
+            format.SampleRate, format.Channels, format.BitsPerSample)
+        { InputConnector = format.InputConnector };
 
     public static bool Supports(DirectShowFormat video, DirectShowFormat? audio) =>
         (DirectShowPreviewVideo.Encoding(video) is not null || video.IsMpeg2Video && video.Width > 0 && video.Height > 0)

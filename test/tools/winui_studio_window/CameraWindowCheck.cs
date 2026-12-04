@@ -64,6 +64,27 @@ public sealed partial class DirectShowCapabilitiesView
         Snapshot(6);
         resolutionPicker.SelectedIndex = 0;
         Snapshot(2);
+        if (SourceCard.VideoSourcePanel.Visibility != Visibility.Collapsed)
+            throw new InvalidDataException("A device without crossbar routes showed an input picker.");
+        DirectShowInputRoute composite = new(1, new(0, "Composite"));
+        DirectShowInputRoute svideo = new(1, new(2, "S-Video"));
+        var noCrossbar = capabilities;
+        capabilities = noCrossbar with { Inputs = [composite, svideo], CurrentInput = svideo };
+        PopulateFormats();
+        RenderEvidence();
+        if (SourceCard.VideoSourcePanel.Visibility != Visibility.Visible || !SourceCard.VideoSourcePicker.IsEnabled ||
+            !Equals(SourceCard.VideoSourcePicker.SelectedItem, svideo.Input) || VideoFormat?.Index != 2)
+            throw new InvalidDataException("The shared input picker did not reflect the driver's routed input.");
+        using (var inspecting = new CancellationTokenSource())
+        {
+            operation = inspecting;
+            RenderEvidence();
+            if (SourceCard.VideoSourcePicker.IsEnabled) throw new InvalidDataException("Input routing enabled during device inspection.");
+            operation = null;
+        }
+        capabilities = noCrossbar;
+        PopulateFormats();
+        RenderEvidence();
         DirectShowControl[] properties =
         [
             new("Focus", 0, 255, 5, 25, 50, DirectShowControlMode.Auto | DirectShowControlMode.Manual, DirectShowControlMode.Auto),

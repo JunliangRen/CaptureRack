@@ -37,7 +37,15 @@ public sealed partial class StudioCameraSourceCard : UserControl
         AutomationProperties.SetName(ColorSpacePicker, ColorSpaceLabel.Text);
     }
 
-    internal bool HasOpenFormatDropdown => ResolutionPicker.IsDropDownOpen || FrameRatePicker.IsDropDownOpen || ColorSpacePicker.IsDropDownOpen;
+    internal void SetVideoInputs(CaptureRack.Camera.CameraInput[] inputs, CaptureRack.Camera.CameraInput? current)
+    {
+        VideoSourcePicker.ItemsSource = inputs;
+        VideoSourcePicker.SelectedItem = current;
+        VideoSourcePanel.Visibility = inputs.Length > 1 || inputs.Length == 1 && current == null
+            ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+    }
+
+    internal bool HasOpenFormatDropdown => VideoSourcePicker.IsDropDownOpen || ResolutionPicker.IsDropDownOpen || FrameRatePicker.IsDropDownOpen || ColorSpacePicker.IsDropDownOpen;
 
     internal void ClearFormats()
     {

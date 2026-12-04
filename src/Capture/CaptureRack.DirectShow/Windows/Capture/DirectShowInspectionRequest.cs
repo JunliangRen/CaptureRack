@@ -4,7 +4,10 @@ public enum DirectShowInspectionOperation { List, Probe, Negotiate, Sample, Cont
 
 public sealed record DirectShowInspectionRequest(DirectShowInspectionOperation Operation, string? Device = null,
     DirectShowFormat? Video = null, DirectShowFormat? Audio = null, DirectShowControlChange? ControlChange = null,
-    bool IncludeControls = true, bool Sample = false);
+    bool IncludeControls = true, bool Sample = false)
+{
+    public DirectShowInputRoute? InputRoute { get; init; }
+}
 
 public sealed record DirectShowDiagnosticDevice(string? HardwareId, string? DriverVersion,
     DirectShowControl[]? CameraControls, DirectShowDiagnosticFailure? ControlFailure);

@@ -8,6 +8,7 @@ namespace CaptureRack.DirectShow.Windows.Capture;
 
 public sealed record DirectShowCaptureRequest(string Device, int VideoFormat, int? AudioFormat, TimeSpan Duration)
 {
+    public DirectShowInputRoute? InputRoute { get; init; }
     public DirectShowFormat? ExpectedVideo { get; init; }
     public DirectShowFormat? ExpectedAudio { get; init; }
 }
@@ -34,12 +35,37 @@ public sealed unsafe class DirectShowBackend : ICaptureBackend<DirectShowDevice,
         return CaptureSource.List();
     }
 
-    public DirectShowDeviceCapabilities Probe(string selector)
+    public DirectShowDeviceCapabilities Probe(string selector) => Probe(selector, null);
+
+    internal DirectShowDeviceCapabilities Probe(string selector, DirectShowInputRoute? requested)
     {
         CheckPlatform();
         using var apartment = new ComApartment();
-        using var source = CaptureSource.Open(selector, out var device);
-        return new(device, source.HasDroppedFrameCounter, source.DescribeFormats(device.Id));
+        using var source = CaptureSource.Open(selector, out var device, readFormats: false);
+        DirectShowInputRoute[] choices = [];
+        DirectShowInputRoute? current = null;
+        string? failure = null;
+        using var graph = new DirectShowGraph();
+        try
+        {
+            graph.AddSource(source.Filter, device.Name);
+            using var bar = graph.FindCrossbar();
+            if (requested != null)
+            {
+                try { DirectShowCrossbar.Select(bar.Value, requested); }
+                catch (IOException error) { failure = error.Message; }
+            }
+            (choices, current) = DirectShowCrossbar.Read(bar.Value);
+        }
+        catch (Exception error) when (error is DirectShowException or InvalidDataException)
+        {
+            failure = error.Message;
+        }
+        source.ReadFormats();
+        return new(device, source.HasDroppedFrameCounter, source.DescribeFormats(device.Id))
+        {
+            Inputs = choices, CurrentInput = current, InputError = failure
+        };
     }
 
     public DirectShowControl[] CameraControls(string selector, DirectShowControlChange? change = null)
@@ -110,92 +136,113 @@ public sealed unsafe class DirectShowBackend : ICaptureBackend<DirectShowDevice,
 
         using var apartment = new ComApartment();
         trace?.Invoke("Open device and read advertised media types.");
-        using var source = CaptureSource.Open(request.Device, out var device);
-        var video = source.Select(request.VideoFormat, "video");
-        var audio = request.AudioFormat is { } audioIndex ? source.Select(audioIndex, "audio") : null;
-        if ((request.ExpectedVideo is { } expectedVideo && source.ResolveScanMode(video.Format, device.Id) != expectedVideo) ||
-            (request.ExpectedAudio is { } expectedAudio && audio?.Format != expectedAudio))
-            throw new InvalidOperationException("The requested device formats changed. Refresh the device and try again.");
-        if (audio is not null && audio.Pin == video.Pin)
-            throw new InvalidOperationException("The selected video and audio formats must be on separate output pins.");
-
-        trace?.Invoke("Create DirectShow capture graph.");
-        string? error = null;
-        void ReportFailure(string message) => Interlocked.CompareExchange(ref error, message, null);
-
-        var videoStats = new StreamCounter();
-        var audioStats = audio is null ? null : new StreamCounter();
-        using var videoSink = new DirectShowSink(video.MediaType, sample => videoStats.Receive(sample) && (onVideo?.Invoke(sample) ?? true), ReportFailure);
-        using var audioSink = audio is null ? null : new DirectShowSink(audio.MediaType,
-            sample => audioStats!.Receive(sample) && (onAudio?.Invoke(sample) ?? true), ReportFailure);
-        using var graph = new DirectShowGraph();
-        graph.AddSource(source.Filter, device.Name);
-        trace?.Invoke("Set video media type.");
-        CaptureSource.SetFormat(video);
-        if (audio is not null)
-        {
-            trace?.Invoke("Set audio media type.");
-            CaptureSource.SetFormat(audio);
-        }
-
-        trace?.Invoke("Connect video pin to the managed sink.");
-        var videoFormat = source.ResolveScanMode(Connect(graph, video, videoSink), device.Id);
-        if (audio is not null)
-            trace?.Invoke("Connect audio pin to the managed sink.");
-        var audioFormat = audio is null ? null : Connect(graph, audio, audioSink!);
-        onFormats?.Invoke(videoFormat, audioFormat);
-        var reason = request.Duration == TimeSpan.Zero ? "negotiated" : "duration";
-        var dropped = (int?)null;
-        DirectShowCaptureResult Snapshot(string stopReason) => new(device, videoFormat, audioFormat,
-            videoStats.Snapshot(), audioStats?.Snapshot(), dropped, stopReason, Volatile.Read(ref error));
+        using var source = CaptureSource.Open(request.Device, out var device, readFormats: request.InputRoute == null);
+        DirectShowSink? videoSink = null, audioSink = null;
         try
         {
-            if (cancellation.IsCancellationRequested)
+            trace?.Invoke("Create DirectShow capture graph.");
+            using var graph = new DirectShowGraph();
+            graph.AddSource(source.Filter, device.Name);
+            using var bar = request.InputRoute == null ? null : graph.FindCrossbar();
+            if (request.InputRoute is { } route)
             {
-                reason = "cancelled";
+                DirectShowCrossbar.Select(bar!.Value, route);
+                source.ReadFormats();
             }
-            else if (request.Duration > TimeSpan.Zero)
+            var video = source.Select(request.VideoFormat, "video");
+            var audio = request.AudioFormat is { } audioIndex ? source.Select(audioIndex, "audio") : null;
+            if ((request.ExpectedVideo is { } expectedVideo && source.ResolveScanMode(video.Format, device.Id) != expectedVideo) ||
+                (request.ExpectedAudio is { } expectedAudio && audio?.Format != expectedAudio))
+                throw new InvalidOperationException("The requested device formats changed. Refresh the device and try again.");
+            if (audio is not null && audio.Pin == video.Pin)
+                throw new InvalidOperationException("The selected video and audio formats must be on separate output pins.");
+
+            string? error = null;
+            void ReportFailure(string message) => Interlocked.CompareExchange(ref error, message, null);
+
+            var videoStats = new StreamCounter();
+            var audioStats = audio is null ? null : new StreamCounter();
+            videoSink = new DirectShowSink(video.MediaType, sample => videoStats.Receive(sample) && (onVideo?.Invoke(sample) ?? true), ReportFailure);
+            audioSink = audio is null ? null : new DirectShowSink(audio.MediaType,
+                sample => audioStats!.Receive(sample) && (onAudio?.Invoke(sample) ?? true), ReportFailure);
+            trace?.Invoke("Set video media type.");
+            CaptureSource.SetFormat(video);
+            if (audio is not null)
             {
-                graph.Start(useSystemClock: true, trace);
-                trace?.Invoke("Receive samples.");
-                Func<DirectShowControlChange?, DirectShowControl[]> accessControls = change => change is null
-                    ? DirectShowControls.Read(source.Filter, device.Id) : DirectShowControls.Apply(source.Filter, device.Id, change);
-                var clock = Stopwatch.StartNew();
-                while (clock.Elapsed < request.Duration)
+                trace?.Invoke("Set audio media type.");
+                CaptureSource.SetFormat(audio);
+            }
+
+            trace?.Invoke("Connect video pin to the managed sink.");
+            var videoFormat = source.ResolveScanMode(Connect(graph, video, videoSink), device.Id);
+            if (audio is not null)
+                trace?.Invoke("Connect audio pin to the managed sink.");
+            var audioFormat = audio is null ? null : Connect(graph, audio, audioSink!);
+            if (request.InputRoute is { } confirmed)
+            {
+                DirectShowCrossbar.Confirm(bar!.Value, confirmed);
+                videoFormat = videoFormat with { InputConnector = confirmed.Input };
+            }
+            onFormats?.Invoke(videoFormat, audioFormat);
+            var reason = request.Duration == TimeSpan.Zero ? "negotiated" : "duration";
+            var dropped = (int?)null;
+            DirectShowCaptureResult Snapshot(string stopReason) => new(device, videoFormat, audioFormat,
+                videoStats.Snapshot(), audioStats?.Snapshot(), dropped, stopReason, Volatile.Read(ref error));
+            try
+            {
+                if (cancellation.IsCancellationRequested)
                 {
-                    if (cancellation.IsCancellationRequested)
-                    {
-                        reason = "cancelled";
-                        break;
-                    }
-                    if (Volatile.Read(ref error) is not null)
-                        break;
-                    if (graph.ReadEvents(ReportFailure) || videoSink.Ended)
-                    {
-                        reason = "end_of_stream";
-                        break;
-                    }
-                    serviceControls?.Invoke(accessControls);
-                    var remaining = request.Duration - clock.Elapsed;
-                    if (remaining > TimeSpan.Zero)
-                        cancellation.WaitHandle.WaitOne(remaining < TimeSpan.FromMilliseconds(50)
-                            ? remaining : TimeSpan.FromMilliseconds(50));
+                    reason = "cancelled";
                 }
-                trace?.Invoke("Read driver drop counter.");
-                dropped = source.ReadDroppedFrames();
+                else if (request.Duration > TimeSpan.Zero)
+                {
+                    graph.Start(useSystemClock: true, trace);
+                    if (request.InputRoute is { } running) DirectShowCrossbar.Confirm(bar!.Value, running);
+                    trace?.Invoke("Receive samples.");
+                    Func<DirectShowControlChange?, DirectShowControl[]> accessControls = change => change is null
+                        ? DirectShowControls.Read(source.Filter, device.Id) : DirectShowControls.Apply(source.Filter, device.Id, change);
+                    var clock = Stopwatch.StartNew();
+                    while (clock.Elapsed < request.Duration)
+                    {
+                        if (cancellation.IsCancellationRequested)
+                        {
+                            reason = "cancelled";
+                            break;
+                        }
+                        if (Volatile.Read(ref error) is not null)
+                            break;
+                        if (graph.ReadEvents(ReportFailure) || videoSink.Ended)
+                        {
+                            reason = "end_of_stream";
+                            break;
+                        }
+                        serviceControls?.Invoke(accessControls);
+                        var remaining = request.Duration - clock.Elapsed;
+                        if (remaining > TimeSpan.Zero)
+                            cancellation.WaitHandle.WaitOne(remaining < TimeSpan.FromMilliseconds(50)
+                                ? remaining : TimeSpan.FromMilliseconds(50));
+                    }
+                    trace?.Invoke("Read driver drop counter.");
+                    dropped = source.ReadDroppedFrames();
+                }
             }
+            finally
+            {
+                trace?.Invoke("Stop the DirectShow graph.");
+                graph.Stop(ReportFailure);
+                videoSink.Stop();
+                audioSink?.Stop();
+            }
+
+            var result = Snapshot(Volatile.Read(ref error) is null ? reason : "error");
+            progress(result);
+            return result;
         }
         finally
         {
-            trace?.Invoke("Stop the DirectShow graph.");
-            graph.Stop(ReportFailure);
-            videoSink.Stop();
-            audioSink?.Stop();
+            audioSink?.Dispose();
+            videoSink?.Dispose();
         }
-
-        var result = Snapshot(Volatile.Read(ref error) is null ? reason : "error");
-        progress(result);
-        return result;
     }
 
     private static DirectShowFormat Connect(DirectShowGraph graph, CaptureSource.FormatEntry entry, DirectShowSink sink)

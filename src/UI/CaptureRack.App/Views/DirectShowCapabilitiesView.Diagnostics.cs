@@ -70,6 +70,7 @@ public sealed partial class DirectShowCapabilitiesView
                 DeviceQueryFailure = Redact(detailsFailure, device.Id),
                 FormatDiscovery = new { AdvertisedFormatCount = capabilities?.Formats.Count,
                     Failure = Redact(formatDiscoveryFailure, device.Id) },
+                InputRoute = capabilities?.CurrentInput,
                 SelectedFormats = new { Video = VideoFormat, Audio = AudioFormat },
                 CameraControls = controls,
                 CameraControlFailure = Redact(controlFailure, device.Id),

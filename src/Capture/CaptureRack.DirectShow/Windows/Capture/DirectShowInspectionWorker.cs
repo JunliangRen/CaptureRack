@@ -14,13 +14,13 @@ internal static class DirectShowInspectionWorker
             object result = request.Operation switch
             {
                 DirectShowInspectionOperation.List => backend.GetDevices(),
-                DirectShowInspectionOperation.Probe => backend.Probe(request.Device!),
+                DirectShowInspectionOperation.Probe => backend.Probe(request.Device!, request.InputRoute),
                 DirectShowInspectionOperation.Controls => backend.CameraControls(request.Device!, request.ControlChange),
                 DirectShowInspectionOperation.DiagnosticDevice when request.Device is { } device =>
                     backend.DescribeDeviceForDiagnostics(device, request.IncludeControls),
                 DirectShowInspectionOperation.DiagnosticCheck when request.Device is { } device && request.Video is { } video =>
                     backend.CheckCaptureForDiagnostics(new(device, video.Index, request.Audio?.Index,
-                        TimeSpan.FromSeconds(request.Sample ? 2 : 0)) { ExpectedVideo = video, ExpectedAudio = request.Audio },
+                        TimeSpan.FromSeconds(request.Sample ? 2 : 0)) { ExpectedVideo = video, ExpectedAudio = request.Audio, InputRoute = request.InputRoute },
                         CancellationToken.None),
                 DirectShowInspectionOperation.Negotiate or DirectShowInspectionOperation.Sample when
                     request.Device is { } device && request.Video is { } video =>
@@ -28,6 +28,7 @@ internal static class DirectShowInspectionWorker
                         TimeSpan.FromSeconds(request.Operation == DirectShowInspectionOperation.Sample ? 2 : 0))
                     {
                         ExpectedVideo = video,
+                        InputRoute = request.InputRoute,
                         ExpectedAudio = request.Audio
                     }, _ => { }, CancellationToken.None),
                 _ => throw new InvalidDataException("Invalid DirectShow inspection operation.")

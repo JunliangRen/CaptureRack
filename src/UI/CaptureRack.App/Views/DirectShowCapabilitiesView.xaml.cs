@@ -63,6 +63,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         CameraSettings.Access = AccessCameraControlsAsync;
         SourceCard.RefreshButton.Click += RefreshClicked;
         DevicePicker.SelectionChanged += DeviceChanged;
+        SourceCard.VideoSourcePicker.SelectionChanged += VideoInputChanged;
         SourceCard.FormatChanged += VideoOptionsChanged;
         OpenRecordingReportButton.Click += OpenRecordingReportClicked;
         ActualThemeChanged += (_, _) => RefreshTheme();
@@ -165,14 +166,26 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         SettingsPersistenceRequested?.Invoke(this, EventArgs.Empty);
     }
 
+    private async void VideoInputChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (updatingPickers || operation != null || IsCapturing || capabilities is not { } previous ||
+            SourceCard.VideoSourcePicker.SelectedItem is not CaptureRack.Camera.CameraInput input) return;
+        var route = Array.Find(previous.Inputs, candidate => candidate.Input == input);
+        if (route == null || route == previous.CurrentInput) return;
+        var video = VideoFormat;
+        var audio = AudioFormat;
+        ResetDeviceEvidence();
+        await RunAsync(token => InspectAsync(previous.Device, token, video, audio, route));
+    }
+
     private async Task InspectAsync(DirectShowDevice device, CancellationToken token,
-        DirectShowFormat? video = null, DirectShowFormat? audio = null)
+        DirectShowFormat? video = null, DirectShowFormat? audio = null, DirectShowInputRoute? route = null)
     {
         DirectShowDeviceCapabilities report;
         try
         {
             report = await DirectShowInspectionClient.RunAsync<DirectShowDeviceCapabilities>(
-                new(DirectShowInspectionOperation.Probe, device.Id), token);
+                new(DirectShowInspectionOperation.Probe, device.Id) { InputRoute = route }, token);
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
@@ -182,7 +195,8 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         token.ThrowIfCancellationRequested();
         capabilities = report;
         PopulateFormats(video, audio);
-        if (VideoStreamPicker.Items.Count == 0)
+        if (report.InputError is { } message) ShowNotice("DsFailed", InfoBarSeverity.Warning, message);
+        else if (VideoStreamPicker.Items.Count == 0)
             ShowNotice("DsNoVideo", InfoBarSeverity.Warning);
     }
 
@@ -191,7 +205,8 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     private void PopulateFormats(DirectShowFormat? previousVideo, DirectShowFormat? previousAudio)
     {
         updatingPickers = true;
-        var formats = capabilities!.Formats;
+        SourceCard.SetVideoInputs(capabilities!.Inputs.Select(route => route.Input).ToArray(), capabilities.CurrentInput?.Input);
+        var formats = capabilities.Formats;
         var matchesSaved = string.Equals(capabilities.Device.Id, savedSelection.DeviceId, StringComparison.OrdinalIgnoreCase);
         if (previousVideo is null && matchesSaved)
         {
@@ -305,7 +320,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
             try
             {
                 check = await DirectShowInspectionClient.RunAsync<DirectShowDiagnosticCheck>(
-                    new(DirectShowInspectionOperation.DiagnosticCheck, device.Id, video, audio, Sample: sample), token);
+                    new(DirectShowInspectionOperation.DiagnosticCheck, device.Id, video, audio, Sample: sample) { InputRoute = capabilities?.CurrentInput }, token);
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
@@ -326,6 +341,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     private void ResetDeviceEvidence()
     {
         updatingPickers = true;
+        SourceCard.SetVideoInputs([], null);
         VideoStreamPicker.ItemsSource = null;
         SourceCard.ClearFormats();
         VideoFormatPicker.ItemsSource = null;
@@ -357,6 +373,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         AudioGroup.Visibility = capabilities?.Formats.Any(format => format.Kind == "audio") == true
             ? Visibility.Visible : Visibility.Collapsed;
         var idle = operation is null && !IsCapturing && !IsRecording;
+        SourceCard.VideoSourcePicker.IsEnabled = idle;
         RefreshButton.IsEnabled = idle;
         DevicePicker.IsEnabled = idle && DevicePicker.Items.Count > 0;
         VideoStreamPicker.IsEnabled = idle && VideoStreamPicker.Items.Count > 0;

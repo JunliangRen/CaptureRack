@@ -241,9 +241,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
                         ? V4l2Camera.Inspect(device.Id, requestedInput, token) : throw new PlatformNotSupportedException(), token);
                     token.ThrowIfCancellationRequested();
                     probe = CameraInspectorFormats.FromV4l2(result.Probe);
-                    Card.VideoSourcePicker.ItemsSource = result.Probe.Inputs;
-                    Card.VideoSourcePicker.SelectedItem = result.Probe.CurrentInput;
-                    Card.VideoSourcePanel.Visibility = result.Probe.Inputs.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+                    Card.SetVideoInputs(result.Probe.Inputs, result.Probe.CurrentInput);
                     if (result.RoutingError != null)
                     {
                         noticeKey = "CameraInspectionFailed";

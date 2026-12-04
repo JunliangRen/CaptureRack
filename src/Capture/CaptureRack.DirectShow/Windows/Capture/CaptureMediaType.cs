@@ -7,6 +7,8 @@ namespace CaptureRack.DirectShow.Windows.Capture;
 public sealed record DirectShowFormat(int Index, string PinId, string PinName, string Kind, Guid MajorType,
     Guid Subtype, Guid FormatType)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CaptureRack.Camera.CameraInput? InputConnector { get; init; }
     public string? FourCc { get; init; }
     public int? Width { get; init; }
     public int? Height { get; init; }

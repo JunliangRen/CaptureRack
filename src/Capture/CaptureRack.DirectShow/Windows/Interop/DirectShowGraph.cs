@@ -22,6 +22,25 @@ internal sealed unsafe class DirectShowGraph : IDisposable
         sourceFilter = source;
     }
 
+    internal ComReference FindCrossbar()
+    {
+        Guid iid = Capture.DirectShowCrossbar.InterfaceId;
+        if (System.Runtime.InteropServices.Marshal.QueryInterface(sourceFilter, in iid, out var direct) == Ok)
+            return Own(direct, "Get capture filter crossbar");
+        using var builder = Create(new("BF87B6E1-8C27-11D0-B3F0-00AA003761C5"),
+            new("93E5A4E0-2D50-11D2-ABFA-00A0C9C6E38D"), "Create capture graph builder");
+        Check(((delegate* unmanaged[Stdcall]<nint, nint, int>)Method(builder.Value, 3))(builder.Value, graph.Value),
+            "Attach capture graph builder");
+        Guid upstream = new("AC798BE0-98E3-11D1-B3F1-00AA003761C5");
+        nint found = 0;
+        int hr = ((delegate* unmanaged[Stdcall]<nint, Guid*, Guid*, nint, Guid*, nint*, int>)Method(builder.Value, 6))(
+            builder.Value, &upstream, null, sourceFilter, &iid, &found);
+        if (hr == Ok) return Own(found, "Get upstream crossbar");
+        if (found != 0) System.Runtime.InteropServices.Marshal.Release(found);
+        if (hr is not (Fail or unchecked((int)0x80004002) or NotFound)) Check(hr, "Find upstream crossbar");
+        return new(0);
+    }
+
     internal int Connect(nint sourcePin, DirectShowMediaType* mediaType, DirectShowSink sink, string name)
     {
         using var filter = new ComReference(Export(sink, BaseFilter));
