@@ -418,7 +418,7 @@ public sealed partial class RfFileWorkspace
     private void UpdateReceiverCommands()
     {
         ShowStageBadge();
-        StatusFooter.SetRecordingTransition(transitioning);
+        StatusFooter.SetRecordingState(recording != null, transitioning);
         UpdateRecordingSweep();
         CapturePage.ShowRecordingTransition(rfHistory.Latest?.Stage switch
         {

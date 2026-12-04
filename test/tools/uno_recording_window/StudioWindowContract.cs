@@ -343,7 +343,7 @@ internal static class StudioWindowContract
         press(record);
         await WaitAsync(() => FindVisible(root, "RecordingElapsed") == null && FindVisible(root, "PreviewRecTally") == null && record.IsEnabled &&
             Directory.EnumerateFiles(directory, "*.capture.json").Any() && FindVisible(root, "QcNavBadgeDot") != null &&
-            FindVisible(root, "FooterQcActivePill") == null, "clip QC");
+            FindVisible(root, "FooterQcActivePill") == null && FindVisible(root, "QcResultsButton") != null, "clip QC");
         CheckCaptureActions(root, false);
         await Picture("after-qc");
         press(start);
@@ -459,6 +459,8 @@ internal static class StudioWindowContract
         var start = FindVisible(root, "StartButton") as Button ?? throw new InvalidDataException("Preview action not arranged");
         var record = FindVisible(root, "RecordButton") as Button ?? throw new InvalidDataException("Recording action not arranged");
         var sweep = FindVisible(root, "RecordingSweepTrack");
+        if (recording && FindVisible(root, "QcResultsButton") != null)
+            throw new InvalidDataException("The QC result button appeared during recording.");
         if ((sweep != null) != recording || sweep is { Height: not 2 } ||
             sweep != null && (sweep.IsHitTestVisible || FindVisible(sweep, "RecordingSweepBeam") is not { Width: 220 }) ||
             FindVisible(root, "FooterFinalizingPill") != null)

@@ -57,4 +57,19 @@ public sealed class StudioInstrumentLayoutTests
     [InlineData(true, true, true, false)]
     public void CompletedResultVisibility(bool active, bool result, bool transition, bool visible) =>
         Assert.Equal(visible, StudioFooterPresentation.ShowResult(active, result, transition));
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ARecordingNeverExposesTheResultButton(bool qcActive, bool hasResult)
+    {
+        foreach (bool changing in new[] { false, true })
+        {
+            Assert.False(StudioFooterPresentation.ShowResult(qcActive, hasResult, recording: true, changing));
+            Assert.Equal(StudioFooterPresentation.ShowResult(qcActive, hasResult, changing),
+                StudioFooterPresentation.ShowResult(qcActive, hasResult, recording: false, changing));
+        }
+    }
 }

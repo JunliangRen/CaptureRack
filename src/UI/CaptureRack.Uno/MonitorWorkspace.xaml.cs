@@ -465,7 +465,7 @@ public sealed partial class MonitorWorkspace : UserControl
         bool transition = ChangingRecording || camera?.IsFinalizing == true;
         ShowStageSignal();
         RefreshFooterSignal();
-        StatusFooter.SetRecordingTransition(transition);
+        StatusFooter.SetRecordingState(writing, transition);
         UpdateRecordingSweep();
         string? transitionKey = camera switch
         {

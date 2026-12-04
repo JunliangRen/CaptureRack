@@ -37,10 +37,12 @@ public sealed partial class StudioStatusFooter : UserControl
     }
 
     private bool hasQcResult;
+    private bool writingClip;
     private bool changingRecording;
 
-    internal void SetRecordingTransition(bool changing)
+    internal void SetRecordingState(bool writing, bool changing)
     {
+        writingClip = writing;
         changingRecording = changing;
         RefreshResultButton();
     }
@@ -66,7 +68,7 @@ public sealed partial class StudioStatusFooter : UserControl
     }
 
     private void RefreshResultButton() =>
-        QcResultsButton.Visibility = StudioFooterPresentation.ShowResult(FooterQcActiveSpinner.IsActive, hasQcResult, changingRecording)
+        QcResultsButton.Visibility = StudioFooterPresentation.ShowResult(FooterQcActiveSpinner.IsActive, hasQcResult, writingClip, changingRecording)
             ? Visibility.Visible : Visibility.Collapsed;
 
     private void SetSummary(string title, string? hint)

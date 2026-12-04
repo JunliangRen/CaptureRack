@@ -2358,7 +2358,6 @@ public sealed partial class MainWindow : Window
         deckLinkInspector.UpdateEnabledState(idle && IsDeckLinkActive, canChangePreviewFormat,
             canChangePreviewFormat ? displayedStats?.InputAudioFormat : null);
         testSignalInspector.SetEnabled(idle && !recordingTransition);
-        var changingRecording = IsCaptureRecording || recordingTransition;
         var canChooseOutput = workspaceCommands.CanChooseOutput;
         bool fileMode = workspaceCommands.FilePlayback;
         OutputStorageCard.Visibility = fileMode ? Visibility.Collapsed : Visibility.Visible;
@@ -2379,7 +2378,7 @@ public sealed partial class MainWindow : Window
         ToolTipService.SetToolTip(RecordButtonHost, LocalizedReason(workspaceCommands.Recording));
         CancelQcButton.IsEnabled = QcCenterPage.IsCancelEnabled = workspaceCommands.CanCancelQc;
         var anyQcActive = workspaceCommands.ShowQcActivity;
-        FooterRightCluster.SetRecordingTransition(changingRecording);
+        FooterRightCluster.SetRecordingState(IsCaptureRecording, recordingTransition);
         FooterRightCluster.ShowQc(anyQcActive, workspaceCommands.ShowCancelQc, latestQcEntry != null);
         if (qcStop is null && BackgroundQcPendingCount > 0)
             FooterQcStageText.Text = BackgroundQcLabel;

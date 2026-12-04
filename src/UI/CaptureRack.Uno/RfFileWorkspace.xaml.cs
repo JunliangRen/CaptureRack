@@ -644,6 +644,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private void UpdateCommands()
     {
         if (receiverMode) { UpdateReceiverCommands(); return; }
+        StatusFooter.SetRecordingState(false, false);
         CapturePage.ShowRecordingSweep(false, false);
         CapturePage.ShowRecordingTransition(null);
         ShowStageBadge();

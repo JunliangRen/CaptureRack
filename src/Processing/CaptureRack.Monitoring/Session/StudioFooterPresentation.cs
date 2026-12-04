@@ -8,5 +8,8 @@ public readonly record struct StudioFooterPresentation(string? TitleKey, string?
         recording && noInput ? new("NoInputSignal", "RecordingNoInput") : default;
 
     public static bool ShowResult(bool qcActive, bool hasResult, bool changingRecording) =>
-        hasResult && !qcActive && !changingRecording;
+        ShowResult(qcActive, hasResult, recording: false, changingRecording);
+
+    public static bool ShowResult(bool qcActive, bool hasResult, bool recording, bool changingRecording) =>
+        hasResult && !qcActive && !recording && !changingRecording;
 }
