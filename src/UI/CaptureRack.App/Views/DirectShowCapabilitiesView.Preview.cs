@@ -1,3 +1,4 @@
+using CaptureRack.Recording;
 using CaptureRack.Audio;
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
@@ -23,11 +24,19 @@ public sealed partial class DirectShowCapabilitiesView
     private DirectShowFormat? ActiveVideo => liveSession.Preview?.NegotiatedVideo ?? VideoFormat;
     private DirectShowFormat? ActiveAudio => liveSession.Preview is { NegotiatedVideo: not null } active ? active.NegotiatedAudio : AudioFormat;
 
-    internal int RecordingAudioRate => ActiveAudio?.SampleRate ?? 0;
-    internal int RecordingAudioChannels => ActiveAudio?.Channels ?? 0;
+    public int RecordingAudioRate => ActiveAudio?.SampleRate ?? 0;
+    public int RecordingAudioChannels => ActiveAudio?.Channels ?? 0;
     internal int RecordingAudioBitsPerSample => ActiveAudio?.BitsPerSample ?? 16;
-    internal (int? Width, int? Height, double? FramesPerSecond) RecordingVideoGeometry =>
+    public (int? Width, int? Height, double? FramesPerSecond) RecordingVideoGeometry =>
         (ActiveVideo?.Width, ActiveVideo?.Height, ActiveVideo?.FramesPerSecond);
+
+    public double? EstimateSoftwareRate(RecordingEncoding encoding)
+    {
+        var (width, height, fps) = RecordingVideoGeometry;
+        return RecordingEncodingRules.EstimateSoftwareBytesPerSecond(encoding.Output, encoding.VideoKbps,
+            (uint)Math.Max(0, RecordingAudioChannels), RecordingAudioBitsPerSample > 16 ? 32u : 16u,
+            encoding.AudioCodec, width, height, fps, RecordingAudioRate > 0 ? RecordingAudioRate : 48000);
+    }
 
     public bool HasPreview => ActiveVideo is { } video && DirectShowPreviewVideo.Encoding(video) is not null;
     public CaptureAudioInfo? AudioInfo => liveSession.Preview?.NegotiatedAudio?.DescribeAudio();
@@ -44,22 +53,22 @@ public sealed partial class DirectShowCapabilitiesView
             return null;
         if (previewEncoding() is { IsSoftware: true } encoding)
         {
-            var sanitized = RecordingFileNaming.SanitizeLabel(label);
+            var sanitized = RecordingPaths.SanitizeLabel(label);
             var prefix = sanitized.Length == 0 ? "CaptureRack" : sanitized + "_CaptureRack";
             var tag = encoding.FileTagForAudioChannels(RecordingAudioChannels);
-            return $"{prefix}_YYYYMMDD_HHmmss_DirectShow_{tag}{RecordingFileNaming.PreviewExtensions(CaptureRack.Recording.RecordingEncoding.ContainerExtensions)}";
+            return $"{prefix}_YYYYMMDD_HHmmss_DirectShow_{tag}{RecordingPaths.PreviewExtensions(CaptureRack.Recording.RecordingEncoding.ContainerExtensions)}";
         }
         var videoTag = video.IsMpeg2Video ? "MPEG2" : DirectShowPreviewVideo.Encoding(video) ?? "Video";
         var extensions = DirectShowRecording.OutputExtensions(video);
-        return RecordingFileNaming.BuildDirectShowPreviewName(label, videoTag, ActiveAudio?.BitsPerSample, extensions);
+        return RecordingPaths.BuildDirectShowPreviewName(label, videoTag, ActiveAudio?.BitsPerSample, extensions);
     }
 
     public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long previewSkippedFrames,
         Func<string, string> localize, IFormatProvider formatProvider) =>
         liveSession.Preview is { NegotiatedVideo: not null } source
-            ? DirectShowWorkspaceModule.BuildLiveTelemetry(source.Received, source.Decoded, source.Unreadable,
+            ? CameraTelemetry.BuildLiveTelemetry(source.Received, source.Decoded, source.Unreadable,
                 source.SkippedBeforeDecode + previewSkippedFrames, localize, formatProvider, liveSession.RejectedPackets)
-            : DirectShowWorkspaceModule.IdleMetrics(localize);
+            : CameraTelemetry.IdleMetrics(localize);
 
     public void NotifyOutputFolderChanged() => UpdateRecordingControls();
 

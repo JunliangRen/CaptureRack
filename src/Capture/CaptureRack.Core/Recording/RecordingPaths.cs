@@ -7,6 +7,26 @@ public static class RecordingPaths
     // All three desktop hosts produce names that can also be stored on Windows.
     private const string InvalidChars = """<>:"/\|?*""";
 
+    public static string BuildDirectShowPreviewName(string? rawLabel, string? videoTag, int? audioBitsPerSample,
+        IReadOnlyList<string>? outputExtensions)
+    {
+        var prefix = BuildPrefix(rawLabel, localTime: null, "CaptureRack");
+        var video = string.IsNullOrWhiteSpace(videoTag) ? "Video" : videoTag;
+        var audio = audioBitsPerSample is > 0 ? $"_{audioBitsPerSample}bit-PCM" : "";
+        return $"{prefix}_DirectShow_{video}{audio}{PreviewExtensions(outputExtensions)}";
+    }
+
+    public static string PreviewExtensions(IReadOnlyList<string>? outputExtensions)
+    {
+        var ext = outputExtensions is { Count: > 0 }
+            ? outputExtensions[0]
+            : ".mkv";
+        var suffix = outputExtensions is { Count: > 1 }
+            ? $" ({string.Join(" / ", outputExtensions)})"
+            : "";
+        return ext + suffix;
+    }
+
     public static string SanitizeLabel(string? rawLabel)
     {
         if (string.IsNullOrWhiteSpace(rawLabel))

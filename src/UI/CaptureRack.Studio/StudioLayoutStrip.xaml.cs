@@ -20,6 +20,13 @@ public sealed partial class StudioLayoutStrip : UserControl
         LayoutEventsLabel.Text = label("EventsTab");
     }
 
+    internal void ShowAvailable(WorkspacePresentation presentation)
+    {
+        foreach (var button in new[] { LayoutFocusBtn, LayoutSplitBtn, LayoutScopesBtn, LayoutSpectrumBtn, LayoutEventsBtn })
+            button.Visibility = presentation.OffersLayout(Enum.Parse<WorkspaceLayoutMode>((string)button.Tag))
+                ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     internal void SetActive(WorkspaceLayoutMode mode)
     {
         foreach (var button in new[] { LayoutFocusBtn, LayoutSplitBtn, LayoutScopesBtn, LayoutSpectrumBtn, LayoutEventsBtn })

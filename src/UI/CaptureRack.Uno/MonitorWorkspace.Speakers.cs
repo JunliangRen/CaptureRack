@@ -52,6 +52,7 @@ public sealed partial class MonitorWorkspace
         if (device.Id == SpeakerPreferences.DeviceId) return;
         SpeakerPreferences = SpeakerPreferences with { DeviceId = device.Id, DeviceName = device.Name };
         speaker?.DeviceId = device.Id;
+        if (OperatingSystem.IsWindows()) PlaybackDevices.SelectedId = device.Id;
         SaveSpeakerPreferences();
     }
 
@@ -74,6 +75,7 @@ public sealed partial class MonitorWorkspace
     {
         SpeakerPreferences = SpeakerPreferences with { AudioMonitorEnabled = enabled };
         speaker?.Enabled = enabled;
+        camera?.SetAudioMonitor(enabled, SpeakerPreferences.AudioMonitorVolume);
         if (fullscreen) UpdateCommands();
         displayedSpeakerState = null;
         UpdateSpeakerStatus();
@@ -84,6 +86,7 @@ public sealed partial class MonitorWorkspace
     {
         SpeakerPreferences = SpeakerPreferences with { AudioMonitorVolume = gain };
         speaker?.Volume = gain;
+        camera?.SetAudioMonitor(SpeakerPreferences.AudioMonitorEnabled, gain);
         SaveSpeakerPreferences();
     }
 
@@ -95,7 +98,7 @@ public sealed partial class MonitorWorkspace
 
     private void UpdateSpeakerRoutes()
     {
-        var channels = Scenario.SelectedIndex == 2 ? 8 : 2;
+        var channels = SourceChannels;
         var route = SpeakerPreferences.Route.ClampForChannels(channels);
         MonitorOptions.UpdateAudioMonitorRoute(channels, AudioChannelLayoutHelper.Detect(null, channels), route, (1 << (channels / 2)) - 1);
     }
@@ -104,6 +107,7 @@ public sealed partial class MonitorWorkspace
     {
         SpeakerPreferences = SpeakerPreferences with { Route = route };
         if (session != null) session.MonitorRoute = route;
+        camera?.SetAudioMonitorRoute(route);
         UpdateSpeakerRoutes();
         SaveSpeakerPreferences();
     }

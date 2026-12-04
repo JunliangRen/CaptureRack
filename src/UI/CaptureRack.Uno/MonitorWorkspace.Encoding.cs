@@ -11,7 +11,8 @@ public sealed partial class MonitorWorkspace
     private bool encodingControlsReady;
     private bool updatingEncoding;
     private RecordingAudioCodec preferredAudio = RecordingAudioCodec.Pcm;
-    private int SourceChannels => Scenario.SelectedIndex == 2 ? 8 : 2;
+    private int SourceChannels => camera?.RecordingAudioChannels ?? (Scenario.SelectedIndex == 2 ? 8 : 2);
+    private int SourceRate => camera?.RecordingAudioRate ?? 48000;
 
     private void Encoding_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -28,7 +29,7 @@ public sealed partial class MonitorWorkspace
 
     private (RecordingEncoding Encoding, bool BitrateValid) SelectedEncoding() => RecordingFormat.SelectedIndex switch
     {
-        1 => RecordingEncodingRules.ReadSelection(VideoOutput, preferredAudio, SourceChannels, 48000,
+        1 => RecordingEncodingRules.ReadSelection(VideoOutput, preferredAudio, SourceChannels, SourceRate,
             VideoBitrate.Text, VideoLevel.Text, Deinterlace.IsChecked == true),
         _ => (new RecordingEncoding(), true)
     };
@@ -100,7 +101,12 @@ public sealed partial class MonitorWorkspace
         var (encoding, valid) = SelectedEncoding();
         if (freeBytes is not ulong available) { CapacityText.Text = "";
             StatusFooter.StorageStatus.Text = StudioLabels.Get("ChooseStorage"); return; }
-        var capacity = TestSignalRecording.EstimateCapacity(available, encoding, valid, SourceChannels);
+        var capacity = camera switch
+        {
+            null => TestSignalRecording.EstimateCapacity(available, encoding, valid, SourceChannels),
+            _ when encoding.IsSoftware => RecordingCapacity.ForSoftware(available, valid ? camera.EstimateSoftwareRate(encoding) : null),
+            _ => RecordingCapacity.FreeSpaceOnly(available)
+        };
         (CapacityText.Text, StatusFooter.StorageStatus.Text) = capacity.Format(StudioLabels.Get, StudioLabels.Culture);
     }
 
@@ -110,11 +116,11 @@ public sealed partial class MonitorWorkspace
         OutputCard.VideoCodecPanel.Visibility = OutputCard.AudioCodecPanel.Visibility =
             OutputCard.RecordingEncoderParameters.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
         if (!custom) return true;
-        var state = new RecordingEncodingControls(VideoOutput, preferredAudio, SourceChannels, 48000);
+        var state = new RecordingEncodingControls(VideoOutput, preferredAudio, SourceChannels, SourceRate);
         updatingEncoding = true;
         try
         {
-            AudioCodec.ApplyAvailability(state, SourceChannels, 48000, StudioLabels.Get);
+            AudioCodec.ApplyAvailability(state, SourceChannels, SourceRate, StudioLabels.Get);
             foreach (ComboBoxItem option in AudioCodec.Items)
             {
                 var codec = Enum.Parse<RecordingAudioCodec>((string)option.Tag);
@@ -125,7 +131,7 @@ public sealed partial class MonitorWorkspace
         OutputCard.AudioCodecPanel.Visibility = state.ShowsAudioCodec ? Visibility.Visible : Visibility.Collapsed;
         OutputCard.RecordingEncoderParameters.Visibility = state.ShowsVideoParameters ? Visibility.Visible : Visibility.Collapsed;
         var (encoding, valid) = SelectedEncoding();
-        bool requiresFilter = RecordingEncodingRules.RequiresProgressiveDeinterlaceWarning(encoding.Output, true, encoding.Deinterlace);
+        bool requiresFilter = RecordingEncodingRules.RequiresProgressiveDeinterlaceWarning(encoding.Output, camera?.HasDeinterlace ?? true, encoding.Deinterlace);
         OutputCard.RecordingBitrateErrorBanner.Visibility = valid ? Visibility.Collapsed : Visibility.Visible;
         OutputCard.RecordingInterlacedBanner.Visibility = requiresFilter ? Visibility.Visible : Visibility.Collapsed;
         OutputCard.AudioCodecFallbackHint.Text = state.ShowsAudioFallback

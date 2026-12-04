@@ -66,35 +66,11 @@ public sealed class DirectShowWorkspaceModule : ICaptureWorkspaceModule
 
     public IReadOnlyList<TelemetryMetric> BuildIdleTelemetry(Func<string, string> localize) => IdleMetrics(localize);
 
-    internal static TelemetryMetric[] IdleMetrics(Func<string, string> localize) =>
-        [new("ds-received", localize("DsVideo"), "—"), new("ds-decoded", localize("MetricValidFrames"), "—"),
-         new("ds-skipped", localize("MetricSkipped"), "—"), new("ds-record-rejected", localize("DsRecordRejected"), "—")];
+    internal static TelemetryMetric[] IdleMetrics(Func<string, string> localize) => CameraTelemetry.IdleMetrics(localize);
 
-    public static IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(
-        long received,
-        long decoded,
-        long unreadable,
-        long previewSkippedFrames,
-        Func<string, string> localize,
-        IFormatProvider formatProvider, long? rejectedPackets = null)
-    {
-        var skipped = Math.Max(0, previewSkippedFrames);
-        var metrics = new List<TelemetryMetric>(4)
-        {
-            new("ds-received", localize("DsVideo"), received.ToString("N0", formatProvider)),
-            new("ds-decoded", localize("MetricValidFrames"), decoded.ToString("N0", formatProvider))
-        };
-        if (unreadable > 0)
-        {
-            metrics.Add(new("ds-unreadable", localize("DsMetricUnreadable"), unreadable.ToString("N0", formatProvider),
-                TelemetrySeverity.Danger));
-        }
-        metrics.Add(new("ds-skipped", localize("MetricSkipped"), skipped.ToString("N0", formatProvider),
-            skipped > 0 ? TelemetrySeverity.Caution : TelemetrySeverity.Normal));
-        metrics.Add(new("ds-record-rejected", localize("DsRecordRejected"), rejectedPackets?.ToString("N0", formatProvider) ?? "—",
-            rejectedPackets > 0 ? TelemetrySeverity.Danger : TelemetrySeverity.Normal));
-        return metrics;
-    }
+    public static IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long received, long decoded, long unreadable,
+        long previewSkippedFrames, Func<string, string> localize, IFormatProvider formatProvider, long? rejectedPackets = null) =>
+        CameraTelemetry.BuildLiveTelemetry(received, decoded, unreadable, previewSkippedFrames, localize, formatProvider, rejectedPackets);
 }
 
 public sealed class FireWireWorkspaceModule : ICaptureWorkspaceModule
@@ -306,24 +282,10 @@ public static class RecordingFileNaming
         RecordingPaths.BuildPrefix(rawLabel, localTime, $"CaptureRack_{format.FilePrefix}") + format.Extension;
 
     public static string BuildDirectShowPreviewName(string? rawLabel, string? videoTag, int? audioBitsPerSample,
-        IReadOnlyList<string>? outputExtensions)
-    {
-        var prefix = RecordingPaths.BuildPrefix(rawLabel, localTime: null, "CaptureRack");
-        var video = string.IsNullOrWhiteSpace(videoTag) ? "Video" : videoTag;
-        var audio = audioBitsPerSample is > 0 ? $"_{audioBitsPerSample}bit-PCM" : "";
-        return $"{prefix}_DirectShow_{video}{audio}{PreviewExtensions(outputExtensions)}";
-    }
+        IReadOnlyList<string>? outputExtensions) =>
+        RecordingPaths.BuildDirectShowPreviewName(rawLabel, videoTag, audioBitsPerSample, outputExtensions);
 
-    public static string PreviewExtensions(IReadOnlyList<string>? outputExtensions)
-    {
-        var ext = outputExtensions is { Count: > 0 }
-            ? outputExtensions[0]
-            : ".mkv";
-        var suffix = outputExtensions is { Count: > 1 }
-            ? $" ({string.Join(" / ", outputExtensions)})"
-            : "";
-        return ext + suffix;
-    }
+    public static string PreviewExtensions(IReadOnlyList<string>? outputExtensions) => RecordingPaths.PreviewExtensions(outputExtensions);
 
     public static string BuildMovPath(string directory, string? rawLabel, DateTime localTime,
         string videoTag, string audioTag, Func<string, bool>? fileExists = null) =>
@@ -338,109 +300,6 @@ public static class MonitoringSeverity
         < 0.05 => TelemetrySeverity.Caution,
         _ => TelemetrySeverity.Danger
     };
-}
-
-public static class CameraControlEditHelper
-{
-    public static bool HasPendingChanges(bool currentIsAuto, int currentValue, bool editedIsAuto, int editedValue, bool supportsAuto)
-    {
-        if (supportsAuto && currentIsAuto != editedIsAuto)
-            return true;
-        return !editedIsAuto && currentValue != editedValue;
-    }
-
-    public static bool CanResetToDefault(int? defaultValue, int editedValue, bool editedIsAuto, bool supportsManual) =>
-        defaultValue is { } target && supportsManual && (editedIsAuto || editedValue != target);
-}
-
-internal sealed record DirectShowFormatSnapshot(
-    string? PinId,
-    bool IsInfrared,
-    int? Width,
-    int? Height,
-    double? FramesPerSecond,
-    string? Encoding,
-    int Index);
-
-internal static class DirectShowSettingsResolver
-{
-    public static string? ResolveRefreshTargetDeviceId(
-        DirectShowSettings saved,
-        string? currentlySelectedDeviceId,
-        bool isFallbackSelection) =>
-        isFallbackSelection ? saved.DeviceId : currentlySelectedDeviceId ?? saved.DeviceId;
-
-    public static int? FindMatchingVideoFormatIndex(
-        DirectShowSettings saved,
-        IReadOnlyList<DirectShowFormatSnapshot> candidates)
-    {
-        if (candidates.Count == 0)
-            return null;
-
-        bool MatchesMetadata(DirectShowFormatSnapshot f) =>
-            (saved.PinId is null || string.Equals(f.PinId, saved.PinId, StringComparison.OrdinalIgnoreCase)) &&
-            (saved.IsInfrared is null || f.IsInfrared == saved.IsInfrared) &&
-            (saved.Width is null || f.Width == saved.Width) &&
-            (saved.Height is null || f.Height == saved.Height) &&
-            (saved.FramesPerSecond is null || f.FramesPerSecond == saved.FramesPerSecond) &&
-            (saved.Encoding is null || string.Equals(f.Encoding, saved.Encoding, StringComparison.OrdinalIgnoreCase));
-
-        var hasMetadata = saved.Width is not null || saved.Height is not null ||
-            saved.Encoding is not null || saved.FramesPerSecond is not null ||
-            saved.PinId is not null || saved.IsInfrared is not null;
-
-        if (saved.VideoFormatIndex is { } savedIdx && hasMetadata &&
-            candidates.FirstOrDefault(f => f.Index == savedIdx && MatchesMetadata(f)) is { } exact)
-            return exact.Index;
-
-        if (hasMetadata && candidates.FirstOrDefault(MatchesMetadata) is { } fullMetadata)
-            return fullMetadata.Index;
-
-        if (saved.Width is not null && saved.Height is not null && saved.Encoding is not null &&
-            candidates.FirstOrDefault(f => f.Width == saved.Width && f.Height == saved.Height &&
-                string.Equals(f.Encoding, saved.Encoding, StringComparison.OrdinalIgnoreCase)) is { } loose)
-            return loose.Index;
-
-        if (!hasMetadata && saved.VideoFormatIndex is { } indexOnly &&
-            candidates.FirstOrDefault(f => f.Index == indexOnly) is { } byIndex)
-            return byIndex.Index;
-
-        return null;
-    }
-
-    public static DirectShowSettings Export(
-        DirectShowSettings saved,
-        string? selectedDeviceId,
-        bool isFallbackSelection,
-        string? loadedCapabilitiesDeviceId,
-        DirectShowFormatSnapshot? video,
-        int? audioFormatIndex)
-    {
-        if (string.IsNullOrWhiteSpace(selectedDeviceId) || isFallbackSelection)
-            return saved;
-
-        if (!string.IsNullOrWhiteSpace(loadedCapabilitiesDeviceId) &&
-            string.Equals(loadedCapabilitiesDeviceId, selectedDeviceId, StringComparison.OrdinalIgnoreCase))
-        {
-            return new DirectShowSettings
-            {
-                DeviceId = selectedDeviceId,
-                PinId = video?.PinId,
-                IsInfrared = video?.IsInfrared,
-                Width = video?.Width,
-                Height = video?.Height,
-                FramesPerSecond = video?.FramesPerSecond,
-                Encoding = video?.Encoding,
-                VideoFormatIndex = video?.Index,
-                AudioFormatIndex = audioFormatIndex
-            };
-        }
-
-        if (string.Equals(saved.DeviceId, selectedDeviceId, StringComparison.OrdinalIgnoreCase))
-            return saved;
-
-        return new DirectShowSettings { DeviceId = selectedDeviceId };
-    }
 }
 
 internal static class FireWireSettingsResolver

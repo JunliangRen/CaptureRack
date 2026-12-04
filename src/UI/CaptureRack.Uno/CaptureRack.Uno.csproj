@@ -24,7 +24,18 @@
     <Page Include="../CaptureRack.App/Styles/StudioTheme.xaml" Link="Styles/StudioTheme.xaml" />
   </ItemGroup>
 
-  <Import Project="../../../RtlSdrAssets.props" Condition="'$(RuntimeIdentifier)' == 'win-x64' or '$(RuntimeIdentifier)' == 'win-arm64' or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows')))" />
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' or '$(RuntimeIdentifier)' == 'win-arm64' or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows')))">
+    <WindowsCapture>true</WindowsCapture>
+    <DefineConstants>$(DefineConstants);WINDOWS_CAPTURE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(WindowsCapture)' == 'true'">
+    <ProjectReference Include="../../Capture/CaptureRack.DirectShow/CaptureRack.DirectShow.csproj" />
+    <Page Include="../CaptureRack.App/Views/DirectShowCapabilitiesView.xaml" Link="Views/DirectShowCapabilitiesView.xaml" />
+    <Compile Include="../CaptureRack.App/Views/DirectShowCapabilitiesView.*.cs" Link="Views/%(Filename)%(Extension)" />
+    <Compile Include="../CaptureRack.App/Architecture/ILiveMediaInspector.cs" Link="Views/ILiveMediaInspector.cs" />
+    <Compile Include="../CaptureRack.App/Controls/StudioFeedback.cs" Link="Controls/StudioFeedback.cs" />
+  </ItemGroup>
+  <Import Project="../../../RtlSdrAssets.props" Condition="'$(WindowsCapture)' == 'true'" />
 
   <!-- Uno's Skia Desktop resizer emits Windows icons. Its macOS bundle task expects PNG iconset sizes. -->
   <Target Name="PrepareMacBundleIcons" BeforeTargets="_UnoPublishAppBundle"

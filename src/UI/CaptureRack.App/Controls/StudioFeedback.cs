@@ -92,7 +92,7 @@ internal static class StudioFeedback
 
             icon.Glyph = originalGlyph;
             if (state.HasLocalForeground)
-                icon.Foreground = state.LocalForeground;
+                icon.Foreground = state.LocalForeground!;
             else
                 icon.ClearValue(IconElement.ForegroundProperty);
 

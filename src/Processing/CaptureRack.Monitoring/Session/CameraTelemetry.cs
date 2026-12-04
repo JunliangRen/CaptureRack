@@ -1,0 +1,34 @@
+namespace CaptureRack.App;
+
+public static class CameraTelemetry
+{
+    public static TelemetryMetric[] IdleMetrics(Func<string, string> localize) =>
+        [new("ds-received", localize("DsVideo"), "—"), new("ds-decoded", localize("MetricValidFrames"), "—"),
+         new("ds-skipped", localize("MetricSkipped"), "—"), new("ds-record-rejected", localize("DsRecordRejected"), "—")];
+
+    public static IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(
+        long received,
+        long decoded,
+        long unreadable,
+        long previewSkippedFrames,
+        Func<string, string> localize,
+        IFormatProvider formatProvider, long? rejectedPackets = null)
+    {
+        var skipped = Math.Max(0, previewSkippedFrames);
+        var metrics = new List<TelemetryMetric>(4)
+        {
+            new("ds-received", localize("DsVideo"), received.ToString("N0", formatProvider)),
+            new("ds-decoded", localize("MetricValidFrames"), decoded.ToString("N0", formatProvider))
+        };
+        if (unreadable > 0)
+        {
+            metrics.Add(new("ds-unreadable", localize("DsMetricUnreadable"), unreadable.ToString("N0", formatProvider),
+                TelemetrySeverity.Danger));
+        }
+        metrics.Add(new("ds-skipped", localize("MetricSkipped"), skipped.ToString("N0", formatProvider),
+            skipped > 0 ? TelemetrySeverity.Caution : TelemetrySeverity.Normal));
+        metrics.Add(new("ds-record-rejected", localize("DsRecordRejected"), rejectedPackets?.ToString("N0", formatProvider) ?? "—",
+            rejectedPackets > 0 ? TelemetrySeverity.Danger : TelemetrySeverity.Normal));
+        return metrics;
+    }
+}

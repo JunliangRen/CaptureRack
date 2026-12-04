@@ -686,23 +686,16 @@ public sealed partial class MainWindow
         int? estW = null, estH = null;
         double? estFps = null;
         if (IsDirectShowActive)
-        {
-            (estW, estH, estFps) = directShowCapabilitiesView.RecordingVideoGeometry;
-        }
-        else if (selectedMode is not null)
+            return directShowCapabilitiesView.EstimateSoftwareRate(encoding);
+        if (selectedMode is not null)
         {
             estW = selectedMode.Width;
             estH = selectedMode.Height;
             estFps = selectedMode.FrameDuration > 0 ? (double)selectedMode.TimeScale / selectedMode.FrameDuration : null;
         }
         var audioChannels = (uint)Math.Max(0, RecordingAudioChannels);
-        var audioFormat = IsDirectShowActive
-            ? (directShowCapabilitiesView.RecordingAudioBitsPerSample > 16 ? CaptureAudioFormat.Pcm32 : CaptureAudioFormat.Pcm16)
-            : RecordingAudioFormat;
-        var audioSampleRate = IsDirectShowActive && directShowCapabilitiesView.RecordingAudioRate > 0
-            ? directShowCapabilitiesView.RecordingAudioRate : 48_000;
         return RecordingEncodingRules.EstimateSoftwareBytesPerSecond(encoding.Output, encoding.VideoKbps,
-            audioChannels, (uint)audioFormat, encoding.AudioCodec, estW, estH, estFps, audioSampleRate);
+            audioChannels, (uint)RecordingAudioFormat, encoding.AudioCodec, estW, estH, estFps);
     }
 
     private void RenderApiVersion()

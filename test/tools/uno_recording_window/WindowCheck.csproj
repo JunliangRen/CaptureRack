@@ -11,7 +11,7 @@
     <Reference Include="$(UnoRuntimeDirectory)/NAudio.Core.dll;$(UnoRuntimeDirectory)/NAudio.Wasapi.dll" Private="false" />
   </ItemGroup>
   <ItemGroup>
-    <Reference Include="$(UnoRuntimeDirectory)/Uno.UI.dll;$(UnoRuntimeDirectory)/Uno.WinRT.dll;$(UnoRuntimeDirectory)/Uno.UI.Dispatching.dll;$(UnoRuntimeDirectory)/Uno.Xaml.dll;$(UnoRuntimeDirectory)/Uno.Foundation.dll;$(UnoRuntimeDirectory)/CaptureRack.SignalCapture.dll;$(UnoRuntimeDirectory)/CaptureRack.Monitoring.dll;$(UnoRuntimeDirectory)/CaptureRack.QualityControl.dll;$(UnoRuntimeDirectory)/VHSDecode.Preview.Realtime.dll">
+    <Reference Include="$(UnoRuntimeDirectory)/Uno.UI.dll;$(UnoRuntimeDirectory)/Uno.UI.Composition.dll;$(UnoRuntimeDirectory)/Uno.WinRT.dll;$(UnoRuntimeDirectory)/Uno.UI.Dispatching.dll;$(UnoRuntimeDirectory)/Uno.Xaml.dll;$(UnoRuntimeDirectory)/Uno.Foundation.dll;$(UnoRuntimeDirectory)/CaptureRack.SignalCapture.dll;$(UnoRuntimeDirectory)/CaptureRack.Monitoring.dll;$(UnoRuntimeDirectory)/CaptureRack.QualityControl.dll;$(UnoRuntimeDirectory)/VHSDecode.Preview.Realtime.dll">
       <Private>false</Private>
     </Reference>
   </ItemGroup>

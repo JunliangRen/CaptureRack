@@ -6,8 +6,25 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace CaptureRack.App.Views;
 
-public sealed partial class DirectShowCapabilitiesView : UserControl, ILiveMediaSource, ILiveMediaInspector
+#if WINDOWS_CAPTURE
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+#endif
+public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.IStudioCameraInput, ILiveMediaInspector
 {
+    private Button RefreshButton => SourceCard.RefreshButton;
+    private ComboBox DevicePicker => SourceCard.DevicePicker;
+    private ProgressBar BusyBar => SourceCard.BusyBar;
+    private Border NoticeBanner => SourceCard.NoticeBanner;
+    private FontIcon NoticeIcon => SourceCard.NoticeIcon;
+    private TextBlock NoticeTitle => SourceCard.NoticeTitle;
+    private TextBlock NoticeMessage => SourceCard.NoticeMessage;
+    private StackPanel FormatPanel => SourceCard.FormatPanel;
+    private Border PreviewUnavailableBanner => SourceCard.PreviewUnavailableBanner;
+    private TextBlock PreviewUnavailable => SourceCard.PreviewUnavailable;
+    private Border RecordingHintBanner => SourceCard.RecordingHintBanner;
+    private TextBlock RecordingHint => SourceCard.RecordingHint;
+    private Button OpenRecordingReportButton => SourceCard.OpenRecordingReportButton;
+
     private Func<string, string> localize = key => key;
     private DirectShowDeviceCapabilities? capabilities;
     private DirectShowCaptureResult? negotiated;
@@ -23,9 +40,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, ILiveMedia
 
     public bool HasOpenDropdown =>
         DevicePicker.IsDropDownOpen ||
-        ResolutionPicker.IsDropDownOpen ||
-        FrameRatePicker.IsDropDownOpen ||
-        ColorSpacePicker.IsDropDownOpen ||
+        SourceCard.HasOpenFormatDropdown ||
         CameraControlPicker.IsDropDownOpen ||
         CameraControlChoices.IsDropDownOpen ||
         VideoStreamPicker.IsDropDownOpen ||
@@ -37,6 +52,10 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, ILiveMedia
     public DirectShowCapabilitiesView()
     {
         InitializeComponent();
+        SourceCard.RefreshButton.Click += RefreshClicked;
+        DevicePicker.SelectionChanged += DeviceChanged;
+        SourceCard.FormatChanged += VideoOptionsChanged;
+        OpenRecordingReportButton.Click += OpenRecordingReportClicked;
         ActualThemeChanged += (_, _) => RefreshTheme();
         Loaded += (_, _) =>
         {
@@ -75,19 +94,10 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, ILiveMedia
             AudioFormat?.Index);
     }
 
-    internal void Bind(Func<string, string> translate)
+    public void Bind(Func<string, string> translate)
     {
         localize = translate;
-        DeviceSectionHeading.Text = L("DsDeviceSectionHeading");
-        DeviceLabel.Text = L("Device");
-        AutomationProperties.SetName(DevicePicker, L("Device"));
-        DevicePicker.PlaceholderText = L("DsSelectDevice");
-        ResolutionLabel.Text = L("DsResolution");
-        AutomationProperties.SetName(ResolutionPicker, L("DsResolution"));
-        FrameRateLabel.Text = L("DsFrameRate");
-        AutomationProperties.SetName(FrameRatePicker, L("DsFrameRate"));
-        ColorSpaceLabel.Text = L("DsColorSpace");
-        AutomationProperties.SetName(ColorSpacePicker, L("DsColorSpace"));
+        SourceCard.ApplyLanguage(localize, "DsDeviceSectionHeading");
         DetailsHeading.Text = L("DsFormatDetails");
         VideoStreamLabel.Text = L("DsVideoStream");
         AutomationProperties.SetName(VideoStreamPicker, L("DsVideoStream"));
@@ -95,8 +105,6 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, ILiveMedia
         AutomationProperties.SetName(VideoFormatPicker, L("DsVideoFormat"));
         AudioLabel.Text = L("DsAudioFormat");
         AutomationProperties.SetName(AudioPicker, L("DsAudioFormat"));
-        RefreshLabel.Text = L("DsRefresh");
-        AutomationProperties.SetName(RefreshButton, L("DsRefresh"));
         NegotiateButton.Content = L("DsNegotiate");
         SampleButton.Content = L("DsSample");
         AdvertisedHeading.Text = L("DsDriverReported");
@@ -231,36 +239,16 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, ILiveMedia
     private void PopulateVideoFormats(DirectShowFormat? previous, ComboBox? changed = null)
     {
         var formats = (VideoStreamPicker.SelectedItem as FormatGroup<(string, bool)>)?.Formats ?? [];
-        var preference = previous ?? formats.FirstOrDefault();
-        var resolution = SelectFormatGroup(ResolutionPicker, formats, Resolution,
-            key => key is (int width, int height) ? $"{width} × {height}" : L("DsUnspecified"),
-            preference is null ? default : Resolution(preference), refresh: changed != ResolutionPicker &&
-                changed != FrameRatePicker && changed != ColorSpacePicker);
-        var frameRate = SelectFormatGroup(FrameRatePicker, resolution, FrameRate,
-            fps => fps is { } value ? $"{value:0.###} fps" : L("DsUnspecified"),
-            preference is null ? null : FrameRate(preference), refresh: changed != FrameRatePicker && changed != ColorSpacePicker);
-        var color = SelectFormatGroup(ColorSpacePicker, frameRate, Encoding, name => name ?? L("DsUnspecified"),
-            preference is null ? null : Encoding(preference), refresh: changed != ColorSpacePicker);
+        var color = SourceCard.SelectFormats(formats, previous, changed, Mode);
         var options = color.Select(format => new FormatOption($"{L(ScanOrder(format))} · #{format.Index}", format)).ToArray();
         VideoFormatPicker.ItemsSource = options;
         VideoFormatPicker.SelectedItem = options.FirstOrDefault(option => option.Format == previous)
             ?? options.FirstOrDefault(option => option.Format?.FieldOrder is not null) ?? options.FirstOrDefault();
     }
 
-    private static DirectShowFormat[] SelectFormatGroup<TKey>(ComboBox picker, DirectShowFormat[] formats,
-        Func<DirectShowFormat, TKey> key, Func<TKey, string> label, TKey preferred, bool refresh)
-    {
-        if (refresh)
-        {
-            var groups = formats.GroupBy(key).Select(group => new FormatGroup<TKey>(group.Key, group.ToArray(), label(group.Key))).ToArray();
-            picker.ItemsSource = groups;
-            picker.SelectedItem = groups.FirstOrDefault(group => EqualityComparer<TKey>.Default.Equals(group.Key, preferred))
-                ?? groups.FirstOrDefault();
-        }
-        return (picker.SelectedItem as FormatGroup<TKey>)?.Formats ?? [];
-    }
+    private static CameraModeKey Mode(DirectShowFormat format) =>
+        new(format.Width, format.Height, FrameRate(format), Encoding(format));
 
-    private static (int? Width, int? Height) Resolution(DirectShowFormat format) => (format.Width, format.Height);
     private static double? FrameRate(DirectShowFormat format) => format.FramesPerSecond is { } fps ? Math.Round(fps, 3) : null;
     private static string Encoding(DirectShowFormat format) => DirectShowPreviewVideo.Encoding(format)
         ?? (format.IsMpeg2Video ? "MPEG-2" : format.FourCc ?? format.Subtype.ToString());
@@ -353,9 +341,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, ILiveMedia
     {
         updatingPickers = true;
         VideoStreamPicker.ItemsSource = null;
-        ResolutionPicker.ItemsSource = null;
-        FrameRatePicker.ItemsSource = null;
-        ColorSpacePicker.ItemsSource = null;
+        SourceCard.ClearFormats();
         VideoFormatPicker.ItemsSource = null;
         AudioPicker.ItemsSource = null;
         updatingPickers = false;
@@ -390,9 +376,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, ILiveMedia
         RefreshButton.IsEnabled = idle;
         DevicePicker.IsEnabled = idle && DevicePicker.Items.Count > 0;
         VideoStreamPicker.IsEnabled = idle && VideoStreamPicker.Items.Count > 0;
-        ResolutionPicker.IsEnabled = idle && visible;
-        FrameRatePicker.IsEnabled = idle && visible;
-        ColorSpacePicker.IsEnabled = idle && visible;
+        SourceCard.EnableFormats(idle && visible);
         VideoFormatPicker.IsEnabled = idle && visible;
         AudioPicker.IsEnabled = idle && visible;
         NegotiateButton.IsEnabled = idle && visible;

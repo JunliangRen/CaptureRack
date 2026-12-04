@@ -1,10 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net11.0-windows</TargetFramework>
+    <TargetFrameworks>net11.0-windows;net11.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <!-- Uno Desktop targets net11.0 on Windows. FireWire remains in the Windows-specific assembly. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <Compile Remove="Windows/FireWire/**/*.cs" />
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>windows</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../CaptureRack.Core/CaptureRack.Core.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.Recording/CaptureRack.Recording.csproj" />
@@ -12,6 +19,8 @@
     <ProjectReference Include="../CaptureRack.Audio/CaptureRack.Audio.csproj" />
     <ProjectReference Include="../../Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
     <InternalsVisibleTo Include="CaptureRack.App" />
+    <InternalsVisibleTo Include="CaptureRack.Probe" />
+    <InternalsVisibleTo Include="CaptureRack.Uno" />
     <InternalsVisibleTo Include="CaptureRack.UT" />
   </ItemGroup>
 </Project>

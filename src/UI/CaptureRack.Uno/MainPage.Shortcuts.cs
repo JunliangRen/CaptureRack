@@ -44,7 +44,7 @@ public sealed partial class MainPage
         if (!monitoring || !SourceHasMonitor || SettingsPage.Visibility == Visibility.Visible) return false;
         if (command.Layout() is { } layout)
         {
-            var caps = rfSelected ? RfContent.ShortcutCapabilities : CaptureRack.App.WorkspaceCapabilities.TestSignal;
+            var caps = rfSelected ? RfContent.ShortcutCapabilities : MonitorContent.CurrentCapabilities;
             if (!StudioShortcutPolicy.AllowsLayout(layout, monitoring, fullscreen, caps)) return false;
             if (rfSelected) RfContent.SelectLayout(layout); else MonitorContent.SelectLayout(layout);
             return true;
@@ -56,7 +56,7 @@ public sealed partial class MainPage
                 toggle();
                 return true;
             case StudioShortcut.Mute:
-                if (rfSelected && !RfContent.HasMonitorAudio || Studio.StudioShortcuts.UsesFocusedInput(command, XamlRoot))
+                if (!(rfSelected ? RfContent.HasMonitorAudio : MonitorContent.CurrentCapabilities.SupportsLocalAudioMonitor) || Studio.StudioShortcuts.UsesFocusedInput(command, XamlRoot))
                     return false;
                 ToggleSpeaker();
                 return true;

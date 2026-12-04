@@ -1,6 +1,6 @@
 # CaptureRack
 
-CaptureRack is a .NET 11 video capture and preservation tool. The Windows desktop app uses native WinUI 3 and captures directly from the Blackmagic DeckLink API. The Uno Desktop prototype shares the test-signal generator, video scopes, RF file measurements and offline QC engine on Windows, Linux X11 and Apple Silicon Macs.
+CaptureRack is a .NET 11 video capture and preservation tool. The Windows desktop app uses native WinUI 3 and captures directly from the Blackmagic DeckLink API. On Windows x64, the Uno desktop app also uses the native app’s DirectShow inspector, preview graph and recorder. The Uno Desktop prototype shares the test-signal generator, video scopes, RF file measurements and offline QC engine on Windows, Linux X11 and Apple Silicon Macs.
 
 ## Builds
 

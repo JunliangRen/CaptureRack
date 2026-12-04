@@ -34,7 +34,8 @@ public sealed partial class MainPage : Page
     private Button StudioSettingsButton => StudioHeader.OpenSettingsButton;
     private StudioSource selectedSource = StudioSourceCatalog.TestSignal;
     private bool rfSelected => selectedSource == StudioSourceCatalog.Rf;
-    private bool SourceHasMonitor => selectedSource.Support == StudioSourceSupport.Shared;
+    private bool SourceHasMonitor => selectedSource.Support == StudioSourceSupport.Shared ||
+        selectedSource == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable;
     private readonly StudioInspectorState inspector;
 
     public MainPage()
@@ -158,6 +159,7 @@ public sealed partial class MainPage : Page
             Reports.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
             if (runningQc is null && selected is Guid id && reports.Find(id) is { } entry) Reports.RenderEntry(entry);
             Reports.RenderHistory(reports.Entries, selected);
+            MonitorContent.ApplyCameraLanguage();
             MonitorContent.ApplyRecordingLanguage();
             RfContent.ApplyDecoderLanguage();
         }
@@ -333,6 +335,7 @@ public sealed partial class MainPage : Page
         if (!CanSwitchSource) return;
         var source = StudioSourceCatalog.All.FirstOrDefault(s => s.Id == id);
         if (source == null) return;
+        MonitorContent.SelectCamera(source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable);
         selectedSource = source;
         ShowWorkspace(true);
         UpdateSourceHeader();
@@ -361,6 +364,7 @@ public sealed partial class MainPage : Page
             bool writing = active && (rfSelected ? RfContent.WritingClip : MonitorContent.WritingClip);
             var badge = writing ? "RecordingClock" : source.Support switch
             {
+                StudioSourceSupport.Native when source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable => null,
                 StudioSourceSupport.Native => "StudioNativeSource",
                 StudioSourceSupport.Planned => "SourceStatusPlanned",
                 _ => null
@@ -412,6 +416,9 @@ public sealed partial class MainPage : Page
         Navigation.ShowBrand(e.NewSize.Width >= 620);
         ArrangeInspector();
     }
+
+    internal bool CameraNeedsClose => MonitorContent.CameraNeedsClose;
+    internal Task StopCameraForCloseAsync() => MonitorContent.StopCameraForCloseAsync();
 
     internal void Close()
     {

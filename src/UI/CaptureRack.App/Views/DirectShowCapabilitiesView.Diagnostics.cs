@@ -65,7 +65,7 @@ public sealed partial class DirectShowCapabilitiesView
                 ReportVersion = 1,
                 Backend = "DirectShow",
                 CapturedAt = DateTimeOffset.Now,
-                ApplicationVersion = typeof(App).Assembly.GetName().Version?.ToString(),
+                ApplicationVersion = typeof(DirectShowCapabilitiesView).Assembly.GetName().Version?.ToString(),
                 WindowsVersion = Environment.OSVersion.Version.ToString(),
                 Device = new { device.Name, HardwareId = details?.HardwareId, DriverVersion = details?.DriverVersion },
                 DeviceQueryFailure = Redact(detailsFailure, device.Id),

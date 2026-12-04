@@ -728,11 +728,7 @@ public sealed partial class MainWindow : Window
         var caps = presentation.Capabilities;
         LayoutSegmentTrack.Visibility = presentation.ShowsLayoutSelector ? Visibility.Visible : Visibility.Collapsed;
         StageSignalBadge.Visibility = HasLiveCapture || IsRfActive ? Visibility.Visible : Visibility.Collapsed;
-        LayoutFocusBtn.Visibility = presentation.OffersLayout(WorkspaceLayoutMode.Focus) ? Visibility.Visible : Visibility.Collapsed;
-        LayoutSplitBtn.Visibility = presentation.OffersLayout(WorkspaceLayoutMode.Split) ? Visibility.Visible : Visibility.Collapsed;
-        LayoutScopesBtn.Visibility = presentation.OffersLayout(WorkspaceLayoutMode.Scopes) ? Visibility.Visible : Visibility.Collapsed;
-        LayoutSpectrumBtn.Visibility = presentation.OffersLayout(WorkspaceLayoutMode.Spectrum) ? Visibility.Visible : Visibility.Collapsed;
-        LayoutEventsBtn.Visibility = presentation.OffersLayout(WorkspaceLayoutMode.Events) ? Visibility.Visible : Visibility.Collapsed;
+        LayoutSegmentTrack.ShowAvailable(presentation);
         monitorOptionsBar.ApplyCapabilities(caps, LiveMediaSource?.HasDeinterlace ?? true,
             matrix: !IsRfActive && LiveMediaSource is null, reserveRfControls: IsRfActive);
         UpdateNtsc480GuideLayout();

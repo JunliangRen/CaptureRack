@@ -133,6 +133,23 @@ def main(app, evidence):
     error = evidence / "error.txt"
     if error.exists():
         raise AssertionError(error.read_text(encoding="utf-8-sig"))
+    if os.environ.get("CAPTURERACK_CAMERA_DEVICE"):
+        state = json.loads((evidence / "camera-window.json").read_bytes())
+        assert state["shown"] >= 35 and len(set(state["clips"])) == 2
+        reports = list(evidence.glob("*.recording.json"))
+        assert len(reports) == 3, reports
+        paths = set()
+        for report_file in reports:
+            report = json.loads(report_file.read_bytes())
+            path = evidence / report["fileName"]
+            paths.add(path)
+            assert report["error"] is None and report["writerRejectedPackets"] == 0, report
+            assert path.stat().st_size == report["fileBytes"]
+            frames = subprocess.check_output(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
+                                              "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", path])
+            assert int(frames.strip()) == report["videoCounts"]["writtenPackets"] >= 10, (path, frames, report)
+        assert set(map(Path, state["clips"])) < paths
+        return
     if os.environ.get("CAPTURERACK_SETTINGS_CHECK") == "1":
         assert (evidence / "settings-window.json").is_file() and (evidence / "configuration.json").is_file()
         return

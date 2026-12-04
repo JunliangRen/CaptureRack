@@ -13,6 +13,7 @@
         <studio:StudioCapturePage.Inspector>
             <StackPanel Style="{StaticResource StudioInspectorCardsStyle}">
                 <views:TestSignalInspectorView x:Name="TestInspector" />
+                <ContentPresenter x:Name="CameraInspector" Visibility="Collapsed" />
                 <studio:StudioOutputCard x:Name="OutputCard" />
             </StackPanel>
         </studio:StudioCapturePage.Inspector>

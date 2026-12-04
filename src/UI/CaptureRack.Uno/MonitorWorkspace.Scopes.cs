@@ -26,6 +26,11 @@ public sealed partial class MonitorWorkspace
             _ => SpeakerPreferences with { ScopeLumaScale = "Code" }
         };
         session?.SetScopeDisplayMode(SelectedScopeMode, IreScale);
+        if (cameraFeed != null)
+        {
+            cameraFeed.ScopeWaveformMode = SelectedScopeMode;
+            cameraFeed.ScopeIreScale = IreScale;
+        }
         // The converter may still be working on the previous mode.
         Waveform.Source = null;
         visibleScopes = null;
@@ -43,6 +48,9 @@ public sealed partial class MonitorWorkspace
 
     private void UpdateWaveformSize()
     {
+        if (cameraFeed is { RenderScopes: true } feed && Waveform.ActualWidth > 0 && Waveform.ActualHeight > 0)
+            feed.SetScopeDisplaySize(Waveform.ActualWidth, Waveform.ActualHeight,
+                Math.Min(VectorPlot.ActualWidth, VectorPlot.ActualHeight), XamlRoot?.RasterizationScale ?? 1);
         if (session is { RenderScopes: true } active && Waveform.ActualWidth > 0 && Waveform.ActualHeight > 0)
             active.SetScopeDisplaySize(Waveform.ActualWidth, Waveform.ActualHeight,
                 Math.Min(VectorPlot.ActualWidth, VectorPlot.ActualHeight), XamlRoot?.RasterizationScale ?? 1);

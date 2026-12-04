@@ -257,6 +257,9 @@ public sealed partial class MainWindow
             }
             Press("StartButton");
             await Until(() => captureTask == null, "preview stopped");
+            var camera = new Views.DirectShowCapabilitiesView();
+            var cameraEvidence = camera.CheckFormats(L, () => InspectorSlot.Content = camera);
+            File.WriteAllText(Path.Combine(evidence, "camera-formats.json"), JsonSerializer.Serialize(cameraEvidence));
             File.WriteAllText(Path.Combine(evidence, "window.json"), JsonSerializer.Serialize(new { geometry, responsive, clips }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }

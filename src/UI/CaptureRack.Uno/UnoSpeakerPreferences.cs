@@ -7,6 +7,7 @@ namespace CaptureRack.Uno;
 
 internal sealed record UnoSpeakerPreferences : DesktopPreferences
 {
+    public CaptureRack.App.DirectShowSettings? Camera { get; init; }
     public bool SoftwareEncoding { get; init; }
     public RecordingEncoding CustomEncoding { get; init; } = new(RecordingOutput.Ffv1, AudioCodec: RecordingAudioCodec.Pcm);
     public string DeviceId { get; init; } = "";

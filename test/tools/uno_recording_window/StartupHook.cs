@@ -70,7 +70,11 @@ public static partial class StartupHook
 
     private static string Evidence => Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_CHECK")!;
 
-    public static void Initialize() => _ = Task.Run(AttachAsync);
+    public static void Initialize()
+    {
+        if (!Environment.GetCommandLineArgs().Contains("inspect-worker"))
+            _ = Task.Run(AttachAsync);
+    }
 
     private static async Task AttachAsync()
     {
@@ -120,7 +124,7 @@ public static partial class StartupHook
     private static async Task<Button> ChooseSourceAsync(FrameworkElement page, string id)
     {
         var header = Header(page);
-        string module = id == "TestSignal" ? "builtin.test-signal" : "windows.signalcapture";
+        string module = id switch { "TestSignal" => "builtin.test-signal", "DirectShow" => "windows.directshow", _ => "windows.signalcapture" };
         var trigger = (Button)header.FindName("QuickSourceButton");
         trigger.Flyout.ShowAt(trigger);
         var list = (ItemsControl)header.FindName("SourceRackList");
@@ -310,6 +314,11 @@ public static partial class StartupHook
             var page = (FrameworkElement)window.Content!;
             await Until(() => page.ActualHeight > 0, "initial layout");
             Navigate(page, "CaptureModeButton");
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_CAMERA_DEVICE") is { Length: > 0 } cameraName)
+            {
+                await ExerciseCameraAsync(page, cameraName);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_CAPTURE_LAYOUT") == "1")
             {
                 await StudioWindowContract.CaptureWorkspaceAsync(window, page, Evidence, "test-signal", Press);
@@ -326,6 +335,12 @@ public static partial class StartupHook
                     Button? Row() => Descendants(rack).OfType<Button>().FirstOrDefault(b => Equals(b.Tag, id));
                     await Until(() => Row() != null, "source information " + id);
                     Press(Row()!);
+                    if (id == "windows.directshow" && OperatingSystem.IsWindows())
+                    {
+                        await Until(() => StudioWindowContract.FindVisible(page, "DevicePicker") is ComboBox, "camera device inspector");
+                        await ChooseSourceAsync(page, "TestSignal");
+                        continue;
+                    }
                     await Until(() => StudioWindowContract.FindVisible(page, "BackendTitle") is TextBlock title &&
                         title.Text == ((TextBlock)header.FindName("ConfigurationSummary")).Text, "shared source information");
                     if (StudioWindowContract.FindVisible(page, "RecordButton") != null)

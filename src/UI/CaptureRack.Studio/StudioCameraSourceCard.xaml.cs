@@ -1,0 +1,83 @@
+using CaptureRack.Monitoring.Session;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+
+namespace CaptureRack.Studio;
+
+public sealed partial class StudioCameraSourceCard : UserControl
+{
+    private Func<string, string> localize = key => key;
+    internal event SelectionChangedEventHandler? FormatChanged;
+
+    public StudioCameraSourceCard()
+    {
+        InitializeComponent();
+        foreach (var picker in new[] { ResolutionPicker, FrameRatePicker, ColorSpacePicker })
+            picker.SelectionChanged += (sender, args) => FormatChanged?.Invoke(sender, args);
+    }
+
+    internal void ApplyLanguage(Func<string, string> label, string heading)
+    {
+        localize = label;
+        DeviceSectionHeading.Text = label(heading);
+        DeviceLabel.Text = label("Device");
+        DevicePicker.PlaceholderText = label("DsSelectDevice");
+        RefreshLabel.Text = label("DsRefresh");
+        ResolutionLabel.Text = label("DsResolution");
+        FrameRateLabel.Text = label("DsFrameRate");
+        ColorSpaceLabel.Text = label("DsColorSpace");
+        AutomationProperties.SetName(DevicePicker, DeviceLabel.Text);
+        AutomationProperties.SetName(RefreshButton, RefreshLabel.Text);
+        AutomationProperties.SetName(ResolutionPicker, ResolutionLabel.Text);
+        AutomationProperties.SetName(FrameRatePicker, FrameRateLabel.Text);
+        AutomationProperties.SetName(ColorSpacePicker, ColorSpaceLabel.Text);
+    }
+
+    internal bool HasOpenFormatDropdown => ResolutionPicker.IsDropDownOpen || FrameRatePicker.IsDropDownOpen || ColorSpacePicker.IsDropDownOpen;
+
+    internal void ClearFormats()
+    {
+        ResolutionPicker.ItemsSource = null;
+        FrameRatePicker.ItemsSource = null;
+        ColorSpacePicker.ItemsSource = null;
+    }
+
+    internal void EnableFormats(bool enabled)
+    {
+        ResolutionPicker.IsEnabled = enabled;
+        FrameRatePicker.IsEnabled = enabled;
+        ColorSpacePicker.IsEnabled = enabled;
+    }
+
+    internal T[] SelectFormats<T>(T[] formats, T? previous, ComboBox? changed, Func<T, CameraModeKey> key) where T : class
+    {
+        var preferred = (previous ?? formats.FirstOrDefault()) is { } mode ? key(mode) : default;
+        bool keepColor = changed == ColorSpacePicker;
+        bool keepRate = keepColor || changed == FrameRatePicker;
+        bool keepSize = keepRate || changed == ResolutionPicker;
+        if (keepSize && ResolutionPicker.SelectedItem is Option<(int? Width, int? Height)> size)
+            preferred = preferred with { Width = size.Value.Width, Height = size.Value.Height };
+        if (keepRate && FrameRatePicker.SelectedItem is Option<double?> rate)
+            preferred = preferred with { FrameRate = rate.Value };
+        if (keepColor && ColorSpacePicker.SelectedItem is Option<string?> color)
+            preferred = preferred with { Encoding = color.Value };
+
+        var choices = CameraFormatChoices<T>.Resolve(formats, key, preferred);
+        if (!keepSize) Fill(ResolutionPicker, choices.Sizes, choices.Selected.Size,
+            s => s is (int w, int h) ? $"{w} × {h}" : localize("DsUnspecified"));
+        if (!keepRate) Fill(FrameRatePicker, choices.Rates, choices.Selected.FrameRate,
+            fps => fps is { } value ? $"{value:0.###} fps" : localize("DsUnspecified"));
+        if (!keepColor) Fill(ColorSpacePicker, choices.Encodings, choices.Selected.Encoding,
+            encoding => encoding ?? localize("DsUnspecified"));
+        return choices.Formats;
+    }
+
+    private static void Fill<TKey>(ComboBox picker, TKey[] keys, TKey selected, Func<TKey, string> label)
+    {
+        var items = keys.Select(key => new Option<TKey>(key, label(key))).ToArray();
+        picker.ItemsSource = items;
+        picker.SelectedItem = items.FirstOrDefault(item => EqualityComparer<TKey>.Default.Equals(item.Value, selected));
+    }
+
+    public sealed record Option<TKey>(TKey Value, string Label);
+}

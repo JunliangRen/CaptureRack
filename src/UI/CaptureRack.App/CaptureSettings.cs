@@ -25,19 +25,6 @@ internal sealed record CaptureSettings : DesktopPreferences
     public string AudioOutputDeviceName { get; init; } = "";
 }
 
-internal sealed record DirectShowSettings
-{
-    public string? DeviceId { get; init; }
-    public string? PinId { get; init; }
-    public bool? IsInfrared { get; init; }
-    public int? Width { get; init; }
-    public int? Height { get; init; }
-    public double? FramesPerSecond { get; init; }
-    public string? Encoding { get; init; }
-    public int? VideoFormatIndex { get; init; }
-    public int? AudioFormatIndex { get; init; }
-}
-
 internal sealed record FireWireSettings
 {
     public string? DeviceId { get; init; }

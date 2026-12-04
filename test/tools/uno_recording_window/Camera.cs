@@ -1,0 +1,70 @@
+using System.Text.Json;
+using CaptureRack.Monitoring.Session;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+public static partial class StartupHook
+{
+    private static async Task ExerciseCameraAsync(FrameworkElement page, string name)
+    {
+        await ChooseSourceAsync(page, "DirectShow");
+        var workspace = (UserControl)page.FindName("MonitorContent");
+        var view = (FrameworkElement)((ContentPresenter)Part(workspace, "CameraInspector")).Content;
+        var input = (ILiveMediaSource)view;
+        var devices = (ComboBox)Part(view, "DevicePicker");
+        object? Device() => devices.Items.Cast<object>().SingleOrDefault(item =>
+            Equals(item.GetType().GetProperty("Name")?.GetValue(item), name));
+        await Until(() => devices.IsEnabled && Device() != null, "discover requested camera");
+        devices.SelectedItem = Device();
+        await Until(() => input.CanStart && devices.IsEnabled, "probe requested camera");
+        var output = (TextBox)Part(workspace, "OutputDirectory");
+        output.Text = Evidence;
+        var preview = (Button)Part(workspace, "PreviewButton");
+        var record = (Button)Part(workspace, "RecordButton");
+        Press(preview);
+        long Displayed() => (long)workspace.GetType().GetField("displayedPictures", Members)!.GetValue(workspace)!;
+        await Until(() => Displayed() >= 5 && record.IsEnabled, "camera picture and record readiness");
+        var outputCard = Part(workspace, "OutputCard");
+        var encoder = (ComboBox)Part(outputCard, "RecordingOutputPicker");
+        encoder.SelectedIndex = 1;
+        bool visibleAudio = Part(outputCard, "AudioCodecPanel").Visibility == Visibility.Visible;
+        if (visibleAudio != input.HasAudio) throw new InvalidDataException("Recording audio choice differs from the selected source tracks.");
+        encoder.SelectedIndex = 0;
+        var clips = new List<string>();
+        for (int clip = 0; clip < 2; clip++)
+        {
+            Press(record);
+            await Until(() => input.IsRecording && record.IsEnabled, "camera recording start");
+            long start = Displayed();
+            await Until(() => Displayed() >= start + 12, "advancing camera picture during recording");
+            Press(record);
+            await Until(() => !input.IsRecording && !input.IsFinalizing &&
+                input.SavedPath is { } saved && File.Exists(saved) && !clips.Contains(saved), "published camera recording");
+            clips.Add(input.SavedPath!);
+            start = Displayed();
+            await Until(() => Displayed() >= start + 3 && record.IsEnabled, "camera preview continued after stop");
+        }
+        long shown = Displayed();
+        Press(preview);
+        await Until(() => !input.IsCapturing && preview.IsEnabled, "camera released");
+        await ChooseSourceAsync(page, "TestSignal");
+        if (((ContentPresenter)Part(workspace, "CameraInspector")).Visibility != Visibility.Collapsed)
+            throw new InvalidDataException("The previous camera inspector remained visible.");
+        await ChooseSourceAsync(page, "DirectShow");
+        var reopened = (FrameworkElement)((ContentPresenter)Part(workspace, "CameraInspector")).Content;
+        var second = (ILiveMediaSource)reopened;
+        var restored = (ComboBox)Part(reopened, "DevicePicker");
+        await Until(() => second.CanStart && Equals(restored.SelectedItem?.GetType().GetProperty("Name")?.GetValue(restored.SelectedItem), name),
+            "reopen selected camera");
+        Press(preview);
+        await Until(() => Displayed() >= 3 && record.IsEnabled, "reopened camera picture");
+        Press(record);
+        await Until(() => second.IsRecording, "third recording started");
+        long beforeClose = Displayed();
+        await Until(() => Displayed() >= beforeClose + 15, "third clip before closing window");
+        File.WriteAllText(Path.Combine(Evidence, "camera-window.json"), JsonSerializer.Serialize(new { clips, shown }));
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        if (!process.CloseMainWindow()) throw new InvalidOperationException("Could not send a window-close request.");
+        await Until(() => !second.IsCapturing && !second.IsFinalizing, "drain camera while closing");
+    }
+}

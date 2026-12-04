@@ -26,7 +26,7 @@ public sealed partial class DirectShowCapabilitiesView
     public string? RecordingReportPath => savedReportPath;
     public string? RecordingDetail => recordingDetail;
 
-    internal void SetRecordingTarget(Func<string> directory, Func<string> label,
+    public void SetRecordingTarget(Func<string> directory, Func<string> label,
         Func<RecordingEncoding> encoding, Func<RecordingEncoding> output)
     {
         outputDirectory = directory;
@@ -67,8 +67,7 @@ public sealed partial class DirectShowCapabilitiesView
             return;
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(path);
-            if (!await Launcher.LaunchFileAsync(file))
+            if (!await OpenReportFileAsync(path))
                 ShowNotice("DsFailed", InfoBarSeverity.Error, string.Format(L("DsReportOpenFailed"), path));
         }
         catch (Exception)
@@ -76,6 +75,17 @@ public sealed partial class DirectShowCapabilitiesView
             ShowNotice("DsFailed", InfoBarSeverity.Error, string.Format(L("DsReportOpenFailed"), path));
         }
     }
+
+#if WINDOWS_CAPTURE
+    private static Task<bool> OpenReportFileAsync(string path) => Task.Run(() =>
+    {
+        using var handler = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+        return handler != null;
+    });
+#else
+    private static async Task<bool> OpenReportFileAsync(string path) =>
+        await Launcher.LaunchFileAsync(await StorageFile.GetFileFromPathAsync(path));
+#endif
 
     public Task ToggleRecordingAsync()
     {
@@ -100,7 +110,7 @@ public sealed partial class DirectShowCapabilitiesView
                 return;
             }
             folder = Path.GetFullPath(folder);
-            var prefix = RecordingFileNaming.BuildPrefix(recordingLabel(), DateTime.Now);
+            var prefix = RecordingPaths.BuildPrefix(recordingLabel(), DateTime.Now);
             var videoTag = video.IsMpeg2Video ? "MPEG2" : DirectShowPreviewVideo.Encoding(video) ?? "Video";
             var audioTag = audio is null ? "" : $"_{audio.BitsPerSample}bit-PCM";
             var encoding = recordingEncoding();
