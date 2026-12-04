@@ -7,7 +7,7 @@ import sys
 
 
 def verify(folder):
-    clips = [Path(name) for name in json.loads((folder / "clips.json").read_bytes())]
+    clips = [folder / Path(name).name for name in json.loads((folder / "clips.json").read_bytes())]
     assert len(set(clips)) == len(clips) == 2
     frames = {hashlib.sha256(bytes((128, 16 + i)) * (1280 * 720)).hexdigest(): i for i in range(200)}
     for path, drops in zip(clips, (1, 0)):

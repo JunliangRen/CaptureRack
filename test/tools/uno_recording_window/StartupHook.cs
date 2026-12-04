@@ -339,13 +339,15 @@ public static partial class StartupHook
                 var header = Header(page);
                 var rack = (ItemsControl)header.FindName("SourceRackList");
                 var opener = (Button)header.FindName("QuickSourceButton");
-                foreach (var id in new[] { "blackmagic.decklink", OperatingSystem.IsLinux() ? "linux.v4l2" : "windows.directshow", "windows.firewire", "windows.audio" })
+                var cameraId = OperatingSystem.IsLinux() ? "linux.v4l2" :
+                    OperatingSystem.IsMacOS() ? "macos.avfoundation" : "windows.directshow";
+                foreach (var id in new[] { "blackmagic.decklink", cameraId, "windows.firewire", "windows.audio" })
                 {
                     opener.Flyout.ShowAt(opener);
                     Button? Row() => Descendants(rack).OfType<Button>().FirstOrDefault(b => Equals(b.Tag, id));
                     await Until(() => Row() != null, "source information " + id);
                     Press(Row()!);
-                    if (id == "linux.v4l2" || id == "windows.directshow" && OperatingSystem.IsWindows())
+                    if (id == cameraId)
                     {
                         await Until(() => StudioWindowContract.FindVisible(page, "DevicePicker") is ComboBox, "camera device inspector");
                         await ChooseSourceAsync(page, "TestSignal");

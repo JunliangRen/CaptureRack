@@ -63,9 +63,7 @@ public static partial class StartupHook
         await CheckNotice("No video capture devices found.");
         set(5);
         Press(refresh);
-        await CheckNotice("Choose Refresh to allow camera access.");
-        Press(refresh);
-        await Until(() => count() == 2, "outstanding OS permission request");
+        await Until(() => count() == 2 && busy.Visibility == Visibility.Visible, "outstanding OS permission request");
         await ChooseSourceAsync(page, "TestSignal");
         Marshal.GetDelegateForFunctionPointer<FinishRequest>(NativeLibrary.GetExport(handle, "fixture_camera_finish"))();
         await ChooseSourceAsync(page, "AvFoundation");
