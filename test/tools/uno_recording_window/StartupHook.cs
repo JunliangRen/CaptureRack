@@ -50,7 +50,15 @@ public static partial class StartupHook
         Press(preview);
         await Until(() => record.IsEnabled, "recordable test signal");
         Press(record);
-        await Until(Writing, "recording before fullscreen");
+        await Until(() =>
+        {
+            if (Writing()) return true;
+            if ((bool)monitor.GetType().GetField("recordingTransition", Members)!.GetValue(monitor)!) return false;
+            var detail = monitor.GetType().GetField("summaryHint", Members)!.GetValue(monitor);
+            var session = (TestSignalMonitorSession?)monitor.GetType().GetField("session", Members)!.GetValue(monitor);
+            throw new InvalidOperationException($"Fullscreen recording did not start: {detail}; footer={footer.Text}, " +
+                $"stage={stageLabel.Text}, enabled={record.IsEnabled}, sourceReady={session?.CanStartRecording}.");
+        }, "recording before fullscreen");
         Press((Button)Part(picture, "PreviewFullscreenButton"));
         await Until(() => toolbar.Visibility == Visibility.Collapsed && stageLabel.Text == "视频已锁定", "fullscreen lock");
         var lockedColor = ((Microsoft.UI.Xaml.Media.SolidColorBrush)dot.Fill).Color;
