@@ -22,9 +22,9 @@ static void checkFrame(void *context, const uint8_t *bytes, size_t length, int o
     ++check->frames;
 }
 
-static void exercise(OSType subtype)
+static void exercise(OSType subtype, size_t bytesPerPixel)
 {
-    const size_t width = 16, height = 8;
+    const size_t width = 14, height = 8;
     CVPixelBufferRef pixels = NULL;
     NSDictionary *attributes = @{(__bridge NSString *)kCVPixelBufferBytesPerRowAlignmentKey: @64};
     assert(CVPixelBufferCreate(NULL, width, height, subtype, (__bridge CFDictionaryRef)attributes, &pixels) == 0);
@@ -35,7 +35,7 @@ static void exercise(OSType subtype)
         uint8_t *data = planes ? CVPixelBufferGetBaseAddressOfPlane(pixels, plane) : CVPixelBufferGetBaseAddress(pixels);
         size_t stride = planes ? CVPixelBufferGetBytesPerRowOfPlane(pixels, plane) : CVPixelBufferGetBytesPerRow(pixels);
         size_t rows = plane == 0 ? height : height / 2;
-        size_t columns = planes ? width : width * 2;
+        size_t columns = planes ? width : width * bytesPerPixel;
         assert(stride >= columns);
         for (size_t row = 0; row < rows; row++) {
             memset(data + row * stride, 0xed, stride);
@@ -154,10 +154,16 @@ static void exercisePcm(int bits, int channels)
 int main(void)
 {
     @autoreleasepool {
-        exercise('2vuy');
-        exercise('yuvs');
-        exercise('420v');
-        exercise('420f');
+        exercise('2vuy', 2);
+        exercise('yuvs', 2);
+        exercise('420v', 1);
+        exercise('420f', 1);
+        exercise(kCVPixelFormatType_24RGB, 3);
+        exercise(kCVPixelFormatType_24BGR, 3);
+        exercise(kCVPixelFormatType_32ARGB, 4);
+        exercise(kCVPixelFormatType_32RGBA, 4);
+        exercise(kCVPixelFormatType_32BGRA, 4);
+        exercise(kCVPixelFormatType_32ABGR, 4);
         exerciseJpeg();
         exercisePcm(16, 1);
         exercisePcm(24, 2);

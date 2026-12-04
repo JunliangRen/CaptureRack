@@ -12,7 +12,7 @@ public sealed class V4l2Packed422Tests
     [InlineData(3u, 16u, 8)]
     public void KeepsOnlyCompletePixelPairsAcrossRows(uint width, uint pitch, int tail)
     {
-        var layout = new V4l2Packed422(new(width, 3), pitch);
+        var layout = new V4l2PackedRows(new(width, 3), pitch, "YUY2");
         byte[] source = [.. Enumerable.Repeat((byte)0xed, (int)pitch * 2 + 8 + tail)];
         byte[] expected = [.. Enumerable.Range(1, 24).Select(i => (byte)i)];
         for (int row = 0; row < 3; row++)
@@ -29,15 +29,15 @@ public sealed class V4l2Packed422Tests
     [Fact]
     public void LastRowNeedsNoPaddingAndInvalidPitchCannotWrap()
     {
-        var single = new V4l2Packed422(new(2, 1), int.MaxValue);
+        var single = new V4l2PackedRows(new(2, 1), int.MaxValue, "YUY2");
         byte[] source = [1, 2, 3, 4];
         var result = single.Pack(source);
         source[3] = 42;
         Assert.Equal(42, result[3]);
-        Assert.True(new V4l2Packed422(new(2, 3), int.MaxValue).Pack(source).IsEmpty);
-        Assert.Throws<NotSupportedException>(() => new V4l2Packed422(new(3, 1), 6));
-        Assert.Throws<NotSupportedException>(() => new V4l2Packed422(new(2, 1), uint.MaxValue));
-        Assert.Throws<NotSupportedException>(() => new V4l2Packed422(new(0, 1), 8));
-        Assert.Throws<NotSupportedException>(() => new V4l2Packed422(new(1, 8193), 8));
+        Assert.True(new V4l2PackedRows(new(2, 3), int.MaxValue, "YUY2").Pack(source).IsEmpty);
+        Assert.Throws<NotSupportedException>(() => new V4l2PackedRows(new(3, 1), 6, "YUY2"));
+        Assert.Throws<NotSupportedException>(() => new V4l2PackedRows(new(2, 1), uint.MaxValue, "YUY2"));
+        Assert.Throws<NotSupportedException>(() => new V4l2PackedRows(new(0, 1), 8, "YUY2"));
+        Assert.Throws<NotSupportedException>(() => new V4l2PackedRows(new(1, 8193), 8, "YUY2"));
     }
 }

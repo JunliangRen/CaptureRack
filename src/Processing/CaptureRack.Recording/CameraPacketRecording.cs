@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Threading.Channels;
 using CaptureRack.Core;
+using CaptureRack.Camera;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording.Matroska;
 
@@ -106,7 +107,8 @@ public sealed class CameraPacketRecording
         }
         bool jpeg = encodingTag == "MJPG";
         bool nv12 = encodingTag is "NV12" or "420f";
-        if (!(jpeg || nv12 || encodingTag is "YUY2" or "UYVY") || width <= 0 || height <= 0 || frameTicks <= 0 ||
+        var rgb = PackedRgbLayout.FromEncoding(encodingTag);
+        if (!(jpeg || nv12 || rgb.HasValue || encodingTag is "YUY2" or "UYVY") || width <= 0 || height <= 0 || frameTicks <= 0 ||
             nv12 && ((width | height) & 1) != 0)
             throw new NotSupportedException("Unsupported camera recording format.");
         var bitmap = new byte[40];
@@ -114,14 +116,16 @@ public sealed class CameraPacketRecording
         BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(4), width);
         BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(8), height);
         BinaryPrimitives.WriteUInt16LittleEndian(bitmap.AsSpan(12), 1);
-        BinaryPrimitives.WriteUInt16LittleEndian(bitmap.AsSpan(14), (ushort)(jpeg ? 24 : nv12 ? 12 : 16));
-        System.Text.Encoding.ASCII.GetBytes(nv12 ? "NV12" : encodingTag, bitmap.AsSpan(16, 4));
+        BinaryPrimitives.WriteUInt16LittleEndian(bitmap.AsSpan(14), (ushort)(jpeg ? 24 : nv12 ? 12 : (rgb?.BytesPerPixel * 8 ?? 16)));
+        var pixelTag = rgb.HasValue ? System.Text.Encoding.ASCII.GetBytes(rgb.Value.MatroskaTag) : null;
+        if (pixelTag is null)
+            System.Text.Encoding.ASCII.GetBytes(nv12 ? "NV12" : encodingTag, bitmap.AsSpan(16, 4));
         if (!jpeg)
         {
-            int frameBytes = checked(nv12 ? width * (height + height / 2) : ((width + 1) / 2) * 4 * height);
+            int frameBytes = checked(nv12 ? width * (height + height / 2) : rgb is { } layout ? width * layout.BytesPerPixel * height : ((width + 1) / 2) * 4 * height);
             BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(20), frameBytes);
         }
-        var track = new NativeVideoTrack(bitmap, width, height, frameTicks, fieldOrder, null)
+        var track = new NativeVideoTrack(bitmap, width, height, frameTicks, fieldOrder, pixelTag)
         {
             FullRange = nv12 ? encodingTag == "420f" : null
         };

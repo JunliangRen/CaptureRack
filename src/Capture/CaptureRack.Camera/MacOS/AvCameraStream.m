@@ -27,6 +27,17 @@ static int scanOrder(CMFormatDescriptionRef format)
     return 0;
 }
 
+static size_t packedRowBytes(OSType subtype, size_t width)
+{
+    switch (subtype) {
+        case kCVPixelFormatType_24RGB: case kCVPixelFormatType_24BGR: return width * 3;
+        case kCVPixelFormatType_32BGRA: case kCVPixelFormatType_32RGBA:
+        case kCVPixelFormatType_32ARGB: case kCVPixelFormatType_32ABGR: return width * 4;
+        case 'yuvs': case '2vuy': return ((width + 1) / 2) * 4;
+        default: return 0;
+    }
+}
+
 @interface CRCameraOutput : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
 @property(nonatomic) void *context;
 @property(nonatomic) Frame frame;
@@ -114,8 +125,8 @@ static int scanOrder(CMFormatDescriptionRef format)
             }
             const uint8_t *base = CVPixelBufferGetBaseAddress(image);
             size_t stride = CVPixelBufferGetBytesPerRow(image);
-            size_t row = ((self.width + 1) / 2) * 4;
-            if (!base || stride < row || stride > SIZE_MAX / self.height ||
+            size_t row = packedRowBytes(self.subtype, self.width);
+            if (!row || !base || stride < row || stride > SIZE_MAX / self.height ||
                 CVPixelBufferGetDataSize(image) < (self.height - 1) * stride + row) {
                 self.failure = @"Invalid camera row stride or plane size.";
                 return;
@@ -178,7 +189,7 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
         AVCaptureDevice *device = [AVCaptureDevice deviceWithUniqueID:[NSString stringWithUTF8String:id]];
         if (!device || !device.isConnected) return strdup("The selected camera is disconnected.");
         if (!width || !height || width > 8192 || height > 8192 || denominator > INT_MAX ||
-            (subtype != 'yuvs' && subtype != '2vuy' && subtype != 'jpeg' && subtype != 'dmb1' && subtype != '420v' && subtype != '420f'))
+            (packedRowBytes(subtype, width) == 0 && subtype != 'jpeg' && subtype != 'dmb1' && subtype != '420v' && subtype != '420f'))
             return strdup("Unsupported camera format.");
         AVCaptureSession *session = [AVCaptureSession new];
         AVCaptureVideoDataOutput *output = [AVCaptureVideoDataOutput new];

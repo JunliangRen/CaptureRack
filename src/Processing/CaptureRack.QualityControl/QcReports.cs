@@ -392,6 +392,7 @@ public static class QcReports
             "RGB32" => ("rawvideo", ""),
             "L8_IR" or "Y800" or "GREY" => ("rawvideo", "gray"),
             "L16_IR" => ("rawvideo", "gray16le"),
+            var tag when CaptureRack.Camera.PackedRgbLayout.FromEncoding(tag) != null => ("rawvideo", tag),
             _ => ("", "")
         };
         if (expectedEncoding.Item1.Length > 0 && (media.VideoCodec != expectedEncoding.Item1 ||

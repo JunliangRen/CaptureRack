@@ -1,19 +1,21 @@
 namespace CaptureRack.Camera.Linux;
 
-// Both pixel orders store two pixels per four-byte group. The driver owns the input until requeue.
-internal sealed class V4l2Packed422
+// The driver owns these bytes until requeue. Drop row padding without reordering pixels.
+internal sealed class V4l2PackedRows
 {
     private readonly int height, pitch;
     private byte[]? packed;
     internal int RowBytes { get; }
 
-    internal V4l2Packed422(CameraSize size, uint pitch)
+    internal V4l2PackedRows(CameraSize size, uint pitch, string encoding)
     {
         if (size.Width is 0 or > 8192 || size.Height is 0 or > 8192)
-            throw new NotSupportedException("Unsupported V4L2 packed 4:2:2 dimensions.");
-        RowBytes = ((int)size.Width + 1) / 2 * 4;
+            throw new NotSupportedException("Unsupported V4L2 packed dimensions.");
+        RowBytes = encoding is "YUY2" or "UYVY" ? ((int)size.Width + 1) / 2 * 4 :
+            PackedRgbLayout.FromEncoding(encoding) is { } rgb ? (int)size.Width * rgb.BytesPerPixel :
+            throw new NotSupportedException("Unsupported packed camera format.");
         if (pitch < RowBytes || pitch > int.MaxValue)
-            throw new NotSupportedException("Unsupported V4L2 packed 4:2:2 row pitch.");
+            throw new NotSupportedException("Unsupported V4L2 packed row pitch.");
         this.pitch = (int)pitch;
         height = (int)size.Height;
     }

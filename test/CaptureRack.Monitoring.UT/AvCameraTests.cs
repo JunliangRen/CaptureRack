@@ -10,7 +10,7 @@ public sealed class AvCameraTests
     private const string Catalog = """
         {"access":3,"devices":[{"id":"cam:A","name":"Capture","active":1,
         "minDuration":[1001,30000],"maxDuration":[1001,30000],"formats":[
-        {"index":0,"subtype":32,"width":720,"height":480,"ranges":[]},
+        {"index":0,"subtype":33,"width":720,"height":480,"ranges":[]},
         {"index":1,"subtype":846624121,"width":720,"height":480,"ranges":[
           [[1,60],[1,24]],[[0,0],[1,30]],[[1,24],[1,60]]]},
         {"index":2,"subtype":846624121,"width":720,"height":480,"ranges":[[[1,25],[1,25]]]}]}]}
@@ -57,7 +57,7 @@ public sealed class AvCameraTests
         Assert.Equal(mode.FormatId, view.Restore(other with { FormatId = 10 })?.FormatId);
         var unknown = Assert.Single(view.Choices, m => m.FormatId == 0);
         Assert.Null(unknown.Interval);
-        Assert.Equal("0x00000020", unknown.Encoding);
+        Assert.Equal("0x00000021", unknown.Encoding);
     }
 
     [Fact]

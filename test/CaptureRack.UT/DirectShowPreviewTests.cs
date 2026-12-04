@@ -37,6 +37,24 @@ public sealed class DirectShowPreviewTests
         Assert.Equal(new byte[] { 4, 5, 6, 255, 1, 2, 3, 255 }, output);
     }
 
+    [Theory]
+    [InlineData("RGB24", true, 3)]
+    [InlineData("RGB24", false, 3)]
+    [InlineData("RGB32", true, 4)]
+    [InlineData("RGB32", false, 4)]
+    public void PackedRgbPreservesChannelOrderAndRowOrientation(string encoding, bool topDown, int bytesPerPixel)
+    {
+        // Two different rows expose vertical inversion. A one-pixel DIB row occupies four bytes.
+        byte[] first = [0x12, 0x45, 0xb7, 0xcc];
+        byte[] second = [0xe3, 0x75, 0x28, 0xdd];
+        byte[] source = topDown ? [.. first, .. second] : [.. second, .. first];
+        var format = Video(encoding) with { Width = 1, BitmapTopDown = topDown };
+        byte[] output = new byte[8];
+        Assert.True(DirectShowPreviewVideo.TryConvert(format, encoding, source, output, 1, 2));
+        Assert.Equal(new byte[] { 0x12, 0x45, 0xb7, 255, 0xe3, 0x75, 0x28, 255 }, output);
+        Assert.False(DirectShowPreviewVideo.TryConvert(format, encoding, source.AsSpan(0, 4 + bytesPerPixel - 1), output, 1, 2));
+    }
+
     [Fact]
     public void Pcm24AudioPreservesSignAndTheFirstTwoChannels()
     {

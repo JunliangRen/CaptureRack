@@ -53,6 +53,7 @@ public sealed record CameraInspectorFormats(CameraInspectorMode[] Active, Camera
 
     private static string FourCc(uint value)
     {
+        if (value is 24 or 32) return CameraVideoStream.AppleEncoding(value)!;
         Span<char> text = stackalloc char[4];
         for (int i = 0; i < text.Length; i++)
         {

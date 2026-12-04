@@ -179,6 +179,33 @@ public sealed class V4l2StreamTests
         CheckCleanup();
     }
 
+    [Fact]
+    public void RgbCapturePacksRowsAndFlagsATruncatedFrame()
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        stop.CancelAfter(TimeSpan.FromSeconds(5));
+        const uint rgb3 = 0x33424752;
+        var mode = new CameraInspectorMode(1, rgb3, rgb3, "RGB3", new(3, 2), new(1001, 30000));
+        int frame = 0;
+        CameraVideoStream.Run("fixture/rgb-rows", mode, format =>
+        {
+            Assert.Equal("rgb24", format.Encoding);
+            Assert.Equal(9, format.Stride);
+            Assert.True(format.CanRecord && format.IsComplete(18));
+        }, (sample, scan, corrupt) =>
+        {
+            Assert.Equal(CameraScan.Progressive, scan);
+            Assert.Equal(TimeSpan.FromTicks(frame * 333330L), sample.StartTime);
+            Assert.Equal(frame == 1, corrupt);
+            if (corrupt) Assert.True(sample.Bytes.IsEmpty);
+            else Assert.Equal(Enumerable.Range(frame, 18).Select(i => (byte)i).ToArray(), sample.Bytes.ToArray());
+            if (++frame == 3) stop.Cancel();
+        }, () => Assert.Fail("Unexpected drop notification."), stop.Token);
+        Assert.Equal(3, frame);
+        Assert.Equal(3u, Count("stream_returns"));
+        CheckCleanup();
+    }
+
     [Theory]
     [InlineData("bad-map", false, false)]
     [InlineData("bad-index", false, true)]

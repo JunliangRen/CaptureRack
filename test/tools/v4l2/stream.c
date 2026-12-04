@@ -211,6 +211,10 @@ int ioctl(int fd, unsigned long request, void *value)
             height = fmt->fmt.pix.height;
             fmt->fmt.pix.field = V4L2_FIELD_NONE;
             fmt->fmt.pix.bytesperline = width * 2;
+            if (!strcmp(scenario, "rgb-rows")) {
+                if (width != 3 || height != 2 || pixel_format != V4L2_PIX_FMT_RGB24) return fail(EINVAL);
+                fmt->fmt.pix.bytesperline = 12;
+            }
             if (window_source && (pixel_format == V4L2_PIX_FMT_YUYV || pixel_format == V4L2_PIX_FMT_UYVY))
                 fmt->fmt.pix.bytesperline += 16;
             if (pixel_format == V4L2_PIX_FMT_NV12) {
@@ -311,6 +315,16 @@ int ioctl(int fd, unsigned long request, void *value)
             }
             munmap(pixels, extent);
             return 0;
+        }
+        if (!strcmp(scenario, "rgb-rows")) {
+            unsigned char rows[21] = {0};
+            for (unsigned i = 0; i < 9; i++) {
+                rows[i] = frame + i;
+                rows[12 + i] = frame + 9 + i;
+            }
+            memset(rows + 9, 0xed, 3);
+            b->bytesused = sizeof(rows) - (frame == 1);
+            return pwrite(fd, rows, b->bytesused, extent * b->index) == (ssize_t)b->bytesused ? 0 : -1;
         }
         if (!strcmp(scenario, "bad-index")) { b->index = 2; return 0; }
         for (unsigned p = 0; p < (multi ? 2u : 1u); p++) {

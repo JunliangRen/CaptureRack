@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using CaptureRack.Camera;
 
 namespace CaptureRack.Monitoring.Video;
 
@@ -20,6 +21,7 @@ public static class CameraPreviewPixels
         var planar = biPlanar || encoding is "I420" or "IYUV" or "YV12";
         if (planar && ((width | height) & 1) != 0)
             return false;
+        var rgb = PackedRgbLayout.FromEncoding(encoding switch { "RGB24" => "bgr24", "RGB32" => "bgr0", _ => encoding });
         var minimumStride = encoding switch
         {
             "RGB24" => (width * 3 + 3) & ~3,
@@ -27,7 +29,7 @@ public static class CameraPreviewPixels
             "v210" => ((width + 5) / 6) * 16,
             "YUY2" or "UYVY" or "HDYC" or "YVYU" => ((width + 1) / 2) * 4,
             "L16_IR" => width * 2,
-            _ => width
+            _ => width * (rgb?.BytesPerPixel ?? 1)
         };
         int stride = minimumStride;
         int chromaStride = biPlanar ? stride : stride / 2;
@@ -89,6 +91,13 @@ public static class CameraPreviewPixels
                             encoding == "YV12" ? first : second, hd);
                     }
                 }
+                else if (rgb is { } layout)
+                {
+                    int offset = x * layout.BytesPerPixel;
+                    pixel[0] = scanline[offset + layout.Blue];
+                    pixel[1] = scanline[offset + layout.Green];
+                    pixel[2] = scanline[offset + layout.Red];
+                }
                 else
                     WritePacked(pixel, scanline, x, encoding, hd);
             }
@@ -120,10 +129,6 @@ public static class CameraPreviewPixels
                 pixel[0] = (byte)(rgb >> 2);
                 pixel[1] = (byte)(rgb >> 12);
                 pixel[2] = (byte)(rgb >> 22);
-                break;
-            case "RGB24":
-            case "RGB32":
-                row.Slice(x * (encoding == "RGB24" ? 3 : 4), 3).CopyTo(pixel);
                 break;
             case "L16_IR":
                 pixel[0] = pixel[1] = pixel[2] = row[x * 2 + 1];
