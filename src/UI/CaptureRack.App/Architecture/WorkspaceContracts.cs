@@ -223,9 +223,6 @@ public static class MonitoringSeverity
 
 public static class FullscreenRenderPolicy
 {
-    internal static bool IsNtscRfPicture(RfPreviewType type, int standardIndex) => standardIndex == 0 && type is
-        RfPreviewType.VideoOnly or RfPreviewType.Betamax or RfPreviewType.BetamaxHifi or RfPreviewType.LaserDisc or RfPreviewType.Vhs or RfPreviewType.SVhs;
-
     // DeckLink display mode FourCCs: ntsc, nt23 and ntsp.
     internal static bool IsNtscDisplayMode(uint? id) => DeckLinkCapture.IsNtscMode(id);
 
@@ -259,37 +256,8 @@ public static class RfDeviceSelectionHelper
     public static string BuildDddKey(string instanceId) => $"ddd:{instanceId}";
     public static string BuildRtlKey(uint index, string name) => $"rtl:{index}:{name}";
 
-    public static int ResolveSelectionIndex(IReadOnlyList<string> candidateKeys, string? preferredKey, string? savedKey)
-    {
-        if (candidateKeys.Count == 0)
-            return -1;
-
-        if (!string.IsNullOrWhiteSpace(preferredKey))
-        {
-            var idx = FindKey(candidateKeys, preferredKey);
-            if (idx >= 0)
-                return idx;
-        }
-
-        if (!string.IsNullOrWhiteSpace(savedKey))
-        {
-            var idx = FindKey(candidateKeys, savedKey);
-            if (idx >= 0)
-                return idx;
-        }
-
-        return 0;
-    }
-
-    private static int FindKey(IReadOnlyList<string> keys, string target)
-    {
-        for (var i = 0; i < keys.Count; i++)
-        {
-            if (string.Equals(keys[i], target, StringComparison.OrdinalIgnoreCase))
-                return i;
-        }
-        return -1;
-    }
+    public static int ResolveSelectionIndex(IReadOnlyList<string> candidateKeys, string? preferredKey, string? savedKey) =>
+        CaptureRack.SignalCapture.RfDeviceCatalog.ResolveSelectionIndex(candidateKeys, preferredKey, savedKey);
 }
 
 public static class EncodingUxHelper

@@ -10,6 +10,7 @@ internal sealed record UnoSpeakerPreferences : DesktopPreferences
     public CaptureRack.App.FireWireSettings? FireWire { get; init; }
     public CaptureRack.App.DirectShowSettings? Camera { get; init; }
     public CaptureRack.App.DeckLinkSettings? DeckLink { get; init; }
+    public CaptureRack.App.RfSettings? Rf { get; init; }
     public string? CaptureBackendId { get; init; }
     public string TestSignalScenario { get; init; } = "Normal";
     public string OutputFolder { get; init; } = "";

@@ -1024,7 +1024,12 @@ def main(endpoint):
     profile = out / "home"
     profile.mkdir()
     preferences = profile / "preferences.json"
-    preferences.write_text(json.dumps({"Theme": "Dark", "LanguageOverride": "en"}))
+    settings = {"Theme": "Dark", "LanguageOverride": "en"}
+    if "--ddd" in sys.argv[3:]:
+        settings["RecordingLabel"] = "Side:03"
+    if "--rtl" in sys.argv[3:]:
+        settings["Rf"] = {"RtlModeIndex": 1}  # The first two clips exercise native I/Q.
+    preferences.write_text(json.dumps(settings))
     env = dict(os.environ, PATH=str(overrides) + os.pathsep + os.environ["PATH"],
                HOME=str(profile), CFFIXED_USER_HOME=str(profile), CAPTURERACK_UNO_PREFERENCES=str(preferences))
     with (out / "app.log").open("wb") as log:

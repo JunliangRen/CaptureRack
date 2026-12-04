@@ -29,6 +29,7 @@ def main():
         subprocess.run(["dotnet", "build", tools.parent / "uno_recording_window" / "WindowCheck.csproj",
                         "-c", "Release", "-o", hook, f"-p:UnoRuntimeDirectory={runtime}"], check=True)
         env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook / "WindowCheck.dll"),
+                   CAPTURERACK_UNO_PREFERENCES=str(scratch / "preferences.json"),
                    CAPTURERACK_WINDOW_CHECK=str(evidence), CAPTURERACK_WINDOW_RTL="1")
         audio = scratch / "stereo_RTL-1500000Hz_hifi_8.000msps.s16"
         if supplied := os.environ.get("CAPTURERACK_WINDOW_RTL_AUDIO"):

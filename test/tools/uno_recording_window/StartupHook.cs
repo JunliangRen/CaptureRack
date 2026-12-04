@@ -210,6 +210,7 @@ public static partial class StartupHook
         CaptureRack.SignalCapture.RtlIqClip? Clip() =>
             workspace.GetType().GetField("recording", Members)!.GetValue(workspace) as CaptureRack.SignalCapture.RtlIqClip;
         await Until(() => preview.IsEnabled && Control<Slider>("Vga").IsEnabled, "Blog V4 capabilities");
+        Control<ComboBox>("RtlMode").SelectedIndex = 1;
         Control<TextBox>("IqFolder").Text = Evidence;
         var vga = Control<Slider>("Vga");
         if (!vga.IsEnabled || vga.Value != 8) throw new InvalidOperationException("Blog V4 VGA default unavailable.");
@@ -332,10 +333,64 @@ public static partial class StartupHook
         if (!overlap) throw new InvalidOperationException("The second clip did not overlap first-clip verification.");
         Press(preview);
         await Until(() => Control<ComboBox>("SourceKind").IsEnabled, "release receiver");
+        Control<ComboBox>("DddRate").SelectedIndex = 2;
+        Control<ComboBox>("DddFormat").SelectedIndex = 2;
+        Control<ComboBox>("DddSwitches").SelectedIndex = 1;
         File.WriteAllText(Path.Combine(Evidence, "ddd-window.json"), JsonSerializer.Serialize(new
         {
             paths = clips.Select(c => c.Path), afterStop, overlap
         }));
+    }
+
+    private static async Task CheckRfReceiverRestoreAsync(FrameworkElement page, string phase)
+    {
+        var rf = (UserControl)page.FindName("RfContent");
+        var picker = RfPart<ComboBox>(rf, "SourceKind");
+        var type = rf.GetType();
+        await Until(() => (bool)type.GetField("scanned", Members)!.GetValue(rf)! &&
+            !(bool)type.GetField("discovering", Members)!.GetValue(rf)!, "saved RF module and completed discovery");
+        var chosen = (CaptureRack.SignalCapture.RfDeviceChoice)picker.SelectedItem;
+        if (rf.Visibility != Visibility.Visible || type.GetField("receiver", Members)!.GetValue(rf) != null)
+            throw new InvalidDataException("Restoring the RF module did not leave it idle.");
+        if (phase == "returned")
+        {
+            if (chosen.Ddd == null || chosen.Probe == null)
+                throw new InvalidDataException("The returning receiver was not reselected.");
+            var request = (CaptureRack.SignalCapture.RfRecording)type.GetMethod("DomesdayRequest", Members)!
+                .Invoke(rf, [chosen.Ddd, chosen.Probe])!;
+            if (request.Rate != 10_000_000 || request.Format != CaptureRack.SignalCapture.RfFileFormat.Ldf ||
+                !request.TestRamp || request.Sw401 == null)
+                throw new InvalidDataException($"Restored Domesday capture request: {request}");
+            picker.SelectedItem = picker.Items.OfType<CaptureRack.SignalCapture.RfDeviceChoice>().Single(d => d.File);
+        }
+        else if (phase == "absent" ? chosen.Ddd != null : !chosen.File)
+            throw new InvalidDataException($"Unexpected device in {phase}: {chosen.Key}");
+        File.WriteAllText(Path.Combine(Evidence, $"restore-{phase}.json"), JsonSerializer.Serialize(new { chosen.Key }));
+    }
+
+    private static async Task CheckLegacyRfProfileAsync(FrameworkElement page)
+    {
+        var rf = (UserControl)page.FindName("RfContent");
+        T Control<T>(string name) where T : FrameworkElement => RfPart<T>(rf, name);
+        var type = rf.GetType();
+        await Until(() => (bool)type.GetField("scanned", Members)!.GetValue(rf)! &&
+            !(bool)type.GetField("discovering", Members)!.GetValue(rf)!, "saved file source");
+        var rtl = new CaptureRack.SignalCapture.RtlSdrDevice(0, "fixture", null, null, null);
+        var request = (CaptureRack.SignalCapture.RfRecording)type.GetMethod("RtlRequest", Members)!.Invoke(rf, [rtl])!;
+        if (request.Frequency != 1_600_000 || request.RtlSampleRate != 1_150_000 || request.RealRf ||
+            Control<Slider>("Vga").Value != 4 ||
+            Control<ComboBox>("FrequencyPreset").SelectedIndex != Control<ComboBox>("FrequencyPreset").Items.Count - 1)
+            throw new InvalidDataException($"Restored custom RTL tune: {request}");
+        string file = Path.Combine(Evidence, "profile_40.000msps.s16");
+        await File.WriteAllBytesAsync(file, new byte[65536]);
+        Func<Task<string?>> choose = () => Task.FromResult<string?>(file);
+        await (Task)type.GetMethod("OpenAsync", Members)!.Invoke(rf, [choose])!;
+        var selected = type.GetField("selectedMode", Members)!.GetValue(rf) ?? throw new InvalidDataException("Restored decoder unavailable");
+        var options = (VHSDecode.Preview.RealtimePreviewOptions)selected.GetType().GetProperty("Options")!.GetValue(selected)!;
+        var result = new { format = options.SourceFormat.ToString(), standard = options.Standard.ToString(),
+            audio = options.AudioTrack.ToString(), beta = options.BetamaxProfile.ToString(), threads = options.DecodeThreads,
+            field = Control<ComboBox>("FieldView").SelectedIndex, raster = Control<ComboBox>("Raster").SelectedIndex };
+        File.WriteAllText(Path.Combine(Evidence, "restore-rf-profile.json"), JsonSerializer.Serialize(result));
     }
 
     private static async Task CheckCaptureRestoreAsync(FrameworkElement page, string phase)
@@ -394,7 +449,8 @@ public static partial class StartupHook
             Navigate(page, "CaptureModeButton");
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RESTORE") is { } restorePhase)
             {
-                await CheckCaptureRestoreAsync(page, restorePhase);
+                if (restorePhase == "rf-profile") await CheckLegacyRfProfileAsync(page);
+                else await CheckCaptureRestoreAsync(page, restorePhase);
                 return;
             }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_DECKLINK") is { } sdkFixture)
@@ -457,6 +513,11 @@ public static partial class StartupHook
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RF_DECODE") == "1")
             {
                 await ExerciseDecodedFileAsync(page);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_DDD_RESTORE") is { } phase)
+            {
+                await CheckRfReceiverRestoreAsync(page, phase);
                 return;
             }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_DDD") == "1")

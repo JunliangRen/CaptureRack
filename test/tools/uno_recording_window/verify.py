@@ -36,6 +36,27 @@ def check_capture_restore(app, evidence, env):
         assert saved["OutputFolder"] == result["folder"] and saved["RecordingLabel"] == result["label"]
         assert saved["TestSignalScenario"] == "MultiChannel"
 
+    rf_settings = dict(DeviceKey="rf:playback", RtlCustomFrequency=True, RtlFrequencyHz=1600000, RtlCustomRate=True,
+                       RtlSampleRateHz=1150000, RtlModeIndex=1, RtlVgaIndex=4, PreviewDecodeThreads=2,
+                       FieldViewIndex=0, FullRaster=True)
+    cases = [
+        (dict(PreviewTypeIndex=5, PalPreview=True), ("SVhs", "Pal", "None", "Standard")),
+        (dict(PreviewTypeIndex=2, BetaProfileIndex=2, BetaMonitorAudio=False), ("Betamax", "Ntsc", "None", "SuperBeta")),
+        (dict(PreviewTypeIndex=3, LdTrackIndex=1), ("LaserDisc", "Ntsc", "LaserDiscDigitalPcm", "Standard")),
+    ]
+    for settings, (fmt, standard, audio, beta) in cases:
+        prefs.write_text(json.dumps(dict(CaptureBackendId="windows.signalcapture", Rf=dict(rf_settings, **settings))), encoding="utf-8")
+        result_path = case / "restore-rf-profile.json"
+        result_path.unlink(missing_ok=True)
+        with (case / f"{fmt}.log").open("wb") as log:
+            subprocess.run([app], env=dict(env, CAPTURERACK_WINDOW_CHECK=str(case), CAPTURERACK_UNO_PREFERENCES=str(prefs),
+                CAPTURERACK_WINDOW_RESTORE="rf-profile"), stdout=log, stderr=log, check=True, timeout=90)
+        if (error := case / "error.txt").exists():
+            raise AssertionError(error.read_text(encoding="utf-8-sig"))
+        result = json.loads(result_path.read_bytes())
+        (case / f"restore-{fmt}.json").write_text(json.dumps(result), encoding="utf-8")
+        assert result == dict(format=fmt, standard=standard, audio=audio, beta=beta, threads=2, field=0, raster=1), result
+
 
 def check_carrier(samples, expected):
     # The 330/550 Hz tones wrap at half a cycle in the generator's 50 ms table.
@@ -234,6 +255,11 @@ def main(app, evidence, *, firewire_device=None):
         if sys.platform == "darwin":
             env.pop("DOTNET_STARTUP_HOOKS")
             if not firewire and not os.environ.get("CAPTURERACK_CAPTURE_LAYOUT"):
+                sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+                from domesday.window import exercise_receiver
+                ddd = evidence / "domesday"
+                ddd.mkdir()
+                exercise_receiver(app, ddd, Path(folder), env, fixture=True)
                 case = evidence / "camera"
                 case.mkdir()
                 library = Path(folder) / "libfixture.dylib"

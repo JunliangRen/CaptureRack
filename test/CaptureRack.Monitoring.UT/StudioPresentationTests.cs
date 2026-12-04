@@ -113,6 +113,34 @@ public sealed class StudioPresentationTests
         Assert.Equal(["zhRfNoDevice", "USB", "RTL"], messages.Select(message => message()));
     }
     [Theory]
+    [InlineData(true, 1_600_000, false, 1_600_000)]
+    [InlineData(true, 1_600_000, true, 0)]
+    [InlineData(true, 1_550_001, false, 0)]
+    [InlineData(true, 0, false, 1_500_000)]
+    [InlineData(false, 2_400_000, false, 2_400_000)]
+    [InlineData(false, 1_024_000, true, 0)]
+    [InlineData(false, 1_001_001, false, 0)]
+    [InlineData(false, -1, false, 1_024_000)]
+    public void SavedRtlChoiceRestoresPresetOrCustomEditor(bool frequency, int hertz, bool custom, int expected)
+    {
+        var presets = frequency ? RtlTuning.Frequencies("Custom") : RtlTuning.Rates("{0} (default)", "Custom");
+        uint fallback = frequency ? presets[0].Hertz : RfRecording.DefaultRtlSampleRate;
+        Assert.Equal((uint)expected, RtlTuning.RestorePreset(presets, hertz, custom, fallback).Hertz);
+    }
+
+    [Theory]
+    [InlineData(null, null, 0)]
+    [InlineData("RTL:0:SDR", "ddd:b", 1)]
+    [InlineData("ddd:gone", "RF:PLAYBACK", 2)]
+    [InlineData(null, "ddd:gone", 0)]
+    public void RefreshPrefersActiveThenSavedThenAvailable(string? active, string? saved, int expected)
+    {
+        string[] keys = ["ddd:b", "rtl:0:sdr", "rf:playback"];
+        Assert.Equal(expected, RfDeviceCatalog.ResolveSelectionIndex(keys, active, saved));
+        Assert.Equal(-1, RfDeviceCatalog.ResolveSelectionIndex([], active, saved));
+    }
+
+    [Theory]
     [InlineData(null, null, false, "—", "—", TelemetrySeverity.Normal)]
     [InlineData(1024000, 0L, false, "1.024 MSPS", "0", TelemetrySeverity.Normal)]
     [InlineData(40000000, 1024L, true, "40 MSPS", "1,024", TelemetrySeverity.Caution)]

@@ -36,6 +36,14 @@ public sealed class UnoSpeakerPreferencesTests
             {
                 DeviceId = "device",
                 CaptureBackendId = "windows.signalcapture",
+                Rf = new()
+                {
+                    DeviceKey = "ddd:usb", FormatIndex = 2, DddRateMsps = 10, Sw401 = "0100", TestRamp = true,
+                    RtlModeIndex = 1, RtlFrequencyHz = 1_550_000, RtlCustomFrequency = true, RtlSampleRateHz = 1_150_000,
+                    RtlCustomRate = true, RtlVgaIndex = 4, PreviewTypeIndex = 4, PalPreview = true, VhsStandardIndex = 1,
+                    VhsProfileIndex = 2, BetaProfileIndex = 3, PreviewDecodeThreads = 3, Ac3DelayMs = 220,
+                    BetaMonitorAudio = false, LdTrackIndex = 3, FieldViewIndex = 1, FullRaster = true, CvbsRestore = true
+                },
                 RecordingLabel = "巻 03",
                 OutputFolder = Path.Combine(root.FullName, "磁带 A"),
                 TestSignalScenario = "MultiChannel",

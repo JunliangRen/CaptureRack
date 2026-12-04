@@ -50,14 +50,32 @@ def main():
         hook = scratch / "hook"
         subprocess.run(["dotnet", "build", Path(__file__).resolve().parents[1] / "uno_recording_window/WindowCheck.csproj",
                         "-c", "Release", "-o", hook, f"-p:UnoRuntimeDirectory={app.parent}"], check=True)
-        preferences = scratch / "preferences.json"
-        preferences.write_text(json.dumps({"LanguageOverride": "en"}), encoding="utf-8")
-        env = dict(os.environ, CAPTURERACK_UNO_PREFERENCES=str(preferences), DOTNET_STARTUP_HOOKS=str(hook / "WindowCheck.dll"),
-                   CAPTURERACK_WINDOW_CHECK=str(out), CAPTURERACK_WINDOW_DDD="1")
-        if args.fixture:
-            env["CAPTURERACK_DOMESDAY_LIBUSB"] = str(build_fixture(scratch))
-        with (out / "window.log").open("wb") as log:
-            subprocess.run([app], env=env, stdout=log, stderr=log, check=True, timeout=180)
+        exercise_receiver(app, out, scratch, dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook / "WindowCheck.dll")), args.fixture)
+
+
+def exercise_receiver(app, out, scratch, base_env, fixture):
+    preferences = scratch / "preferences.json"
+    preferences.write_text(json.dumps({"LanguageOverride": "en"}), encoding="utf-8")
+    env = dict(base_env, CAPTURERACK_UNO_PREFERENCES=str(preferences),
+               CAPTURERACK_WINDOW_CHECK=str(out), CAPTURERACK_WINDOW_DDD="1")
+    if fixture:
+        env["CAPTURERACK_DOMESDAY_LIBUSB"] = str(build_fixture(scratch))
+    with (out / "window.log").open("wb") as log:
+        subprocess.run([app], env=env, stdout=log, stderr=log, check=True, timeout=180)
+    if fixture:
+        profile = json.loads(preferences.read_bytes())["Rf"]
+        assert profile["DeviceKey"].startswith("ddd:") and profile["DddRateMsps"] == 10
+        assert profile["Sw401"] and profile["TestRamp"] and profile["FormatIndex"] == 2
+        assert profile["PreviewTypeIndex"] == 4 and profile["VhsStandardIndex"] == 1, profile
+        for phase in ("absent", "returned", "file"):
+            check_env = dict(env, CAPTURERACK_DDD_RESTORE=phase)
+            if phase == "absent":
+                check_env["CAPTURERACK_FIXTURE_DDD_ABSENT"] = "1"
+            with (out / f"{phase}.log").open("wb") as log:
+                subprocess.run([app], env=check_env, stdout=log, stderr=log, check=True, timeout=90)
+            state = json.loads(preferences.read_bytes())["Rf"]
+            expected = profile["DeviceKey"] if phase == "absent" else "rf:playback"
+            assert state == dict(profile, DeviceKey=expected), (phase, state, profile)
     if (out / "error.txt").exists():
         raise AssertionError((out / "error.txt").read_text(encoding="utf-8-sig"))
     result = json.loads((out / "ddd-window.json").read_bytes())

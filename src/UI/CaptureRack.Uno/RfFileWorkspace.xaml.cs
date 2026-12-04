@@ -103,6 +103,7 @@ public sealed partial class RfFileWorkspace : UserControl
         RefreshVideoScopeAxis();
         FileTransport.ApplyLanguage(StudioLabels.Get);
         DecoderToolbar.Bind(StudioLabels.Get);
+        BindTuningChoices();
         CaptureRack.Studio.StudioRfScopeChoices.ApplyLanguage(SignalPlane, StudioLabels.Get);
         BindDecoders();
         AudioMeter.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
@@ -227,9 +228,12 @@ public sealed partial class RfFileWorkspace : UserControl
             Clipboard.SetContent(data);
         };
         SampleRate.ValueChanged += SampleRate_Changed;
-        SourceKind.SelectionChanged += (_, _) => { if (!bindingCatalog) ApplyReceiverSelection(); };
-        DddRate.DisplayMemberPath = DddSwitches.DisplayMemberPath = "";
-        RtlMode.SelectedIndex = 1;
+        SourceKind.SelectionChanged += (_, _) =>
+        {
+            if (bindingCatalog || SelectedDevice == null) return;
+            RememberRfSettings(rfSettings with { DeviceKey = SelectedDevice.Key });
+            ApplyReceiverSelection();
+        };
         Vga.ValueChanged += Vga_Changed;
         BrowseIq.Click += BrowseIq_Click;
         IqFolder.TextChanged += IqFolder_Changed;
@@ -279,10 +283,16 @@ public sealed partial class RfFileWorkspace : UserControl
         };
         rfHistory.Changed += PresentClip;
         spaceClock.Tick += (_, _) => RefreshCapacity();
-        FrequencyPreset.ItemsSource = RtlTuning.Frequencies("Custom…");
-        RatePreset.ItemsSource = RtlTuning.Rates("{0} (default)", "Custom…");
-        FrequencyPreset.SelectedIndex = 0;
-        RatePreset.SelectedIndex = 1;
+        foreach (var menu in new[] { RtlMode, FrequencyPreset, RatePreset, DddRate, DddSwitches })
+            menu.SelectionChanged += (_, _) => SaveTuning();
+        HifiFormat.SelectionChanged += (_, _) => SaveTuning(formatEdited: true);
+        DddRamp.Checked += (_, _) => SaveTuning();
+        DddRamp.Unchecked += (_, _) => SaveTuning();
+        Vga.ValueChanged += (_, _) => SaveTuning();
+        FrequencyHz.ValueChanged += (_, _) => SaveTuning();
+        InputRate.ValueChanged += (_, _) => SaveTuning();
+        DecoderToolbar.DecoderChanged += _ => SaveDecoder();
+        DecoderToolbar.DisplayChanged += _ => SaveDecoder();
         foreach (var menu in new[] { RtlMode, HifiFormat, FrequencyPreset, RatePreset })
             menu.SelectionChanged += (_, _) => RtlTuningChanged();
         FrequencyHz.ValueChanged += (_, _) => RtlTuningChanged();

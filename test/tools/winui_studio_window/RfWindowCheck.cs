@@ -191,7 +191,25 @@ public sealed partial class MainWindow
                     }
                 }
             }
-            File.WriteAllText(Path.Combine(evidence, "rf-window.json"), JsonSerializer.Serialize(new { geometry, points, bin, peak, sample, decoderChoices }));
+            var restored = new List<RfSettings>();
+            foreach (var saved in new RfSettings[]
+            {
+                new(),
+                new() { DeviceKey = "rf:playback", FormatIndex = 2, DddRateMsps = 10, Sw401 = "1111",
+                    TestRamp = true, RtlCustomRate = true, RtlSampleRateHz = 1_150_000, RtlCustomFrequency = true,
+                    RtlFrequencyHz = 1_600_000, RtlModeIndex = 1, RtlVgaIndex = 4, PreviewTypeIndex = 5,
+                    PalPreview = true, FieldViewIndex = 1, FullRaster = true, PreviewDecodeThreads = 2 },
+                new() { FormatIndex = 12, DddRateMsps = 13, Sw401 = "invalid", RtlFrequencyHz = 0,
+                    RtlSampleRateHz = -1, RtlVgaIndex = 27, PreviewTypeIndex = 7, VhsProfileIndex = 2 },
+                new() { RtlFrequencyHz = 1_550_001, RtlSampleRateHz = 1_024_000, PreviewTypeIndex = 3,
+                    LdTrackIndex = 3, Ac3DelayMs = 260, CvbsRestore = true }
+            })
+            {
+                rfInspector.RestoreSettings(saved);
+                options.Update(true, true, false, 40_000_000);
+                restored.Add(rfInspector.ExportSettings());
+            }
+            File.WriteAllText(Path.Combine(evidence, "rf-window.json"), JsonSerializer.Serialize(new { geometry, points, bin, peak, sample, decoderChoices, restored }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }
         finally

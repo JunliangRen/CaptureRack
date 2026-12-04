@@ -21,6 +21,14 @@ public static class RtlTuning
         return [.. rates.Select(Choice), new(custom, 0)];
     }
 
+    // A saved custom choice stays custom even if a newer preset has the same value.
+    public static RtlPreset RestorePreset(RtlPreset[] presets, long hertz, bool custom, uint fallbackHertz)
+    {
+        if (custom) return presets[^1];
+        long desired = hertz > 0 ? hertz : fallbackHertz;
+        return presets.FirstOrDefault(p => p.Hertz == desired) ?? presets[^1];
+    }
+
     public static uint Hertz(RtlPreset? preset, double custom) =>
         preset is { Hertz: > 0 } ? preset.Hertz :
         custom is >= 1 and <= uint.MaxValue && custom == Math.Truncate(custom) ? (uint)custom : 0;

@@ -26,7 +26,7 @@ static struct libusb_config_descriptor config = { .bNumInterfaces = 1, .interfac
 
 int libusb_init(libusb_context **out) { *out = &ctx; return 0; }
 void libusb_exit(libusb_context *c) { (void)c; }
-ssize_t libusb_get_device_list(libusb_context *c, libusb_device ***out) { (void)c; *out = devices; return 1; }
+ssize_t libusb_get_device_list(libusb_context *c, libusb_device ***out) { (void)c; *out = devices; return getenv("CAPTURERACK_FIXTURE_DDD_ABSENT") ? 0 : 1; }
 void libusb_free_device_list(libusb_device **list, int unref) { (void)list; (void)unref; }
 uint8_t libusb_get_bus_number(libusb_device *d) { (void)d; return 7; }
 uint8_t libusb_get_device_address(libusb_device *d) { (void)d; return 2; }

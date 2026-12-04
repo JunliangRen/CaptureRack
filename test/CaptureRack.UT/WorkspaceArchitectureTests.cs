@@ -27,9 +27,9 @@ public sealed class WorkspaceArchitectureTests
         foreach (var type in Enum.GetValues<RfPreviewType>())
         {
             foreach (var standard in new[] { -1, 1, 2, 3 })
-                Assert.False(FullscreenRenderPolicy.IsNtscRfPicture(type, standard));
+                Assert.False(type.IsNtscPicture(standard));
             bool video = type is not (RfPreviewType.RfOnly or RfPreviewType.VhsHifi or RfPreviewType.SecamVhs or RfPreviewType.MesecamVhs);
-            Assert.Equal(video, FullscreenRenderPolicy.IsNtscRfPicture(type, 0));
+            Assert.Equal(video, type.IsNtscPicture(0));
         }
         Assert.True(FullscreenRenderPolicy.IsNtscDisplayMode(0x6E747363));
         Assert.False(FullscreenRenderPolicy.IsNtscDisplayMode(null));

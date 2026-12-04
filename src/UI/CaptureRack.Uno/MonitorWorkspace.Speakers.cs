@@ -35,6 +35,13 @@ public sealed partial class MonitorWorkspace
         UpdateSpeakerStatus();
     }
 
+    internal void RememberRfSettings(CaptureRack.App.RfSettings settings)
+    {
+        if (settings == SpeakerPreferences.Rf) return;
+        SpeakerPreferences = SpeakerPreferences with { Rf = settings };
+        SaveSpeakerPreferences();
+    }
+
     internal void SetInspectorPinned(bool pinned)
     {
         SpeakerPreferences = SpeakerPreferences with { InspectorPinned = pinned };

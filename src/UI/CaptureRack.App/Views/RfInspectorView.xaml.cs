@@ -52,14 +52,8 @@ public sealed partial class RfInspectorView : UserControl
     private TextBlock RfOpenFileLabel => FilePicker.Label;
     private TextBlock PlaybackFilePath => FilePicker.PathLabel;
 
-    private sealed record SwitchChoice(string Label, string? Pattern);
-    private sealed record RateChoice(string Label, int Hardware, int Output);
-
-    private uint SelectedFrequency => Hertz(FrequencyPreset, Frequency);
-    private int SelectedRate => (int)Hertz(RatePreset, CustomRate);
-
-    private static uint Hertz(ComboBox menu, NumberBox custom) =>
-        RtlTuning.Hertz(menu.SelectedItem as RtlPreset, custom.Value);
+    private uint SelectedFrequency => CaptureTuningCard.SelectedFrequency;
+    private int SelectedRate => CaptureTuningCard.SelectedRate;
 
     private string? RtlSettingError => RtlTuning.ValidationError(SelectedFrequency, SelectedRate, RtlMode.SelectedIndex == 0);
 
@@ -177,16 +171,9 @@ public sealed partial class RfInspectorView : UserControl
         try
         {
             activeDeviceKey = savedSettings.DeviceKey;
-            Format.SelectedIndex = Math.Clamp(savedSettings.FormatIndex, 0, 2);
-            TestRamp.IsChecked = savedSettings.TestRamp;
-            RtlMode.SelectedIndex = Math.Clamp(savedSettings.RtlModeIndex, 0, 1);
-            Frequency.Value = Math.Clamp(savedSettings.RtlFrequencyHz, 1u, uint.MaxValue);
-            CustomRate.Value = Math.Clamp(savedSettings.RtlSampleRateHz, 1, 3_200_000);
-            var vga = Math.Clamp(savedSettings.RtlVgaIndex, 0, 8);
-            Volatile.Write(ref vgaIndex, vga);
-            Vga.Value = vga;
+            CaptureTuningCard.RestoreSettings(savedSettings);
+            Volatile.Write(ref vgaIndex, (int)Vga.Value);
             PreviewOptions.RestoreSettings(savedSettings);
-            ApplyRestoredSelections();
         }
         finally
         {
@@ -202,22 +189,7 @@ public sealed partial class RfInspectorView : UserControl
         var currentDeviceKey = isFallbackDevice
             ? savedSettings.DeviceKey
             : (DeviceBox.SelectedItem as RfDeviceChoice)?.Key ?? activeDeviceKey ?? savedSettings.DeviceKey;
-        var freqCustom = FrequencyPreset.SelectedItem is RtlPreset { Hertz: 0 };
-        var rateCustom = RatePreset.SelectedItem is RtlPreset { Hertz: 0 };
-        var current = savedSettings with
-        {
-            DeviceKey = currentDeviceKey,
-            FormatIndex = Format.SelectedIndex >= 0 ? Format.SelectedIndex : savedSettings.FormatIndex,
-            DddRateMsps = (DddRate.SelectedItem as RateChoice)?.Output ?? savedSettings.DddRateMsps,
-            Sw401 = (Sw401.SelectedItem as SwitchChoice)?.Pattern,
-            TestRamp = TestRamp.IsChecked == true,
-            RtlModeIndex = RtlMode.SelectedIndex >= 0 ? RtlMode.SelectedIndex : savedSettings.RtlModeIndex,
-            RtlFrequencyHz = SelectedFrequency > 0 ? SelectedFrequency : savedSettings.RtlFrequencyHz,
-            RtlCustomFrequency = freqCustom,
-            RtlSampleRateHz = SelectedRate > 0 ? SelectedRate : savedSettings.RtlSampleRateHz,
-            RtlCustomRate = rateCustom,
-            RtlVgaIndex = Volatile.Read(ref vgaIndex)
-        };
+        var current = CaptureTuningCard.WriteSettings(savedSettings, Volatile.Read(ref vgaIndex)) with { DeviceKey = currentDeviceKey };
         current = PreviewOptions.WriteSettings(current);
         savedSettings = current;
         return current;
@@ -263,10 +235,9 @@ public sealed partial class RfInspectorView : UserControl
             var format = Format.SelectedIndex switch { 1 => RfFileFormat.Raw, 2 => RfFileFormat.Ldf, _ => RfFileFormat.Flac };
             if (device.Rtl is { } rtl)
                 return RtlTuning.Recording(rtl, SelectedFrequency, SelectedRate, RtlMode.SelectedIndex == 0, format);
-            var rate = DddRate.SelectedItem as RateChoice;
-            return new(device.Ddd, null, rate?.Hardware == 20, SelectedFrequency, RtlMode.SelectedIndex == 0,
-                format, TestRamp.IsChecked == true, (Sw401.SelectedItem as SwitchChoice)?.Pattern,
-                rate is null ? 1 : rate.Hardware / rate.Output);
+            return new(device.Ddd, null, CaptureTuningCard.HardwareRate == 20, SelectedFrequency, RtlMode.SelectedIndex == 0,
+                format, TestRamp.IsChecked == true, CaptureTuningCard.SwitchPattern,
+                CaptureTuningCard.HardwareRate / CaptureTuningCard.OutputRate);
         }
     }
 
@@ -289,30 +260,9 @@ public sealed partial class RfInspectorView : UserControl
 
             PreviewOptions.Bind(labels);
 
-            var currentPattern = (Sw401.SelectedItem as SwitchChoice)?.Pattern ?? savedSettings.Sw401;
-            var swItems = SwitchChoices(labels("RfSwitchUnknown")).ToArray();
-            Sw401.ItemsSource = swItems;
-            Sw401.SelectedItem = swItems.FirstOrDefault(s => s.Pattern == currentPattern) ?? swItems[0];
-
-            BindRates((DeviceBox.SelectedItem as RfDeviceChoice)?.Ddd?.VendorId == 0x1209);
-
-            var freqPresets = RtlTuning.Frequencies(labels("RtlCustom"));
-            var ratePresets = RtlTuning.Rates(labels("RtlDefaultRateFormat"), labels("RtlCustom"));
-
-            var prevFreqPreset = FrequencyPreset.SelectedItem as RtlPreset;
-            var prevRatePreset = RatePreset.SelectedItem as RtlPreset;
-            FrequencyPreset.ItemsSource = freqPresets;
-            RatePreset.ItemsSource = ratePresets;
-
-            if (prevFreqPreset is not null)
-                FrequencyPreset.SelectedItem = freqPresets.FirstOrDefault(p => p.Hertz == prevFreqPreset.Hertz) ?? freqPresets[0];
-            else
-                SelectFrequencyFromSaved(freqPresets);
-
-            if (prevRatePreset is not null)
-                RatePreset.SelectedItem = ratePresets.FirstOrDefault(p => p.Hertz == prevRatePreset.Hertz) ?? ratePresets[1];
-            else
-                SelectRateFromSaved(ratePresets);
+            bool protocolV1 = (DeviceBox.SelectedItem as RfDeviceChoice)?.Ddd?.VendorId == 0x1209;
+            CaptureTuningCard.BindChoices(protocolV1, savedSettings, labels);
+            halfSupported = protocolV1;
 
             // Re-label the Playback entry if devices were already populated.
             if (DeviceBox.ItemsSource is List<RfDeviceChoice> existing && existing.Count > 0)
@@ -358,89 +308,6 @@ public sealed partial class RfInspectorView : UserControl
     {
         recording = active;
         Update();
-    }
-
-    private void ApplyRestoredSelections()
-    {
-        if (Sw401.ItemsSource is SwitchChoice[] swItems)
-            Sw401.SelectedItem = swItems.FirstOrDefault(s => s.Pattern == savedSettings.Sw401) ?? swItems[0];
-        if (DddRate.ItemsSource is RateChoice[] rateItems)
-            DddRate.SelectedItem = rateItems.FirstOrDefault(r => r.Output == savedSettings.DddRateMsps) ?? rateItems[0];
-        if (FrequencyPreset.ItemsSource is RtlPreset[] freqPresets)
-            SelectFrequencyFromSaved(freqPresets);
-        if (RatePreset.ItemsSource is RtlPreset[] ratePresets)
-            SelectRateFromSaved(ratePresets);
-    }
-
-    private void SelectFrequencyFromSaved(RtlPreset[] presets)
-    {
-        if (savedSettings.RtlCustomFrequency)
-        {
-            FrequencyPreset.SelectedItem = presets[^1];
-            Frequency.Value = Math.Clamp(savedSettings.RtlFrequencyHz, 1u, uint.MaxValue);
-            return;
-        }
-        var match = presets.FirstOrDefault(p => p.Hertz == savedSettings.RtlFrequencyHz && p.Hertz > 0);
-        if (match is not null)
-        {
-            FrequencyPreset.SelectedItem = match;
-        }
-        else if (savedSettings.RtlFrequencyHz > 0)
-        {
-            FrequencyPreset.SelectedItem = presets[^1];
-            Frequency.Value = savedSettings.RtlFrequencyHz;
-        }
-        else
-        {
-            FrequencyPreset.SelectedIndex = 0;
-        }
-    }
-
-    private void SelectRateFromSaved(RtlPreset[] presets)
-    {
-        if (savedSettings.RtlCustomRate)
-        {
-            RatePreset.SelectedItem = presets[^1];
-            CustomRate.Value = Math.Clamp(savedSettings.RtlSampleRateHz, 1, 3_200_000);
-            return;
-        }
-        var match = presets.FirstOrDefault(p => p.Hertz == (uint)Math.Max(0, savedSettings.RtlSampleRateHz) && p.Hertz > 0);
-        if (match is not null)
-        {
-            RatePreset.SelectedItem = match;
-        }
-        else if (savedSettings.RtlSampleRateHz > 0)
-        {
-            RatePreset.SelectedItem = presets[^1];
-            CustomRate.Value = savedSettings.RtlSampleRateHz;
-        }
-        else
-        {
-            RatePreset.SelectedItem = presets.FirstOrDefault(p => p.Hertz == RfRecording.DefaultRtlSampleRate) ?? presets[0];
-        }
-    }
-
-    private void BindRates(bool protocolV1)
-    {
-        int selected = (DddRate.SelectedItem as RateChoice)?.Output ?? savedSettings.DddRateMsps;
-        if (selected is not (40 or 20 or 10 or 5))
-            selected = 40;
-        var rates = new[] { 40, 20, 10, 5 }.Select(output =>
-        {
-            int hardware = DomesdayOptions.HardwareRateMsps(protocolV1, output);
-            string mode = localize(hardware == output ? "RfHardwareRate" : "RfSoftwareRate");
-            return new RateChoice($"{output} MSPS · {mode}", hardware, output);
-        }).ToArray();
-        halfSupported = protocolV1;
-        DddRate.ItemsSource = rates;
-        DddRate.SelectedItem = rates.Single(rate => rate.Output == selected);
-    }
-
-    private static IEnumerable<SwitchChoice> SwitchChoices(string unknown)
-    {
-        yield return new(unknown, null);
-        foreach (var (pattern, gain) in DomesdayOptions.Switches())
-            yield return new($"{pattern} · ×{gain:F2}", pattern);
     }
 
     private void UpdateRtlTuning(bool persist)
@@ -492,7 +359,11 @@ public sealed partial class RfInspectorView : UserControl
         Format.IsEnabled = edit && !playback;
         Sw401.IsEnabled = TestRamp.IsEnabled = DddRate.IsEnabled = edit;
         bool supportsHalf = choice?.Ddd?.VendorId == 0x1209;
-        if (halfSupported != supportsHalf) BindRates(supportsHalf);
+        if (halfSupported != supportsHalf)
+        {
+            halfSupported = supportsHalf;
+            CaptureTuningCard.BindRates(supportsHalf, savedSettings, localize);
+        }
         Vga.IsEnabled = choice?.Vga == true;
         CopyDiagnosticsButton.Visibility = !string.IsNullOrWhiteSpace(Diagnostics.Text) || !string.IsNullOrWhiteSpace(Telemetry.Reading)
             ? Visibility.Visible : Visibility.Collapsed;

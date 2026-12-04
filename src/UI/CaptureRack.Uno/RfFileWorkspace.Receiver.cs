@@ -22,6 +22,57 @@ public sealed partial class RfFileWorkspace
     private string? measuredFolder;
     private ulong? freeBytes;
 
+    private CaptureRack.App.RfSettings rfSettings = new();
+    private bool bindingTuning;
+    private bool? boundProtocol;
+    internal event Action<CaptureRack.App.RfSettings>? RfSettingsChanged;
+
+    internal void RestoreRfSettings(CaptureRack.App.RfSettings settings)
+    {
+        rfSettings = settings;
+        BindTuningChoices();
+        bindingTuning = true;
+        try { Tuning.RestoreSettings(settings); }
+        finally { bindingTuning = false; }
+        DecoderToolbar.RestoreSettings(settings);
+        BindDecoders();
+    }
+
+    private void BindTuningChoices()
+    {
+        bindingTuning = true;
+        try
+        {
+            bool protocol = SelectedDevice?.Probe?.Firmware == RfUsbFirmware.ProtocolV1;
+            Tuning.BindChoices(protocol, rfSettings, StudioLabels.Get);
+            boundProtocol = protocol;
+        }
+        finally { bindingTuning = false; }
+    }
+
+    private bool temporaryFormat;
+
+    private void SaveTuning(bool formatEdited = false)
+    {
+        if (bindingTuning || bindingCatalog) return;
+        if (formatEdited) temporaryFormat = false;
+        var settings = Tuning.WriteSettings(rfSettings, (int)Math.Round(Vga.Value));
+        RememberRfSettings(temporaryFormat ? settings with { FormatIndex = rfSettings.FormatIndex } : settings);
+    }
+
+    private void SaveDecoder()
+    {
+        if (!bindingDecoders)
+            RememberRfSettings(DecoderToolbar.WriteSettings(rfSettings));
+    }
+
+    private void RememberRfSettings(CaptureRack.App.RfSettings settings)
+    {
+        if (settings == rfSettings) return;
+        rfSettings = settings;
+        RfSettingsChanged?.Invoke(settings);
+    }
+
     private bool domesdayMode;
     private RfUsbProbeResult? domesdayProbe;
 
@@ -46,14 +97,17 @@ public sealed partial class RfFileWorkspace
         ReceiverControls.Visibility = ReceiverOutput.Visibility = ReceiverCommands.Visibility = show;
         FileTransport.Visibility = hide;
         Tuning.LdfFormat.Visibility = domesday ? Visibility.Visible : Visibility.Collapsed;
-        if (!domesday && HifiFormat.SelectedIndex > 1) HifiFormat.SelectedIndex = 0;
-        VgaControl.Visibility = domesday ? Visibility.Collapsed : Visibility.Visible;
-        if (domesday && DddSwitches.Items.Count == 0)
+        if (enabled)
         {
-            DddSwitches.Items.Add(StudioLabels.Get("RfSwitchUnknown"));
-            foreach (var (pattern, gain) in DomesdayOptions.Switches()) DddSwitches.Items.Add($"{pattern} · ×{gain:F2}");
-            DddSwitches.SelectedIndex = 0;
+            bindingTuning = true;
+            try
+            {
+                temporaryFormat = !domesday && rfSettings.FormatIndex == 2;
+                HifiFormat.SelectedIndex = temporaryFormat ? 0 : Math.Clamp(rfSettings.FormatIndex, 0, 2);
+            }
+            finally { bindingTuning = false; }
         }
+        VgaControl.Visibility = domesday ? Visibility.Collapsed : Visibility.Visible;
         bool iq = enabled ? !domesday : file?.IsIq == true;
         ShowInputChannels(iq);
         if (enabled)
@@ -81,7 +135,7 @@ public sealed partial class RfFileWorkspace
     {
         if (discovering || !CanSwitchSource || closed) return;
         discovering = true;
-        string? previous = SelectedDevice?.Key;
+        string? previous = rfSettings.DeviceKey ?? SelectedDevice?.Key;
         SourceCard.RefreshRing.Visibility = Visibility.Visible;
         SourceCard.RefreshRing.IsActive = true;
         SourceCard.RefreshIcon.Visibility = Visibility.Collapsed;
@@ -95,7 +149,7 @@ public sealed partial class RfFileWorkspace
             try
             {
                 SourceKind.ItemsSource = devices;
-                SourceKind.SelectedItem = devices.FirstOrDefault(d => d.Key == previous) ?? devices[0];
+                SourceKind.SelectedIndex = RfDeviceCatalog.ResolveSelectionIndex(devices.Select(d => d.Key).ToArray(), previous, rfSettings.DeviceKey);
             }
             finally { bindingCatalog = false; }
             ApplyReceiverSelection();
@@ -155,16 +209,18 @@ public sealed partial class RfFileWorkspace
             domesdayProbe = probe;
             ShowCapacity();
             bool v1 = probe.Firmware == RfUsbFirmware.ProtocolV1;
-            var rates = new[] { 40, 20, 10, 5 };
-            int previous = DddRate.SelectedIndex;
-            DddRate.ItemsSource = rates.Select(rate => $"{rate} MSPS · {(DomesdayOptions.HardwareRateMsps(v1, rate) == rate ? StudioLabels.Get("RfHardwareRate") : StudioLabels.Get("RfSoftwareRate"))}").ToArray();
-            DddRate.SelectedIndex = previous < 0 ? 0 : previous;
+            if (boundProtocol != v1)
+            {
+                bindingTuning = true;
+                try { Tuning.BindRates(v1, rfSettings, StudioLabels.Get); }
+                finally { bindingTuning = false; }
+                boundProtocol = v1;
+            }
             State.Text = $"{usb.Model} {probe.FirmwareRelease ?? probe.Firmware.ToString()} · {probe.LinkSpeedHint}";
             return;
         }
         if (SelectedDevice?.Capabilities is not { } capabilities) return;
         supportsVga = capabilities.SupportsManualVga;
-        Vga.Value = 8;
         State.Text = string.Format(StudioLabels.Culture, StudioLabels.Get("StudioRtlManualGain"), capabilities.Tuner);
     }
 
@@ -201,16 +257,16 @@ public sealed partial class RfFileWorkspace
 
     private RfRecording DomesdayRequest(RfUsbDevice usb, RfUsbProbeResult probe)
     {
-        int output = 40 >> Math.Max(0, DddRate.SelectedIndex);
+        int output = Tuning.OutputRate;
         int hardware = DomesdayOptions.HardwareRateMsps(probe.Firmware == RfUsbFirmware.ProtocolV1, output);
         var format = DddFormat.SelectedIndex switch { 1 => RfFileFormat.Raw, 2 => RfFileFormat.Ldf, _ => RfFileFormat.Flac };
-        var pattern = DddSwitches.SelectedIndex > 0 ? ((string)DddSwitches.SelectedItem)[..4] : null;
+        var pattern = Tuning.SwitchPattern;
         return new RfRecording(usb, null, hardware == 20, 0, false, format, DddRamp.IsChecked == true, pattern, hardware / output);
     }
 
     private bool HifiRecording => RtlMode.SelectedIndex == 0;
-    private uint RtlFrequency => RtlTuning.Hertz(FrequencyPreset.SelectedItem as RtlPreset, FrequencyHz.Value);
-    private int RtlRate => checked((int)Math.Min(int.MaxValue, RtlTuning.Hertz(RatePreset.SelectedItem as RtlPreset, InputRate.Value)));
+    private uint RtlFrequency => Tuning.SelectedFrequency;
+    private int RtlRate => Tuning.SelectedRate;
     private string? TuningError => RtlTuning.ValidationError(RtlFrequency, RtlRate, HifiRecording);
     private RfRecording RtlRequest(RtlSdrDevice rtl) => RtlTuning.Recording(rtl, RtlFrequency, RtlRate,
         HifiRecording, HifiRecording && HifiFormat.SelectedIndex == 0 ? RfFileFormat.Flac : RfFileFormat.Raw);
@@ -221,8 +277,7 @@ public sealed partial class RfFileWorkspace
         InputRate.Visibility = RatePreset.SelectedItem is RtlPreset { Hertz: 0 } ? Visibility.Visible : Visibility.Collapsed;
         Tuning.FormatPanel.Visibility = domesdayMode || HifiRecording ? Visibility.Visible : Visibility.Collapsed;
         string? error = receiverMode && !domesdayMode ? TuningError : null;
-        TuningWarning.Text = error == "RtlUseIq" ? "The tuned band must fit between DC and 4 MHz for Hi-Fi RF. Choose I/Q for this frequency." :
-            error != null ? "Enter a valid center frequency and a supported RTL-SDR sample rate." : "";
+        TuningWarning.Text = error == null ? "" : StudioLabels.Get(error);
         TuningWarning.Visibility = error != null ? Visibility.Visible : Visibility.Collapsed;
         IqFolder.Header = StudioLabels.Get(domesdayMode || HifiRecording ? "StudioRfOutputFolder" : "StudioIqOutputFolder");
         ShowCapacity();

@@ -1,10 +1,11 @@
 using CaptureRack.App;
+using CaptureRack.Monitoring.Rf;
 
 namespace CaptureRack.Studio;
 
 public sealed partial class StudioRfDecoderToolbar
 {
-    internal bool HasNtscPicture => FullscreenRenderPolicy.IsNtscRfPicture(PreviewType, StandardIndex);
+    internal bool HasNtscPicture => PreviewType.IsNtscPicture(StandardIndex);
 
     internal void RestoreSettings(RfSettings settings)
     {

@@ -57,6 +57,8 @@ public sealed partial class MainPage : Page
         BindDestinationText(RfContent.OutputSettingsCard.OutputPath, MonitorContent.OutputSettingsCard.OutputPath);
         BindDestinationText(RfContent.OutputSettingsCard.RecordingLabelBox, MonitorContent.OutputSettingsCard.RecordingLabelBox);
         SourceInfoStage.SwitchToDeckLinkRequested += (_, _) => SelectSource(StudioSourceCatalog.TestSignal.Id);
+        RfContent.RestoreRfSettings(MonitorContent.SpeakerPreferences.Rf ?? new());
+        RfContent.RfSettingsChanged += MonitorContent.RememberRfSettings;
         RfContent.ReceiverKindChanged += UpdateMonitorPresentation;
         StudioHeader.SourceRackFlyout.Opening += (_, _) => UpdateSourceHeader();
         StudioSettingsButton.Click += OpenSettings_Click;
