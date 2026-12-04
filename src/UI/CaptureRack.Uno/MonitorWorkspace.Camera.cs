@@ -191,7 +191,7 @@ public sealed partial class MonitorWorkspace
         if (now >= nextMetricsUpdate)
         {
             var elapsed = ClipClock.Update(input.IsRecording);
-            if (fullscreen && input.IsRecording) FullCommands.UpdateClockText(elapsed);
+            if ((fullscreen || externalPreview != null) && input.IsRecording) FullCommands.UpdateClockText(elapsed);
             if (displayedAudio != input.AudioInfo)
             {
                 displayedAudio = input.AudioInfo;

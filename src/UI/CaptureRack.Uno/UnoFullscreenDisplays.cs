@@ -1,58 +1,96 @@
+using CaptureRack.App.Views;
 using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Windowing;
 using Windows.Graphics;
 
 namespace CaptureRack.Uno;
 
-internal sealed class UnoFullscreenDisplays(AppWindow window)
+internal sealed class UnoFullscreenDisplays(AppWindow studio, Action<FullscreenPreviewWindow?> present,
+    Action<StudioShortcut> command)
 {
-    private RectInt32? originalBounds;
-    private bool moved;
-    private bool IsFull => window.Presenter.Kind == AppWindowPresenterKind.FullScreen;
+    private FullscreenPreviewWindow? preview;
+    private RectInt32 target;
+    private PointInt32 studioCenter;
+    internal bool IsExternal => preview != null;
+    private bool StudioFull => studio.Presenter.Kind == AppWindowPresenterKind.FullScreen;
     internal bool CanSwitch => DesktopScreenBounds.Read().Count > 1;
 
     internal void Toggle()
     {
-        if (!IsFull)
+        if (preview != null) CloseExternal();
+        else if (StudioFull) studio.SetPresenter(AppWindowPresenterKind.Default);
+        else
         {
-            var pos = window.Position;
-            var size = window.Size;
-            originalBounds = new(pos.X, pos.Y, size.Width, size.Height);
-            moved = false;
-            window.SetPresenter(AppWindowPresenterKind.FullScreen);
-            return;
+            studioCenter = GetStudioCenter();
+            studio.SetPresenter(AppWindowPresenterKind.FullScreen);
         }
-        window.SetPresenter(AppWindowPresenterKind.Default);
-        if (moved && originalBounds is { } bounds)
-        {
-            var screens = DesktopScreenBounds.Read();
-            if (screens.Count > 0 && !screens.Any(screen => Contains(screen, new PointInt32(bounds.X, bounds.Y))))
-                (bounds.X, bounds.Y) = (screens[0].X, screens[0].Y);
-            window.Move(new(bounds.X, bounds.Y));
-            window.Resize(new(bounds.Width, bounds.Height));
-        }
-        originalBounds = null;
-        moved = false;
+    }
+
+    internal void CloseExternal()
+    {
+        if (preview is not { } window) return;
+        preview = null;
+        present(null);
+        window.CloseCleanly();
     }
 
     internal void Switch()
     {
-        if (!IsFull) return;
+        if (!StudioFull && preview == null) return;
         var displays = DesktopScreenBounds.Read();
-        if (displays.Count < 2) return;
-        var position = window.Position;
-        var size = window.Size;
-        var center = new PointInt32(position.X + size.Width / 2, position.Y + size.Height / 2);
-        var index = FullscreenDisplayOrder.NextIndex(displays, display => Contains(display, center));
-        var next = displays[index];
-        window.SetPresenter(AppWindowPresenterKind.Default);
+        var center = preview == null ? studioCenter : GetStudioCenter();
+        var next = FullscreenDisplayOrder.NextPreviewDisplay(displays, display => Contains(display, center),
+            preview == null ? null : display => display.Equals(target));
+        if (next.OnStudio)
+        {
+            studioCenter = center;
+            CloseExternal();
+            studio.SetPresenter(AppWindowPresenterKind.FullScreen);
+            return;
+        }
+        ShowExternal(displays[next.Index]);
+    }
+
+    internal void ShowExternal(RectInt32 bounds)
+    {
+        target = bounds;
+        if (preview != null)
+        {
+            preview.MoveToDisplay(target);
+            return;
+        }
+        var window = new FullscreenPreviewWindow();
+        window.ExitRequested += (_, _) => CloseExternal();
+        window.Closed += (_, _) =>
+        {
+            if (!ReferenceEquals(preview, window)) return;
+            preview = null;
+            present(null);
+        };
+        window.SwitchDisplayRequested += (_, _) => Switch();
+        window.TogglePreviewRequested += (_, _) => command(StudioShortcut.Preview);
+        window.ToggleRecordRequested += (_, _) => command(StudioShortcut.Record);
+        window.ToggleAudioMonitorRequested += (_, _) => command(StudioShortcut.Mute);
+        window.StepFieldRequested += (_, forward) => command(forward ? StudioShortcut.NextField : StudioShortcut.PreviousField);
+        window.Transport.CanSwitchDisplay = () => true;
+        preview = window;
         try
         {
-            window.Move(new PointInt32(next.X, next.Y));
-            moved = true;
+            studio.SetPresenter(AppWindowPresenterKind.Default);
+            present(window);
+            window.ShowWithFade();
+            window.MoveToDisplay(target);
         }
-        finally { window.SetPresenter(AppWindowPresenterKind.FullScreen); }
+        catch
+        {
+            CloseExternal();
+            studio.SetPresenter(AppWindowPresenterKind.FullScreen);
+            throw;
+        }
     }
+
+    private PointInt32 GetStudioCenter() =>
+        new(studio.Position.X + studio.Size.Width / 2, studio.Position.Y + studio.Size.Height / 2);
 
     private static bool Contains(RectInt32 rect, PointInt32 point) =>
         point.X >= rect.X && point.Y >= rect.Y && point.X < (long)rect.X + rect.Width && point.Y < (long)rect.Y + rect.Height;

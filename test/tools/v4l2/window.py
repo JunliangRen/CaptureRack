@@ -161,6 +161,8 @@ def verify_encoded_close(case):
 def main(app, evidence, hook=None):
     evidence.mkdir(parents=True, exist_ok=False)
     tools = Path(__file__).resolve().parents[1]
+    if os.environ.get("CAPTURERACK_TEST_DUAL_DISPLAY") == "1":
+        subprocess.run([sys.executable, tools / "uno_recording_window/dual_display.py"], check=True)
     if hook is None:
         hook_dir = evidence / "hook"
         hook = hook_dir / "WindowCheck.dll"

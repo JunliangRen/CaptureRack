@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.IO;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
@@ -113,7 +114,26 @@ public sealed partial class MainWindow
                     rows.Add(new { label = RfScopeValue.Text, scale = RfScaleHigh.Text,
                         points = RfTraceA.Points.Select(p => new[] { p.X, p.Y }).ToArray() });
                 }
-                File.WriteAllText(Path.Combine(evidence, system + ".json"), JsonSerializer.Serialize(new { anchor, rows }));
+                SetSafeArea(true);
+                SetNtsc480Guide(true);
+                SetPreviewFullscreen(true);
+                await Until(() => fullscreenWindow?.PreviewImageControl is { ActualWidth: > 0, ActualHeight: > 0 } image &&
+                    ReferenceEquals(image.Source, previewBitmap), system + " fullscreen held picture");
+                var picture = fullscreenWindow!.PreviewImageControl;
+                var layers = (CaptureRack.Studio.StudioPreviewPicture)picture.Parent;
+                using var bytes = previewBitmap!.PixelBuffer.AsStream();
+                var fullscreen = new
+                {
+                    previewBitmap.PixelWidth, previewBitmap.PixelHeight,
+                    picture.ActualWidth, picture.ActualHeight,
+                    hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)),
+                    safe = layers.Guides.Visibility.ToString(),
+                    crop = layers.Crop.Visibility.ToString(),
+                    top = layers.TopBand.Height, bottom = layers.BottomBand.Height
+                };
+                SetPreviewFullscreen(false);
+                await Until(() => !previewFullscreen, system + " return to paused studio");
+                File.WriteAllText(Path.Combine(evidence, system + ".json"), JsonSerializer.Serialize(new { anchor, rows, fullscreen }));
             }
             // The generated PAL source is still paused on the calibrated field. Exercise the
             // normal transport and both window transitions without needing a private tape.

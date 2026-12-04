@@ -18,6 +18,22 @@ public class StudioPresentationParityTests
         Assert.Equal(expected, FullscreenDisplayOrder.NextIndex(Enumerable.Range(0, count).ToArray(), display => display == current));
 
     [Theory]
+    [InlineData(0, 0, null, -1, true)]
+    [InlineData(1, 0, 1, -1, true)]
+    [InlineData(2, 0, null, 1, false)]
+    [InlineData(2, 1, null, 0, false)]
+    [InlineData(3, 0, 1, 2, false)]
+    [InlineData(3, 0, 2, 0, true)]
+    [InlineData(3, 1, 9, 1, true)]
+    [InlineData(2, 9, null, 0, false)]
+    public void PreviewCyclesIndependentlyOfStudio(int count, int studio, int? external, int expected, bool onStudio)
+    {
+        var screens = Enumerable.Range(0, count).ToArray();
+        Assert.Equal((expected, onStudio), FullscreenDisplayOrder.NextPreviewDisplay(screens, n => n == studio,
+            external.HasValue ? n => n == external.Value : null));
+    }
+
+    [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, true)]
     [InlineData(false, true, true)]

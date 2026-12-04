@@ -120,11 +120,27 @@ public sealed partial class MainPage : Page
     }
 
     private bool fullscreen;
+    private UnoFullscreenDisplays? displays;
 
     internal void AttachWindow(Window window)
     {
         var appWindow = window.AppWindow;
-        var displayHost = new UnoFullscreenDisplays(appWindow);
+        var displayHost = displays = new UnoFullscreenDisplays(appWindow, external =>
+        {
+            if (rfSelected) RfContent.SetExternalPreview(external);
+            else MonitorContent.SetExternalPreview(external);
+            UpdateMonitorPresentation();
+        }, command =>
+        {
+            if (closing) return;
+            if (command == StudioShortcut.Mute)
+            {
+                if (rfSelected ? RfContent.HasMonitorAudio : MonitorContent.CurrentCapabilities.SupportsLocalAudioMonitor)
+                    ToggleSpeaker();
+            }
+            else if (rfSelected) RfContent.RunShortcut(command);
+            else MonitorContent.RunShortcut(command);
+        });
         bool fullDisplayAvailable = false;
         void RefreshPresenter()
         {
@@ -374,6 +390,7 @@ public sealed partial class MainPage : Page
         if (!CanSwitchSource) return;
         var source = Sources.FirstOrDefault(s => s.Id == id);
         if (source == null) return;
+        if (source != selectedSource) displays?.CloseExternal();
         if (source != StudioSourceCatalog.DeckLink || !UnixDeckLinkAvailable)
             MonitorContent.SelectMediaInput(source == DesktopCamera || IsMediaInput(source) ? source : null);
         bool enteringDeckLink = source != selectedSource && source == StudioSourceCatalog.DeckLink && UnixDeckLinkAvailable;
@@ -439,8 +456,9 @@ public sealed partial class MainPage : Page
         RfContent.UseReceiver(rf && RfContent.ReceiverKind > 0, rf && RfContent.ReceiverKind == 2);
         MonitorContent.Visibility = VisibleWhen(monitor && !rf);
         RfContent.Visibility = VisibleWhen(monitor && rf);
-        MonitorContent.SetPresented(monitor && !rf);
-        RfContent.SetPresented(monitor && rf);
+        bool showPicture = monitor || displays?.IsExternal == true;
+        MonitorContent.SetPresented(showPicture && !rf);
+        RfContent.SetPresented(showPicture && rf);
         UpdateSourceAvailability();
     }
 
@@ -478,6 +496,7 @@ public sealed partial class MainPage : Page
     {
         if (closingChecks != null) return closingChecks;
         closing = true;
+        displays?.CloseExternal();
         IsEnabled = false;
         DeckLinkInspector.UpdateModeDetection();
         RfContent.ClipChanged -= UpdateRfClip;

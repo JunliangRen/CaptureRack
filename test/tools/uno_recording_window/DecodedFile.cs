@@ -259,7 +259,28 @@ public static partial class StartupHook
             await Until(() => fullBar.Opacity == 1 && fullBar.IsHitTestVisible, "keyboard reveals fullscreen controls");
             await Task.Delay(2200);
             if (fullBar.Opacity != 1) throw new InvalidDataException("Fullscreen commands disappeared during keyboard focus");
-            Press(exit);
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_TEST_DUAL_DISPLAY") == "1")
+            {
+                Press((Button)Part(Control<FrameworkElement>("FullCommands"), "SwitchDisplayButton"));
+                var externalField = workspace.GetType().GetField("externalPreview", Members)!;
+                await Until(() => externalField.GetValue(workspace) is Window, "secondary RF window");
+                var window = (Window)externalField.GetValue(workspace)!;
+                var root = (FrameworkElement)window.Content;
+                var image = (Image)Part(Part(root, "PictureLayers"), "PreviewImage");
+                var commands = Part(Part(root, "MiniBar"), "Commands");
+                await Until(() => window.AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen &&
+                    root.IsLoaded && image.ActualWidth > 0 && !ReferenceEquals(root.XamlRoot, workspace.XamlRoot) &&
+                    image.Source != null && ReferenceEquals(image.Source, picture.Source), "detached held RF field");
+                Press((Button)Part(commands, "StepForwardButton"));
+                await Until(() => (long)progress.Value > anchor && play.IsEnabled && ReferenceEquals(image.Source, picture.Source),
+                    "advance held field from secondary display");
+                Press((Button)Part(commands, "StepBackButton"));
+                await Until(() => (long)progress.Value == anchor && play.IsEnabled && ReferenceEquals(image.Source, picture.Source),
+                    "restore held field from secondary display");
+                Press((Button)Part(commands, "ExitButton"));
+                await Until(() => externalField.GetValue(workspace) == null, "close secondary RF preview");
+            }
+            else Press(exit);
             await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PreviewFullscreenButton")), "Full screen preview"), "exit full screen");
             if (owner.GetValue(workspace) != session || (long)progress.Value != anchor)
                 throw new InvalidOperationException("Layout or fullscreen replaced the reader or moved its playhead");

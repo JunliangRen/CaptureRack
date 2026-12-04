@@ -8,6 +8,9 @@ import tempfile
 
 
 def main(app, out):
+    if os.environ.get("CAPTURERACK_TEST_DUAL_DISPLAY") == "1":
+        from dual_display import configure
+        configure()
     out.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory() as hook:
         subprocess.run(["dotnet", "build", Path(__file__).with_name("WindowCheck.csproj"),
@@ -17,7 +20,13 @@ def main(app, out):
         env = dict(os.environ, CAPTURERACK_UNO_PREFERENCES=str(preferences), DOTNET_STARTUP_HOOKS=str(Path(hook) / "WindowCheck.dll"),
                    CAPTURERACK_WINDOW_RF_DECODE="1", CAPTURERACK_WINDOW_CHECK=str(out), CAPTURERACK_WINDOW_TEMP=hook)
         with (out / "window.log").open("wb") as log:
-            subprocess.run([app], env=env, stdout=log, stderr=log, check=True, timeout=210)
+            wm = subprocess.Popen(["openbox"], stdout=log, stderr=log) if env.get("CAPTURERACK_TEST_DUAL_DISPLAY") == "1" else None
+            try:
+                subprocess.run([app], env=env, stdout=log, stderr=log, check=True, timeout=210)
+            finally:
+                if wm:
+                    wm.terminate()
+                    wm.wait(timeout=5)
     if (out / "error.txt").exists():
         raise RuntimeError((out / "error.txt").read_text())
     result = json.loads((out / "rf-decode-window.json").read_bytes())

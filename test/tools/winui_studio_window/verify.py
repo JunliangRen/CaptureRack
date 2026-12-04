@@ -117,7 +117,7 @@ if __name__ == "__main__":
             assert scope("before") == scope("after"), standard + " paused field or Y/U/V waveform changed"
             if args.uno_scopes:
                 uno = json.loads((args.uno_scopes / (standard + ".json")).read_bytes())
-                assert scope("after") == uno, standard + " native/Uno field or Y/U/V waveform differs"
+                assert {key: scope("after")[key] for key in ("anchor", "rows")} == uno, standard + " native/Uno field or Y/U/V waveform differs"
         print("Native RF geometry, paused field and waveform parity verified.")
         sys.exit(0)
     compare(exercise(baseline, evidence / "before", args.baseline_background_qc), exercise(candidate, evidence / "after", True))

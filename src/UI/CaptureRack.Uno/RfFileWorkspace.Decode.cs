@@ -43,7 +43,7 @@ public sealed partial class RfFileWorkspace
         settings = preferences;
         if (scopeChanged) ClearVideoScopes();
         UpdateDecodedSpeaker();
-        if (fullscreen) UpdateFullscreenControls();
+        if (fullscreen || externalPreview != null) UpdateFullscreenControls();
         if (previous.Deinterlace != display.Deinterlace || scopeChanged) RepaintHeld();
         FitDecodedPicture();
     }
@@ -292,7 +292,7 @@ public sealed partial class RfFileWorkspace
             PictureHud.Visibility = Visibility.Visible;
             PictureHud.Show(frame.NoInput, frame.SignalWidth, frame.SignalHeight, frame.SignalFormat ?? "—", frame.SignalScanMode,
                 decodedPictures, StudioLabels.Get, StudioLabels.Culture, frame.FilterError);
-            if (instrumentLayout.ShowsPreview) MonitorWorkspace.PaintPixels(DecodedPicture, frame.Pixels, frame.Width, frame.Height);
+            if (instrumentLayout.ShowsPreview || externalPreview != null) MonitorWorkspace.PaintPixels(DecodedPicture, frame.Pixels, frame.Width, frame.Height);
             lastDecodedAt = Environment.TickCount64;
             displayFirstField = display.Deinterlace == PreviewDeinterlaceMode.BobWeave2x && !ReferenceEquals(previous, frame.SourceTag);
             DrawSignalLine();
@@ -325,6 +325,8 @@ public sealed partial class RfFileWorkspace
         var (left, top, right, bottom) = guides.ActiveInsets;
         ActiveBounds.Margin = new(left, top, right, bottom);
         bool ntsc = selectedMode?.Options.Standard == PreviewVideoStandard.Ntsc;
+        externalPreview?.SetPreviewImage(DecodedPicture.Source, true);
+        externalPreview?.UpdateGeometry(aspect, settings.ShowSafeArea, ntsc && settings.ShowNtsc480Guide && guides.CanDrawCrop, pair.Geometry);
         MonitorOptions.SetNtscGuideAvailable(ntsc && guides.CropLines.HasValue);
         MonitorOptions.SetCropLines(ntsc ? guides.CropLines : null);
         CropBands.Visibility = ntsc && settings.ShowNtsc480Guide && guides.CanDrawCrop ? Visibility.Visible : Visibility.Collapsed;

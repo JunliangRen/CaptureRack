@@ -113,7 +113,18 @@ public sealed partial class MonitorWorkspace : UserControl
     private Border PictureArea => MonitorViewport.MonitorPicture.Housing;
 
     internal Studio.StudioFullscreenCommands FullscreenControls => FullCommands;
-    private Studio.StudioFullscreenCommands FullCommands => FullscreenBar.Commands;
+    private global::CaptureRack.App.Views.FullscreenPreviewWindow? externalPreview;
+    private Studio.StudioFullscreenCommands FullCommands => externalPreview?.Transport ?? FullscreenBar.Commands;
+
+    internal void SetExternalPreview(global::CaptureRack.App.Views.FullscreenPreviewWindow? window)
+    {
+        externalPreview = window;
+        if (window != null && frame != null)
+            PaintPixels(Picture, frame.Pixels, frame.Width, frame.Height);
+        window?.SetPreviewImage(Picture.Source, frame != null);
+        FitPicture();
+        UpdateCommands();
+    }
 
     private Studio.StudioWaveformCard LumaCard => InstrumentDeck.LumaCard;
     private Studio.StudioVectorscope VectorBody => InstrumentDeck.VectorBody;
@@ -260,6 +271,7 @@ public sealed partial class MonitorWorkspace : UserControl
     private void ClearPreview()
     {
         frame = null;
+        externalPreview?.SetPreviewImage(null, false);
         displayedPictures = 0;
         PictureHud.Visibility = PictureLayers.Crop.Visibility = Visibility.Collapsed;
         visibleScopes = null;
@@ -452,7 +464,9 @@ public sealed partial class MonitorWorkspace : UserControl
             OutputCard.BitratePreset25Btn.IsEnabled = OutputCard.BitratePreset50Btn.IsEnabled =
             OutputCard.EnableDeinterlaceQuickButton.IsEnabled = commands.CanChooseOutput;
         RecordingFormat.IsEnabled = OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
-        if (fullscreen)
+        externalPreview?.SetRecordingTally(writing);
+        externalPreview?.UpdatePlaceholder(IdlePreview.PreviewPlaceholderText.Text, receiving && frame == null);
+        if (fullscreen || externalPreview != null)
             FullCommands.UpdateChrome(inputState, "StudioSignalLockBrush", writing, transition,
                 ClipClock.RecordingElapsed.Text, writing, true, RecordButton.IsEnabled, CaptureCommands.RecordActionLabelPart.Text,
                 RecordButton.Style, StudioLabels.Get("ExitPreviewFullScreen"),
@@ -571,6 +585,8 @@ public sealed partial class MonitorWorkspace : UserControl
         MonitorViewport.MonitorPicture.PreviewSurface.Width = bounds.Width;
         MonitorViewport.MonitorPicture.PreviewSurface.Height = bounds.Height;
         var raster = ShowNtscGuide ? PreviewRaster.Ntsc486Reference : null;
+        externalPreview?.UpdateGeometry(aspect, frame is { NoInput: false } && SpeakerPreferences.ShowSafeArea,
+            ShowNtscGuide && SpeakerPreferences.ShowNtsc480Guide, raster);
         var guides = PreviewGeometry.MeasureGuides(bounds.Width, bounds.Height, raster);
         PictureLayers.TopBand.Height = guides.CanDrawCrop ? guides.CropHeights.Top : 0;
         PictureLayers.BottomBand.Height = guides.CanDrawCrop ? guides.CropHeights.Bottom : 0;
@@ -600,7 +616,7 @@ public sealed partial class MonitorWorkspace : UserControl
         if (now >= nextMetricsUpdate)
         {
             string elapsed = ClipClock.Update(recording != null);
-            if (fullscreen && recording != null) FullCommands.UpdateClockText(elapsed);
+            if ((fullscreen || externalPreview != null) && recording != null) FullCommands.UpdateClockText(elapsed);
             if (displayedAudio != active.AudioInfo)
             {
                 displayedAudio = active.AudioInfo;
@@ -627,11 +643,17 @@ public sealed partial class MonitorWorkspace : UserControl
         }
     }
 
+    private (int Width, int Height, double Aspect, bool NoInput) lastPictureGeometry;
+
     private void PaintFrame(PreviewFrame frame, bool? previousNoInput)
     {
-        if (PicturePanel.Visibility == Visibility.Visible)
+        if (PicturePanel.Visibility == Visibility.Visible || externalPreview != null)
             PaintPixels(Picture, frame.Pixels, frame.Width, frame.Height);
-        if (displayedPictures == 0) FitPicture();
+        externalPreview?.SetPreviewImage(Picture.Source, true);
+        var geometry = (frame.Width, frame.Height, frame.DisplayAspectRatio, frame.NoInput);
+        if (displayedPictures == 0 || externalPreview != null && geometry != lastPictureGeometry)
+            FitPicture();
+        lastPictureGeometry = geometry;
         PictureHud.Visibility = Visibility.Visible;
         PictureHud.Show(frame.NoInput, frame.SignalWidth, frame.SignalHeight, frame.SignalFormat ?? frame.Format.ToString(),
             frame.SignalScanMode, ++displayedPictures, StudioLabels.Get, StudioLabels.Culture, null);

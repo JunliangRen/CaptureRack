@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using CaptureRack.Monitoring.Session;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -185,6 +186,8 @@ public static partial class StartupHook
                     Press(preview);
                     await Until(() => source.DecodedFrames >= 3 && Displayed() >= 2 && record.IsEnabled,
                         "live V4L2 picture and recording readiness: " + resolution);
+                    Window? external = null;
+                    FrameworkElement? externalCommands = null;
                     if (resolution == "1280 × 720")
                     {
                         await CheckLiveCameraDetailsAsync(details);
@@ -194,9 +197,61 @@ public static partial class StartupHook
                             "live focus reset on the streaming descriptor");
                         await CheckCameraFullscreenAsync(monitor, Displayed);
                     }
+                    if (resolution == "720 × 480" && Environment.GetEnvironmentVariable("CAPTURERACK_TEST_DUAL_DISPLAY") == "1")
+                    {
+                        var picture = Part(Part(monitor, "MonitorViewport"), "MonitorPicture");
+                        var mainImage = (Image)Part(Part(picture, "PictureLayers"), "PreviewImage");
+                        Press((Button)Part(picture, "PreviewFullscreenButton"));
+                        var switchDisplay = (Button)Part(Part(monitor, "FullCommands"), "SwitchDisplayButton");
+                        await Until(() => switchDisplay.Visibility == Visibility.Visible, "second RandR monitor offered");
+                        Press(switchDisplay);
+                        await Until(() => monitor.GetType().GetField("externalPreview", Members)?.GetValue(monitor) is Window,
+                            "external camera window");
+                        external = (Window)monitor.GetType().GetField("externalPreview", Members)!.GetValue(monitor)!;
+                        var root = (FrameworkElement)external.Content;
+                        externalCommands = Part(Part(root, "MiniBar"), "Commands");
+                        var image = (Image)Part(Part(root, "PictureLayers"), "PreviewImage");
+                        await Until(() => !ReferenceEquals(root.XamlRoot, monitor.XamlRoot) &&
+                            Part(monitor, "Toolbar").Visibility == Visibility.Visible && image.Source != null &&
+                            ReferenceEquals(image.Source, mainImage.Source) && record.IsEnabled, "two windows with one live camera");
+                        async Task<byte[]> RenderPreviewAsync()
+                        {
+                            var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+                            await bitmap.RenderAsync(image, 32, 24);
+                            return (await bitmap.GetPixelsAsync()).ToArray();
+                        }
+                        await Until(() => image.IsLoaded && image.ActualWidth > 0 && image.ActualHeight > 0, "arranged external picture");
+                        var firstPixels = await RenderPreviewAsync();
+                        long before = Displayed();
+                        await Until(() => Displayed() >= before + 8, "advancing YUYV in separate window");
+                        var nextPixels = await RenderPreviewAsync();
+                        if (firstPixels.Length == 0 || firstPixels.Length != nextPixels.Length || firstPixels.SequenceEqual(nextPixels))
+                            throw new InvalidDataException($"External preview pixels did not advance: {firstPixels.Length}/{nextPixels.Length} bytes, {Convert.ToHexString(firstPixels.Take(4).ToArray())} / {Convert.ToHexString(nextPixels.Take(4).ToArray())}, {image.ActualWidth}x{image.ActualHeight}");
+
+                        var studioWindow = (Window)Application.Current.GetType().GetField("window", Members)!.GetValue(Application.Current)!;
+                        var host = page.GetType().GetField("displays", Members)!.GetValue(page)!;
+                        var targetBounds = (Windows.Graphics.RectInt32)host.GetType().GetField("target", Members)!.GetValue(host)!;
+                        var studioPos = studioWindow.AppWindow.Position;
+                        await Until(() => external.AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.FullScreen &&
+                            external.AppWindow.Size.Width == targetBounds.Width && external.AppWindow.Position.X == targetBounds.X,
+                            "fullscreen covers selected RandR monitor");
+                        var fullPos = external.AppWindow.Position;
+                        File.WriteAllText(Path.Combine(Evidence, "display-positions.json"),
+                            JsonSerializer.Serialize(new { studioX = studioPos.X, studioY = studioPos.Y, targetX = targetBounds.X, previewX = fullPos.X, previewY = fullPos.Y }));
+                        using var geometryTool = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("xwininfo")
+                        {
+                            ArgumentList = { "-name", "CaptureRack Preview" }, UseShellExecute = false, RedirectStandardOutput = true
+                        })!;
+                        File.WriteAllText(Path.Combine(Evidence, "display-x11.txt"), await geometryTool.StandardOutput.ReadToEndAsync());
+                        await geometryTool.WaitForExitAsync();
+                        if ((studioPos.X + studioWindow.AppWindow.Size.Width / 2 < 1400) ==
+                            (fullPos.X + external.AppWindow.Size.Width / 2 < 1400) ||
+                            external.AppWindow.Size.Width != 1400)
+                            throw new InvalidDataException($"Studio at {studioPos.X}, external at {fullPos.X} width {external.AppWindow.Size.Width}");
+                    }
                     for (int i = 0; i < 2; i++)
                     {
-                        Press(record);
+                        Press(i == 1 && externalCommands != null ? (Button)Part(externalCommands, "RecordButton") : record);
                         await Until(() => source.IsRecording, "V4L2 clip start");
                         if (connectors.IsEnabled || apply.IsEnabled || property.IsEnabled || ((Button)Part(details, "CopyDiagnosticsButton")).IsEnabled) throw new InvalidDataException("Camera edits enabled during recording.");
                         if (i == 1 && holdQc)
@@ -208,12 +263,18 @@ public static partial class StartupHook
                         }
                         var first = Displayed();
                         await Until(() => Displayed() >= first + 6, "V4L2 picture during clip");
-                        Press(record);
+                        Press(i == 0 && externalCommands != null ? (Button)Part(externalCommands, "RecordButton") : record);
                         await Until(() => !source.IsFinalizing && !source.IsRecording &&
                             source.SavedPath is { } saved && File.Exists(saved) && !clips.Contains(saved), "V4L2 clip publication");
                         clips.Add(source.SavedPath!);
                         var held = Displayed();
                         await Until(() => Displayed() >= held + 3 && record.IsEnabled, "V4L2 preview after stop");
+                    }
+                    if (externalCommands != null)
+                    {
+                        Press((Button)Part(externalCommands, "ExitButton"));
+                        await Until(() => monitor.GetType().GetField("externalPreview", Members)!.GetValue(monitor) == null &&
+                            source.IsCapturing && record.IsEnabled, "exit only the secondary preview");
                     }
                     Press(preview);
                     await Until(() => !source.IsCapturing && preview.IsEnabled, "release V4L2 stream");

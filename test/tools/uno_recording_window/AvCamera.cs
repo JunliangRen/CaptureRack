@@ -132,12 +132,28 @@ public static partial class StartupHook
             await CheckLiveCameraDetailsAsync(Part(card, "FormatDetails"));
             await CheckCameraFullscreenAsync(monitor, Displayed);
         }
+        FrameworkElement? externalCommands = null;
+        if (withAudio)
+        {
+            // The hosted Mac has one physical display. Exercise the real second AppKit window and
+            // both transports on it. The X11 runner independently checks multi-monitor placement.
+            var monitors = page.GetType().Assembly.GetType("CaptureRack.Uno.DesktopScreenBounds")!;
+            var screens = (IReadOnlyList<Windows.Graphics.RectInt32>)monitors.GetMethod("Read", Members | BindingFlags.Static)!.Invoke(null, null)!;
+            var host = page.GetType().GetField("displays", Members)!.GetValue(page)!;
+            host.GetType().GetMethod("ShowExternal", Members)!.Invoke(host, new object[] { screens[0] });
+            var window = (Window)monitor.GetType().GetField("externalPreview", Members)!.GetValue(monitor)!;
+            var root = (FrameworkElement)window.Content;
+            var picture = (Image)Part(Part(root, "PictureLayers"), "PreviewImage");
+            await Until(() => root.IsLoaded && picture.Source != null && !ReferenceEquals(root.XamlRoot, page.XamlRoot) &&
+                Part(monitor, "Toolbar").Visibility == Visibility.Visible, "secondary AppKit picture and studio controls");
+            externalCommands = Part(Part(root, "MiniBar"), "Commands");
+        }
         var release = HoldQc(checks);
         try
         {
             for (int clip = 0; clip < 2; ++clip)
             {
-                Press(record);
+                Press(clip == 0 && externalCommands != null ? (Button)Part(externalCommands, "RecordButton") : record);
                 await Until(() => input.IsRecording, "AVFoundation recording started");
                 if (apply.IsEnabled) throw new InvalidDataException("Camera properties editable during recording.");
                 if (clip == 1)
@@ -151,12 +167,18 @@ public static partial class StartupHook
                 if (clip == 0) drop();
                 long middle = Displayed();
                 await Until(() => Displayed() >= middle + 6, "pictures after simulated driver drop");
-                Press(record);
+                Press(clip == 1 && externalCommands != null ? (Button)Part(externalCommands, "RecordButton") : record);
                 await Until(() => !input.IsRecording && !input.IsFinalizing && input.SavedPath is { } path &&
                     File.Exists(path) && !clips.Contains(path), "AVFoundation clip finalized");
                 clips.Add(input.SavedPath!);
                 long stopped = Displayed();
                 await Until(() => Displayed() >= stopped + 3 && record.IsEnabled, "preview continues after camera clip");
+            }
+            if (externalCommands != null)
+            {
+                Press((Button)Part(externalCommands, "ExitButton"));
+                await Until(() => monitor.GetType().GetField("externalPreview", Members)!.GetValue(monitor) == null &&
+                    input.IsCapturing && record.IsEnabled, "closing AppKit preview keeps the camera open");
             }
             if (withAudio)
             {

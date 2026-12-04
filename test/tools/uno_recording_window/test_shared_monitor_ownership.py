@@ -103,7 +103,7 @@ class SharedMonitorOwnership(unittest.TestCase):
                     self.assertEqual(len(list(tree.iter(STUDIO + child))), 0, (host, child))
 
     def test_fullscreen_hosts_use_the_same_bar(self):
-        paths = ("CaptureRack.App/Views/FullscreenPreviewWindow.xaml", *HOSTS[1:])
+        paths = ("CaptureRack.Studio/FullscreenPreviewWindow.xaml", *HOSTS[1:])
         for host in paths:
             tree = ET.parse(UI / host)
             self.assertEqual(len(list(tree.iter(STUDIO + "StudioFullscreenBar"))), 1, host)

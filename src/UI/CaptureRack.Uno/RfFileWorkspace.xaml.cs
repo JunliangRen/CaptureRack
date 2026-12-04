@@ -154,7 +154,18 @@ public sealed partial class RfFileWorkspace : UserControl
     private Border PictureBounds => MonitorViewport.MonitorPicture.PreviewSurface;
 
     internal Studio.StudioFullscreenCommands FullscreenControls => FullCommands;
-    private Studio.StudioFullscreenCommands FullCommands => FullscreenBar.Commands;
+    private global::CaptureRack.App.Views.FullscreenPreviewWindow? externalPreview;
+    private Studio.StudioFullscreenCommands FullCommands => externalPreview?.Transport ?? FullscreenBar.Commands;
+
+    internal void SetExternalPreview(global::CaptureRack.App.Views.FullscreenPreviewWindow? window)
+    {
+        externalPreview = window;
+        if (window != null && decodedFrame is { } frame)
+            MonitorWorkspace.PaintPixels(DecodedPicture, frame.Pixels, frame.Width, frame.Height);
+        FitDecodedPicture();
+        UpdatePlaceholder();
+        UpdateFullscreenControls();
+    }
 
     public RfFileWorkspace()
     {
@@ -386,6 +397,8 @@ public sealed partial class RfFileWorkspace : UserControl
         IdlePreview.PlaceholderStartButton.Visibility = (receiverMode ? receiver != null : session?.Snapshot.IsPlaying == true) ? Visibility.Collapsed : Visibility.Visible;
         IdlePreview.PlaceholderStartButton.IsEnabled = needsFile ? CanOpenFile :
             receiverMode ? ReceiverCommands.StartButtonPart.IsEnabled : PlayButton.IsEnabled;
+        externalPreview?.SetPreviewImage(noVideo || decodedFrame == null ? null : DecodedPicture.Source, !noVideo && decodedFrame != null);
+        externalPreview?.UpdatePlaceholder(IdlePreview.PreviewPlaceholderText.Text, !needsFile && !noVideo && decodedFrame == null);
         DecoderStatus.Visibility = fullscreen || noVideo ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -674,7 +687,8 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private void UpdateFullscreenControls()
     {
-        if (!fullscreen) return;
+        if (!fullscreen && externalPreview == null) return;
+        externalPreview?.SetRecordingTally(recording != null);
         bool playing = session?.Snapshot.IsPlaying == true;
         FullCommands.UpdateChrome(State.Text, "StudioSignalLockBrush", recording != null, transitioning,
             receiverMode ? ClipClock.RecordingElapsed.Text : Time.Text, !receiverMode || recording != null, receiverMode, ReceiverCommands.RecordButtonPart.IsEnabled,
@@ -792,7 +806,7 @@ public sealed partial class RfFileWorkspace : UserControl
         finally { updating = false; }
         Time.Text = $"{RfPlaybackFile.FormatPlaybackTime((double)position / file.Rate)} / " +
             RfPlaybackFile.FormatPlaybackTime((double)file.Samples / file.Rate);
-        if (fullscreen) FullCommands.UpdateClockText(Time.Text);
+        if (fullscreen || externalPreview != null) FullCommands.UpdateClockText(Time.Text);
         if (SampleNumbers.IsOpen) UpdateSampleNumbers();
     }
 

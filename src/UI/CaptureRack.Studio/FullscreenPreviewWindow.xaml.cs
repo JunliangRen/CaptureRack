@@ -1,20 +1,11 @@
-using System.Numerics;
 using System.Runtime.InteropServices;
 using CaptureRack.Monitoring.Video;
-using CaptureRack.App.Controls;
-using Microsoft.UI;
-using Microsoft.UI.Composition;
-using Microsoft.UI.Dispatching;
-using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Windows.Foundation;
-using Windows.Graphics;
 
 namespace CaptureRack.App.Views;
 
@@ -26,10 +17,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
     private Border Ntsc480TopShade => PictureLayers.TopBand;
     private Border Ntsc480BottomShade => PictureLayers.BottomBand;
 
-
     private Studio.StudioFullscreenCommands Commands => MiniBar.Commands;
-    private readonly ScalarTransition miniBarFade = new() { Duration = TimeSpan.FromMilliseconds(60) };
-    private readonly Vector3Transition miniBarSlide = new() { Duration = TimeSpan.FromMilliseconds(60), Components = Vector3TransitionComponents.Y };
     private double aspectRatio = 4d / 3;
     private bool showSafeArea;
     private bool showNtsc480Guide;
@@ -40,8 +28,6 @@ internal sealed partial class FullscreenPreviewWindow : Window
     private bool recAnimationActive;
 
     public Image PreviewImageControl => PreviewImage;
-    public Microsoft.UI.DisplayId TargetDisplayId { get; private set; }
-
     public event EventHandler? ExitRequested;
     public event EventHandler? TogglePreviewRequested;
     public event EventHandler? ToggleRecordRequested;
@@ -49,7 +35,9 @@ internal sealed partial class FullscreenPreviewWindow : Window
     public event EventHandler? SwitchDisplayRequested;
     public event EventHandler<bool>? StepFieldRequested;
 
-    public FullscreenPreviewWindow(DisplayArea targetDisplay)
+    internal Studio.StudioFullscreenCommands Transport => Commands;
+
+    private void InitializeControls()
     {
         InitializeComponent();
         Commands.PlaybackButton.Click += PlaybackButton_Click;
@@ -59,12 +47,6 @@ internal sealed partial class FullscreenPreviewWindow : Window
         Commands.RecordButton.Click += RecordButton_Click;
         Commands.SwitchDisplayButton.Click += SwitchDisplayButton_Click;
         Commands.ExitButton.Click += ExitButton_Click;
-        MiniBar.Translation = new Vector3(0f, 6f, 0f);
-        TargetDisplayId = targetDisplay.DisplayId;
-
-        MiniBar.Attach(RootCanvas, UpdateMiniBarVisibility);
-
-        ConfigureBorderlessFullscreen(targetDisplay.OuterBounds);
         AppWindow.Closing += OnAppWindowClosing;
     }
 
@@ -72,17 +54,6 @@ internal sealed partial class FullscreenPreviewWindow : Window
     {
         PreviewSurface.Opacity = 1;
         Activate();
-        UpdateSurfaceLayout();
-        MiniBar.SetActive(true);
-    }
-
-    public void MoveToDisplay(DisplayArea targetDisplay)
-    {
-        TargetDisplayId = targetDisplay.DisplayId;
-        PreviewSurface.Opacity = 1;
-        AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
-        AppWindow.MoveAndResize(targetDisplay.OuterBounds);
-        AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
         UpdateSurfaceLayout();
         MiniBar.SetActive(true);
     }
@@ -189,17 +160,6 @@ internal sealed partial class FullscreenPreviewWindow : Window
         SetRecordingTally(recordingActive);
     }
 
-    private void ConfigureBorderlessFullscreen(RectInt32 bounds)
-    {
-        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        const int dwmwaTransitionsForceDisabled = 3;
-        var disableTransitions = 1;
-        _ = DwmSetWindowAttribute(hwnd, dwmwaTransitionsForceDisabled, ref disableTransitions, sizeof(int));
-
-        AppWindow.MoveAndResize(bounds);
-        AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
-    }
-
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if (closingProgrammatically)
@@ -220,7 +180,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
 
         PreviewSurface.Width = surface.Width;
         PreviewSurface.Height = surface.Height;
-        PreviewSurface.CenterPoint = new Vector3((float)(surface.Width / 2), (float)(surface.Height / 2), 0f);
+        SetSurfaceCenter(surface.Width, surface.Height);
         UpdateNtsc480GuideLayout();
     }
 
@@ -246,69 +206,20 @@ internal sealed partial class FullscreenPreviewWindow : Window
         }
     }
 
-    private void SetRecordingTally(bool active)
+    internal void SetRecordingTally(bool active)
     {
         RecTally.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         if (recAnimationActive == active)
             return;
         recAnimationActive = active;
 
-        var animationsEnabled = StudioFeedback.AnimationsEnabled;
-        var dotVisual = ElementCompositionPreview.GetElementVisual(RecTally.RecTallyDot);
-        dotVisual.StopAnimation(nameof(Visual.Opacity));
-        dotVisual.Opacity = 1f;
-        if (active && animationsEnabled)
-        {
-            var pulse = dotVisual.Compositor.CreateScalarKeyFrameAnimation();
-            pulse.InsertKeyFrame(0f, 1f);
-            pulse.InsertKeyFrame(1f, 0.30f);
-            pulse.Duration = TimeSpan.FromMilliseconds(850);
-            pulse.Direction = Microsoft.UI.Composition.AnimationDirection.Alternate;
-            pulse.IterationBehavior = AnimationIterationBehavior.Forever;
-            dotVisual.StartAnimation(nameof(Visual.Opacity), pulse);
-        }
-
-        var bars = new[] { (RecTally.RecBar1, 460, 0), (RecTally.RecBar2, 580, 150), (RecTally.RecBar3, 410, 290) };
-        foreach (var (bar, durationMs, delayMs) in bars)
-        {
-            var visual = ElementCompositionPreview.GetElementVisual(bar);
-            visual.StopAnimation("Scale.Y");
-            visual.CenterPoint = new Vector3(1f, 10f, 0f);
-            visual.Scale = Vector3.One;
-            if (!active || !animationsEnabled)
-                continue;
-
-            var bounce = visual.Compositor.CreateScalarKeyFrameAnimation();
-            bounce.InsertKeyFrame(0f, 0.25f);
-            bounce.InsertKeyFrame(0.5f, 1.0f);
-            bounce.InsertKeyFrame(1f, 0.35f);
-            bounce.Duration = TimeSpan.FromMilliseconds(durationMs);
-            bounce.DelayTime = TimeSpan.FromMilliseconds(delayMs);
-            bounce.IterationBehavior = AnimationIterationBehavior.Forever;
-            visual.StartAnimation("Scale.Y", bounce);
-        }
+        AnimateTally(active);
     }
 
-    private void UpdateMiniBarVisibility(bool miniBarVisible)
-    {
-        var opacity = miniBarVisible ? 1 : 0;
-        var targetTranslation = miniBarVisible ? Vector3.Zero : new Vector3(0f, 6f, 0f);
-        if (MiniBar.Opacity != opacity)
-        {
-            var animate = StudioFeedback.AnimationsEnabled;
-            MiniBar.OpacityTransition = animate ? miniBarFade : null;
-            MiniBar.TranslationTransition = animate ? miniBarSlide : null;
-            MiniBar.Opacity = opacity;
-            MiniBar.Translation = targetTranslation;
-        }
-    }
+    partial void SetSurfaceCenter(double width, double height);
+    partial void AnimateTally(bool active);
 
     private void RootCanvas_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateSurfaceLayout();
-
-    private void RootCanvas_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
-    {
-        PreviewFullscreenGesture.Complete(RootCanvas, e, () => ExitRequested?.Invoke(this, EventArgs.Empty));
-    }
 
     private void RecordButton_Click(object sender, RoutedEventArgs e) => ToggleRecordRequested?.Invoke(this, EventArgs.Empty);
 
@@ -376,7 +287,4 @@ internal sealed partial class FullscreenPreviewWindow : Window
         ToggleAudioMonitorRequested?.Invoke(this, EventArgs.Empty);
         args.Handled = true;
     }
-
-    [LibraryImport("dwmapi.dll")]
-    private static partial int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
 }
