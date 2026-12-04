@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -57,7 +58,10 @@ public static unsafe partial class V4l2Stream
 
     /// <summary>Owns the device and its MMAP buffers for one synchronous start-to-stop capture.</summary>
     public static void Run(string path, CameraMode mode, Action<CameraStreamFormat> negotiated,
-        CameraFrameHandler receive, CancellationToken cancellation)
+        CameraFrameHandler receive, CancellationToken cancellation) => Run(path, mode, negotiated, receive, cancellation, null);
+
+    internal static void Run(string path, CameraMode mode, Action<CameraStreamFormat> negotiated,
+        CameraFrameHandler receive, CancellationToken cancellation, long? hostOrigin)
     {
         if (IntPtr.Size != 8 || !BitConverter.IsLittleEndian) throw new PlatformNotSupportedException();
         uint type = mode.Format.BufferType;
@@ -102,7 +106,7 @@ public static unsafe partial class V4l2Stream
                 Call(fd, StreamCommand(18), ref type);
                 started = true;
                 negotiated(format);
-                Pump(fd, type, maps, planes, planePointer, receive, cancellation);
+                Pump(fd, type, maps, planes, planePointer, receive, cancellation, hostOrigin);
             }
         }
         catch (Exception error) { captureError = error; throw; }
@@ -162,7 +166,7 @@ public static unsafe partial class V4l2Stream
     }
 
     private static void Pump(SafeFileHandle fd, uint type, Mapping[,] maps, Span<Plane> planes, Plane* pointer,
-        CameraFrameHandler receive, CancellationToken cancellation)
+        CameraFrameHandler receive, CancellationToken cancellation, long? hostOrigin)
     {
         var poll = new PollFd { Fd = fd.DangerousGetHandle().ToInt32(), Events = 1 };
         Span<int> lengths = stackalloc int[planes.Length];
@@ -208,7 +212,11 @@ public static unsafe partial class V4l2Stream
             }
             if (planes.Length > 1) payload = joined.AsSpan(0, total);
             long time = checked(buffer.Seconds * TimeSpan.TicksPerSecond + buffer.Microseconds * 10);
-            origin ??= time;
+            // Linux Stopwatch and V4L2 monotonic timestamps use CLOCK_MONOTONIC. Other timestamp
+            // domains keep their relative driver cadence, anchored to arrival of the first buffer.
+            origin ??= hostOrigin is not long host ? time
+                : (buffer.Flags & 0xe000) == 0x2000 ? Stopwatch.GetElapsedTime(0, host).Ticks
+                : time - Stopwatch.GetElapsedTime(host).Ticks;
             bool gap = (previous.HasValue && buffer.Sequence != unchecked(previous.Value + 1)) ||
                 (buffer.Flags & 0x40) != 0 || time < previousTime;
             receive(new CaptureSample(payload, gap, TimeSpan.FromTicks(checked(time - origin.Value))),

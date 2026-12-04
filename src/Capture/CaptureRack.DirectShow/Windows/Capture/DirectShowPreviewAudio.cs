@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+using CaptureRack.Audio;
 
 namespace CaptureRack.DirectShow.Windows.Capture;
 
@@ -18,8 +18,8 @@ public static class DirectShowPreviewAudio
         int playbackIndex = 0;
         for (int offset = 0; offset <= data.Length - block; offset += block)
         {
-            int l = ReadSample(data[offset..], bytesPerSample);
-            int r = ReadSample(data[(offset + rightOffset)..], bytesPerSample);
+            int l = PackedPcm.ReadSample(data[offset..], bytesPerSample);
+            int r = PackedPcm.ReadSample(data[(offset + rightOffset)..], bytesPerSample);
             samples?.Invoke(l, r);
             left = Math.Max(left, l == int.MinValue ? int.MaxValue : Math.Abs(l));
             right = Math.Max(right, r == int.MinValue ? int.MaxValue : Math.Abs(r));
@@ -35,23 +35,7 @@ public static class DirectShowPreviewAudio
     public static void ProcessInterleaved(DirectShowFormat format, ReadOnlySpan<byte> data,
         Action<ReadOnlySpan<int>> onFrame)
     {
-        int channels = Math.Clamp(format.Channels!.Value, 1, 16);
-        int bytesPerSample = format.BitsPerSample!.Value / 8;
-        int block = format.BlockAlign!.Value;
-        Span<int> frame = stackalloc int[channels];
-        for (int offset = 0; offset <= data.Length - block; offset += block)
-        {
-            for (int ch = 0; ch < channels; ch++)
-                frame[ch] = ReadSample(data[(offset + ch * bytesPerSample)..], bytesPerSample);
-            onFrame(frame);
-        }
+        PackedPcm.ProcessInterleaved(format.Channels!.Value, format.BitsPerSample!.Value,
+            format.BlockAlign!.Value, data, onFrame);
     }
-
-    private static int ReadSample(ReadOnlySpan<byte> data, int count) => count switch
-    {
-        1 => (data[0] - 128) << 24,
-        2 => BinaryPrimitives.ReadInt16LittleEndian(data) << 16,
-        3 => data[0] << 8 | data[1] << 16 | data[2] << 24,
-        _ => BinaryPrimitives.ReadInt32LittleEndian(data)
-    };
 }

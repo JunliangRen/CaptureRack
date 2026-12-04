@@ -209,6 +209,61 @@ public sealed class LiveEncodingTests
     }
 
     [Theory]
+    [InlineData(RecordingOutput.Native, 1, 16)]
+    [InlineData(RecordingOutput.Native, 2, 24)]
+    [InlineData(RecordingOutput.Ffv1, 4, 32)]
+    [Trait("Category", "FFmpegIntegration")]
+    public async Task CameraClipsKeepSelectedPcmBytesAndAvOffset(RecordingOutput output, int channels, int bits)
+    {
+        var tools = QcReports.FindTools();
+        Assert.SkipWhen(tools is not (string, string), "Requires FFmpeg and FFprobe.");
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            const int rate = 48000, samples = 1920;
+            var audio = new CaptureRack.Core.CaptureAudioInfo("PCM", bits, rate, channels, null);
+            byte[] pixels = new byte[128 * 96 * 2];
+            for (int clip = 0; clip < 2; clip++)
+            {
+                byte[] pcm = new byte[samples * channels * (bits / 8)];
+                new Random(10 + clip).NextBytes(pcm);
+                string expected = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pcm));
+                var writer = CameraPacketRecording.StartPackedVideo(Path.Combine(folder.FullName, $"clip-{clip}.mkv"),
+                    "camera", "fixture", "UYVY", 128, 96, 400000, 0, new(output, AudioCodec: RecordingAudioCodec.Pcm),
+                    tools, audio);
+                var start = TimeSpan.FromSeconds(17 + clip);
+                var frame = TimeSpan.FromMilliseconds(40);
+                var offset = TimeSpan.FromMilliseconds(10);
+                writer.Accept(true, new(pixels, false, start, start + frame));
+                writer.Accept(false, new(pcm, false, start + offset, start + offset + frame));
+                Array.Clear(pcm);
+                writer.Complete();
+                string file = await writer.Completion.WaitAsync(TestContext.Current.CancellationToken);
+                var hash = await Run(tools.FfmpegPath!, "-v", "error", "-i", file, "-map", "0:a:0", "-c:a",
+                    $"pcm_s{bits}le", "-f", "hash", "-hash", "sha256", "pipe:1");
+                Assert.Equal("SHA256=" + expected, hash.Trim(), ignoreCase: true);
+                using var probe = JsonDocument.Parse(await Run(tools.FfprobePath!, "-v", "error", "-show_entries",
+                    "stream=index,sample_rate,channels:packet=stream_index,pts_time", "-of", "json", file));
+                var streams = probe.RootElement.GetProperty("streams");
+                Assert.Equal(channels, streams[1].GetProperty("channels").GetInt32());
+                Assert.Equal("48000", streams[1].GetProperty("sample_rate").GetString());
+                double FirstPts(int index) => double.Parse(probe.RootElement.GetProperty("packets").EnumerateArray()
+                    .First(p => p.GetProperty("stream_index").GetInt32() == index).GetProperty("pts_time").GetString()!,
+                    System.Globalization.CultureInfo.InvariantCulture);
+                Assert.InRange(FirstPts(1) - FirstPts(0), 0.009, 0.011);
+                if (output == RecordingOutput.Native)
+                {
+                    using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(NativeCaptureReport.PathFor(file), TestContext.Current.CancellationToken));
+                    Assert.Equal(samples, report.RootElement.GetProperty("pcmSampleFrames").GetInt64());
+                    Assert.Equal(1, report.RootElement.GetProperty("audioCounts").GetProperty("writtenPackets").GetInt64());
+                    Assert.Equal(bits, report.RootElement.GetProperty("audio").GetProperty("bitsPerSample").GetInt32());
+                }
+            }
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Theory]
     [InlineData(RecordingOutput.Ffv1, "ffv1", null)]
     [InlineData(RecordingOutput.Ffv1, "ffv1", null, 32)]
     [InlineData(RecordingOutput.H264, "h264", "3.0")]

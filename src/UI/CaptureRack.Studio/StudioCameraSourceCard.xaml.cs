@@ -21,6 +21,8 @@ public sealed partial class StudioCameraSourceCard : UserControl
         localize = label;
         DeviceSectionHeading.Text = label(heading);
         DeviceLabel.Text = label("Device");
+        AudioSourceLabel.Text = label("AudioSource");
+        AutomationProperties.SetName(AudioSourcePicker, AudioSourceLabel.Text);
         DevicePicker.PlaceholderText = label("DsSelectDevice");
         RefreshLabel.Text = label("DsRefresh");
         ResolutionLabel.Text = label("DsResolution");

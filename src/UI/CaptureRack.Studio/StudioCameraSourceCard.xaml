@@ -24,6 +24,12 @@
                           DisplayMemberPath="Name" />
             </StackPanel>
 
+            <StackPanel x:FieldModifier="internal" x:Name="AudioSourcePanel" Visibility="Collapsed">
+                <TextBlock x:FieldModifier="internal" x:Name="AudioSourceLabel" Style="{StaticResource StudioFieldLabelStyle}" />
+                <ComboBox x:FieldModifier="internal" x:Name="AudioSourcePicker" DisplayMemberPath="Label"
+                          HorizontalAlignment="Stretch" CornerRadius="3" />
+            </StackPanel>
+
             <ProgressBar x:FieldModifier="internal" x:Name="BusyBar" IsIndeterminate="True" Visibility="Collapsed" />
 
             <Border x:FieldModifier="internal" x:Name="NoticeBanner" Visibility="Collapsed" CornerRadius="3" Padding="9,7" BorderThickness="1"

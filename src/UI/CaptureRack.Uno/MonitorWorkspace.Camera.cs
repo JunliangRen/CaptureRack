@@ -46,7 +46,7 @@ public sealed partial class MonitorWorkspace
             PlaybackDevices.SelectedId = SpeakerPreferences.DeviceId;
         }
 #endif
-        if (selected && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())) camera = new DesktopCameraInspector();
+        if (selected && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())) camera = new DesktopCameraInspector(SpeakerBackend, () => SpeakerPreferences.DeviceId);
         if (camera != null)
         {
             camera.SetRecordingTarget(() => OutputDirectory.Text.Trim(), () => OutputCard.RecordingLabelBox.Text,

@@ -79,8 +79,24 @@ public sealed class CameraPacketRecording
 
     public static CameraPacketRecording StartPackedVideo(string path, string source, string device,
         string encodingTag, int width, int height, long frameTicks, uint? fieldOrder, RecordingEncoding encoding,
-        (string? FfmpegPath, string? FfprobePath) tools)
+        (string? FfmpegPath, string? FfprobePath) tools) =>
+        StartPackedVideo(path, source, device, encodingTag, width, height, frameTicks, fieldOrder, encoding, tools, null);
+
+    public static CameraPacketRecording StartPackedVideo(string path, string source, string device,
+        string encodingTag, int width, int height, long frameTicks, uint? fieldOrder, RecordingEncoding encoding,
+        (string? FfmpegPath, string? FfprobePath) tools, CaptureAudioInfo? pcm)
     {
+        NativePcmTrack? audioTrack = null;
+        NativeCaptureFormat? audioFormat = null;
+        if (pcm != null)
+        {
+            if (pcm.Codec != "PCM" || pcm.Channels is not > 0 || pcm.SampleRateHz is not > 0 ||
+                pcm.BitDepth is not (16 or 24 or 32))
+                throw new NotSupportedException("Expected interleaved signed little-endian PCM with a negotiated channel count and sample rate.");
+            int align = checked(pcm.Channels.Value * (pcm.BitDepth.Value / 8));
+            audioTrack = new(pcm.SampleRateHz.Value, pcm.Channels.Value, pcm.BitDepth.Value, align);
+            audioFormat = new("Audio", pcm.Codec, Guid.Empty, null, null, null, null, pcm.SampleRateHz, pcm.Channels, pcm.BitDepth);
+        }
         bool jpeg = encodingTag == "MJPG";
         bool nv12 = encodingTag is "NV12" or "420f";
         if (!(jpeg || nv12 || encodingTag is "YUY2" or "UYVY") || width <= 0 || height <= 0 || frameTicks <= 0 ||
@@ -104,7 +120,7 @@ public sealed class CameraPacketRecording
         };
         var format = new NativeCaptureFormat("Video", encodingTag, Guid.Empty, width, height, frameTicks,
             fieldOrder switch { 0 => "progressive", 1 => "top-first", 6 => "bottom-first", _ => null }, null, null, null);
-        return Start(path, track, null, format, null, jpeg, source, tools, device, null, encoding);
+        return Start(path, track, audioTrack, format, audioFormat, jpeg, source, tools, device, null, encoding);
     }
 
     internal static CameraPacketRecording Start(string path, NativeVideoTrack videoTrack, NativePcmTrack? audioTrack,

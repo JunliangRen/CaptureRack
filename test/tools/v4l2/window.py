@@ -1,5 +1,8 @@
 """Run the Linux Uno camera inspector against real /dev and two isolated V4L2 catalogs."""
+import array
+import contextlib
 import hashlib
+import math
 import json
 import os
 from pathlib import Path
@@ -32,20 +35,53 @@ def verify_clips(case):
         print(path.name, len(hashes), "verified packets", flush=True)
 
 
+def verify_pcm(path, video_codec):
+    streams = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
+                         "-of", "json", str(path)]))["streams"]
+    assert streams[0]["codec_name"] == video_codec and streams[1]["codec_name"] == "pcm_s16le", streams
+    assert streams[1]["channels"] == 2 and streams[1]["sample_rate"] == "48000"
+    audio = array.array("h", subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path),
+                        "-map", "0:a:0", "-f", "s16le", "-"]))
+    # Count crossings on the loud part of each recovered channel; silence or a swapped pair fails.
+    for samples, hz in zip((audio[::2], audio[1::2]), (440, 660)):
+        active = [i for i, value in enumerate(samples) if abs(value) > 1000]
+        assert active and active[-1] - active[0] > 4800
+        start, end = active[0], active[-1]
+        crossings = sum(samples[i] <= 0 < samples[i + 1] for i in range(start, end))
+        assert abs(crossings * 48000 / (end - start) - hz) < 12, (hz, crossings, end - start)
+    return len(audio) // 2
+
+
+def verify_pcm_clips(case):
+    paths = [Path(p) for p in json.loads((case / "pcm-clips.json").read_bytes())]
+    assert len(set(paths)) == len(paths) == 2
+    partial, = case.glob("*.partial.recording.json")
+    interrupted = json.loads(partial.read_bytes())
+    assert interrupted["error"] and interrupted["pcmSampleFrames"] > 0 and interrupted["videoCounts"]["writtenPackets"] > 0
+    assert (case / interrupted["fileName"]).is_file()
+    for path in paths:
+        report = json.loads(Path(str(path) + ".recording.json").read_bytes())
+        qc = json.loads(path.with_suffix(".capture.json").read_bytes())["qc"]
+        samples = verify_pcm(path, "rawvideo")
+        assert samples == qc["decoded"]["audioSampleFrames"] == report["pcmSampleFrames"] == report["audioCounts"]["writtenBytes"] // 4
+        assert report["audioCounts"]["writtenPackets"] == report["audioCounts"]["receivedPackets"] > 0
+        assert report["videoCounts"]["writtenPackets"] == qc["decoded"]["videoFrames"] >= 12
+        assert report["error"] is None and not qc["problems"] and not report["writerRejectedPackets"]
+        print(path.name, samples, "verified stereo samples", flush=True)
+
+
 def verify_encoded_close(case):
     report_path, = case.glob("*.encoding.json")
     report = json.loads(report_path.read_bytes())
     path = Path(str(report_path).removesuffix(".encoding.json"))
-    streams = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
-                         "-of", "json", str(path)]))["streams"]
-    assert [s["codec_name"] for s in streams] == ["ffv1"], streams
+    verify_pcm(path, "ffv1")
     digest = subprocess.check_output(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path),
-        "-pix_fmt", "yuyv422", "-threads", "1", "-fps_mode", "passthrough", "-f", "framehash", "-hash", "sha256", "-"], text=True)
+        "-map", "0:v:0", "-pix_fmt", "yuyv422", "-threads", "1", "-fps_mode", "passthrough", "-f", "framehash", "-hash", "sha256", "-"], text=True)
     expected = {hashlib.sha256(bytes((16 + i, 128)) * (720 * 480)).hexdigest(): i for i in range(200)}
     frames = [expected[line.rsplit(",", 1)[1].strip()] for line in digest.splitlines() if not line.startswith("#")]
     assert all(b == (a + 1) % 200 for a, b in zip(frames, frames[1:]))
     assert len(frames) == report["captureVideoPackets"] == report["videoPacketsToEncoder"] >= 12
-    assert not report["queueRejectedVideoPackets"] and not report["audioPacketsToEncoder"]
+    assert not report["queueRejectedVideoPackets"] and report["audioPacketsToEncoder"] > 0
     print(path.name, len(frames), "verified FFV1 frames after closing the window", flush=True)
 
 
@@ -77,7 +113,21 @@ def main(app, evidence, hook=None):
             if mode == "fixture":
                 for name in ("video197", "video198", "video199"):
                     (nodes / name).touch()
-        with (case / "window.log").open("wb") as log:
+        with contextlib.ExitStack() as stack, (case / "window.log").open("wb") as log:
+            if mode == "fixture":
+                sys.path.insert(0, str(tools / "speaker"))
+                from verify_loopback import add_sink, test_outputs
+                stack.enter_context(test_outputs())
+                env["PULSE_SERVER"] = os.environ["PULSE_SERVER"]
+                env["CAPTURERACK_TEST_INPUT_MODULE"] = add_sink("CaptureRackUnplug")
+                tone = case / "tone.raw"
+                cycle = array.array("h", (int(8192 * math.sin(2 * math.pi * hz * i / 48000))
+                    for i in range(48000) for hz in (440, 660)))
+                tone.write_bytes(cycle.tobytes() * 120)
+                player = subprocess.Popen(["paplay", "-d", "CaptureRackB", "--raw", "--format=s16le",
+                                          "--channels=2", "--rate=48000", str(tone)], env=env)
+                stack.callback(player.wait, 5)
+                stack.callback(player.terminate)
             wm = subprocess.Popen(["openbox"], stdout=log, stderr=log) if mode == "fixture" else None
             try:
                 completed = subprocess.run(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=120)
@@ -93,6 +143,7 @@ def main(app, evidence, hook=None):
         assert result["mode"] == mode and (mode == "real" or result["count"] == int(mode == "fixture")), result
         if mode == "fixture":
             verify_clips(case)
+            verify_pcm_clips(case)
             verify_encoded_close(case)
         print(result, flush=True)
 

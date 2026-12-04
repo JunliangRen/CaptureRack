@@ -58,8 +58,9 @@ public static partial class StartupHook
             if (Label(size.SelectedItem) != "1280 × 720" || Label(color.SelectedItem) != "MJPG")
                 throw new InvalidOperationException("Refresh lost a supported selection.");
             var source = (ILiveMediaSource)input;
-            var preview = (Button)Part(monitor, "PreviewButton");
-            var record = (Button)Part(monitor, "RecordButton");
+            var commands = (FrameworkElement)monitor.GetType().GetProperty("CaptureCommands", Members)!.GetValue(monitor)!;
+            var preview = (Button)commands.FindName("StartButton");
+            var record = (Button)commands.FindName("RecordButton");
             ((TextBox)Part(monitor, "OutputDirectory")).Text = Evidence;
             var clips = new List<string>();
             var slot = (SemaphoreSlim)page.GetType().GetField("clipQcSlot", Members)!.GetValue(page)!;
@@ -114,12 +115,79 @@ public static partial class StartupHook
             codecs.SelectedItem = codecs.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Ffv1"));
             if (Part(outputCard, "AudioCodecPanel").Visibility == Visibility.Visible)
                 throw new InvalidDataException("A video-only camera offered an audio encoder.");
+            var audioPicker = (ComboBox)Part(card, "AudioSourcePicker");
+            void SelectInput(string id) => audioPicker.SelectedItem = audioPicker.Items.Cast<object>().Single(item =>
+            {
+                var device = item.GetType().GetProperty("Value")?.GetValue(item);
+                return (string?)device?.GetType().GetProperty("Id")?.GetValue(device) == id;
+            });
+            var output = (ComboBox)Part(outputCard, "RecordingOutputPicker");
+            output.SelectedIndex = 0;
+            SelectInput("CaptureRackUnplug.monitor");
             Press(preview);
-            await Until(() => source.DecodedFrames >= 3 && record.IsEnabled, "reopened V4L2 camera");
+            await Until(() => source.AudioInfo?.Channels == 2 && record.IsEnabled, "disposable PCM input ready");
+            Press(record);
+            await Until(() => source.IsRecording, "PCM disconnect clip opened");
+            long beforeDisconnect = source.DecodedFrames;
+            await Until(() => source.DecodedFrames >= beforeDisconnect + 6, "video and PCM before input removal");
+            using (var unplug = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("pactl")
+            {
+                ArgumentList = { "unload-module", Environment.GetEnvironmentVariable("CAPTURERACK_TEST_INPUT_MODULE")! },
+                UseShellExecute = false
+            })!)
+            {
+                await unplug.WaitForExitAsync();
+                if (unplug.ExitCode != 0) throw new IOException("Could not remove the isolated PCM input.");
+            }
+            await Until(() => !source.IsRecording && !source.IsFinalizing, "lost input closes the clip writer");
+            if (source.CanRecord || record.IsEnabled || source.AudioInfo != null || source.SavedPath != null ||
+                !File.Exists(source.RecordingReportPath))
+                throw new InvalidDataException($"Input removal: canRecord={source.CanRecord}, button={record.IsEnabled}, audio={source.AudioInfo}, published={source.SavedPath}, report={source.RecordingReportPath}");
+            long afterDisconnect = source.DecodedFrames;
+            await Until(() => source.DecodedFrames >= afterDisconnect + 3, "video continues after PCM input removal");
+            Press(preview);
+            await Until(() => !source.IsCapturing && preview.IsEnabled, "release preview after input removal");
+            output.SelectedIndex = 1;
+            SelectInput("CaptureRackB.monitor");
+            await Until(() => Part(outputCard, "AudioCodecPanel").Visibility == Visibility.Visible, "selected PCM input offers audio codecs");
+            var audioCodecs = (ComboBox)Part(outputCard, "AudioCodecPicker");
+            audioCodecs.SelectedItem = audioCodecs.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Pcm"));
+            Press(preview);
+            await Until(() => source.DecodedFrames >= 3 && record.IsEnabled && source.AudioInfo?.Channels == 2, "reopened V4L2 camera with stereo input");
+            output.SelectedIndex = 0;
+            var pcmClips = new List<string>();
+            await slot.WaitAsync();
+            holdQc = true;
+            try
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    Press(record);
+                    await Until(() => source.IsRecording, "camera and PCM clip start");
+                    if (i == 1)
+                    {
+                        if (pending[pcmClips[0]] is not Task { IsCompleted: false })
+                            throw new InvalidOperationException("Second PCM clip did not overlap the first clip's QC.");
+                        holdQc = false;
+                        slot.Release();
+                    }
+                    long start = source.ReceivedUnits;
+                    await Until(() => source.ReceivedUnits >= start + 16, "ongoing PCM recording");
+                    Press(record);
+                    await Until(() => record.IsEnabled && !source.IsRecording && !source.IsFinalizing &&
+                        source.SavedPath is { } saved && File.Exists(saved) && !pcmClips.Contains(saved), "camera and PCM clip finalized");
+                    pcmClips.Add(source.SavedPath!);
+                    long held = source.DecodedFrames;
+                    await Until(() => source.DecodedFrames >= held + 3 && source.AudioInfo?.Channels == 2, "live preview after PCM clip");
+                }
+            }
+            finally { if (holdQc) slot.Release(); }
+            File.WriteAllText(Path.Combine(Evidence, "pcm-clips.json"), JsonSerializer.Serialize(pcmClips));
+            output.SelectedIndex = 1;
             Press(record);
             await Until(() => source.IsRecording, "FFV1 clip start");
-            var began = source.DecodedFrames;
-            await Until(() => source.DecodedFrames >= began + 12 && source.IsRecording, "FFV1 clip before window close");
+            var began = source.ReceivedUnits;
+            await Until(() => source.ReceivedUnits >= began + 16 && source.IsRecording, "FFV1 clip before window close");
             File.WriteAllText(Path.Combine(Evidence, "v4l2-window.json"), JsonSerializer.Serialize(new { mode, count = devices.Items.Count, status }));
             using var close = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("xdotool")
             {

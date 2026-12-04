@@ -33,34 +33,31 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     public bool HasInput => IsCapturing && ReceivedUnits > 0;
     public bool HasPreview => actual != null || (OperatingSystem.IsMacOS()
         ? CameraVideoStream.AppleEncoding(selected?.PixelCode) : CameraVideoStream.LinuxEncoding(selected?.PixelCode)) != null;
-    public bool CanRecord => HasInput && !IsStopping && SupportsRecording && !IsFinalizing;
+    public bool CanRecord => HasInput && !IsStopping && SupportsRecording && !IsFinalizing && (pcmInput == null || pcmReady);
     public bool SupportsRecording => actual?.CanRecord == true;
     public bool IsRecording => writer != null;
     public bool IsFinalizing => finalization != null && !IsRecording;
     public long ReceivedUnits => Interlocked.Read(ref received);
     public long DecodedFrames => Interlocked.Read(ref decoded);
     public bool HasDeinterlace => actual?.Scan is CameraScan.TopFirst or CameraScan.BottomFirst;
-    public bool HasAudio => false;
-    public CaptureAudioInfo? AudioInfo => null;
-    public int RecordingAudioRate => 0;
-    public int RecordingAudioChannels => 0;
+    public bool HasAudio => pcmInput != null;
+    public CaptureAudioInfo? AudioInfo => pcmReady ? pcmInput?.Format : null;
+    public int RecordingAudioRate => pcmInput?.Rate ?? 0;
+    public int RecordingAudioChannels => pcmInput?.Channels ?? 0;
     public string? PreviewHint => null;
     public string? PreviewFailure { get; private set; }
     public string? SavedPath { get; private set; }
     public string? RecordingReportPath { get; private set; }
     public string? RecordingDetail { get; private set; }
-    public void SetAudioMonitor(bool enabled, double volume) { }
-    public void SetAudioMonitorRoute(AudioMonitorRoute route) { }
-    public StereoLevels? ReadAudioLevels() => null;
     public void Bind(Func<string, string> translate) => Localize();
     public void NotifyOutputFolderChanged() { }
     public double? EstimateSoftwareRate(RecordingEncoding profile)
     {
         var format = actual;
         var size = format?.Size ?? selected?.Size;
-        return RecordingEncodingRules.EstimateSoftwareBytesPerSecond(profile.Output, profile.VideoKbps, 0, 0,
+        return RecordingEncodingRules.EstimateSoftwareBytesPerSecond(profile.Output, profile.VideoKbps, (uint)RecordingAudioChannels, (uint)(pcmInput?.Bits ?? 0),
             profile.AudioCodec, (int?)size?.Width, (int?)size?.Height,
-            (format?.Interval ?? selected?.Interval)?.FramesPerSecond);
+            (format?.Interval ?? selected?.Interval)?.FramesPerSecond, RecordingAudioRate);
     }
     public void SetRecordingTarget(Func<string> directory, Func<string> label, Func<RecordingEncoding> encoding,
         Func<RecordingEncoding> output) => (this.directory, this.label, this.encoding) = (directory, label, encoding);
@@ -109,6 +106,9 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
                 finally { ArrayPool<byte>.Shared.Return(packet.Bytes); }
             }
         });
+        Card.AudioSourcePicker.IsEnabled = false;
+        long hostOrigin = System.Diagnostics.Stopwatch.GetTimestamp();
+        var audioTask = StartPcmAsync(pcmInput, hostOrigin, run);
         StateChanged?.Invoke(this, EventArgs.Empty);
         try
         {
@@ -143,7 +143,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
                         long count = Interlocked.Increment(ref dropped);
                         writer?.ReportDriverDrops(count - clipDropOrigin);
                     }
-                }, run.Token);
+                }, run.Token, pcmInput == null ? null : hostOrigin);
             });
         }
         catch (OperationCanceledException) when (run.IsStopping) { }
@@ -151,6 +151,9 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         finally
         {
             Detach(PreviewFailure == null ? null : new IOException(PreviewFailure));
+            run.RequestStop();
+            await audioTask;
+            Card.AudioSourcePicker.IsEnabled = true;
             channel.Writer.TryComplete();
             try { await decoder; }
             catch (Exception ex) { PreviewFailure ??= ex.Message; }
@@ -216,7 +219,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             var target = CameraPacketRecording.StartPackedVideo(path, backend, node.Name, fmt.Encoding,
                 checked((int)fmt.Size.Width), checked((int)fmt.Size.Height),
                 (long)Math.Round(TimeSpan.TicksPerSecond * ((double)rate.Numerator / rate.Denominator)),
-                fmt.Scan switch { CameraScan.Progressive => 0u, CameraScan.TopFirst => 1u, CameraScan.BottomFirst => 6u, _ => null }, profile, QcReports.FindTools());
+                fmt.Scan switch { CameraScan.Progressive => 0u, CameraScan.TopFirst => 1u, CameraScan.BottomFirst => 6u, _ => null }, profile, QcReports.FindTools(), pcmInput?.Format);
             lock (writerGate)
             {
                 clipDropOrigin = Interlocked.Read(ref dropped);
@@ -242,7 +245,12 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             RecordingReportPath = File.Exists(report) ? report : null;
             RecordingDetail = target.ReportError ?? SavedPath;
         }
-        catch (Exception ex) { RecordingDetail = ex.Message; }
+        catch (Exception ex)
+        {
+            string report = profile.IsSoftware ? target.PartialPath + ".checkpoint.json" : NativeCaptureReport.PathFor(target.PartialPath);
+            RecordingReportPath = File.Exists(report) ? report : null;
+            RecordingDetail = File.Exists(target.PartialPath) ? ex.Message + Environment.NewLine + target.PartialPath : ex.Message;
+        }
         finally
         {
             lock (writerGate) writer = null;

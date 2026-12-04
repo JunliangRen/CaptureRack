@@ -160,30 +160,8 @@ internal sealed class DirectShowPreviewSession(PreviewFeed feed, DirectShowGraph
             if (audioEnabled && active is null)
                 monitor = active = new LocalAudioMonitor((uint)audio.SampleRate.Value) { Enabled = true, Volume = audioVolume };
 
-            if (active is { Enabled: true })
-            {
-                var length = sample.Bytes.Length / audio.BlockAlign.Value * 2;
-                var buffer = ArrayPool<short>.Shared.Rent(length);
-                try
-                {
-                    var playbackIndex = 0;
-                    DirectShowPreviewAudio.ProcessInterleaved(audio, sample.Bytes, frame =>
-                    {
-                        var (l, r) = spectrum.AddFrame(frame);
-                        if (playbackIndex < length - 1)
-                        {
-                            buffer[playbackIndex++] = (short)Math.Clamp((int)Math.Round(l * 32767.0), short.MinValue, short.MaxValue);
-                            buffer[playbackIndex++] = (short)Math.Clamp((int)Math.Round(r * 32767.0), short.MinValue, short.MaxValue);
-                        }
-                    });
-                    active.SubmitPcm16(buffer.AsSpan(0, playbackIndex));
-                }
-                finally { ArrayPool<short>.Shared.Return(buffer); }
-            }
-            else
-            {
-                DirectShowPreviewAudio.ProcessInterleaved(audio, sample.Bytes, frame => _ = spectrum.AddFrame(frame));
-            }
+            PackedPcm.Monitor(audio.Channels.Value, audio.BitsPerSample!.Value, audio.BlockAlign.Value,
+                sample.Bytes, spectrum, active);
         }
         return true;
     }

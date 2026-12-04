@@ -54,7 +54,7 @@ In Uno Desktop, select **AVFoundation camera** to inspect video devices and thei
 
 ### Linux camera discovery
 
-Select the V4L2 camera source in Uno Desktop to inspect capture nodes, resolutions, pixel formats and frame intervals. The inspector shows the current driver format separately from the selected combination. Linux Uno can preview single-plane YUYV, UYVY and MJPEG video. With a negotiated frame interval, MJPEG and tightly packed YUYV/UYVY can be recorded directly or through the shared software encoder. Each completed clip is queued for background QC while preview continues. Linux camera audio capture is pending.
+Select the V4L2 camera source in Uno Desktop to inspect capture nodes, resolutions, pixel formats and frame intervals. The inspector shows the current driver format separately from the selected combination. Linux Uno can preview single-plane YUYV, UYVY and MJPEG video. With a negotiated frame interval, MJPEG and tightly packed YUYV/UYVY can be recorded directly or through the shared software encoder. Each completed clip is queued for background QC while preview continues. Choose a PulseAudio input to include PCM in the recording and monitor its channels. The initial selection is video only.
 
 ### DirectShow camera controls
 

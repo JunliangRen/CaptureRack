@@ -22,9 +22,17 @@ internal sealed partial class DesktopCameraInspector : IDisposable
     private string? detail;
     private CameraNodeError[] discoveryErrors = [];
 
-    internal DesktopCameraInspector()
+    internal DesktopCameraInspector(CaptureRack.Audio.ISpeakerBackend output, Func<string> outputDevice)
     {
+        speakerBackend = output;
+        readSpeakerDevice = outputDevice;
         Localize();
+        Card.AudioSourcePicker.SelectionChanged += (_, _) =>
+        {
+            if (updating || disposed) return;
+            pcmInput = (Card.AudioSourcePicker.SelectedItem as StudioCameraSourceCard.Option<CaptureRack.Audio.PcmInputDevice?>)?.Value;
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        };
         Card.RefreshButton.Click += (_, _) => _ = LoadAsync(true, requestAccess: true);
         Card.DevicePicker.SelectionChanged += (_, _) =>
         {
@@ -53,6 +61,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         if (language == StudioLabels.Culture.Name) return;
         language = StudioLabels.Culture.Name;
         Card.ApplyLanguage(StudioLabels.Get, OperatingSystem.IsMacOS() ? "AvCameraName" : "V4l2CameraName");
+        RefreshAudioChoices();
         DisplayNotice();
         SelectFormat(null);
     }
@@ -122,6 +131,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         var previousMode = refresh ? selected : null;
         probe = null;
         selected = null;
+        Card.AudioSourcePanel.Visibility = Visibility.Collapsed;
         noticeKey = detail = null;
         DisplayNotice();
         SelectFormat(null);
@@ -149,7 +159,22 @@ internal sealed partial class DesktopCameraInspector : IDisposable
                     var found = await Task.Run(() => OperatingSystem.IsLinux()
                         ? V4l2Camera.Discover(deviceDirectory, token) : throw new PlatformNotSupportedException(), token);
                     token.ThrowIfCancellationRequested();
-                    discoveryErrors = found.Errors;
+                    var errors = found.Errors;
+                    IReadOnlyList<CaptureRack.Audio.PcmInputDevice> inputs;
+                    try
+                    {
+                        inputs = found.Devices.Length == 0 ? [] : await Task.Run(() => OperatingSystem.IsLinux()
+                            ? CaptureRack.Audio.PulseAudioCapture.ListDevices(token) : [], token);
+                    }
+                    catch (Exception ex) when (ex is IOException or DllNotFoundException or EntryPointNotFoundException)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        inputs = [];
+                        errors = [.. errors, new("PulseAudio", ex.Message)];
+                    }
+                    token.ThrowIfCancellationRequested();
+                    audioDevices = inputs;
+                    discoveryErrors = errors;
                     devices = found.Devices.Select(d => new CameraInspectorDevice(d.Path, d.Name)).ToArray();
                 }
                 updating = true;
@@ -175,6 +200,9 @@ internal sealed partial class DesktopCameraInspector : IDisposable
                     token.ThrowIfCancellationRequested();
                     probe = result;
                 }
+                if (audioCameraId != device.Id) pcmInput = null;
+                audioCameraId = device.Id;
+                RefreshAudioChoices();
                 selected = probe.Restore(previous?.Id == device.Id ? previousMode : null);
                 SelectFormat(null);
             }
@@ -186,6 +214,12 @@ internal sealed partial class DesktopCameraInspector : IDisposable
                 CameraAccess.Authorized => "AvCameraNoDevices",
                 _ => "V4l2NoDevices"
             };
+            if (probe == null)
+            {
+                pcmInput = null;
+                audioCameraId = null;
+                RefreshAudioChoices();
+            }
             if (discoveryErrors.Length > 0)
             {
                 noticeKey = "CameraInspectionFailed";

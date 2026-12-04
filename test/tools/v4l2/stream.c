@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
+#include <time.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -142,6 +143,10 @@ int ioctl(int fd, unsigned long request, void *value)
         b->flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC | (frame == 3 ? V4L2_BUF_FLAG_ERROR : 0);
         b->field = V4L2_FIELD_NONE;
         if (window_source) {
+            struct timespec now;
+            if (clock_gettime(CLOCK_MONOTONIC, &now)) return -1;
+            b->timestamp.tv_sec = now.tv_sec;
+            b->timestamp.tv_usec = now.tv_nsec / 1000;
             b->sequence = frame;
             b->flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
             unsigned char *pixels = mmap(NULL, extent, PROT_READ | PROT_WRITE, MAP_SHARED, fd, b->index * extent);

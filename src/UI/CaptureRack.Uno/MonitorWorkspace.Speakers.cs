@@ -52,6 +52,7 @@ public sealed partial class MonitorWorkspace
         if (device.Id == SpeakerPreferences.DeviceId) return;
         SpeakerPreferences = SpeakerPreferences with { DeviceId = device.Id, DeviceName = device.Name };
         speaker?.DeviceId = device.Id;
+        if (camera is DesktopCameraInspector desktop) desktop.UpdateSpeakerDevice();
         if (OperatingSystem.IsWindows()) PlaybackDevices.SelectedId = device.Id;
         SaveSpeakerPreferences();
     }

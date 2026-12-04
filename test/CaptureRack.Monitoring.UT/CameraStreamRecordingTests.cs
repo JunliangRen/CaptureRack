@@ -66,6 +66,55 @@ public sealed class CameraStreamRecordingTests
         finally { folder.Delete(true); }
     }
 
+    [Theory]
+    [InlineData("AAC", 16, 48000, 2)]
+    [InlineData("PCM", null, 48000, 2)]
+    [InlineData("PCM", 16, 0, 2)]
+    [InlineData("PCM", 16, 48000, null)]
+    [InlineData("PCM", 20, 48000, 2)]
+    public void UnsupportedAudioFailsBeforeCreatingMedia(string codec, int? bits, int rate, int? channels)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var audio = new CaptureAudioInfo(codec, bits, rate, channels, null);
+            Assert.Throws<NotSupportedException>(() => CameraPacketRecording.StartPackedVideo(
+                Path.Combine(folder.FullName, "clip.mkv"), "camera", "fixture", "UYVY", 2, 2, 400000, 0,
+                new(), default, audio));
+            Assert.Empty(folder.EnumerateFileSystemInfos());
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SelectedAudioFailureRetainsTheClipPrefixAndReportsItsCause(bool partialSample)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Path.Combine(folder.FullName, "clip.mkv");
+            var writer = CameraPacketRecording.StartPackedVideo(path, "camera", "fixture", "UYVY", 2, 2,
+                400000, 0, new(), default, new("PCM", 16, 48000, 2, null));
+            writer.Accept(true, new CaptureSample(new byte[8], false, TimeSpan.Zero));
+            if (partialSample)
+                writer.Accept(false, new CaptureSample(new byte[3], false, TimeSpan.Zero));
+            writer.Complete();
+            var error = await Assert.ThrowsAsync<IOException>(() => writer.Completion);
+            Assert.Contains(partialSample ? "incomplete PCM sample" : "audio stream delivered no samples", error.Message);
+            Assert.False(File.Exists(path));
+            Assert.True(new FileInfo(writer.PartialPath).Length > 0);
+            var json = await File.ReadAllTextAsync(NativeCaptureReport.PathFor(writer.PartialPath), TestContext.Current.CancellationToken);
+            var report = System.Text.Json.JsonSerializer.Deserialize<NativeCaptureReport>(json, ReportOptions)!;
+            Assert.Equal(error.Message, report.Error);
+            Assert.Equal(partialSample ? 1 : 0, report.WriterRejectedPackets);
+            Assert.Equal(1, report.VideoCounts.WrittenPackets);
+            Assert.Equal(0, report.AudioCounts!.WrittenPackets);
+        }
+        finally { folder.Delete(true); }
+    }
+
     [Fact]
     public Task FinalPublicationKeepsTheWinningFileAndEveryOtherSource() =>
         CheckExclusivePublicationAsync(RecordingFile.Publish);
