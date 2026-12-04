@@ -105,7 +105,6 @@ public sealed partial class MonitorWorkspace
         if (camera is DesktopCameraInspector inspector) inspector.Refresh();
         ClearPreview();
         SetCameraControls();
-        UpdateSpeakerRoutes();
         RefreshLayout();
         UpdateCommands();
     }

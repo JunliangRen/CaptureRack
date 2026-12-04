@@ -203,6 +203,40 @@ public sealed class AudioMonitoringTests
         Assert.Equal(0, levels.ClipsForChannel(0));
     }
 
+    [Theory]
+    [InlineData(5, 4)]
+    [InlineData(8, 7)]
+    [InlineData(16, 15)]
+    public void RouteActivityUsesMeasuredChannelsAndClearsAfterHoldOrInputChange(int channels, int hotChannel)
+    {
+        var tracker = new MultiChannelActivityTracker();
+        var peaks = new double[channels];
+        peaks[hotChannel] = 0.25;
+        var signal = new StereoLevels(0, 0, 0, 0, null, null) { ChannelCount = channels, ChannelPeaks = peaks };
+        var silence = signal with { ChannelPeaks = new double[channels] };
+        var activeMask = 1 | (1 << (hotChannel / 2));
+        void Observe(StereoLevels levels, int count)
+        {
+            for (int i = 0; i < count; i++) tracker.Observe(levels);
+        }
+
+        Observe(signal, MultiChannelMeterPolicy.DefaultAttackFrames - 1);
+        Assert.Equal(1, tracker.ActivePairMask(channels));
+        tracker.Observe(signal);
+        Assert.Equal(activeMask, tracker.ActivePairMask(channels));
+        Observe(silence, MultiChannelMeterPolicy.DefaultHoldFrames - 1);
+        Assert.Equal(activeMask, tracker.ActivePairMask(channels));
+        tracker.Observe(silence);
+        Assert.Equal(1, tracker.ActivePairMask(channels));
+
+        Observe(signal, MultiChannelMeterPolicy.DefaultAttackFrames);
+        tracker.Observe(silence with { ChannelCount = 2 });
+        Assert.Equal(1, tracker.ActivePairMask(channels));
+        Observe(signal, MultiChannelMeterPolicy.DefaultAttackFrames);
+        tracker.Reset();
+        Assert.Equal(1, tracker.ActivePairMask(channels));
+    }
+
     [Fact]
     public void MultiChannelMeterPolicyAndActivityTrackerExpandWithHysteresisAndClipLatch()
     {

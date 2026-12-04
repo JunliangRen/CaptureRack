@@ -278,7 +278,7 @@ public sealed partial class MonitorWorkspace : UserControl
         PictureLayers.Guides.Visibility = Visibility.Collapsed;
         Metrics.Show(VideoTelemetry.IdleMetrics(StudioLabels.Get));
         ShowStageSignal();
-        monitoredChannels = 0;
+        monitorLevels = null;
         displayedAudio = null;
         PictureHud.ShowAudio(null, StudioLabels.Get, StudioLabels.Culture);
         displayedEvents = null;
@@ -287,6 +287,7 @@ public sealed partial class MonitorWorkspace : UserControl
         FrameSummary.Text = "";
         EventRows.Show(null, StudioLabels.Get, StudioLabels.Culture);
         AudioPanel.Reset();
+        UpdateSpeakerRoutes();
         UpdateSpeakerStatus();
         PictureHud.ShowTape(null);
     }
@@ -509,7 +510,7 @@ public sealed partial class MonitorWorkspace : UserControl
                 RecordButton.Style, StudioLabels.Get("ExitPreviewFullScreen"),
                 showAudioMute: CurrentCapabilities.SupportsLocalAudioMonitor, audioMonitorActive: audioOn,
                 audioMuteTooltip: StudioLabels.Get(audioOn ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"),
-                audioRouteBadge: SpeakerPreferences.Route.BadgeLabel(monitoredChannels, StudioLabels.Get),
+                audioRouteBadge: SpeakerPreferences.Route.BadgeLabel(monitorLevels?.ChannelCount ?? 0, StudioLabels.Get),
                 showPlaybackButton: transport.ShowPlayback, switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));
         }
     }

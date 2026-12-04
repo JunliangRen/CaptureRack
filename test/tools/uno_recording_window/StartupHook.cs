@@ -652,11 +652,20 @@ public static partial class StartupHook
             var record = Control<Button>("RecordButton");
             int Frame() => Convert.ToInt32(Field<CaptureRack.DeckLink.PreviewFrame>("frame")?.SourceTag ?? -1);
             await Until(() => record.IsEnabled && Frame() >= 0, "first multi-channel picture");
-            var receiver = Field<TestSignalMonitorSession>("session")!;
             var checks = RecordingQc(page);
             var options = Part(workspace, "MonitorOptions");
             var mute = (Button)Part(options, "AudioMonitorMuteButton");
             var route = (ComboBox)Part(options, "AudioMonitorRoutePicker");
+            bool PairActivityMatches(params bool[] expected) => route.Items.OfType<ComboBoxItem>().Take(4)
+                .Select(item => item.Content is string name && name.EndsWith("●", StringComparison.Ordinal))
+                .SequenceEqual(expected);
+            await Until(() => PairActivityMatches(true, true, true, false), "measured activity on 1-6, silent pair 7-8");
+            Button("PreviewButton");
+            await Until(() => Field<TestSignalMonitorSession>("session") == null && PairActivityMatches(true, false, false, false),
+                "stopped input clears measured pairs");
+            Button("PreviewButton");
+            await Until(() => record.IsEnabled && PairActivityMatches(true, true, true, false), "restarted input reacquires active pairs");
+            var receiver = Field<TestSignalMonitorSession>("session")!;
             bool Muted() => Field<CaptureRack.Audio.SpeakerMonitor>("speaker")?.Enabled != true;
             var originalMute = Muted();
             var originalRoute = route.SelectedIndex;

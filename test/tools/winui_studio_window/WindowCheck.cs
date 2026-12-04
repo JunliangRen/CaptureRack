@@ -183,6 +183,26 @@ public sealed partial class MainWindow
             settingsCulture = originalCulture;
             ResetMonitoring();
             File.WriteAllText(Path.Combine(evidence, "instrument-captions.json"), JsonSerializer.Serialize(headers));
+            var pairPicker = (ComboBox)monitorOptionsBar.GetType().GetField("AudioMonitorRoutePicker",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(monitorOptionsBar)!;
+            var surround = new CaptureRack.Audio.StereoLevels(0, 0, 0, 0, null, null)
+            {
+                ChannelCount = 8, ChannelLayout = CaptureRack.Audio.AudioChannelLayout.Surround71,
+                ChannelPeaks = new double[] { 0, 0, 0, 0, 0, 0.25, 0, 0 }
+            };
+            for (int n = 0; n < MultiChannelMeterPolicy.DefaultAttackFrames; n++) ShowAudioMonitoring(surround);
+            if (((ComboBoxItem)pairPicker.Items[2]).Content is string earlyLabel && earlyLabel.EndsWith("●", StringComparison.Ordinal))
+                throw new InvalidDataException("Repainting a retained report advanced the activity threshold.");
+            for (int n = 0; n < MultiChannelMeterPolicy.DefaultAttackFrames; n++) ShowAudioMonitoring(surround with { });
+            var pairLabels = pairPicker.Items.OfType<ComboBoxItem>().Take(4).Select(item => (string)item.Content).ToArray();
+            if (!pairLabels.Select(name => name.EndsWith("●", StringComparison.Ordinal)).SequenceEqual(new[] { true, false, true, false }) ||
+                !pairLabels[0].Contains("(L/R)", StringComparison.Ordinal))
+                throw new InvalidDataException("Unexpected measured surround pairs: " + string.Join(", ", pairLabels));
+            ResetMonitoring();
+            ShowAudioMonitoring(surround with { ChannelPeaks = new double[8] });
+            if (pairPicker.Items.OfType<ComboBoxItem>().Skip(1).Any(item => ((string)item.Content).EndsWith("●", StringComparison.Ordinal)))
+                throw new InvalidDataException("The previous input left active pairs in the route menu.");
+            ResetMonitoring();
             var profiles = new List<object>();
             var initialProfile = ReadRecordingEncoding(savePreference: true);
             foreach (var video in Enum.GetValues<CaptureRack.Recording.RecordingOutput>())

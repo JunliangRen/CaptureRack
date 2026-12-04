@@ -129,11 +129,7 @@ public sealed partial class MainWindow
 
         visibleAudio = audio;
         StereoMeter.UpdateLevels(audio, settingsCulture, effectiveRoute);
-        monitorOptionsBar.UpdateAudioMonitorRoute(
-            audio.ChannelCount,
-            audio.ChannelLayout,
-            effectiveRoute,
-            StereoMeter.ActivePairMask);
+        monitorOptionsBar.UpdateAudioMonitorRoute(audio, effectiveRoute, StereoMeter.ActivePairMask);
         if (previous?.SampleRate != audio.SampleRate || previous?.SampleBits != audio.SampleBits ||
             previous.SpectrumFloorDbfs != audio.SpectrumFloorDbfs ||
             previous.ChannelCount != audio.ChannelCount ||

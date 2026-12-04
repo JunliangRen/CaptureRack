@@ -147,14 +147,13 @@ public sealed partial class MainWindow
         previewRecorder?.SetAudioMonitorRoute(AudioMonitorRoute.Default);
         LiveMediaSource?.SetAudioMonitorRoute(AudioMonitorRoute.Default);
         StereoMeter.SetMonitorRoute(AudioMonitorRoute.Default);
-        monitorOptionsBar.UpdateAudioMonitorRoute(2, AudioChannelLayout.Stereo, AudioMonitorRoute.Default, 1);
+        monitorOptionsBar.UpdateAudioMonitorRoute(null, AudioMonitorRoute.Default, 1);
         SyncFullscreenPreviewWindow();
     }
 
     private void SetAudioMonitorRoute(AudioMonitorRoute route)
     {
         var channels = visibleAudio?.ChannelCount ?? 2;
-        var layout = visibleAudio?.ChannelLayout ?? AudioChannelLayout.Stereo;
         var clamped = route.ClampForChannels(channels);
         if (audioMonitorRoute == clamped)
             return;
@@ -163,7 +162,7 @@ public sealed partial class MainWindow
         previewRecorder?.SetAudioMonitorRoute(clamped);
         LiveMediaSource?.SetAudioMonitorRoute(clamped);
         StereoMeter.SetMonitorRoute(clamped);
-        monitorOptionsBar.UpdateAudioMonitorRoute(channels, layout, clamped, StereoMeter.ActivePairMask);
+        monitorOptionsBar.UpdateAudioMonitorRoute(visibleAudio, clamped, StereoMeter.ActivePairMask);
         if (GetDisplayedSecondaryInstrument() == SplitSecondaryInstrument.Spectrum)
             UpdateSecondaryInstrumentHeader(SplitSecondaryInstrument.Spectrum);
         SyncFullscreenPreviewWindow();

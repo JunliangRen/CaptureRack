@@ -171,6 +171,12 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
         RebuildAudioRouteItems(force: true);
     }
 
+    public void UpdateAudioMonitorRoute(StereoLevels? levels, AudioMonitorRoute route, int activePairMask, int configuredChannels = 2)
+    {
+        var channels = levels?.ChannelCount ?? configuredChannels;
+        UpdateAudioMonitorRoute(channels, levels?.ChannelLayout ?? AudioChannelLayoutHelper.Detect(null, channels), route, activePairMask);
+    }
+
     public void UpdateAudioMonitorRoute(int channels, AudioChannelLayout layout, AudioMonitorRoute route, int activePairMask)
     {
         var safeChannels = Math.Clamp(channels, 1, AudioMonitorRoute.MaxSupportedChannels);

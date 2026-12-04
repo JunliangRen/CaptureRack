@@ -115,34 +115,31 @@ public sealed partial class MonitorWorkspace
         UpdateCommands();
     }
 
-    private int monitoredChannels;
+    private StereoLevels? monitorLevels;
 
     private void ShowMonitorLevels(StereoLevels? levels)
     {
         if (levels == null) return;
-        if (monitoredChannels != levels.ChannelCount)
+        if (!ReferenceEquals(monitorLevels, levels))
         {
-            monitoredChannels = levels.ChannelCount;
+            var channelsChanged = monitorLevels?.ChannelCount != levels.ChannelCount;
+            monitorLevels = levels;
+            AudioPanel.UpdateLevels(levels, StudioLabels.Culture, SpeakerPreferences.Route);
             UpdateSpeakerRoutes();
-            if (fullscreen || externalPreview != null) UpdateCommands();
+            if (channelsChanged && (fullscreen || externalPreview != null)) UpdateCommands();
         }
-        if (AudioPanel.Visibility != Microsoft.UI.Xaml.Visibility.Visible) return;
-        AudioPanel.UpdateLevels(levels, StudioLabels.Culture);
-        AudioPanel.StepBallistics();
+        if (AudioPanel.Visibility == Microsoft.UI.Xaml.Visibility.Visible) AudioPanel.StepBallistics();
     }
 
-    private void UpdateSpeakerRoutes()
-    {
-        var channels = monitoredChannels > 0 ? monitoredChannels : SourceChannels;
-        var route = SpeakerPreferences.Route.ClampForChannels(channels);
-        MonitorOptions.UpdateAudioMonitorRoute(channels, AudioChannelLayoutHelper.Detect(null, channels), route, (1 << (channels / 2)) - 1);
-    }
+    private void UpdateSpeakerRoutes() =>
+        MonitorOptions.UpdateAudioMonitorRoute(monitorLevels, SpeakerPreferences.Route, AudioPanel.ActivePairMask, SourceChannels);
 
     internal void SelectRoute(AudioMonitorRoute route)
     {
         SpeakerPreferences = SpeakerPreferences with { Route = route };
         if (session != null) session.MonitorRoute = route;
         camera?.SetAudioMonitorRoute(route);
+        AudioPanel.SetMonitorRoute(route);
         UpdateSpeakerRoutes();
         if (fullscreen || externalPreview != null) UpdateCommands();
         SaveSpeakerPreferences();
