@@ -10,6 +10,33 @@ import sys
 import tempfile
 
 
+def check_capture_restore(app, evidence, env):
+    case = evidence / "cold-start"
+    case.mkdir()
+    prefs = case / "settings.json"
+    for phase in ("save", "load", "fallback"):
+        if phase == "fallback":
+            profile = json.loads(prefs.read_bytes())
+            profile.update(CaptureBackendId="device.retired", TestSignalScenario="retired-scenario")
+            prefs.write_text(json.dumps(profile), encoding="utf-8")
+        with (case / f"{phase}.log").open("wb") as log:
+            subprocess.run([app], env=dict(env, CAPTURERACK_WINDOW_CHECK=str(case), CAPTURERACK_UNO_PREFERENCES=str(prefs),
+                CAPTURERACK_WINDOW_RESTORE=phase), stdout=log, stderr=log, check=True, timeout=60)
+        if (case / "error.txt").exists():
+            raise AssertionError((case / "error.txt").read_text(encoding="utf-8-sig"))
+        result = json.loads((case / f"restore-{phase}.json").read_bytes())
+        saved = json.loads(prefs.read_bytes())
+        if phase == "fallback":
+            assert result == {"folder": "", "label": "", "scenario": 0}, result
+            assert saved["CaptureBackendId"] == "device.retired"
+            assert saved["OutputFolder"] == saved["RecordingLabel"] == ""
+            continue
+        assert result == {"folder": str(case / "磁带 A"), "label": "卷 2", "scenario": 2}, result
+        assert saved["CaptureBackendId"] == ("windows.signalcapture" if phase == "save" else "builtin.test-signal")
+        assert saved["OutputFolder"] == result["folder"] and saved["RecordingLabel"] == result["label"]
+        assert saved["TestSignalScenario"] == "MultiChannel"
+
+
 def check_carrier(samples, expected):
     # The 330/550 Hz tones wrap at half a cycle in the generator's 50 ms table.
     # Measure spectral power in a sustained 100 ms window, including neighboring
@@ -222,6 +249,9 @@ def main(app, evidence, *, firewire_device=None):
                 assert json.loads((case / "camera-catalog.json").read_bytes()) == {"requests": 2, "cameras": 2}
         if not firewire and sys.platform in ("linux", "darwin") and not os.environ.get("CAPTURERACK_CAPTURE_LAYOUT"):
             check_decklink_window(app, evidence, env, Path(folder))
+        if not firewire and not any(os.environ.get(key) for key in
+                ("CAPTURERACK_CAPTURE_LAYOUT", "CAPTURERACK_SETTINGS_CHECK", "CAPTURERACK_CAMERA_DEVICE")):
+            check_capture_restore(app, evidence, env)
         try:
             with (evidence / "window.log").open("wb") as log:
                 subprocess.run([app], env=env, stdout=log, stderr=subprocess.STDOUT, timeout=210, check=True)

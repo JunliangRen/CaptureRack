@@ -97,7 +97,12 @@ public sealed partial class MonitorWorkspace
 
     private void ScenarioChanged()
     {
-        if (speakerReady) UpdateSpeakerRoutes();
+        if (speakerReady)
+        {
+            SpeakerPreferences = SpeakerPreferences with { TestSignalScenario = TestInspector.SelectedScenarioTag };
+            SaveSpeakerPreferences();
+            UpdateSpeakerRoutes();
+        }
         UpdateCommands();
     }
 

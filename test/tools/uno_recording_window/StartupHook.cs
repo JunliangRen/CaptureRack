@@ -273,6 +273,10 @@ public static partial class StartupHook
         Control<TextBox>("IqFolder").Text = Evidence;
         await Until(() => Control<TextBlock>("CapacityStatus").Text.Contains("GiB"), "recording capacity");
         Control<CheckBox>("DddRamp").IsChecked = true;
+        var output = Part(workspace, "ReceiverOutput");
+        ((TextBox)Part(output, "RecordingLabelBox")).Text = "Side:03";
+        await Until(() => ((TextBlock)Part(output, "RecordingFilenamePreview")).Text ==
+            "Side_03_CaptureRack_YYYYMMDD_HHmmss_fff_TestData_DdD_40.000msps.flac", "labeled RF filename preview");
         Press(preview);
         await Until(() =>
         {
@@ -334,6 +338,53 @@ public static partial class StartupHook
         }));
     }
 
+    private static async Task CheckCaptureRestoreAsync(FrameworkElement page, string phase)
+    {
+        var monitor = (FrameworkElement)page.FindName("MonitorContent");
+        var rf = (FrameworkElement)page.FindName("RfContent");
+        var card = Part(monitor, "OutputCard");
+        var rfCard = Part(rf, "ReceiverOutput");
+        var folder = (TextBox)Part(card, "OutputPath");
+        var label = (TextBox)Part(card, "RecordingLabelBox");
+        var rfFolder = (TextBox)Part(rfCard, "OutputPath");
+        var rfLabel = (TextBox)Part(rfCard, "RecordingLabelBox");
+        var scenario = (ComboBox)Part(monitor, "Scenario");
+        var target = Path.Combine(Evidence, "磁带 A");
+        if (phase == "save")
+        {
+            if (monitor.Visibility != Visibility.Visible || scenario.SelectedIndex != 0 || folder.Text != "" || label.Text != "")
+                throw new InvalidDataException("First launch did not use the existing idle defaults.");
+            scenario.SelectedIndex = 2;
+            folder.Text = target;
+            await ChooseSourceAsync(page, "RfFile");
+            await Until(() => rfFolder.Text == target, "share output folder with RF");
+            rfLabel.Text = "卷 2";
+            await Until(() => label.Text == rfLabel.Text, "share RF reel label with camera recordings");
+        }
+        else if (phase == "fallback")
+        {
+            if (monitor.Visibility != Visibility.Visible || rf.Visibility == Visibility.Visible || scenario.SelectedIndex != 0 ||
+                folder.Text != target || label.Text != "卷 2" ||
+                monitor.GetType().GetField("session", Members)!.GetValue(monitor) != null)
+                throw new InvalidDataException("An unavailable saved source or retired scenario did not fall back to idle test signal.");
+            folder.Text = "";
+            label.Text = "";
+            await Until(() => rfFolder.Text == "" && rfLabel.Text == "", "clear both recording destinations");
+        }
+        else
+        {
+            if (rf.Visibility != Visibility.Visible || monitor.Visibility == Visibility.Visible ||
+                rfFolder.Text != target || rfLabel.Text != "卷 2" || scenario.SelectedIndex != 2 ||
+                monitor.GetType().GetField("session", Members)!.GetValue(monitor) != null ||
+                rf.GetType().GetField("receiver", Members)!.GetValue(rf) != null)
+                throw new InvalidDataException($"Cold restore: RF={rf.Visibility}, folder={rfFolder.Text}, label={rfLabel.Text}, scenario={scenario.SelectedIndex}");
+            await ChooseSourceAsync(page, "TestSignal");
+            if (folder.Text != target || label.Text != "卷 2" || !scenario.IsEnabled)
+                throw new InvalidDataException("Changing source lost the restored destination.");
+        }
+        File.WriteAllText(Path.Combine(Evidence, $"restore-{phase}.json"), JsonSerializer.Serialize(new { folder = folder.Text, label = label.Text, scenario = scenario.SelectedIndex }));
+    }
+
     private static async Task ExerciseAsync(Window window)
     {
         try
@@ -341,6 +392,11 @@ public static partial class StartupHook
             var page = (FrameworkElement)window.Content!;
             await Until(() => page.ActualHeight > 0, "initial layout");
             Navigate(page, "CaptureModeButton");
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RESTORE") is { } restorePhase)
+            {
+                await CheckCaptureRestoreAsync(page, restorePhase);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_DECKLINK") is { } sdkFixture)
             {
                 await ExerciseDeckLinkAsync(page, sdkFixture);

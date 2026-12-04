@@ -153,6 +153,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private Border PictureCanvas => MonitorViewport.MonitorPicture.Housing;
     private Border PictureBounds => MonitorViewport.MonitorPicture.PreviewSurface;
 
+    internal Studio.StudioOutputCard OutputSettingsCard => ReceiverOutput;
     internal Studio.StudioFullscreenCommands FullscreenControls => FullCommands;
     private global::CaptureRack.App.Views.FullscreenPreviewWindow? externalPreview;
     private Studio.StudioFullscreenCommands FullCommands => externalPreview?.Transport ?? FullscreenBar.Commands;
@@ -232,7 +233,9 @@ public sealed partial class RfFileWorkspace : UserControl
         Vga.ValueChanged += Vga_Changed;
         BrowseIq.Click += BrowseIq_Click;
         IqFolder.TextChanged += IqFolder_Changed;
-        ReceiverOutput.ClipLabelSection.Visibility = Visibility.Collapsed;
+        ReceiverOutput.RecordingLabelBox.TextChanged += (_, _) => ShowCapacity();
+        DddRamp.Checked += (_, _) => ShowCapacity();
+        DddRamp.Unchecked += (_, _) => ShowCapacity();
         IdlePreview.PlaceholderStartButton.Click += (sender, args) =>
         {
             if (!receiverMode && file == null) Open_Click(sender, args);
@@ -372,6 +375,8 @@ public sealed partial class RfFileWorkspace : UserControl
         UpdateCatalogLanguage();
         ReceiverOutput.OutputHeading.Text = StudioLabels.Get("Output");
         ReceiverOutput.BrowseLabel.Text = StudioLabels.Get("Browse");
+        ReceiverOutput.RecordingLabelHeading.Text = StudioLabels.Get("RecordingLabelHeading");
+        ReceiverOutput.RecordingLabelBox.PlaceholderText = StudioLabels.Get("RecordingLabelPlaceholder");
         ReceiverOutput.OutputHelpText.Text = StudioLabels.Get("OutputHelp");
         Toolbar.LayoutSegmentTrack.ApplyLanguage(StudioLabels.Get);
         ShowRfMetrics(latestMetrics);

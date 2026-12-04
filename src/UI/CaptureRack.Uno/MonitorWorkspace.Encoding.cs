@@ -12,7 +12,7 @@ public sealed partial class MonitorWorkspace
     private bool encodingControlsReady;
     private bool updatingEncoding;
     private RecordingAudioCodec preferredAudio = RecordingAudioCodec.Pcm;
-    private int SourceChannels => (camera as IStudioCameraInput)?.RecordingAudioChannels ?? (Scenario.SelectedIndex == 2 ? 8 : 2);
+    private int SourceChannels => (camera as IStudioCameraInput)?.RecordingAudioChannels ?? (TestInspector.SelectedScenario == CaptureRack.DeckLink.TestSignalScenario.MultiChannel ? 8 : 2);
     private int SourceRate => (camera as IStudioCameraInput)?.RecordingAudioRate ?? 48000;
 
     private void Encoding_SelectionChanged(object sender, SelectionChangedEventArgs e)

@@ -1,5 +1,4 @@
 using CaptureRack.Monitoring.Session;
-using System.Globalization;
 using CaptureRack.SignalCapture;
 using CaptureRack.Recording;
 using Microsoft.UI.Xaml;
@@ -250,6 +249,8 @@ public sealed partial class RfFileWorkspace
             RtlSdrDevice rtl when !domesdayMode && TuningError == null => RtlRequest(rtl),
             _ => null
         };
+        ReceiverOutput.RecordingFilenamePreview.Text = request == null ? "" :
+            RecordingPaths.BuildPrefix(ReceiverOutput.RecordingLabelBox.Text, null) + request.Suffix;
         if (freeBytes is not ulong bytes)
         {
             StatusFooter.StorageStatus.Text = StudioLabels.Get("ChooseStorage");
@@ -333,7 +334,7 @@ public sealed partial class RfFileWorkspace
         {
             rfHistory.ClearSelection();
             string directory = IqFolder.Text;
-            string prefix = Path.Combine(directory, DateTime.Now.ToString("'CaptureRack_'yyyyMMdd_HHmmss_fffffff", CultureInfo.InvariantCulture));
+            string prefix = Path.Combine(directory, RecordingPaths.BuildPrefix(ReceiverOutput.RecordingLabelBox.Text, DateTime.Now));
             recording = receiver.StartClip(prefix, createDirectory: true);
             UpdateReceiverCommands();
             await rfHistory.ObserveAsync(recording, !domesdayMode);
@@ -368,7 +369,7 @@ public sealed partial class RfFileWorkspace
         RtlMode.IsEnabled = HifiFormat.IsEnabled = idle;
         DddRate.IsEnabled = DddFormat.IsEnabled = DddSwitches.IsEnabled = DddRamp.IsEnabled = idle;
         VgaControl.IsEnabled = Vga.IsEnabled = supportsVga && !discovering && !transitioning;
-        IqFolder.IsEnabled = BrowseIq.IsEnabled = !pickingFolder && recording == null;
+        ReceiverOutput.RecordingLabelBox.IsEnabled = IqFolder.IsEnabled = BrowseIq.IsEnabled = !pickingFolder && recording == null;
         ReceiverCommands.ShowActions(StudioLabels.Get(receiver == null ? "StartPreview" : "StopPreview"),
             recording != null ? StudioLabels.Get("StopRecording") : StudioLabels.Get(domesdayMode || HifiRecording ? "StudioRfRecord" : "StudioIqRecord"),
             receiver != null, recording != null);

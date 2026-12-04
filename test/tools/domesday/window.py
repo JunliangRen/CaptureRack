@@ -23,6 +23,7 @@ def check_files(paths):
     for path in paths:
         read = lambda suffix: json.loads(Path(str(path) + suffix).read_bytes())
         fifo, ramp = read(".fifo.json"), read(".ramp.json")
+        assert path.name.startswith("Side_03_CaptureRack_") and path.name.endswith("_TestData_DdD_40.000msps.flac"), path
         assert path.is_file() and fifo["Error"] is None
         assert fifo["InputSamples"] == fifo["WrittenSamples"] == ramp["VerifiedFileSamples"] == ramp["Live"]["Samples"] > 0
         assert fifo["ValidIntervals"] > 0 and not any(fifo[key] for key in

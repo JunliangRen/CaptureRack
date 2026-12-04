@@ -54,6 +54,8 @@ public sealed partial class MainPage : Page
         StudioHeader.TitleBarRightInset.Width = new GridLength(0);
         StudioHeader.SourceSelected += SelectSource;
         BindDeckLinkInspector();
+        BindDestinationText(RfContent.OutputSettingsCard.OutputPath, MonitorContent.OutputSettingsCard.OutputPath);
+        BindDestinationText(RfContent.OutputSettingsCard.RecordingLabelBox, MonitorContent.OutputSettingsCard.RecordingLabelBox);
         SourceInfoStage.SwitchToDeckLinkRequested += (_, _) => SelectSource(StudioSourceCatalog.TestSignal.Id);
         RfContent.ReceiverKindChanged += UpdateMonitorPresentation;
         StudioHeader.SourceRackFlyout.Opening += (_, _) => UpdateSourceHeader();
@@ -111,13 +113,25 @@ public sealed partial class MainPage : Page
         SettingsPage.BackRequested += (_, _) => CloseSettings();
         ApplyAppearance();
         ConfigureReports();
-        ShowWorkspace(true);
+        var restored = Sources.FirstOrDefault(source => string.Equals(source.Id,
+            MonitorContent.SpeakerPreferences.CaptureBackendId, StringComparison.OrdinalIgnoreCase));
+        if (restored != null && restored != selectedSource) ApplySource(restored);
+        else ShowWorkspace(true);
         RfContent.ClipChanged += UpdateRfClip;
         MonitorContent.CameraRecordingPublished += QueueCameraQc;
         MonitorContent.RecordingStarted += ObserveNewRecording;
         MonitorContent.SourceAvailabilityChanged += UpdateSourceAvailability;
         RfContent.SourceAvailabilityChanged += UpdateSourceAvailability;
     }
+
+    private static void BindDestinationText(TextBox rf, TextBox monitor) =>
+        rf.SetBinding(TextBox.TextProperty, new Microsoft.UI.Xaml.Data.Binding
+        {
+            Source = monitor,
+            Path = new PropertyPath(nameof(TextBox.Text)),
+            Mode = Microsoft.UI.Xaml.Data.BindingMode.TwoWay,
+            UpdateSourceTrigger = Microsoft.UI.Xaml.Data.UpdateSourceTrigger.PropertyChanged
+        });
 
     private bool fullscreen;
     private UnoFullscreenDisplays? displays;
@@ -390,6 +404,12 @@ public sealed partial class MainPage : Page
         if (!CanSwitchSource) return;
         var source = Sources.FirstOrDefault(s => s.Id == id);
         if (source == null) return;
+        ApplySource(source);
+        MonitorContent.RememberSource(source.Id);
+    }
+
+    private void ApplySource(StudioSource source)
+    {
         if (source != selectedSource) displays?.CloseExternal();
         if (source != StudioSourceCatalog.DeckLink || !UnixDeckLinkAvailable)
             MonitorContent.SelectMediaInput(source == DesktopCamera || IsMediaInput(source) ? source : null);

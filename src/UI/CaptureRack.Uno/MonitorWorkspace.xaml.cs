@@ -112,6 +112,7 @@ public sealed partial class MonitorWorkspace : UserControl
     private Border PicturePanel => MonitorViewport.MonitorPicture.Housing;
     private Border PictureArea => MonitorViewport.MonitorPicture.Housing;
 
+    internal Studio.StudioOutputCard OutputSettingsCard => OutputCard;
     internal Studio.StudioFullscreenCommands FullscreenControls => FullCommands;
     private global::CaptureRack.App.Views.FullscreenPreviewWindow? externalPreview;
     private Studio.StudioFullscreenCommands FullCommands => externalPreview?.Transport ?? FullscreenBar.Commands;
@@ -187,6 +188,13 @@ public sealed partial class MonitorWorkspace : UserControl
         AudioPanel.ApplyLanguage(StudioLabels.Get, System.Globalization.CultureInfo.CurrentCulture);
         AudioPanel.MonitorRouteSelected += (_, route) => SelectRoute(route);
         LoadSpeakerPreferences();
+        TestInspector.RestoreScenario(SpeakerPreferences.TestSignalScenario);
+        UpdateSpeakerRoutes();
+        OutputDirectory.Text = SpeakerPreferences.OutputFolder;
+        OutputCard.RecordingLabelBox.Text = SpeakerPreferences.RecordingLabel;
+        // TextChanged can be dispatched after a close requested in the same UI turn.
+        OutputDirectory.RegisterPropertyChangedCallback(TextBox.TextProperty, SaveDestination);
+        OutputCard.RecordingLabelBox.RegisterPropertyChangedCallback(TextBox.TextProperty, SaveDestination);
         ApplyPreferredLayout();
         foreach (var button in new[] { LumaCard.ScopeLumaBtn, LumaCard.ScopeParadeBtn, LumaCard.ScopeScaleIreBtn, LumaCard.ScopeScaleCodeBtn })
             button.Click += SelectScopeOption;
@@ -229,12 +237,7 @@ public sealed partial class MonitorWorkspace : UserControl
             return;
         }
 
-        var scenario = Scenario.SelectedIndex switch
-        {
-            1 => TestSignalScenario.TimingFaults,
-            2 => TestSignalScenario.MultiChannel,
-            _ => TestSignalScenario.Normal
-        };
+        var scenario = TestInspector.SelectedScenario;
         speaker = new SpeakerMonitor(SpeakerBackend)
         {
             DeviceId = SpeakerPreferences.DeviceId,
@@ -291,6 +294,25 @@ public sealed partial class MonitorWorkspace : UserControl
         EventRows.Show(null, StudioLabels.Get, StudioLabels.Culture);
         AudioPanel.Reset();
         ShowFilterError(null);
+    }
+
+    private void SaveDestination(DependencyObject sender, DependencyProperty property)
+    {
+        var settings = SpeakerPreferences with
+        {
+            OutputFolder = OutputDirectory.Text.Trim(),
+            RecordingLabel = OutputCard.RecordingLabelBox.Text.Trim()
+        };
+        if (settings == SpeakerPreferences) return;
+        SpeakerPreferences = settings;
+        SaveSpeakerPreferences();
+    }
+
+    internal void RememberSource(string id)
+    {
+        if (SpeakerPreferences.CaptureBackendId == id) return;
+        SpeakerPreferences = SpeakerPreferences with { CaptureBackendId = id };
+        SaveSpeakerPreferences();
     }
 
     private void Directory_TextChanged(object sender, TextChangedEventArgs e)

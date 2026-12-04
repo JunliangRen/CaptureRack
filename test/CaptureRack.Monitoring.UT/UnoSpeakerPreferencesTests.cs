@@ -35,6 +35,10 @@ public sealed class UnoSpeakerPreferencesTests
             var saved = new UnoSpeakerPreferences
             {
                 DeviceId = "device",
+                CaptureBackendId = "windows.signalcapture",
+                RecordingLabel = "巻 03",
+                OutputFolder = Path.Combine(root.FullName, "磁带 A"),
+                TestSignalScenario = "MultiChannel",
                 DeckLink = new() { DeviceId = 0, DeviceName = "SDI", VideoSource = 1, AudioSource = 2,
                     ModeSelected = true, ModeId = null, AudioChannels = 16, AnalogAudioGainOverride = true,
                     AnalogAudioGainLeftDb = -4, VancInput = new(true, 18, 20, 0) },
@@ -52,6 +56,19 @@ public sealed class UnoSpeakerPreferencesTests
             Assert.Equal(saved, store.Load());
         }
         finally { root.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData("{}", "", "", "Normal", null)]
+    [InlineData("""{"OutputFolder":null,"RecordingLabel":null,"TestSignalScenario":null}""", "", "", "Normal", null)]
+    [InlineData("""{"OutputFolder":"  /mnt/磁带 A  ","RecordingLabel":"  卷 2  ","TestSignalScenario":"TimingFaults","CaptureBackendId":"linux.v4l2"}""",
+        "/mnt/磁带 A", "卷 2", "TimingFaults", "linux.v4l2")]
+    public void RestoreCaptureDestinationAndScenario(string json, string folder, string label, string scenario, string? source)
+    {
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
+        var settings = UnoSpeakerPreferences.Store("unused.json").Read(stream);
+        Assert.Equal((folder, label, scenario, source),
+            (settings.OutputFolder, settings.RecordingLabel, settings.TestSignalScenario, settings.CaptureBackendId));
     }
 
     [Fact]

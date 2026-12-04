@@ -10,6 +10,10 @@ internal sealed record UnoSpeakerPreferences : DesktopPreferences
     public CaptureRack.App.FireWireSettings? FireWire { get; init; }
     public CaptureRack.App.DirectShowSettings? Camera { get; init; }
     public CaptureRack.App.DeckLinkSettings? DeckLink { get; init; }
+    public string? CaptureBackendId { get; init; }
+    public string TestSignalScenario { get; init; } = "Normal";
+    public string OutputFolder { get; init; } = "";
+    public string RecordingLabel { get; init; } = "";
     public bool SoftwareEncoding { get; init; }
     public RecordingEncoding CustomEncoding { get; init; } = new(RecordingOutput.Ffv1, AudioCodec: RecordingAudioCodec.Pcm);
     public string DeviceId { get; init; } = "";
@@ -24,6 +28,9 @@ internal sealed record UnoSpeakerPreferences : DesktopPreferences
         {
             CustomEncoding = profile.CustomEncoding is { IsSoftware: true } codec && Enum.IsDefined(codec.Output)
                 ? codec : defaults.CustomEncoding,
+            OutputFolder = profile.OutputFolder?.Trim() ?? "",
+            RecordingLabel = profile.RecordingLabel?.Trim() ?? "",
+            TestSignalScenario = profile.TestSignalScenario ?? defaults.TestSignalScenario,
             DeviceId = profile.DeviceId ?? "",
             DeviceName = profile.DeviceName ?? "",
             AudioMonitorVolume = double.IsFinite(profile.AudioMonitorVolume)
