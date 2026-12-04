@@ -186,6 +186,8 @@ int ioctl(int fd, unsigned long request, void *value)
             height = fmt->fmt.pix.height;
             fmt->fmt.pix.field = V4L2_FIELD_NONE;
             fmt->fmt.pix.bytesperline = width * 2;
+            if (window_source && (pixel_format == V4L2_PIX_FMT_YUYV || pixel_format == V4L2_PIX_FMT_UYVY))
+                fmt->fmt.pix.bytesperline += 16;
             if (pixel_format == V4L2_PIX_FMT_NV12) {
                 if (!strcmp(scenario, "legacy-range")) {
                     if (fmt->fmt.pix.priv) return fail(EINVAL);
@@ -264,11 +266,22 @@ int ioctl(int fd, unsigned long request, void *value)
                 b->bytesused = fread(pixels, 1, extent, jpeg);
                 fclose(jpeg);
             } else {
-                b->bytesused = width * height * 2;
+                const unsigned row_bytes = width * 2, pitch = row_bytes + 16;
+                b->bytesused = pitch * height - (frame % 2 ? 16 : 0);
                 if (b->bytesused > extent) { munmap(pixels, extent); return fail(EINVAL); }
-                for (unsigned j = 0; j < b->bytesused; j += 2) {
-                    pixels[j] = 16 + frame % 200;
-                    pixels[j + 1] = 128;
+                memset(pixels, 0xed, b->bytesused);
+                for (unsigned y = 0; y < height; y++) {
+                    unsigned char *row = pixels + y * pitch;
+                    for (unsigned x = 0; x < width; x += 2, row += 4) {
+                        unsigned char luma = 16 + frame % 200;
+                        if (pixel_format == V4L2_PIX_FMT_UYVY) {
+                            row[0] = 80 + y % 16; row[1] = luma;
+                            row[2] = 160 + x % 16; row[3] = 220 - y % 32;
+                        } else {
+                            row[0] = row[2] = luma;
+                            row[1] = row[3] = 128;
+                        }
+                    }
                 }
             }
             munmap(pixels, extent);

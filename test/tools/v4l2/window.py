@@ -35,21 +35,26 @@ def verify_clips(case):
         print(path.name, len(hashes), "verified packets", flush=True)
 
 
-def verify_planar(case):
-    paths = json.loads((case / "planar-clips.json").read_bytes())
-    assert len(set(paths)) == len(paths) == 4
+def verify_raw_formats(case):
+    paths = json.loads((case / "format-clips.json").read_bytes())
+    assert len(set(paths)) == len(paths) == 6
     width, height = 720, 480
     chroma = b"".join(bytes(v for x in range(0, width, 2) for v in (80 + y % 16, 170 + x % 16))
                       for y in range(height // 2))
-    for i, path in enumerate(map(Path, paths)):
-        expected_range = "pc" if i >= 2 else "tv"
+    formats = (("nv12", "tv", 3), ("nv12", "tv", 0), ("nv12", "pc", 0),
+               ("nv12", "pc", 2), ("uyvy422", None, 0), ("uyvy422", None, 0))
+    for i, (path, (pixels, expected_range, gaps)) in enumerate(zip(map(Path, paths), formats, strict=True)):
         stream, = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
                               "-of", "json", path]))["streams"]
-        assert stream["color_range"] == expected_range and stream["codec_name"] == ("ffv1" if i % 2 else "rawvideo"), stream
-        raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", path, "-map", "0:v:0", "-pix_fmt", "nv12",
-            "-vf", f"scale=in_range={expected_range}:out_range={expected_range}", "-threads:v", "1",
+        assert stream["codec_name"] == ("ffv1" if i % 2 else "rawvideo"), stream
+        filters = []
+        if expected_range:
+            filters = ["-vf", f"scale=in_range={expected_range}:out_range={expected_range}"]
+            assert stream["color_range"] == expected_range, stream
+        raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", path, "-map", "0:v:0", "-pix_fmt", pixels,
+            *filters, "-threads:v", "1",
             "-fps_mode", "passthrough", "-f", "rawvideo", "-"])
-        length = width * height * 3 // 2
+        length = width * height * 2 if pixels == "uyvy422" else width * height * 3 // 2
         assert len(raw) % length == 0
         count = len(raw) // length
         qc = json.loads(path.with_suffix(".capture.json").read_bytes())["qc"]
@@ -57,10 +62,22 @@ def verify_planar(case):
         report = json.loads(Path(str(path) + (".encoding.json" if i % 2 else ".recording.json")).read_bytes())
         sequence = report["inputVideoSequence"]
         assert sequence == {"numberedFrames": count, "comparableIntervals": count - 1,
-                            "missingFrames": (3, 0, 0, 2)[i], "repeatedNumbers": 0, "backwardJumps": 0}, sequence
+                            "missingFrames": gaps, "repeatedNumbers": 0, "backwardJumps": 0}, sequence
         assert report["driverDroppedVideoFrames"] is None
         assert report["queueRejectedVideoPackets" if i % 2 else "writerRejectedPackets"] == 0
         print(path.name, sequence["missingFrames"], "missing input sequence numbers", flush=True)
+        if pixels == "uyvy422":
+            # Distinct Y0, Y1, U and V values expose misplaced rows and component swaps.
+            first = raw[1] - 16
+            block = bytearray(length)
+            for y in range(height):
+                group = bytes(v for x in range(0, 16, 2) for v in (80 + y % 16, 0, 160 + x % 16, 220 - y % 32))
+                block[y * width * 2:(y + 1) * width * 2] = group * (width // 16)
+            for n in range(count):
+                block[1::4] = bytes([16 + (first + n) % 200]) * (length // 4)
+                assert raw[n * length:(n + 1) * length] == block, (path, n)
+            print(path.name, stream["codec_name"], count, "UYVY frames matched all components", flush=True)
+            continue
         first = raw[0] - 16
         for n in range(count):
             luma = b"".join(bytes([16 + (first + n + y) % 200]) * width for y in range(height))
@@ -104,7 +121,7 @@ def verify_pcm_clips(case):
 
 
 def verify_encoded_close(case):
-    others = {str(p) + ".encoding.json" for p in json.loads((case / "planar-clips.json").read_bytes())}
+    others = {str(p) + ".encoding.json" for p in json.loads((case / "format-clips.json").read_bytes())}
     report_path, = (p for p in case.glob("*.encoding.json") if str(p) not in others)
     report = json.loads(report_path.read_bytes())
     path = Path(str(report_path).removesuffix(".encoding.json"))
@@ -177,7 +194,7 @@ def main(app, evidence, hook=None):
         assert result["mode"] == mode and (mode == "real" or result["count"] == int(mode == "fixture")), result
         if mode == "fixture":
             verify_clips(case)
-            verify_planar(case)
+            verify_raw_formats(case)
             verify_pcm_clips(case)
             verify_encoded_close(case)
         print(result, flush=True)

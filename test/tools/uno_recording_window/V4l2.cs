@@ -231,7 +231,7 @@ public static partial class StartupHook
                 return (string?)device?.GetType().GetProperty("Id")?.GetValue(device) == id;
             });
             var output = (ComboBox)Part(outputCard, "RecordingOutputPicker");
-            var planarClips = new List<string>();
+            var formatClips = new List<string>();
             var skipSequences = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(fixture, "fixture_skip_sequences"));
             var metrics = Part(monitor, "Metrics");
             string? MissingFrames()
@@ -239,7 +239,7 @@ public static partial class StartupHook
                 var label = Descendants(metrics).OfType<TextBlock>().FirstOrDefault(block => block.Text == "Sequence gaps (frames)");
                 return (label?.Parent as StackPanel)?.Children.OfType<TextBlock>().LastOrDefault()?.Text;
             }
-            foreach (var fourCc in new[] { "NV12", "NM12" })
+            foreach (var fourCc in new[] { "NV12", "NM12", "UYVY" })
             {
                 color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == fourCc);
                 Press(preview);
@@ -257,20 +257,20 @@ public static partial class StartupHook
                     if (fourCc == "NV12" && profile == 0) skipSequences(3);
                     if (fourCc == "NM12" && profile == 1) skipSequences(2);
                     await Until(() => source.DecodedFrames >= start + 8, fourCc + " advancing during recording");
-                    string expected = fourCc == "NV12" ? "8" : profile == 0 ? "5" : "7";
+                    string expected = fourCc == "NV12" ? "8" : fourCc == "NM12" && profile == 1 ? "7" : "5";
                     await Until(() => MissingFrames() == expected, fourCc + " visible session sequence gap count");
                     Press(record);
                     await Until(() => record.IsEnabled && !source.IsFinalizing && !source.IsRecording &&
-                        source.SavedPath is { } path && File.Exists(path) && !planarClips.Contains(path), fourCc + " publication");
-                    planarClips.Add(source.SavedPath!);
+                        source.SavedPath is { } path && File.Exists(path) && !formatClips.Contains(path), fourCc + " publication");
+                    formatClips.Add(source.SavedPath!);
                     long held = source.DecodedFrames;
                     await Until(() => source.DecodedFrames >= held + 2, fourCc + " live after stop");
                 }
                 Press(preview);
                 await Until(() => !source.IsCapturing && preview.IsEnabled, fourCc + " release");
             }
-            await Until(() => pending.Values.Cast<Task>().All(t => t.IsCompleted), "planar clip QC completed");
-            File.WriteAllText(Path.Combine(Evidence, "planar-clips.json"), JsonSerializer.Serialize(planarClips));
+            await Until(() => pending.Values.Cast<Task>().All(t => t.IsCompleted), "raw format clip QC completed");
+            File.WriteAllText(Path.Combine(Evidence, "format-clips.json"), JsonSerializer.Serialize(formatClips));
             color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == "YUYV");
             output.SelectedIndex = 0;
             SelectInput("CaptureRackUnplug.monitor");

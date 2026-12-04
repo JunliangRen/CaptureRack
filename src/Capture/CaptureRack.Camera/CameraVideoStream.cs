@@ -72,6 +72,7 @@ public static class CameraVideoStream
         }
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
         V4l2Nv12? nv12 = null;
+        V4l2Packed422? packed422 = null;
         V4l2Stream.Run(device, mode.ToV4l2Mode(), format =>
         {
             if (LinuxEncoding(format.FourCc) is not { } tag ||
@@ -79,16 +80,17 @@ public static class CameraVideoStream
                 throw new NotSupportedException("Unsupported negotiated V4L2 picture layout.");
             if (tag == "NV12") nv12 = new(format);
             else if (format.Planes.Count != 1) throw new NotSupportedException("Expected a single packed V4L2 plane.");
-            negotiated(new(format.Size, nv12?.Encoding ?? tag, format.Interval,
-                checked((int)(nv12 == null ? format.Planes[0].BytesPerLine : format.Size.Width)), LinuxScan(format.Field)));
+            else if (tag is "YUY2" or "UYVY") packed422 = new(format.Size, format.Planes[0].BytesPerLine);
+            int stride = packed422?.RowBytes ?? checked((int)(nv12 == null ? format.Planes[0].BytesPerLine : format.Size.Width));
+            negotiated(new(format.Size, nv12?.Encoding ?? tag, format.Interval, stride, LinuxScan(format.Field)));
         }, (sample, lengths, _, flags, field) =>
         {
             bool corrupt = (flags & 0x40) != 0;
             var scan = LinuxScan(field);
-            if (nv12 == null) receive(sample, scan, corrupt);
+            if (nv12 == null && packed422 == null) receive(sample, scan, corrupt);
             else
             {
-                var pixels = nv12.Pack(sample.Bytes, lengths);
+                var pixels = nv12 != null ? nv12.Pack(sample.Bytes, lengths) : packed422!.Pack(sample.Bytes);
                 receive(new(pixels, sample.Discontinuity, sample.StartTime, sample.EndTime) { FrameSequence = sample.FrameSequence },
                     scan, corrupt || pixels.IsEmpty);
             }
