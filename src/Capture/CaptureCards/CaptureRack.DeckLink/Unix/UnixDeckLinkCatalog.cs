@@ -3,7 +3,13 @@ using CaptureRack.Audio;
 
 namespace CaptureRack.DeckLink;
 
-public sealed record DeckLinkInputSnapshot(CaptureDevice Device, bool? ActiveInputLocked);
+public sealed record DeckLinkInputSnapshot(CaptureDevice Device, bool? ActiveInputLocked)
+{
+    internal uint RoutedVideoId { get; init; }
+    public bool? LockFor(VideoInputSource? selected) =>
+        RoutedVideoId != 0 && selected?.Id == RoutedVideoId ? ActiveInputLocked : null;
+}
+
 public sealed record UnixDeckLinkCatalog(uint? ApiVersion, IReadOnlyList<DeckLinkInputSnapshot> Inputs)
 {
     public static UnixDeckLinkCatalog Discover() => Read(NativeCatalog);
@@ -49,7 +55,7 @@ public sealed record UnixDeckLinkCatalog(uint? ApiVersion, IReadOnlyList<DeckLin
                 SupportsVancInputMapping = row.VancMapping != 0,
                 AnalogCapabilities = new(row.AnalogFlags != 0, row.ConsumerLevels != 0, row.AudioGain != 0)
             };
-            return new(device, row.Locked switch { 1 => true, 0 => false, _ => null });
+            return new(device, row.Locked switch { 1 => true, 0 => false, _ => null }) { RoutedVideoId = row.CurrentVideo };
         }
     }
 

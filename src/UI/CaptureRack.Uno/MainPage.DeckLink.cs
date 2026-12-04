@@ -121,10 +121,9 @@ public sealed partial class MainPage
         var route = DeckLinkInspector.SelectedVideoSource;
         DeckLinkInspector.UpdateBitrateBadge(deckLinkInput?.Mode);
         string badge = deckLinkStatus;
-        if (deckLinkStatus == "DeckLinkCatalog" && DeckLinkInspector.SelectedDevice is { } device &&
-            route?.Name == device.VideoInput)
+        if (deckLinkStatus == "DeckLinkCatalog" && DeckLinkInspector.SelectedDevice is { } device)
         {
-            var locked = deckLinkCatalog?.Inputs.FirstOrDefault(i => i.Device == device)?.ActiveInputLocked;
+            var locked = deckLinkCatalog?.Inputs.FirstOrDefault(i => i.Device == device)?.LockFor(route);
             badge = locked switch { true => "DeckLinkInputLocked", false => "NoInputSignal", _ => badge };
         }
         var hint = deckLinkStatus switch

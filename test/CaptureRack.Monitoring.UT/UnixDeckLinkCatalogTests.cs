@@ -56,6 +56,12 @@ public sealed class UnixDeckLinkCatalogTests
             });
             var snapshot = result.Inputs[0];
             Assert.Equal(expected, snapshot.ActiveInputLocked);
+            var selected = snapshot.Device.VideoSources.Single(v => v.Id == 2);
+            Assert.Equal(expected, snapshot.LockFor(selected));
+            Assert.Equal(expected, snapshot.LockFor(selected with { Name = "当前输入" }));
+            Assert.Null(snapshot.LockFor(snapshot.Device.VideoSources.First(v => v.Id != selected.Id) with { Name = selected.Name }));
+            Assert.Null(snapshot.LockFor(null));
+            Assert.Null(result.Inputs[1].LockFor(selected with { Id = 0 }));
             var device = snapshot.Device;
             Assert.Equal("測試 SDI", device.Name);
             Assert.Equal(0L, device.PersistentId);
