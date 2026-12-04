@@ -521,10 +521,12 @@ internal static class StudioWindowContract
         }).ToArray();
         var back = (Button)FindVisible(panel, "BackButton")!;
         var focused = FocusManager.GetFocusedElement(panel.XamlRoot!) as FrameworkElement;
+        var notice = (InfoBar)panel.FindName("SettingsNotice");
         File.WriteAllText(Path.Combine(folder, file + ".json"), JsonSerializer.Serialize(new
         {
             scale = panel.XamlRoot!.RasterizationScale, panel.ActualWidth, panel.ActualHeight,
-            backVisible = back.ActualWidth > 0, focused = focused?.Name, rows
+            backVisible = back.ActualWidth > 0, focused = focused?.Name,
+            noticeTitle = notice.IsOpen ? notice.Title : null, rows
         }));
     }
 }

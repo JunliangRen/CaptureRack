@@ -32,7 +32,7 @@ class SettingsCardTests(unittest.TestCase):
     def setUp(self):
         row = dict(name="ThemePicker", X=628, Y=123, width=170, height=32,
                    automationName="Theme", IsTabStop=True, tags=["Dark", "System", "Light"])
-        self.native = dict(backVisible=True, focused="BackButton", scale=1.5, ActualWidth=900, ActualHeight=600,
+        self.native = dict(backVisible=True, focused="BackButton", noticeTitle=None, scale=1.5, ActualWidth=900, ActualHeight=600,
                            rows=[row, dict(row, name="AudioOutputPicker", X=608, Y=405, width=190,
                                            tags=[], automationName="Monitor output")])
         self.uno = copy.deepcopy(self.native)
@@ -40,6 +40,11 @@ class SettingsCardTests(unittest.TestCase):
     def test_device_name_may_widen_the_editor_while_keeping_its_edge(self):
         self.uno["rows"][1].update(X=588, width=210, Y=410)
         hosts.compare(self.native, self.uno)
+
+    def test_empty_endpoint_list_does_not_insert_an_extra_settings_banner(self):
+        self.uno["noticeTitle"] = "No audio outputs found."
+        with self.assertRaises(AssertionError):
+            hosts.compare(self.native, self.uno)
 
     def test_matching_viewports_use_the_same_display_scale(self):
         self.uno["scale"] = 2

@@ -261,7 +261,6 @@ public sealed partial class MainPage : Page
         try
         {
             devices = await Task.Run(MonitorContent.SpeakerBackend.ListDevices);
-            if (!closing && devices.Count == 0) SettingsPage.ShowNotice(StudioLabels.Get("StudioNoOutputs"), "", InfoBarSeverity.Informational, true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or
             ArgumentException or NotSupportedException or COMException or Win32Exception or DllNotFoundException or

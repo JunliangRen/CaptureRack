@@ -10,6 +10,7 @@ def compare(native, uno):
     assert native["backVisible"] and uno["backVisible"]
     assert native["focused"] == uno["focused"] == "BackButton"
     assert native["scale"] == uno["scale"], (native["scale"], uno["scale"])
+    assert native["noticeTitle"] == uno["noticeTitle"], (native["noticeTitle"], uno["noticeTitle"])
     for dimension in ["ActualWidth", "ActualHeight"]:
         assert abs(native[dimension] - uno[dimension]) <= 1, (dimension, native, uno)
     assert [r["name"] for r in native["rows"]] == [r["name"] for r in uno["rows"]]
