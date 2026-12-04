@@ -102,7 +102,7 @@ public sealed partial class RfFileWorkspace
             }
             if (result.scopes != null) PaintVideoScopes(result.scopes);
             decodedFrame = picture;
-            IdlePreview.Visibility = Visibility.Collapsed;
+            if (IdlePreview.Visibility == Visibility.Visible) IdlePreview.SetStatus(false, false);
             MonitorWorkspace.PaintPixels(DecodedPicture, picture.Pixels, picture.Width, picture.Height);
             DrawSignalLine();
             FitDecodedPicture();

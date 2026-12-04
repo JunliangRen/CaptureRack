@@ -257,7 +257,7 @@ public sealed partial class RfFileWorkspace
         if (fresh)
         {
             decodedPictures++;
-            IdlePreview.Visibility = Visibility.Collapsed;
+            if (IdlePreview.Visibility == Visibility.Visible) IdlePreview.SetStatus(false, false);
         }
         string flags = active.Locks is { } locks
             ? string.Join(" · ", new[] { Flag("H", locks.HorizontalLocked), Flag("V", locks.VerticalLocked),

@@ -216,6 +216,7 @@ public sealed partial class MonitorWorkspace
                 deckLink.ReadEvents(feed.SkippedFrames) is { } events)
                 PaintEvents(events);
             UpdateSpeakerStatus();
+            if (frame == null) UpdatePreviewPlaceholder();
             nextMetricsUpdate = now + 250;
         }
         if (canRecord != input.CanRecord) UpdateCommands();

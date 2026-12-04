@@ -171,9 +171,7 @@ public sealed partial class MainWindow
 
         var hasFrame = previewCaption is not null && previewBitmap is not null;
         window.SetPreviewImage(previewBitmap, hasFrame);
-        window.UpdatePlaceholder(
-            PreviewPlaceholderText.Text,
-            IsCaptureInputActive && !hasFrame && (LiveMediaSource?.HasPreview ?? true));
+        window.UpdatePlaceholder(PreviewPlaceholder, IsCaptureInputActive && (LiveMediaSource?.HasPreview ?? true));
         window.UpdateGeometry(
             previewAspectRatio,
             showSafeArea,

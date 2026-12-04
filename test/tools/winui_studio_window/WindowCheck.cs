@@ -305,8 +305,11 @@ public sealed partial class MainWindow
             if (Environment.GetEnvironmentVariable("CAPTURERACK_SETTINGS_CHECK") == "1") return;
             Press("CaptureModeButton");
             await Until(() => WorkspacePage.Visibility == Visibility.Visible, "capture navigation");
-            Press("StartButton");
+            StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
+                L("WaitingPreview"), L("PreviewBeforeRecording"), L("StartPreview"));
+            Press("PlaceholderStartButton");
             await Until(() => previewFrame != null && RecordButton.IsEnabled, "live picture");
+            StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, false, false);
             SetSafeArea(true);
             SetNtsc480Guide(true);
             RootShell.UpdateLayout();

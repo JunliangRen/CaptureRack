@@ -75,8 +75,6 @@ public sealed partial class MainWindow
         if (IsFireWireActive && media.IsCapturing && !media.IsRecording && qcStop is null &&
             liveSignal == VideoSignal.Unknown && statusTitle == "SignalPresent")
             SetStatus("WaitingFrames", media.PreviewHint ?? "WaitingFirstFrame");
-        PreviewPlaceholderText.Text = L(media.PreviewHint ?? "WaitingPreview");
-        PreviewPlaceholderHint.Text = "";
         RenderCounts(null);
         UpdateRecordingFilenamePreview();
         UpdateConfigurationStatus();
@@ -133,9 +131,9 @@ public sealed partial class MainWindow
         lastDecodedStats = now;
         SetPreviewAudio(media.AudioInfo);
         RenderCounts(null);
-        if (media.PreviewHint is { } hint)
+        if (previewBitmap == null)
         {
-            PreviewPlaceholderText.Text = L(hint);
+            UpdatePreviewPlaceholder();
             SyncFullscreenPreviewWindow();
         }
         if (media.IsRecording && statusTitle is "StartRecording" or "StopRecording")

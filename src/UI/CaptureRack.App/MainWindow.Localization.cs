@@ -39,9 +39,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(EventsBody.EventList, L("EventTimeline"));
         ToolTipService.SetToolTip(RecordingElapsed, L("ElapsedHelp"));
 
-        PreviewPlaceholderText.Text = L(LiveMediaSource?.PreviewHint ?? "WaitingPreview");
-        PreviewPlaceholderHint.Text = LiveMediaSource is null ? L("PreviewBeforeRecording") : "";
-        PlaceholderStartLabel.Text = L("StartPreview");
+        UpdatePreviewPlaceholder();
         VectorAxes.Text = L("VectorAxes");
 
         RenderCaptureActions();
@@ -100,7 +98,6 @@ public sealed partial class MainWindow
             : previewActive ? "StopPreview" : "StartPreview");
         CaptureCommands.ShowActions(previewLabel, L(recordingActive ? "StopRecording" : "StartRecording"),
             previewActive, recordingActive, finalizing, playback);
-        PlaceholderStartLabel.Text = previewLabel;
 
         FooterFinalizingPill.Visibility = finalizing && qcStop is null ? Visibility.Visible : Visibility.Collapsed;
         FooterFinalizingSpinner.IsActive = FooterFinalizingPill.Visibility == Visibility.Visible;

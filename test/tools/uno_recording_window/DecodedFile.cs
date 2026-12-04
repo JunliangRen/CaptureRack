@@ -17,9 +17,14 @@ public static partial class StartupHook
         await ChooseSourceAsync(page, "RfFile");
         var workspace = (UserControl)page.FindName("RfContent");
         T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
+        var placeholder = Part(workspace, "IdlePreview");
+        StudioWindowContract.CheckPlaceholder(placeholder, true, false, "Open RF file",
+            "Drop an RF file here or on the preview area, or press Ctrl+O to open", "Open RF file", openFile: true);
         var tone = StudioWindowContract.WriteRfSpectrumFixture(Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_TEMP") ?? Evidence);
-        var toneFile = RfPlaybackFile.Open(tone, null, CancellationToken.None);
-        await (Task)workspace.GetType().GetMethod("SetFileAsync", Members)!.Invoke(workspace, [toneFile, 0L])!;
+        Func<Task<string?>> chooseTone = () => Task.FromResult<string?>(tone);
+        await (Task)workspace.GetType().GetMethod("OpenAsync", Members)!.Invoke(workspace, [chooseTone])!;
+        StudioWindowContract.CheckPlaceholder(placeholder, true, false, "RF / Audio monitoring active",
+            "Select a video decoder (CVBS, VHS, Betamax, or LD) in the toolbar to view decoded video.", "Play");
         ChooseLayout(workspace, "Spectrum");
         Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.Spectrum;
         await StudioWindowContract.CheckRfSpectrumPanelsAsync(Control<Canvas>("ScopeFft"), Control<Canvas>("InstrumentFft"),
@@ -49,6 +54,7 @@ public static partial class StartupHook
             var trace = Control<Polyline>("DecodedTrace");
             await Until(() => Frames() >= 2 && picture.Source is WriteableBitmap && trace.Points.Count > 100,
                 standard + " decoded picture and Y waveform");
+            StudioWindowContract.CheckPlaceholder(placeholder, false, false);
             void CheckGuides()
             {
                 workspace.UpdateLayout();
@@ -77,6 +83,7 @@ public static partial class StartupHook
             long liveFrames = Frames();
             Press(Control<Button>("PlayButton"));
             await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PlayButton")), "Play") && Control<Button>("PlayButton").IsEnabled, "pause decoded preview");
+            StudioWindowContract.CheckPlaceholder(placeholder, false, false);
             var progress = Control<Slider>("Progress");
             var status = Control<TextBlock>("DecoderStatus");
             var play = Control<Button>("PlayButton");

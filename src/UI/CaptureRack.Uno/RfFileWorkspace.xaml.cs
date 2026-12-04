@@ -386,27 +386,19 @@ public sealed partial class RfFileWorkspace : UserControl
         UpdatePlaceholder();
     }
 
-    private (bool NeedsFile, bool NoVideo, bool Receiver, string Language)? placeholderLabels;
-
     private void UpdatePlaceholder()
     {
         bool needsFile = !receiverMode && file == null;
-        bool noVideo = selectedMode == null || selectedMode.Options.AudioTrack == VHSDecode.Preview.PreviewAudioTrack.VhsHiFi;
-        IdlePreview.Visibility = decodedFrame == null || noVideo ? Visibility.Visible : Visibility.Collapsed;
-        PictureHud.Visibility = decodedFrame != null && !noVideo ? Visibility.Visible : Visibility.Collapsed;
-        var labels = (needsFile, noVideo, receiverMode, StudioLabels.Culture.Name);
-        if (labels != placeholderLabels)
-        {
-            placeholderLabels = labels;
-            IdlePreview.PreviewPlaceholderText.Text = StudioLabels.Get(needsFile ? "RfOpenFile" : noVideo ? "RfNoVideoModeTitle" : "WaitingPreview");
-            IdlePreview.PreviewPlaceholderHint.Text = StudioLabels.Get(needsFile ? "RfPlaybackDropHint" : noVideo ? "RfNoVideoModeHint" : "RfReadyHint");
-            IdlePreview.PlaceholderStartLabel.Text = StudioLabels.Get(needsFile ? "RfOpenFile" : receiverMode ? "StartPreview" : "Play");
-        }
-        IdlePreview.PlaceholderStartButton.Visibility = (receiverMode ? receiver != null : session?.Snapshot.IsPlaying == true) ? Visibility.Collapsed : Visibility.Visible;
-        IdlePreview.PlaceholderStartButton.IsEnabled = needsFile ? CanOpenFile :
-            receiverMode ? ReceiverCommands.StartButtonPart.IsEnabled : PlayButton.IsEnabled;
-        externalPreview?.SetPreviewImage(noVideo || decodedFrame == null ? null : DecodedPicture.Source, !noVideo && decodedFrame != null);
-        externalPreview?.UpdatePlaceholder(IdlePreview.PreviewPlaceholderText.Text, !needsFile && !noVideo && decodedFrame == null);
+        bool noVideo = !HasDecodedVideo;
+        bool hasPicture = decodedFrame != null && !noVideo;
+        bool active = receiverMode ? receiver != null : session?.Snapshot.IsPlaying == true;
+        bool canStart = needsFile ? CanOpenFile : receiverMode ? ReceiverCommands.StartButtonPart.IsEnabled : PlayButton.IsEnabled;
+        var state = PreviewPlaceholderState.Resolve(receiverMode ? WorkspaceInputKind.RfReceiver : WorkspaceInputKind.RfFile,
+            hasPicture, active, !noVideo, canStart, needsFile);
+        IdlePreview.Present(state, StudioLabels.Get, StudioLabels.Culture.Name);
+        PictureHud.Visibility = hasPicture ? Visibility.Visible : Visibility.Collapsed;
+        externalPreview?.SetPreviewImage(hasPicture ? DecodedPicture.Source : null, hasPicture);
+        externalPreview?.UpdatePlaceholder(IdlePreview);
         DecoderStatus.Visibility = fullscreen || noVideo ? Visibility.Collapsed : Visibility.Visible;
     }
 

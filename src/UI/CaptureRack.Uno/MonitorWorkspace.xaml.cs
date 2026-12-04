@@ -92,9 +92,7 @@ public sealed partial class MonitorWorkspace : UserControl
         }
         ShowStageSignal();
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FullScreenButton, StudioLabels.Get("PreviewFullScreen"));
-        IdlePreview.PreviewPlaceholderText.Text = StudioLabels.Get("WaitingPreview");
-        IdlePreview.PreviewPlaceholderHint.Text = StudioLabels.Get("PreviewBeforeRecording");
-        IdlePreview.PlaceholderStartLabel.Text = StudioLabels.Get("StartPreview");
+        UpdatePreviewPlaceholder();
         LayoutStrip.ApplyLanguage(StudioLabels.Get);
         TestInspector.ApplyLanguage(StudioLabels.Get);
         if (scopeControlsReady) RefreshScopeAxis();
@@ -443,6 +441,16 @@ public sealed partial class MonitorWorkspace : UserControl
 
     internal Action? ToggleSpeaker { get; set; }
 
+    private void UpdatePreviewPlaceholder()
+    {
+        bool receiving = session != null || camera?.IsCapturing == true;
+        var input = camera is null or DeckLinkMonitorInput ? WorkspaceInputKind.Capture : WorkspaceInputKind.Media;
+        var state = PreviewPlaceholderState.Resolve(input, frame != null, receiving, camera?.HasPreview ?? true,
+            PreviewButton.IsEnabled, mediaHint: camera?.PreviewHint);
+        IdlePreview.Present(state, StudioLabels.Get, StudioLabels.Culture.Name);
+        externalPreview?.UpdatePlaceholder(IdlePreview);
+    }
+
     private void UpdateCommands()
     {
         if (CaptureCommands is null || OutputDirectory is null || !encodingControlsReady) return;
@@ -454,7 +462,6 @@ public sealed partial class MonitorWorkspace : UserControl
         StatusFooter.SetRecordingTransition(transition);
         MonitorViewport.MonitorPicture.ShowRecording(writing);
         ClipClock.Update(writing);
-        IdlePreview.Visibility = !receiving ? Visibility.Visible : Visibility.Collapsed;
         canRecord = camera?.CanRecord ?? (session?.CanStartRecording == true);
         var commands = new WorkspaceCommandState
         {
@@ -497,7 +504,7 @@ public sealed partial class MonitorWorkspace : UserControl
             OutputCard.EnableDeinterlaceQuickButton.IsEnabled = commands.CanChooseOutput;
         RecordingFormat.IsEnabled = OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
         externalPreview?.SetRecordingTally(writing);
-        externalPreview?.UpdatePlaceholder(IdlePreview.PreviewPlaceholderText.Text, receiving && frame == null);
+        UpdatePreviewPlaceholder();
         bool audioOn = SpeakerListening.ShowActiveIcon(SpeakerPreferences.AudioMonitorEnabled, SpeakerPreferences.AudioMonitorVolume);
         if (fullscreen || externalPreview != null)
         {
@@ -677,6 +684,7 @@ public sealed partial class MonitorWorkspace : UserControl
     {
         if (PicturePanel.Visibility == Visibility.Visible || externalPreview != null)
             PaintPixels(Picture, frame.Pixels, frame.Width, frame.Height);
+        if (IdlePreview.Visibility == Visibility.Visible) IdlePreview.SetStatus(false, false);
         externalPreview?.SetPreviewImage(Picture.Source, true);
         var geometry = (frame.Width, frame.Height, frame.DisplayAspectRatio, frame.NoInput);
         if (displayedPictures == 0 || geometry != lastPictureGeometry)

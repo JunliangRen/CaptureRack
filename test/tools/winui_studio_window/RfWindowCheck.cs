@@ -41,10 +41,14 @@ public sealed partial class MainWindow
         try
         {
             await Until(() => settingsReady && CanOpenRfPlayback, "RF file source");
+            StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
+                L("RfOpenFile"), L("RfPlaybackDropHint"), L("RfOpenFile"), openFile: true);
             AppWindow.Move(new Windows.Graphics.PointInt32(80, 80));
             (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();
             var path = StudioWindowContract.WriteRfSpectrumFixture(evidence);
             await OpenRfPlaybackPathAsync(path);
+            StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
+                L("RfNoVideoModeTitle"), L("RfNoVideoModeHint"), L("RfPlay"));
             Press(LayoutFocusBtn);
             await Until(() => AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
                     { State: Microsoft.UI.Windowing.OverlappedPresenterState.Maximized } &&

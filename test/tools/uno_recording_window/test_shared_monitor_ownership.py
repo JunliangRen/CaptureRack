@@ -31,6 +31,11 @@ class SharedMonitorOwnership(unittest.TestCase):
             for name in layers:
                 self.assertFalse(any(True for _ in tree.iter(STUDIO + name)), (host, name))
 
+    def test_detached_and_embedded_pictures_use_the_same_placeholder(self):
+        for window in ("StudioMonitorPicture.xaml", "FullscreenPreviewWindow.xaml"):
+            tree = ET.parse(UI / "CaptureRack.Studio" / window)
+            self.assertEqual(len(list(tree.iter(STUDIO + "StudioPreviewPlaceholder"))), 1, window)
+
     def test_capture_page_owns_workbench_inspector_and_footer(self):
         page = ET.parse(UI / "CaptureRack.Studio/StudioCapturePage.xaml")
         controls = ("StudioCaptureWorkbench", "StudioWorkspaceStage", "StudioTransportFooter", "StudioFooterGrid",

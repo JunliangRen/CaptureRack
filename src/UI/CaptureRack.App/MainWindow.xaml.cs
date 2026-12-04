@@ -126,13 +126,7 @@ public sealed partial class MainWindow : Window
     private TextBlock LivePreviewStatus => FooterRightCluster.LivePreviewStatus;
     private TextBlock InspectorStorageStatus => OutputStorageCard.InspectorStorageStatus;
     private TextBlock OutputHelpText => OutputStorageCard.OutputHelpText;
-    private FontIcon PreviewPlaceholderIcon => PreviewPlaceholder.PreviewPlaceholderIcon;
-    private ProgressRing PreviewPlaceholderSpinner => PreviewPlaceholder.PreviewPlaceholderSpinner;
-    private TextBlock PreviewPlaceholderText => PreviewPlaceholder.PreviewPlaceholderText;
-    private TextBlock PreviewPlaceholderHint => PreviewPlaceholder.PreviewPlaceholderHint;
     private Button PlaceholderStartButton => PreviewPlaceholder.PlaceholderStartButton;
-    private FontIcon PlaceholderStartIcon => PreviewPlaceholder.PlaceholderStartIcon;
-    private TextBlock PlaceholderStartLabel => PreviewPlaceholder.PlaceholderStartLabel;
     private Image PreviewImage => PictureLayers.Picture;
 
     private enum ActiveAppPage { Capture, QcCenter, Settings }
@@ -641,16 +635,7 @@ public sealed partial class MainWindow : Window
             plannedStageView.Bind(activeModule.Descriptor, L);
         }
 
-        if (LiveMediaSource is null)
-        {
-            PreviewPlaceholderText.Text = L("WaitingPreview");
-            PreviewPlaceholderHint.Text = L("PreviewBeforeRecording");
-        }
-        else
-        {
-            PreviewPlaceholderText.Text = L(LiveMediaSource.PreviewHint ?? "WaitingPreview");
-            PreviewPlaceholderHint.Text = "";
-        }
+        UpdatePreviewPlaceholder();
     }
 
     private void SelectBackendModule(string backendId, bool persist)
@@ -2259,7 +2244,7 @@ public sealed partial class MainWindow : Window
         previewCaption = null;
         SetPreviewAudio(null);
         PreviewHudPill.ShowTape(null);
-        PreviewPlaceholder.Visibility = Visibility.Visible;
+        UpdatePreviewPlaceholder();
         PreviewHudPill.Visibility = Visibility.Collapsed;
         UpdatePreviewGuides();
         decodedDisplayAspectRatio = 0;
@@ -2310,10 +2295,7 @@ public sealed partial class MainWindow : Window
             frame.SignalScanMode, feed.PresentedSequence);
         if (PreviewPlaceholder.Visibility == Visibility.Visible || PreviewHudPill.Visibility == Visibility.Collapsed)
         {
-            PreviewPlaceholder.Visibility = Visibility.Collapsed;
-            PreviewPlaceholderSpinner.IsActive = false;
-            PreviewPlaceholderSpinner.Visibility = Visibility.Collapsed;
-            PreviewPlaceholderIcon.Visibility = Visibility.Visible;
+            PreviewPlaceholder.SetStatus(false, false);
             PreviewHudPill.Visibility = Visibility.Visible;
             ApplySafeAreaOverlay();
         }
@@ -2342,10 +2324,24 @@ public sealed partial class MainWindow : Window
         IsCaptureInputActive || VancScanTask is not null || restartPreviewRequested,
         IsCaptureRecording, recordingTransition, qcStop is not null);
 
+    private WorkspaceInputKind WorkspaceInput(ILiveMediaSource? media) =>
+        IsRfActive ? rfInspector.IsPlayback ? WorkspaceInputKind.RfFile : WorkspaceInputKind.RfReceiver :
+            media is not null ? WorkspaceInputKind.Media : HasLiveCapture ? WorkspaceInputKind.Capture : WorkspaceInputKind.Unavailable;
+
+    private void UpdatePreviewPlaceholder()
+    {
+        var media = LiveMediaSource;
+        var input = WorkspaceInput(media);
+        bool needsFile = input == WorkspaceInputKind.RfFile && rfInspector.PlaybackFile is null;
+        var state = PreviewPlaceholderState.Resolve(input, previewBitmap != null, IsCaptureInputActive,
+            IsRfActive ? RfHasVideoOutput : media?.HasPreview ?? true,
+            needsFile ? CanOpenRfPlayback : workspaceCommands.PreviewOrPlayback.Enabled, needsFile, media?.PreviewHint);
+        PreviewPlaceholder.Present(state, L, settingsCulture.Name);
+    }
+
     private WorkspaceCommandState ReadCommandState(ILiveMediaSource? media)
     {
-        var input = IsRfActive ? rfInspector.IsPlayback ? WorkspaceInputKind.RfFile : WorkspaceInputKind.RfReceiver :
-            media is not null ? WorkspaceInputKind.Media : HasLiveCapture ? WorkspaceInputKind.Capture : WorkspaceInputKind.Unavailable;
+        var input = WorkspaceInput(media);
         var stop = rfSession.PreviewStopping || captureStop is { IsCancellationRequested: true } || media?.IsStopping == true
             ? PreviewStopState.Stopping : IsRfActive || media is not null || captureStop is not null
                 ? PreviewStopState.Available : PreviewStopState.Unavailable;
@@ -2402,7 +2398,6 @@ public sealed partial class MainWindow : Window
         deckLinkInspector.UpdateEnabledState(idle && IsDeckLinkActive, canChangePreviewFormat,
             canChangePreviewFormat ? displayedStats?.InputAudioFormat : null);
         testSignalInspector.SetEnabled(idle && !recordingTransition);
-        var canStart = !active && workspaceCommands.PreviewOrPlayback.Enabled;
         var changingRecording = IsCaptureRecording || recordingTransition;
         var canChooseOutput = workspaceCommands.CanChooseOutput;
         bool fileMode = workspaceCommands.FilePlayback;
@@ -2414,33 +2409,7 @@ public sealed partial class MainWindow : Window
         StartButton.IsEnabled = workspaceCommands.PreviewOrPlayback.Enabled;
         StartButtonHost.Visibility = StartButton.Visibility = fileMode ? Visibility.Collapsed : Visibility.Visible;
         UpdateRfPlaybackBar(fileMode);
-        if (IsRfActive)
-        {
-            var rfNeedsFile = fileMode && rfInspector.PlaybackFile is null;
-            var rfPlaceholderActionAvailable = !active && (rfNeedsFile ? CanOpenRfPlayback : workspaceCommands.PreviewOrPlayback.Enabled);
-            PlaceholderStartButton.IsEnabled = rfPlaceholderActionAvailable;
-            PlaceholderStartButton.Visibility = rfPlaceholderActionAvailable ? Visibility.Visible : Visibility.Collapsed;
-            PlaceholderStartIcon.Glyph = rfNeedsFile ? "\uE8E5" : "\uE768";
-            PlaceholderStartLabel.Text = rfNeedsFile ? L("RfOpenFile") : PreviewActionLabel.Text;
-        }
-        else
-        {
-            PlaceholderStartButton.IsEnabled = canStart;
-            PlaceholderStartButton.Visibility = HasLiveCapture && !active && canStart ? Visibility.Visible : Visibility.Collapsed;
-            PlaceholderStartIcon.Glyph = "\uE768";
-        }
-        if (IsRfActive && previewBitmap is null)
-        {
-            var rfNeedsFile = fileMode && rfInspector.PlaybackFile is null;
-            var rfNoVideo = !RfHasVideoOutput;
-            PreviewPlaceholder.Visibility = Visibility.Visible;
-            PreviewPlaceholderText.Text = L(rfNeedsFile ? "RfOpenFile" : rfNoVideo ? "RfNoVideoModeTitle" : "WaitingPreview");
-            PreviewPlaceholderHint.Text = L(rfNeedsFile ? "RfPlaybackDropHint" : rfNoVideo ? "RfNoVideoModeHint" : "RfReadyHint");
-        }
-        var waitingForFirstFrame = active && PreviewPlaceholder.Visibility == Visibility.Visible && (!IsRfActive || RfHasVideoOutput) && (media?.HasPreview ?? true);
-        PreviewPlaceholderSpinner.IsActive = waitingForFirstFrame;
-        PreviewPlaceholderSpinner.Visibility = waitingForFirstFrame ? Visibility.Visible : Visibility.Collapsed;
-        PreviewPlaceholderIcon.Visibility = waitingForFirstFrame ? Visibility.Collapsed : Visibility.Visible;
+        UpdatePreviewPlaceholder();
         RecordButtonHost.Visibility = RecordButton.Visibility = workspaceCommands.ShowRecording ? Visibility.Visible : Visibility.Collapsed;
         RecordButton.IsEnabled = workspaceCommands.Recording.Enabled;
         var previewTip = LocalizedReason(workspaceCommands.PreviewOrPlayback);

@@ -23,19 +23,7 @@
                 Background="#000000">
             <Grid>
                 <studio:StudioPreviewPicture x:Name="PictureLayers" />
-                <StackPanel x:Name="PreviewPlaceholder" HorizontalAlignment="Center"
-                            VerticalAlignment="Center" Spacing="12" Margin="20" Visibility="Collapsed">
-                    <Border Width="44" Height="44" CornerRadius="4" HorizontalAlignment="Center"
-                            Background="#16FFFFFF" BorderBrush="#2AFFFFFF" BorderThickness="1">
-                        <Grid>
-                            <FontIcon x:Name="PlaceholderIcon" Glyph="&#xE714;" FontSize="20" Foreground="#CBD5E1" />
-                            <ProgressRing x:Name="PlaceholderSpinner" Width="20" Height="20"
-                                          IsActive="False" Visibility="Collapsed" />
-                        </Grid>
-                    </Border>
-                    <TextBlock x:Name="PlaceholderText" FontSize="14" FontWeight="SemiBold" Foreground="#F1F5F9"
-                               TextAlignment="Center" TextWrapping="Wrap" MaxWidth="360" />
-                </StackPanel>
+                <studio:StudioPreviewPlaceholder x:Name="PreviewPlaceholder" Visibility="Collapsed" />
             </Grid>
         </Border>
 

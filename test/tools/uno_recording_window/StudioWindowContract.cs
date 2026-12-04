@@ -13,6 +13,24 @@ using Windows.Foundation;
 // Both acceptance hosts inspect the rendered control tree through this same fixture.
 internal static class StudioWindowContract
 {
+    internal static void CheckPlaceholder(FrameworkElement view, bool visible, bool waiting,
+        string? title = null, string? hint = null, string? action = null, bool openFile = false)
+    {
+        var ring = (ProgressRing)view.FindName("PreviewPlaceholderSpinner");
+        var icon = (FontIcon)view.FindName("PreviewPlaceholderIcon");
+        if ((view.Visibility == Visibility.Visible) != visible || ring.IsActive != waiting ||
+            (ring.Visibility == Visibility.Visible) != waiting || (icon.Visibility == Visibility.Visible) == waiting)
+            throw new InvalidDataException($"Placeholder visibility {view.Visibility}, spinner {ring.Visibility}/{ring.IsActive}, icon {icon.Visibility}.");
+        if (!visible) return;
+        var button = (Button)view.FindName("PlaceholderStartButton");
+        string Text(string name) => ((TextBlock)view.FindName(name)).Text;
+        if (Text("PreviewPlaceholderText") != title || Text("PreviewPlaceholderHint") != hint ||
+            (button.Visibility == Visibility.Visible) != (action != null) ||
+            action != null && (!button.IsEnabled || Text("PlaceholderStartLabel") != action ||
+                ((FontIcon)view.FindName("PlaceholderStartIcon")).Glyph != (openFile ? "\uE8E5" : "\uE768")))
+            throw new InvalidDataException($"Unexpected placeholder '{Text("PreviewPlaceholderText")}' / '{Text("PreviewPlaceholderHint")}' / '{Text("PlaceholderStartLabel")}' ({button.Visibility}, {button.IsEnabled}).");
+    }
+
     internal static string WriteRfSpectrumFixture(string directory)
     {
         var path = Path.Combine(directory, "tone_20.000msps.s16");

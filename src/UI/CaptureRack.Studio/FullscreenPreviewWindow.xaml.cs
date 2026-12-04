@@ -19,6 +19,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
     private bool showNtsc480Guide;
     private PreviewRaster? cropGuide;
     private bool hasFrame;
+    private bool waitingForPicture;
     private bool closingProgrammatically;
     private bool exitQueued;
     private bool recAnimationActive;
@@ -36,6 +37,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
     private void InitializeControls()
     {
         InitializeComponent();
+        PreviewPlaceholder.UseFullscreenLayout();
         Commands.PlaybackButton.Click += PlaybackButton_Click;
         Commands.StepBackButton.Click += StepBackButton_Click;
         Commands.StepForwardButton.Click += StepForwardButton_Click;
@@ -74,12 +76,6 @@ internal sealed partial class FullscreenPreviewWindow : Window
     {
         if (!ReferenceEquals(PreviewImage.Source, source))
             PreviewImage.Source = source;
-        if (frameAvailable && PlaceholderSpinner.IsActive)
-        {
-            PlaceholderSpinner.IsActive = false;
-            PlaceholderSpinner.Visibility = Visibility.Collapsed;
-            PlaceholderIcon.Visibility = Visibility.Visible;
-        }
         if (hasFrame != frameAvailable)
         {
             hasFrame = frameAvailable;
@@ -87,15 +83,13 @@ internal sealed partial class FullscreenPreviewWindow : Window
         }
     }
 
-    public void UpdatePlaceholder(string text, bool waitingSpinner)
+    public void UpdatePlaceholder(Studio.StudioPreviewPlaceholder source, bool? waiting = null)
     {
-        if (PlaceholderText.Text != text)
-            PlaceholderText.Text = text;
-        var showSpinner = waitingSpinner && !hasFrame;
-        PlaceholderSpinner.IsActive = showSpinner;
-        PlaceholderSpinner.Visibility = showSpinner ? Visibility.Visible : Visibility.Collapsed;
-        PlaceholderIcon.Visibility = showSpinner ? Visibility.Collapsed : Visibility.Visible;
-        UpdateOverlayVisibility();
+        var title = source.PreviewPlaceholderText.Text;
+        if (PreviewPlaceholder.PreviewPlaceholderText.Text != title)
+            PreviewPlaceholder.PreviewPlaceholderText.Text = title;
+        waitingForPicture = waiting ?? source.PreviewPlaceholderSpinner.IsActive;
+        PreviewPlaceholder.SetStatus(!hasFrame, waitingForPicture);
     }
 
     public void UpdateGeometry(double newAspectRatio, bool safeArea, bool ntsc480Guide, PreviewRaster? guide = null)
@@ -182,7 +176,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
 
     private void UpdateOverlayVisibility()
     {
-        PreviewPlaceholder.Visibility = hasFrame ? Visibility.Collapsed : Visibility.Visible;
+        PreviewPlaceholder.SetStatus(!hasFrame, waitingForPicture);
         UpdatePreviewGuides();
     }
 
