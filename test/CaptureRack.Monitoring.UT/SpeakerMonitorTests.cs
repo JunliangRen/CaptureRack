@@ -20,6 +20,31 @@ public sealed class SpeakerMonitorTests
     public void MeterStatusReflectsTheEndpointAndTheListeningGain(bool enabled, double gain, SpeakerPlaybackState state, string expected) =>
         Assert.Equal(expected, SpeakerMonitor.StatusLabel(enabled, gain, state));
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RfMuteSurvivesSourceChangesAndOnlyTheCaptureChoiceIsRestored(bool saved)
+    {
+        var listening = new SpeakerListening { CaptureEnabled = saved };
+        Assert.True(listening.EnabledFor(true));
+        listening.Toggle(true);
+        Assert.Equal(saved, listening.EnabledFor(false));
+        listening.Toggle(false);
+        Assert.False(listening.EnabledFor(true));
+        Assert.Equal(!saved, listening.EnabledFor(false));
+        var reopened = new SpeakerListening { CaptureEnabled = listening.CaptureEnabled };
+        Assert.True(reopened.EnabledFor(true));
+        Assert.Equal(!saved, reopened.EnabledFor(false));
+    }
+
+    [Theory]
+    [InlineData(false, 1, false)]
+    [InlineData(true, 0, false)]
+    [InlineData(true, .005, false)]
+    [InlineData(true, .0051, true)]
+    public void ToolbarAndFullscreenUseTheNativeMuteThreshold(bool enabled, double gain, bool active) =>
+        Assert.Equal(active, SpeakerListening.ShowActiveIcon(enabled, gain));
+
     private sealed record Endpoint(SpeakerPlaybackSession Session, string Id, int Rate, CancellationToken Stop)
     {
         public TaskCompletionSource Finish { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

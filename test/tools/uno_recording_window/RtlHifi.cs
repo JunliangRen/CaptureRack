@@ -128,9 +128,18 @@ public static partial class StartupHook
         await Until(() => StudioWindowContract.FindVisible(workspace, "RfSpectrumPcmBtn") == switcher, "RF/PCM switcher");
         Press(switcher);
         var pcmTrace = Control<Microsoft.UI.Xaml.Shapes.Polyline>("SpectrumTrace");
+        var ordinary = Part(page, "MonitorContent");
+        bool CaptureListening() => ((CaptureRack.Core.Settings.DesktopPreferences)ordinary.GetType()
+            .GetProperty("SpeakerPreferences", Members)!.GetValue(ordinary)!).AudioMonitorEnabled;
+        bool captureBefore = CaptureListening();
         Press(play);
         await Until(() => Locked() && pcmTrace.Points.Count > 0, "Hi-Fi stereo lock and PCM spectrum");
-        if (Field<SpeakerMonitor>("decodedSpeaker")?.Enabled != true) Press(listen);
+        if (Field<SpeakerMonitor>("decodedSpeaker")?.Enabled != true)
+            throw new InvalidOperationException("RF listening should start enabled independently of capture.");
+        Press(listen);
+        await Until(() => Field<SpeakerMonitor>("decodedSpeaker")?.Enabled == false && Locked(), "muted RF with active meters");
+        if (CaptureListening() != captureBefore) throw new InvalidOperationException("RF mute changed capture monitoring.");
+        Press(listen);
         await Until(() => Field<SpeakerMonitor>("decodedSpeaker")?.Enabled == true, "Hi-Fi speaker enabled");
 #if WINDOW_LOOPBACK
         if (hasOutput) await Until(() =>

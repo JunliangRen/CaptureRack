@@ -15,6 +15,7 @@ public sealed partial class MonitorWorkspace
     private bool speakerReady;
     private SpeakerMonitor? speaker;
 
+    internal SpeakerListening Listening { get; } = new();
     internal ISpeakerBackend SpeakerBackend { get; } = SpeakerBackends.Create();
     internal UnoSpeakerPreferences SpeakerPreferences { get; private set; } = new();
 
@@ -25,6 +26,7 @@ public sealed partial class MonitorWorkspace
         {
             Debug.WriteLine(ex);
         }
+        Listening.CaptureEnabled = SpeakerPreferences.AudioMonitorEnabled;
         savedPreferences = SpeakerPreferences;
         speakerReady = true;
         UpdateSpeakerRoutes();
@@ -79,12 +81,15 @@ public sealed partial class MonitorWorkspace
         }, TaskScheduler.Default);
     }
 
-    internal void SetListening(bool enabled)
+    internal void ToggleListening(bool rfAudio)
     {
+        Listening.Toggle(rfAudio);
+        if (rfAudio) return;
+        bool enabled = Listening.CaptureEnabled;
         SpeakerPreferences = SpeakerPreferences with { AudioMonitorEnabled = enabled };
         speaker?.Enabled = enabled;
         camera?.SetAudioMonitor(enabled, SpeakerPreferences.AudioMonitorVolume);
-        if (fullscreen) UpdateCommands();
+        if (fullscreen || externalPreview != null) UpdateCommands();
         UpdateSpeakerStatus();
         SaveSpeakerPreferences();
     }
@@ -94,6 +99,7 @@ public sealed partial class MonitorWorkspace
         SpeakerPreferences = SpeakerPreferences with { AudioMonitorVolume = gain };
         speaker?.Volume = gain;
         camera?.SetAudioMonitor(SpeakerPreferences.AudioMonitorEnabled, gain);
+        if (fullscreen || externalPreview != null) UpdateCommands();
         UpdateSpeakerStatus();
         SaveSpeakerPreferences();
     }

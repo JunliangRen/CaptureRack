@@ -12,7 +12,7 @@ public sealed partial class MainWindow
     private PreviewAspectMode previewAspectMode = PreviewAspectMode.Auto;
     private PreviewColorMatrix previewColorMatrix = PreviewColorMatrix.Auto;
     private bool showNtsc480Guide;
-    private bool audioMonitorEnabled;
+    private readonly SpeakerListening listening = new();
     private double audioMonitorVolume = 0.8;
     private AudioMonitorRoute audioMonitorRoute = AudioMonitorRoute.Default;
     private LocalAudioMonitor? activeAudioMonitor;
@@ -23,7 +23,7 @@ public sealed partial class MainWindow
         !previewDeinterlaceLocked && previewDeinterlace == PreviewDeinterlaceMode.BobWeave2x;
 
     private void UpdateSpeakerStatus() =>
-        StereoMeter.ShowSpeakerStatus(RfHasAudio ? rfFileSound : audioMonitorEnabled, audioMonitorVolume,
+        StereoMeter.ShowSpeakerStatus(listening.EnabledFor(RfHasAudio), audioMonitorVolume,
             (LiveMediaSource as Studio.IStudioMediaInput)?.SpeakerState ?? activeAudioMonitor?.State ?? SpeakerPlaybackState.Off);
 
     private void UpdatePreviewScanMode(bool? interlaced)
@@ -50,7 +50,7 @@ public sealed partial class MainWindow
             previewColorMatrix.ToString(),
             showSafeArea,
             showNtsc480Guide,
-            RfHasAudio ? rfFileSound : audioMonitorEnabled,
+            listening.EnabledFor(RfHasAudio),
             audioMonitorVolume);
 
         SyncSettingsPageSelections();
@@ -72,12 +72,12 @@ public sealed partial class MainWindow
             if (previewTimer.Interval != interval)
                 previewTimer.Interval = interval;
         }
-        LiveMediaSource?.SetAudioMonitor(audioMonitorEnabled, audioMonitorVolume);
+        LiveMediaSource?.SetAudioMonitor(listening.CaptureEnabled, audioMonitorVolume);
         LiveMediaSource?.SetAudioMonitorRoute(audioMonitorRoute);
         previewRecorder?.SetAudioMonitorRoute(audioMonitorRoute);
         if (activeAudioMonitor is { } monitor)
         {
-            monitor.Enabled = RfHasAudio ? rfFileSound : audioMonitorEnabled;
+            monitor.Enabled = listening.EnabledFor(RfHasAudio);
             monitor.Volume = audioMonitorVolume;
         }
     }
@@ -124,10 +124,9 @@ public sealed partial class MainWindow
 
     private void ToggleAudioMonitor()
     {
-        if (RfHasAudio) rfFileSound = !rfFileSound;
-        else audioMonitorEnabled = !audioMonitorEnabled;
+        listening.Toggle(RfHasAudio);
         if (activeAudioMonitor is { } monitor)
-            monitor.Enabled = RfHasAudio ? rfFileSound : audioMonitorEnabled;
+            monitor.Enabled = listening.EnabledFor(RfHasAudio);
         ApplyPreviewOptionsToUi();
         SettingsChanged();
     }
@@ -137,7 +136,7 @@ public sealed partial class MainWindow
         audioMonitorVolume = Math.Clamp(volume, 0.0, 1.0);
         if (activeAudioMonitor is { } monitor)
             monitor.Volume = audioMonitorVolume;
-        LiveMediaSource?.SetAudioMonitor(audioMonitorEnabled, audioMonitorVolume);
+        LiveMediaSource?.SetAudioMonitor(listening.CaptureEnabled, audioMonitorVolume);
         UpdateSpeakerStatus();
         SettingsChanged();
     }
@@ -209,7 +208,7 @@ public sealed partial class MainWindow
             previewColorMatrix.ToString(),
             showSafeArea,
             showNtsc480Guide,
-            RfHasAudio ? rfFileSound : audioMonitorEnabled,
+            listening.EnabledFor(RfHasAudio),
             audioMonitorVolume);
     }
 }

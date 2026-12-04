@@ -1517,7 +1517,7 @@ public sealed partial class MainWindow : Window
         };
         using var audioMonitor = new LocalAudioMonitor
         {
-            Enabled = audioMonitorEnabled,
+            Enabled = listening.CaptureEnabled,
             Volume = audioMonitorVolume
         };
         activeAudioMonitor = audioMonitor;

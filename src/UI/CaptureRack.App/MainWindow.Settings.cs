@@ -103,7 +103,7 @@ public sealed partial class MainWindow
             ? ScopeLumaScaleMode.Ire : ScopeLumaScaleMode.Code;
         CaptureRack.Audio.PlaybackDevices.SelectedId = settings.AudioOutputDeviceId;
         audioOutputDeviceName = settings.AudioOutputDeviceName;
-        audioMonitorEnabled = settings.AudioMonitorEnabled;
+        listening.CaptureEnabled = settings.AudioMonitorEnabled;
         audioMonitorVolume = Math.Clamp(settings.AudioMonitorVolume, 0.0, 1.0);
         deckLinkInspector.RestoreAnalogSettings(
             settings.DeckLink.AnalogNtscIre,
@@ -264,7 +264,7 @@ public sealed partial class MainWindow
             PreviewColorMatrix = previewColorMatrix.ToString(),
             ScopeWaveformMode = scopeWaveformMode.ToString(),
             ScopeLumaScale = scopeLumaScale.ToString(),
-            AudioMonitorEnabled = audioMonitorEnabled,
+            AudioMonitorEnabled = listening.CaptureEnabled,
             AudioOutputDeviceId = CaptureRack.Audio.PlaybackDevices.SelectedId,
             AudioOutputDeviceName = audioOutputDeviceName,
             AudioMonitorVolume = audioMonitorVolume

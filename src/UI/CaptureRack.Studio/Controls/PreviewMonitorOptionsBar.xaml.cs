@@ -284,7 +284,7 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
 
     private void UpdateAudioMonitorVisuals()
     {
-        var active = audioEnabled && audioVolume > 0.005;
+        var active = SpeakerListening.ShowActiveIcon(audioEnabled, audioVolume);
         AudioMonitorIcon.Glyph = !active
             ? "\uE74F"
             : audioVolume < 0.35

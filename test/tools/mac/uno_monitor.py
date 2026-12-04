@@ -373,7 +373,9 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.click("rf-decoder", "RF only")
     ui.click("rf-cvbs", "CVBS", exact=True)
     ui.click("rf-std", "NTSC")
-    ui.click("rf-pal", "PAL", exact=True)
+    ui.wait("rf-pal", "PAL", exact=True)
+    command(ui.helper, "select-item", 1)
+    ui.wait("rf-pal-selected", "PAL", ready=lambda: not ui.locate("NTSC"))
     ui.wait("rf-decoder-prepared", "Field pair")
     ui.click("rf-decoded-play", "Play")
     ui.wait("rf-decoded-first", "Frame")
@@ -470,7 +472,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
         time.sleep(.3)
     ui.wait("rf-paused-after-resume", "Field pair")
     stereo = samples / "Stereo_RTL-1500000Hz_hifi_8.000msps.s16"
-    stereo_fixture(stereo, durations=(9, 12, 12))
+    stereo_fixture(stereo, durations=(9, 12, 20))
     for documents in {profile / "Documents", Path.home() / "Documents"}:
         alias = files.enter_context(tempfile.NamedTemporaryFile(
             dir=documents, prefix="Stereo ", suffix="_RTL-1500000Hz_hifi_8.000msps.s16"))
@@ -481,8 +483,10 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.inspector(False)
     ui.wait("hifi-loaded", "Waiting")
     assert ui.locate("NTSC"), "Hi-Fi playback standard absent"
+    def capture_listening():
+        return json.loads((profile / "preferences.json").read_text(encoding="utf-8-sig")).get("AudioMonitorEnabled", False)
+    ordinary_listening = capture_listening()
     ui.click("hifi-play", "Play")
-    ui.listening(True, "hifi-listen")
     def stereo_output(stage, seconds=10):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
@@ -509,11 +513,18 @@ def verify_rf_file(ui, out, profile, files, endpoint):
             if time.monotonic() >= deadline:
                 raise AssertionError(f"Missing simultaneous carrier loss and silent PCM: {ui.words}, {quiet}")
     after = stereo_output("relock", seconds=17)
+    # Silence on the locked tone and its recovery prove that only listening changed.
+    ui.audio_button("hifi-mute")
+    muted = check_output(endpoint, (0, 0), (0, 0))
+    if capture_listening() != ordinary_listening:
+        raise AssertionError("RF mute changed the ordinary capture preference")
+    ui.audio_button("hifi-unmute")
+    stereo_output("unmuted RF")
+    if capture_listening() != ordinary_listening:
+        raise AssertionError("RF unmute changed the ordinary capture preference")
     ui.click("hifi-pause", "Pause")
     ui.wait("hifi-paused", "Waiting")
-    # Restore this profile's default listening preference for subsequent checks.
-    ui.listening(False, "hifi-listen-off")
-    (out / "rf-hifi-loopback.json").write_text(json.dumps(dict(before=before, gap=True, gapSeconds=float(playhead[1]), quiet=quiet, after=after), indent=2))
+    (out / "rf-hifi-loopback.json").write_text(json.dumps(dict(before=before, gap=True, gapSeconds=float(playhead[1]), quiet=quiet, after=after, muted=muted), indent=2))
     ui.click("rf-return", "Baseband")
     ui.click("rf-return-test", "Test signal")
     (out / "rf-playback.json").write_text(json.dumps(

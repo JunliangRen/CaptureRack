@@ -31,7 +31,6 @@ public sealed partial class MainWindow
     private TextBlock RfPlaybackTime => RfPlaybackBar.RfPlaybackTime;
 
     private readonly Views.RfInspectorView rfInspector = new();
-    private bool rfFileSound = true;
     private bool IsRfHifiFile => IsRfActive && rfInspector.PreviewOptions.PreviewType == RfPreviewType.VhsHifi;
     private bool RfHasAudio => IsRfActive && rfInspector.PreviewOptions.HasAudio;
     private bool RfHasVideoOutput => IsRfActive && rfInspector.PreviewOptions.PreviewType.HasPicture();
@@ -971,7 +970,7 @@ public sealed partial class MainWindow
                         return;
                     }
                     if (options.AudioTrack != PreviewAudioTrack.None)
-                        activeAudioMonitor = new LocalAudioMonitor(options.AudioTrack is PreviewAudioTrack.LaserDiscDigitalPcm or PreviewAudioTrack.LaserDiscDts ? 44100u : 48000u) { Enabled = rfFileSound, Volume = audioMonitorVolume };
+                        activeAudioMonitor = new LocalAudioMonitor(options.AudioTrack is PreviewAudioTrack.LaserDiscDigitalPcm or PreviewAudioTrack.LaserDiscDts ? 44100u : 48000u) { Enabled = listening.RfEnabled, Volume = audioMonitorVolume };
                     Volatile.Write(ref decoder, new RfPreviewDecoder(options, rfAudio, rfInspector.PreviewOptions.AudioTrackLabel, activeAudioMonitor));
                     decoderError = null;
                 }

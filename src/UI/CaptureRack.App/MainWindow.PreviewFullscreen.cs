@@ -183,7 +183,7 @@ public sealed partial class MainWindow
         var finalizing = (recordingTransition && qcStop is null) || LiveMediaSource?.IsFinalizing == true;
         var isRfPlayback = IsRfActive && rfInspector.IsPlayback;
         var showAudio = ActiveWorkspaceCapabilities.SupportsLocalAudioMonitor;
-        var audioOn = (RfHasAudio ? rfFileSound : audioMonitorEnabled) && audioMonitorVolume > 0.005;
+        var audioOn = SpeakerListening.ShowActiveIcon(listening.EnabledFor(RfHasAudio), audioMonitorVolume);
         string? routeTag = null;
         if (visibleAudio is { ChannelCount: > 2 } audio && audioMonitorRoute != AudioMonitorRoute.Default)
         {

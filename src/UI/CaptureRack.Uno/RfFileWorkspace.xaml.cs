@@ -1,4 +1,5 @@
 using System.Globalization;
+using CaptureRack.Audio;
 using CaptureRack.Core;
 using CaptureRack.Monitoring.Rf;
 using CaptureRack.Monitoring.Session;
@@ -709,11 +710,12 @@ public sealed partial class RfFileWorkspace : UserControl
         if (!fullscreen && externalPreview == null) return;
         externalPreview?.SetRecordingTally(recording != null);
         bool playing = session?.Snapshot.IsPlaying == true;
+        bool audioOn = SpeakerListening.ShowActiveIcon(settings.AudioMonitorEnabled, settings.AudioMonitorVolume);
         FullCommands.UpdateChrome(State.Text, "StudioSignalLockBrush", recording != null, transitioning,
             receiverMode ? ClipClock.RecordingElapsed.Text : Time.Text, !receiverMode || recording != null, receiverMode, ReceiverCommands.RecordButtonPart.IsEnabled,
             ReceiverCommands.RecordActionLabelPart.Text, ReceiverCommands.RecordButtonPart.Style, StudioLabels.Get("ExitPreviewFullScreen"),
-                showAudioMute: selectedMode is { Options.AudioTrack: not VHSDecode.Preview.PreviewAudioTrack.None }, audioMonitorActive: settings.AudioMonitorEnabled,
-                audioMuteTooltip: StudioLabels.Get(settings.AudioMonitorEnabled ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"),
+            showAudioMute: HasMonitorAudio, audioMonitorActive: audioOn,
+            audioMuteTooltip: StudioLabels.Get(audioOn ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"),
             showPlaybackButton: !receiverMode, playbackPlaying: playing, playbackEnabled: PlayButton.IsEnabled,
             playbackLabel: FileTransport.RfPlayPauseLabel.Text, showFieldStep: !receiverMode && HasDecodedVideo,
             fieldStepEnabled: NextField.IsEnabled, stepBackTooltip: StudioLabels.Get("RfStepPrevTooltip"), stepForwardTooltip: StudioLabels.Get("RfStepNextTooltip"),

@@ -191,6 +191,36 @@ public sealed partial class MainWindow
                     }
                 }
             }
+            var listeningStates = new List<bool>();
+            void CheckListen(bool expected)
+            {
+                ApplyPreviewOptionsToUi();
+                var button = (Button)monitorOptionsBar.FindName("AudioMonitorMuteButton");
+                var tip = ToolTipService.GetToolTip(button) as string;
+                if (tip != L(expected ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"))
+                    throw new InvalidOperationException($"Unexpected speaker state: {tip}");
+                listeningStates.Add(expected);
+            }
+            Box("VhsStandard").SelectedIndex = 0;
+            Box("VhsProfile").SelectedIndex = 2;
+            await Until(() => RfHasAudio, "RF audio track selected");
+            SetAudioMonitorVolume(.8);
+            CheckListen(true);
+            ToggleAudioMonitor();
+            CheckListen(false);
+            family.SelectedIndex = 0;
+            await Until(() => !RfHasAudio, "ordinary listening choice");
+            CheckListen(false);
+            family.SelectedIndex = 4;
+            Box("VhsProfile").SelectedIndex = 2;
+            await Until(() => RfHasAudio, "restore RF audio track");
+            CheckListen(false);
+            ToggleAudioMonitor();
+            CheckListen(true);
+            SetAudioMonitorVolume(0);
+            CheckListen(false);
+            SetAudioMonitorVolume(.8);
+            CheckListen(true);
             var restored = new List<RfSettings>();
             foreach (var saved in new RfSettings[]
             {
@@ -209,7 +239,7 @@ public sealed partial class MainWindow
                 options.Update(true, true, false, 40_000_000);
                 restored.Add(rfInspector.ExportSettings());
             }
-            File.WriteAllText(Path.Combine(evidence, "rf-window.json"), JsonSerializer.Serialize(new { geometry, points, bin, peak, sample, decoderChoices, restored }));
+            File.WriteAllText(Path.Combine(evidence, "rf-window.json"), JsonSerializer.Serialize(new { geometry, points, bin, peak, sample, decoderChoices, listeningStates, restored }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }
         finally

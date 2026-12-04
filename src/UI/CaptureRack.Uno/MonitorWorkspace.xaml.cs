@@ -487,12 +487,13 @@ public sealed partial class MonitorWorkspace : UserControl
         RecordingFormat.IsEnabled = OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
         externalPreview?.SetRecordingTally(writing);
         externalPreview?.UpdatePlaceholder(IdlePreview.PreviewPlaceholderText.Text, receiving && frame == null);
+        bool audioOn = SpeakerListening.ShowActiveIcon(SpeakerPreferences.AudioMonitorEnabled, SpeakerPreferences.AudioMonitorVolume);
         if (fullscreen || externalPreview != null)
             FullCommands.UpdateChrome(inputState, "StudioSignalLockBrush", writing, transition,
                 ClipClock.RecordingElapsed.Text, writing, true, RecordButton.IsEnabled, CaptureCommands.RecordActionLabelPart.Text,
                 RecordButton.Style, StudioLabels.Get("ExitPreviewFullScreen"),
-                showAudioMute: CurrentCapabilities.SupportsLocalAudioMonitor, audioMonitorActive: SpeakerPreferences.AudioMonitorEnabled,
-                audioMuteTooltip: StudioLabels.Get(SpeakerPreferences.AudioMonitorEnabled ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"), showPlaybackButton: true,
+                showAudioMute: CurrentCapabilities.SupportsLocalAudioMonitor, audioMonitorActive: audioOn,
+                audioMuteTooltip: StudioLabels.Get(audioOn ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"), showPlaybackButton: true,
                 playbackPlaying: receiving, playbackEnabled: PreviewButton.IsEnabled, playbackLabel: CaptureCommands.PreviewActionLabelPart.Text,
             switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));
 

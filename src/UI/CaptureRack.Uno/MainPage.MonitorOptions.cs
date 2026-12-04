@@ -21,7 +21,7 @@ public sealed partial class MainPage
 
     private void ToggleSpeaker()
     {
-        MonitorContent.SetListening(!MonitorContent.SpeakerPreferences.AudioMonitorEnabled);
+        MonitorContent.ToggleListening(rfSelected && RfContent.HasMonitorAudio);
         SyncMonitorOptions();
     }
 
@@ -45,15 +45,17 @@ public sealed partial class MainPage
     private void SyncMonitorOptions(bool languageChanged = false)
     {
         var p = MonitorContent.SpeakerPreferences;
-        RfContent.ApplyPreferences(p);
+        var rfPreferences = p with { AudioMonitorEnabled = MonitorContent.Listening.RfEnabled };
+        RfContent.ApplyPreferences(rfPreferences);
         foreach (var bar in new[] { MonitorContent.Options, RfContent.Options })
         {
+            bool enabled = MonitorContent.Listening.EnabledFor(bar == RfContent.Options);
             if (languageChanged)
                 bar.ApplyLanguage(StudioLabels.Get, p.PreviewDeinterlace, false, p.PreviewAspectRatio, p.PreviewColorMatrix,
-                    p.ShowSafeArea, p.ShowNtsc480Guide, p.AudioMonitorEnabled, p.AudioMonitorVolume);
+                    p.ShowSafeArea, p.ShowNtsc480Guide, enabled, p.AudioMonitorVolume);
             else
                 bar.SyncState(p.PreviewDeinterlace, false, p.PreviewAspectRatio, p.PreviewColorMatrix,
-                    p.ShowSafeArea, p.ShowNtsc480Guide, p.AudioMonitorEnabled, p.AudioMonitorVolume);
+                    p.ShowSafeArea, p.ShowNtsc480Guide, enabled, p.AudioMonitorVolume);
             bar.ShowAudioOutputs(audioOutputs, p.DeviceId, p.DeviceName, StudioLabels.Get);
         }
     }

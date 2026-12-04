@@ -95,7 +95,7 @@ public sealed partial class MainWindow
         ApplyPreviewSettingsToLiveFeed();
         SetStatus("WaitingFrames", "WaitingFirstFrame");
         var task = media.StartAsync(feed);
-        media.SetAudioMonitor(audioMonitorEnabled, audioMonitorVolume);
+        media.SetAudioMonitor(listening.CaptureEnabled, audioMonitorVolume);
         StartPreviewClock();
         try
         {
