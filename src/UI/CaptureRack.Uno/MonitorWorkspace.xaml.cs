@@ -203,13 +203,18 @@ public sealed partial class MonitorWorkspace : UserControl
         clock.Tick += Paint;
     }
 
-    private void UpdateRecordingSweep() =>
+    private void UpdateRecordingIndicators()
+    {
+        bool writing = recording != null || camera?.IsRecording == true;
+        MonitorViewport.MonitorPicture.ShowRecording(writing, presented);
+        ClipClock.AnimateRecording(writing && presented && !fullscreen);
         CapturePage.ShowRecordingSweep(WritingClip && camera?.IsFinalizing != true, presented && !fullscreen);
+    }
 
     internal void SetPresented(bool visible)
     {
         presented = visible;
-        UpdateRecordingSweep();
+        UpdateRecordingIndicators();
         if (visible) spaceTimer.Start(); else spaceTimer.Stop();
         RefreshCapacity(true);
         RefreshLayout();
@@ -435,8 +440,13 @@ public sealed partial class MonitorWorkspace : UserControl
         _ => frame?.NoInput switch { true => VideoSignal.NoInput, false => VideoSignal.Present, null => VideoSignal.Unknown }
     };
 
+    internal event Action? SourceSignalChanged;
+    internal string SourceDot => VideoTelemetry.SourceDot(camera is DeckLinkMonitorInput || camera?.CanStart != false,
+        session != null || camera?.IsCapturing == true, ObservedVideoSignal);
+
     private void ShowStageSignal()
     {
+        SourceSignalChanged?.Invoke();
         Toolbar.ShowSignal(VideoTelemetry.StageBadge(session != null || camera?.IsCapturing == true, ObservedVideoSignal), StudioLabels.Get);
         if (fullscreen || externalPreview != null)
             FullCommands.ShowSignal(Toolbar.StageSignalText.Text, Toolbar.SignalDotKey);
@@ -466,7 +476,7 @@ public sealed partial class MonitorWorkspace : UserControl
         ShowStageSignal();
         RefreshFooterSignal();
         StatusFooter.SetRecordingState(writing, transition);
-        UpdateRecordingSweep();
+        UpdateRecordingIndicators();
         string? transitionKey = camera switch
         {
             DeckLinkMonitorInput { IsRecording: false } => "StartingRecording",
@@ -475,7 +485,6 @@ public sealed partial class MonitorWorkspace : UserControl
         };
         CapturePage.ShowRecordingTransition(RecordingTransitionText.Resolve(transition, transitionKey,
             camera is { IsFinalizing: true } and not DeckLinkMonitorInput ? camera.RecordingDetail : null, StudioLabels.Get));
-        MonitorViewport.MonitorPicture.ShowRecording(writing);
         ClipClock.Update(writing);
         canRecord = camera?.CanRecord ?? (session?.CanStartRecording == true);
         var commands = new WorkspaceCommandState

@@ -13,6 +13,10 @@ public static class RfFifoMetrics
 
 public static class RfMeterMetrics
 {
+    public static string SourceDot(bool ready, bool running, bool recording, bool recentlyClipped) =>
+        recording ? "StudioRecBrush" : running ? (recentlyClipped ? "StudioCautionBrush" : "StudioSignalLockBrush")
+            : ready ? "StudioInfoBrush" : "StudioTextMutedBrush";
+
     public static (string DotKey, string LabelKey, string SoftKey) StageBadge(bool recording, bool running, bool fileMode, bool loaded)
     {
         if (recording) return ("StudioRecBrush", "RfStatusRecording", "StudioRecSoftBrush");

@@ -21,6 +21,30 @@ public sealed class StudioPresentationTests
         Assert.Equal((dot, label, background), VideoTelemetry.StageBadge(active, signal));
 
     [Theory]
+    [InlineData(false, false, VideoSignal.Unknown, "StudioTextMutedBrush")]
+    [InlineData(false, false, VideoSignal.Present, "StudioTextMutedBrush")]
+    [InlineData(true, false, VideoSignal.NoInput, "StudioInfoBrush")]
+    [InlineData(true, true, VideoSignal.Unknown, "StudioInfoBrush")]
+    [InlineData(false, true, VideoSignal.Unknown, "StudioTextMutedBrush")]
+    [InlineData(false, true, VideoSignal.Present, "StudioSignalLockBrush")]
+    [InlineData(true, true, VideoSignal.Present, "StudioSignalLockBrush")]
+    [InlineData(false, true, VideoSignal.NoInput, "StudioCautionBrush")]
+    [InlineData(true, true, VideoSignal.NoInput, "StudioCautionBrush")]
+    public void SourcePickerUsesReadinessUntilSignalIsKnown(bool ready, bool running, VideoSignal signal, string expected) =>
+        Assert.Equal(expected, VideoTelemetry.SourceDot(ready, running, signal));
+
+    [Theory]
+    [InlineData(false, false, false, false, "StudioTextMutedBrush")]
+    [InlineData(true, false, false, true, "StudioInfoBrush")]
+    [InlineData(false, true, false, false, "StudioSignalLockBrush")]
+    [InlineData(true, true, false, true, "StudioCautionBrush")]
+    [InlineData(true, true, true, false, "StudioRecBrush")]
+    [InlineData(true, true, true, true, "StudioRecBrush")]
+    [InlineData(false, false, true, false, "StudioRecBrush")]
+    public void RfSourcePickerShowsTheCurrentClipOrMostRecentLevelWindow(bool ready, bool running, bool writing, bool clipped, string expected) =>
+        Assert.Equal(expected, RfMeterMetrics.SourceDot(ready, running, writing, clipped));
+
+    [Theory]
     [InlineData(false, false, VideoSignal.Unknown)]
     [InlineData(false, true, VideoSignal.Unknown)]
     [InlineData(true, true, VideoSignal.Unknown)]

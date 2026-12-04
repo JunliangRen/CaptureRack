@@ -493,15 +493,9 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(QuickSourceButton, $"{L("Capture")} · {modeName}");
         if (!IsDeckLinkActive)
         {
-            QuickSourceDot.Fill = IsRfActive
-                ? ThemeBrush(ResolveRfDotBrushKey())
-                : !HasLiveCapture
-                    ? ThemeBrush("StudioInfoBrush")
-                    : IsCaptureInputActive && liveSignal == VideoSignal.Present
-                        ? ThemeBrush("StudioSignalLockBrush")
-                        : IsCaptureInputActive && liveSignal == VideoSignal.NoInput
-                            ? ThemeBrush("StudioCautionBrush")
-                            : (LiveMediaSource is { CanStart: false } ? ThemeBrush("StudioTextMutedBrush") : ThemeBrush("StudioInfoBrush"));
+            TitleBarGrid.ShowSourceIndicator(IsRfActive ? ResolveRfDotBrushKey() :
+                VideoTelemetry.SourceDot(!HasLiveCapture || LiveMediaSource is not { CanStart: false },
+                    HasLiveCapture && IsCaptureInputActive, liveSignal));
             InspectorNotice.Visibility = settingsError is not null ? Visibility.Visible : Visibility.Collapsed;
             if (settingsError is { } err)
             {
@@ -549,13 +543,7 @@ public sealed partial class MainWindow
         InspectorNoticeIcon.Foreground = ThemeBrush(isWarning ? "StudioCautionBrush" : "StudioInfoBrush");
         InspectorNoticeIcon.Glyph = isWarning ? "\uE7BA" : "\uE946";
 
-        QuickSourceDot.Fill = device is null
-            ? ThemeBrush("StudioTextMutedBrush")
-            : captureTask is not null && liveSignal == VideoSignal.Present
-                ? ThemeBrush("StudioSignalLockBrush")
-                : captureTask is not null && liveSignal == VideoSignal.NoInput
-                    ? ThemeBrush("StudioCautionBrush")
-                    : ThemeBrush("StudioInfoBrush");
+        TitleBarGrid.ShowSourceIndicator(VideoTelemetry.SourceDot(device != null, device != null && captureTask != null, liveSignal));
 
         ShowStorageStatus(selectedMode, mode);
     }

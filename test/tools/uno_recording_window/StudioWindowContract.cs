@@ -289,6 +289,12 @@ internal static class StudioWindowContract
     {
         Button ActionButton(string name) => FindVisible(root, name) as Button ?? throw new InvalidDataException(name);
         string? Signal() => (FindVisible(root, "StageSignalText") as TextBlock)?.Text;
+        bool SourceMatchesSignal()
+        {
+            Windows.UI.Color Color(string name) =>
+                ((Microsoft.UI.Xaml.Media.SolidColorBrush)((Microsoft.UI.Xaml.Shapes.Rectangle)FindVisible(root, name)!).Fill).Color;
+            return Color("QuickSourceDot") == Color("StageSignalDot");
+        }
         async Task WaitAsync(Func<bool> ready, string state)
         {
             var timer = System.Diagnostics.Stopwatch.StartNew();
@@ -306,6 +312,7 @@ internal static class StudioWindowContract
         await WaitAsync(() => Signal() == "视频已锁定" && record.IsEnabled, "preview");
         string? FooterStatus() => (FindVisible(root, "StatusTitleText") as TextBlock)?.Text;
         await WaitAsync(() => FooterStatus() == "有输入信号", "preview footer");
+        await WaitAsync(SourceMatchesSignal, "source picker signal lock");
         if (FindVisible(root, "PreviewRecTally") != null) throw new InvalidDataException("Recording tally during preview");
         await WaitAsync(() => FindVisible(root, "PreviewAudioDetail") is TextBlock audio &&
             audio.Text.Contains("PCM") && audio.Text.Contains("48") && audio.Text.Contains("32"), "negotiated PCM format");
@@ -336,6 +343,7 @@ internal static class StudioWindowContract
         await WaitAsync(() => FindVisible(root, "RecordingElapsed") != null && FindVisible(root, "PreviewRecTally") != null && record.IsEnabled, "recording");
         CheckCaptureActions(root, true);
         await Picture("recording");
+        await CheckRecordingMotionAsync(root, directory);
         // Tally visibility precedes packet delivery. Give the generator a full
         // second of clip time before exercising stop and the published QC report.
         await WaitAsync(() => FindVisible(root, "RecordingElapsed") is TextBlock clock &&
@@ -356,10 +364,55 @@ internal static class StudioWindowContract
         press(start);
         await WaitAsync(() => Signal() == "视频未锁定", "loss");
         await WaitAsync(() => FooterStatus() == "无输入信号", "loss footer");
+        await WaitAsync(SourceMatchesSignal, "source picker signal loss");
         await Picture("loss");
         await WaitAsync(() => Signal() == "视频已锁定", "relock");
+        await WaitAsync(SourceMatchesSignal, "source picker signal relock");
         press(start);
         await WaitAsync(() => Signal() == "待机" && start.IsEnabled, "stop after relock");
+    }
+
+    private static async Task CheckRecordingMotionAsync(FrameworkElement root, string directory)
+    {
+        var tally = FindVisible(root, "PreviewRecTally")!;
+        var clock = FindVisible(root, "RecordingReelRotor")!;
+        // Include the parent so the raster contains the child's composition transforms.
+        var clockRow = (FrameworkElement)Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(clock);
+        var dot = FindVisible(tally, "RecTallyDot")!;
+        var bars = (FrameworkElement)Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(FindVisible(tally, "RecBar1")!);
+        var dotLevels = new System.Collections.Generic.HashSet<int>();
+        var barLevels = new System.Collections.Generic.HashSet<int>();
+        var reelLevels = new System.Collections.Generic.HashSet<int>();
+        async Task<(byte[] Pixels, int Width, int Height)> Render(FrameworkElement view)
+        {
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync(view, (int)Math.Ceiling(view.ActualWidth), (int)Math.Ceiling(view.ActualHeight));
+            return ((await bitmap.GetPixelsAsync()).ToArray(), bitmap.PixelWidth, bitmap.PixelHeight);
+        }
+        static int Measure((byte[] Pixels, int Width, int Height) image, FrameworkElement parent, FrameworkElement part)
+        {
+            var center = part.TransformToVisual(parent).TransformPoint(new Point(part.ActualWidth / 2, part.ActualHeight / 2));
+            int x = (int)Math.Round(center.X - part.ActualWidth / 2);
+            int y = (int)Math.Round(center.Y - part.ActualHeight / 2);
+            var hash = new HashCode();
+            for (int row = Math.Max(0, y); row < Math.Min(image.Height, y + part.ActualHeight); row++)
+                for (int col = Math.Max(0, x); col < Math.Min(image.Width, x + part.ActualWidth); col++)
+                    hash.Add(BitConverter.ToUInt32(image.Pixels, (row * image.Width + col) * 4));
+            return hash.ToHashCode();
+        }
+        for (int i = 0; i < 9; i++)
+        {
+            await Task.Delay(107);
+            var badge = await Render(tally);
+            dotLevels.Add(Measure(badge, tally, dot));
+            barLevels.Add(Measure(await Render(bars), bars, bars));
+            reelLevels.Add(Measure(await Render(clockRow), clockRow, clock));
+        }
+        bool enabled = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+        var readings = new { enabled, dot = dotLevels.Count, bars = barLevels.Count, reel = reelLevels.Count };
+        File.WriteAllText(Path.Combine(directory, "recording-motion.json"), JsonSerializer.Serialize(readings));
+        if (new[] { readings.dot, readings.bars, readings.reel }.Any(n => enabled ? n < 2 : n != 1))
+            throw new InvalidDataException("Unexpected recording indicator motion: " + readings);
     }
 
     private static async Task CheckPreviewMenuAsync(FrameworkElement root, string directory)

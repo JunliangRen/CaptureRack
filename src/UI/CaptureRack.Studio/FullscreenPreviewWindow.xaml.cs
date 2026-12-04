@@ -22,7 +22,6 @@ internal sealed partial class FullscreenPreviewWindow : Window
     private bool waitingForPicture;
     private bool closingProgrammatically;
     private bool exitQueued;
-    private bool recAnimationActive;
 
     public Image PreviewImageControl => PreviewImage;
     public event EventHandler? ExitRequested;
@@ -183,18 +182,9 @@ internal sealed partial class FullscreenPreviewWindow : Window
     private void UpdatePreviewGuides() =>
         PictureLayers.ApplyGuides(PreviewSurface.Width, PreviewSurface.Height, cropGuide, hasFrame, showSafeArea, showNtsc480Guide);
 
-    internal void SetRecordingTally(bool active)
-    {
-        RecTally.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        if (recAnimationActive == active)
-            return;
-        recAnimationActive = active;
-
-        AnimateTally(active);
-    }
+    internal void SetRecordingTally(bool active) => RecTally.ShowRecording(active, animate: true);
 
     partial void SetSurfaceCenter(double width, double height);
-    partial void AnimateTally(bool active);
 
     private void RootCanvas_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateSurfaceLayout();
 

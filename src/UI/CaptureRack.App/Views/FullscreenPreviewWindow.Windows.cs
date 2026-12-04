@@ -1,8 +1,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using CaptureRack.App.Controls;
-using Microsoft.UI.Composition;
-using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
@@ -14,44 +12,6 @@ internal sealed partial class FullscreenPreviewWindow
 {
     partial void SetSurfaceCenter(double width, double height) =>
         PreviewSurface.CenterPoint = new Vector3((float)(width / 2), (float)(height / 2), 0f);
-
-    partial void AnimateTally(bool active)
-    {
-        var animationsEnabled = StudioFeedback.AnimationsEnabled;
-        var dotVisual = ElementCompositionPreview.GetElementVisual(RecTally.RecTallyDot);
-        dotVisual.StopAnimation(nameof(Visual.Opacity));
-        dotVisual.Opacity = 1f;
-        if (active && animationsEnabled)
-        {
-            var pulse = dotVisual.Compositor.CreateScalarKeyFrameAnimation();
-            pulse.InsertKeyFrame(0f, 1f);
-            pulse.InsertKeyFrame(1f, 0.30f);
-            pulse.Duration = TimeSpan.FromMilliseconds(850);
-            pulse.Direction = Microsoft.UI.Composition.AnimationDirection.Alternate;
-            pulse.IterationBehavior = AnimationIterationBehavior.Forever;
-            dotVisual.StartAnimation(nameof(Visual.Opacity), pulse);
-        }
-
-        var bars = new[] { (RecTally.RecBar1, 460, 0), (RecTally.RecBar2, 580, 150), (RecTally.RecBar3, 410, 290) };
-        foreach (var (bar, durationMs, delayMs) in bars)
-        {
-            var visual = ElementCompositionPreview.GetElementVisual(bar);
-            visual.StopAnimation("Scale.Y");
-            visual.CenterPoint = new Vector3(1f, 10f, 0f);
-            visual.Scale = Vector3.One;
-            if (!active || !animationsEnabled)
-                continue;
-
-            var bounce = visual.Compositor.CreateScalarKeyFrameAnimation();
-            bounce.InsertKeyFrame(0f, 0.25f);
-            bounce.InsertKeyFrame(0.5f, 1.0f);
-            bounce.InsertKeyFrame(1f, 0.35f);
-            bounce.Duration = TimeSpan.FromMilliseconds(durationMs);
-            bounce.DelayTime = TimeSpan.FromMilliseconds(delayMs);
-            bounce.IterationBehavior = AnimationIterationBehavior.Forever;
-            visual.StartAnimation("Scale.Y", bounce);
-        }
-    }
 
     private readonly ScalarTransition miniBarFade = new() { Duration = TimeSpan.FromMilliseconds(60) };
     private readonly Vector3Transition miniBarSlide = new() { Duration = TimeSpan.FromMilliseconds(60), Components = Vector3TransitionComponents.Y };

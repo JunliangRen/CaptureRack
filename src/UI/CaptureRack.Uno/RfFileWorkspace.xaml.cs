@@ -306,7 +306,7 @@ public sealed partial class RfFileWorkspace : UserControl
     internal void SetPresented(bool visible)
     {
         presented = visible;
-        UpdateRecordingSweep();
+        UpdateRecordingIndicators();
         if (visible && !scanned)
         {
             scanned = true;
@@ -380,7 +380,7 @@ public sealed partial class RfFileWorkspace : UserControl
         ReceiverOutput.OutputHelpText.Text = StudioLabels.Get("OutputHelp");
         Toolbar.LayoutSegmentTrack.ApplyLanguage(StudioLabels.Get);
         if (!receiverMode) ShowPlaybackStatus(session?.Snapshot);
-        ShowRfMetrics(latestMetrics);
+        ShowRfMetrics(latestMetrics, observe: false);
         UpdatePlaceholder();
     }
 
@@ -635,8 +635,14 @@ public sealed partial class RfFileWorkspace : UserControl
         }
     }
 
+    internal event Action? SourceSignalChanged;
+    internal string SourceDot => global::CaptureRack.App.RfMeterMetrics.SourceDot(
+        !discovering && (receiverMode ? ReceiverReady : file != null),
+        receiverMode ? receiver != null : session?.Snapshot.IsPlaying == true, recording != null, recentlyClipped);
+
     private void ShowStageBadge()
     {
+        SourceSignalChanged?.Invoke();
         Toolbar.ShowSignal(global::CaptureRack.App.RfMeterMetrics.StageBadge(recording != null,
             receiverMode ? receiver != null : session?.Snapshot.IsPlaying == true, !receiverMode, file != null), StudioLabels.Get);
     }
@@ -780,8 +786,9 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private RfMeasurement? latestMetrics;
     private long? previousClipCount;
+    private bool recentlyClipped;
 
-    private void ShowRfMetrics(RfMeasurement? reading)
+    private void ShowRfMetrics(RfMeasurement? reading, bool observe = true)
     {
         latestMetrics = reading;
         RfMeasurements.RfMeasureLabel.Text = StudioLabels.Get("RfPeakSpan");
@@ -789,9 +796,15 @@ public sealed partial class RfFileWorkspace : UserControl
             ? $"{reading.A.Max - reading.A.Min} / {q.Max - q.Min}" : $"{reading.A.Max - reading.A.Min}";
         long? clips = reading == null ? null : reading.A.Clips + (reading.B?.Clips ?? 0);
         int? rate = receiverMode ? receiver?.SampleRate : file?.Rate;
-        var metrics = global::CaptureRack.App.RfMeterMetrics.Format(rate, clips, clips > (previousClipCount ?? 0),
+        bool newClips = clips > (previousClipCount ?? 0);
+        if (observe && recentlyClipped != newClips)
+        {
+            recentlyClipped = newClips;
+            SourceSignalChanged?.Invoke();
+        }
+        var metrics = global::CaptureRack.App.RfMeterMetrics.Format(rate, clips, recentlyClipped,
             StudioLabels.Get, StudioLabels.Culture);
-        previousClipCount = clips;
+        if (observe) previousClipCount = clips;
         if (receiverMode && domesdayMode && SelectedDevice?.Ddd?.VendorId == 0x1209)
             metrics.Add(global::CaptureRack.App.RfFifoMetrics.DroppedSamples(reading?.Fifo?.ObservedDroppedSamples,
                 reading?.FifoDisabled == true || reading?.Fifo?.CoverageLimited == true, StudioLabels.Get("RfFifoLost"), StudioLabels.Culture));

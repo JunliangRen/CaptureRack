@@ -17,6 +17,21 @@ internal static class StudioFeedback
 
     public static bool AnimationsEnabled => UiSettings.AnimationsEnabled;
 
+    internal static void SetRecordingOpacity(UIElement element, bool animate, float from, float to, int milliseconds)
+    {
+        var visual = ElementCompositionPreview.GetElementVisual(element);
+        visual.StopAnimation(nameof(Visual.Opacity));
+        visual.Opacity = 1f;
+        if (!animate) return;
+        var pulse = visual.Compositor.CreateScalarKeyFrameAnimation();
+        pulse.InsertKeyFrame(0f, from);
+        pulse.InsertKeyFrame(.5f, to);
+        pulse.InsertKeyFrame(1f, from);
+        pulse.Duration = TimeSpan.FromMilliseconds(2 * milliseconds);
+        pulse.IterationBehavior = AnimationIterationBehavior.Forever;
+        visual.StartAnimation(nameof(Visual.Opacity), pulse);
+    }
+
     public static void AnimateChevron(FontIcon chevron, bool expanded)
     {
         var visual = ElementCompositionPreview.GetElementVisual(chevron);

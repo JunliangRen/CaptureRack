@@ -4,6 +4,13 @@ namespace CaptureRack.App;
 
 public static class VideoTelemetry
 {
+    public static string SourceDot(bool ready, bool running, VideoSignal signal) => (running, signal) switch
+    {
+        (true, VideoSignal.Present) => "StudioSignalLockBrush",
+        (true, VideoSignal.NoInput) => "StudioCautionBrush",
+        _ => ready ? "StudioInfoBrush" : "StudioTextMutedBrush"
+    };
+
     public static VideoSignal MediaSignal(bool hasInput, bool waitingForFireWirePicture) =>
         hasInput && !waitingForFireWirePicture ? VideoSignal.Present : VideoSignal.Unknown;
 

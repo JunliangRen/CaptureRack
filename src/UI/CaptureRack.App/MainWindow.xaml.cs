@@ -3,7 +3,6 @@ using CaptureRack.Monitoring.Rf;
 using CaptureRack.Audio;
 using CaptureRack.App.Controls;
 using System.Diagnostics;
-using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using CaptureRack.Core;
@@ -48,20 +47,16 @@ public sealed partial class MainWindow : Window
 
     private Border PreviewMonitorHousing => MonitorViewport.MonitorPicture.Housing;
     private Border PreviewSurface => MonitorViewport.MonitorPicture.PreviewSurface;
-    private Border PreviewRecFrameGlow => MonitorViewport.MonitorPicture.PreviewRecFrameGlow;
     private Studio.StudioPreviewPicture PictureLayers => MonitorViewport.MonitorPicture.PictureLayers;
     private Studio.StudioPreviewPlaceholder PreviewPlaceholder => MonitorViewport.MonitorPicture.PreviewPlaceholder;
     private Studio.StudioPreviewHud PreviewHudPill => MonitorViewport.MonitorPicture.PreviewHudPill;
-    private Studio.StudioRecordingTally PreviewRecTally => MonitorViewport.MonitorPicture.PreviewRecTally;
     private Button PreviewFullscreenButton => MonitorViewport.MonitorPicture.PreviewFullscreenButton;
     private FontIcon PreviewFullscreenIcon => MonitorViewport.MonitorPicture.PreviewFullscreenIcon;
     private TextBlock PreviewDetail => PreviewHudPill.PreviewDetail;
     private TextBlock RecordingElapsed => RecordingClock.RecordingElapsed;
-    private Grid RecordingReelRotor => RecordingClock.RecordingReelRotor;
     private ColumnDefinition TitleBarRightInset => TitleBarGrid.TitleBarRightInset;
     private Studio.StudioNavigation Navigation => TitleBarGrid.Navigation;
     private Button QuickSourceButton => TitleBarGrid.QuickSourceButton;
-    private Microsoft.UI.Xaml.Shapes.Rectangle QuickSourceDot => TitleBarGrid.QuickSourceDot;
     private FontIcon QuickSourceIcon => TitleBarGrid.QuickSourceIcon;
     private TextBlock ConfigurationSummary => TitleBarGrid.ConfigurationSummary;
     private Flyout SourceRackFlyout => TitleBarGrid.SourceRackFlyout;
@@ -2087,78 +2082,9 @@ public sealed partial class MainWindow : Window
         var animationsEnabled = Controls.StudioFeedback.AnimationsEnabled &&
             FullscreenRenderPolicy.ShouldRunMainWindowAnimations(PauseMainWindowRendering);
 
-        foreach (var dot in new UIElement[] { RecordingClock.RecordingIndicator, PreviewRecTally.RecTallyDot })
-        {
-            var visual = ElementCompositionPreview.GetElementVisual(dot);
-            visual.StopAnimation(nameof(Visual.Opacity));
-            visual.Opacity = 1;
-            if (!active || !animationsEnabled)
-                continue;
-
-            var pulse = visual.Compositor.CreateScalarKeyFrameAnimation();
-            pulse.InsertKeyFrame(0, 1f);
-            pulse.InsertKeyFrame(1, 0.30f);
-            pulse.Duration = TimeSpan.FromMilliseconds(850);
-            pulse.Direction = Microsoft.UI.Composition.AnimationDirection.Alternate;
-            pulse.IterationBehavior = AnimationIterationBehavior.Forever;
-            visual.StartAnimation(nameof(Visual.Opacity), pulse);
-        }
-
-        var reelVisual = ElementCompositionPreview.GetElementVisual(RecordingReelRotor);
-        reelVisual.StopAnimation(nameof(Visual.RotationAngleInDegrees));
-        reelVisual.CenterPoint = new Vector3(7.5f, 7.5f, 0f);
-        reelVisual.RotationAngleInDegrees = 0f;
-        if (active && animationsEnabled)
-        {
-            var compositor = reelVisual.Compositor;
-            var spin = compositor.CreateScalarKeyFrameAnimation();
-            spin.InsertKeyFrame(0f, 0f);
-            spin.InsertKeyFrame(1f, 360f, compositor.CreateLinearEasingFunction());
-            spin.Duration = TimeSpan.FromMilliseconds(2200);
-            spin.IterationBehavior = AnimationIterationBehavior.Forever;
-            reelVisual.StartAnimation(nameof(Visual.RotationAngleInDegrees), spin);
-        }
-
-        var bars = new[] { (PreviewRecTally.RecBar1, 460, 0), (PreviewRecTally.RecBar2, 580, 150), (PreviewRecTally.RecBar3, 410, 290) };
-        foreach (var (bar, durationMs, delayMs) in bars)
-        {
-            var visual = ElementCompositionPreview.GetElementVisual(bar);
-            visual.StopAnimation("Scale.Y");
-            visual.CenterPoint = new Vector3(1f, 10f, 0f);
-            visual.Scale = Vector3.One;
-            if (!active || !animationsEnabled)
-                continue;
-
-            var bounce = visual.Compositor.CreateScalarKeyFrameAnimation();
-            bounce.InsertKeyFrame(0f, 0.25f);
-            bounce.InsertKeyFrame(0.5f, 1.0f);
-            bounce.InsertKeyFrame(1f, 0.35f);
-            bounce.Duration = TimeSpan.FromMilliseconds(durationMs);
-            bounce.DelayTime = TimeSpan.FromMilliseconds(delayMs);
-            bounce.IterationBehavior = AnimationIterationBehavior.Forever;
-            visual.StartAnimation("Scale.Y", bounce);
-        }
-
-        PreviewRecFrameGlow.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        var glowVisual = ElementCompositionPreview.GetElementVisual(PreviewRecFrameGlow);
-        glowVisual.StopAnimation(nameof(Visual.Opacity));
-        glowVisual.Opacity = 1f;
-        if (active && animationsEnabled)
-        {
-            var breathe = glowVisual.Compositor.CreateScalarKeyFrameAnimation();
-            breathe.InsertKeyFrame(0f, 0.95f);
-            breathe.InsertKeyFrame(1f, 0.42f);
-            breathe.Duration = TimeSpan.FromMilliseconds(1300);
-            breathe.Direction = Microsoft.UI.Composition.AnimationDirection.Alternate;
-            breathe.IterationBehavior = AnimationIterationBehavior.Forever;
-            glowVisual.StartAnimation(nameof(Visual.Opacity), breathe);
-        }
-
+        RecordingClock.AnimateRecording(active && animationsEnabled);
+        MonitorViewport.MonitorPicture.ShowRecording(active, animationsEnabled);
         CapturePage.ShowRecordingSweep(active, animationsEnabled);
-
-        PreviewRecTally.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        PreviewMonitorHousing.BorderBrush = active
-            ? ThemeBrush("StudioRecBrush") : ThemeBrush("StudioMonitorBezelBrush");
         SyncFullscreenPreviewWindow();
     }
 

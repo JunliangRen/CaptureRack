@@ -94,8 +94,16 @@ public sealed partial class StudioMonitorPicture : Grid
         PreviewFullscreenButton.IsHitTestVisible = visible;
     }
 
-    internal void ShowRecording(bool active)
+    private bool glowAnimating;
+
+    internal void ShowRecording(bool active, bool animate)
     {
-        PreviewRecFrameGlow.Visibility = PreviewRecTally.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        PreviewRecTally.ShowRecording(active, animate);
+        PreviewRecFrameGlow.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        Housing.BorderBrush = CaptureRack.App.StudioBrushes.Resolve(this, active ? "StudioRecBrush" : "StudioMonitorBezelBrush");
+        bool run = active && animate && CaptureRack.App.Controls.StudioFeedback.AnimationsEnabled;
+        if (run == glowAnimating) return;
+        glowAnimating = run;
+        CaptureRack.App.Controls.StudioFeedback.SetRecordingOpacity(PreviewRecFrameGlow, run, .95f, .42f, 1300);
     }
 }

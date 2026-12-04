@@ -10,9 +10,15 @@
             <TextBlock Text="REC" Style="{StaticResource StudioMonoTextStyle}"
                        FontSize="11" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center" />
             <StackPanel Orientation="Horizontal" Spacing="2" Height="10" VerticalAlignment="Center">
-                <Border x:FieldModifier="internal" x:Name="RecBar1" Width="2" Height="10" Background="#FFFFFF" RenderTransformOrigin="0.5,1" />
-                <Border x:FieldModifier="internal" x:Name="RecBar2" Width="2" Height="10" Background="#FFFFFF" RenderTransformOrigin="0.5,1" />
-                <Border x:FieldModifier="internal" x:Name="RecBar3" Width="2" Height="10" Background="#FFFFFF" RenderTransformOrigin="0.5,1" />
+                <Border x:FieldModifier="internal" x:Name="RecBar1" Width="2" Height="10" Background="#FFFFFF" RenderTransformOrigin="0.5,1">
+                    <Border.RenderTransform><ScaleTransform x:Name="BarScale1" /></Border.RenderTransform>
+                </Border>
+                <Border x:FieldModifier="internal" x:Name="RecBar2" Width="2" Height="10" Background="#FFFFFF" RenderTransformOrigin="0.5,1">
+                    <Border.RenderTransform><ScaleTransform x:Name="BarScale2" /></Border.RenderTransform>
+                </Border>
+                <Border x:FieldModifier="internal" x:Name="RecBar3" Width="2" Height="10" Background="#FFFFFF" RenderTransformOrigin="0.5,1">
+                    <Border.RenderTransform><ScaleTransform x:Name="BarScale3" /></Border.RenderTransform>
+                </Border>
             </StackPanel>
         </StackPanel>
     </Border>

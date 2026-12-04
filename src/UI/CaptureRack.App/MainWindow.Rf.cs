@@ -91,7 +91,7 @@ public sealed partial class MainWindow
         if (recentRfClip)
         {
             recentRfClip = false;
-            QuickSourceDot.Fill = ThemeBrush(ResolveRfDotBrushKey());
+            TitleBarGrid.ShowSourceIndicator(ResolveRfDotBrushKey());
         }
         ResetRfSpectrum(clearScope: true);
         RfTraceA.Points.Clear();
@@ -136,16 +136,8 @@ public sealed partial class MainWindow
             UpdateRfPlaybackBar(rfInspector.IsPlayback);
     }
 
-    private string ResolveRfDotBrushKey()
-    {
-        if (rfSession.RecordingActive)
-            return "StudioRecBrush";
-        if (rfSession.PreviewActive)
-        {
-            return recentRfClip ? "StudioCautionBrush" : "StudioSignalLockBrush";
-        }
-        return rfInspector.Ready ? "StudioInfoBrush" : "StudioTextMutedBrush";
-    }
+    private string ResolveRfDotBrushKey() =>
+        RfMeterMetrics.SourceDot(rfInspector.Ready, rfSession.PreviewActive, rfSession.RecordingActive, recentRfClip);
 
     private (string DotKey, string LabelKey, string SoftKey) ResolveRfStageBadge() =>
         RfMeterMetrics.StageBadge(rfSession.RecordingActive, rfSession.PreviewActive, rfInspector.IsPlayback, rfInspector.PlaybackFile != null);
@@ -1326,7 +1318,7 @@ public sealed partial class MainWindow
         if (recentRfClip != hasNewClips)
         {
             recentRfClip = hasNewClips;
-            QuickSourceDot.Fill = ThemeBrush(ResolveRfDotBrushKey());
+            TitleBarGrid.ShowSourceIndicator(ResolveRfDotBrushKey());
         }
         lastRfStatusClips = clips;
         measuredSource = rfInspector.Selection;

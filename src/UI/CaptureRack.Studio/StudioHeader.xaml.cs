@@ -8,6 +8,12 @@ public sealed partial class StudioHeader : Grid
 {
     public StudioHeader() => InitializeComponent();
 
+    internal void ShowSourceIndicator(string brushKey)
+    {
+        var brush = CaptureRack.App.StudioBrushes.Resolve(this, brushKey);
+        if (!ReferenceEquals(QuickSourceDot.Fill, brush)) QuickSourceDot.Fill = brush;
+    }
+
     internal SourceRackRow SourceRow(string id, string icon, string name, string subtitle, string? badge, bool writing, bool selected, bool selectable)
     {
         Brush Brush(string key) => CaptureRack.App.StudioBrushes.Resolve(this, key);

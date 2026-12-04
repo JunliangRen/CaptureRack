@@ -123,6 +123,8 @@ public sealed partial class MainPage : Page
         MonitorContent.RecordingStarted += ObserveNewRecording;
         MonitorContent.SourceAvailabilityChanged += UpdateSourceAvailability;
         RfContent.SourceAvailabilityChanged += UpdateSourceAvailability;
+        MonitorContent.SourceSignalChanged += UpdateSourceIndicator;
+        RfContent.SourceSignalChanged += UpdateSourceIndicator;
     }
 
     private static void BindDestinationText(TextBox rf, TextBox monitor) =>
@@ -444,6 +446,7 @@ public sealed partial class MainPage : Page
                 null, planned ? "PlannedBackendStageNotice" : "StudioNativeSourceHint", "StudioReturnTestSignal");
             SourceInfoInspector.Bind(selected, Label, status, planned ? "PlannedInspectorHint" : "StudioNativeSourceHint");
         }
+        UpdateSourceIndicator();
         header.ConfigurationSummary.Text = Label(selected.Name);
         header.QuickSourceIcon.Glyph = selected.Icon;
         header.SourceRackHeading.Text = Label("SourceRackHeading");
@@ -481,7 +484,13 @@ public sealed partial class MainPage : Page
         MonitorContent.SetPresented(showPicture && !rf);
         RfContent.SetPresented(showPicture && rf);
         UpdateSourceAvailability();
+        UpdateSourceIndicator();
     }
+
+    private void UpdateSourceIndicator() => StudioHeader.ShowSourceIndicator(
+        rfSelected ? RfContent.SourceDot :
+        selectedSource == StudioSourceCatalog.DeckLink && !DeckLinkReady ? "StudioTextMutedBrush" :
+        SourceHasMonitor ? MonitorContent.SourceDot : "StudioInfoBrush");
 
     private bool CanSwitchSource => rfSelected ? RfContent.CanSwitchSource : MonitorContent.CanSwitchSource;
     private void UpdateSourceAvailability() => StudioHeader.SetRackAvailability(CanSwitchSource, StudioLabels.Get("SourceRackLockedNotice"));
@@ -525,6 +534,8 @@ public sealed partial class MainPage : Page
         MonitorContent.RecordingStarted -= ObserveNewRecording;
         MonitorContent.SourceAvailabilityChanged -= UpdateSourceAvailability;
         RfContent.SourceAvailabilityChanged -= UpdateSourceAvailability;
+        MonitorContent.SourceSignalChanged -= UpdateSourceIndicator;
+        RfContent.SourceSignalChanged -= UpdateSourceIndicator;
         RfContent.Close();
         runningQc?.Cancel();
         MonitorContent.Close();

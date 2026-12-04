@@ -76,6 +76,7 @@ public sealed partial class RfFileWorkspace
 
     private bool domesdayMode;
     private RfUsbProbeResult? domesdayProbe;
+    private bool ReceiverReady => domesdayMode ? domesdayProbe != null : SelectedDevice?.Capabilities != null && TuningError == null;
 
     internal void UseReceiver(bool enabled, bool domesday)
     {
@@ -411,22 +412,26 @@ public sealed partial class RfFileWorkspace
         ClipChanged?.Invoke(entry);
     }
 
-    private void UpdateRecordingSweep() =>
+    private void UpdateRecordingIndicators()
+    {
+        bool writing = recording != null;
+        MonitorViewport.MonitorPicture.ShowRecording(writing, presented);
+        ClipClock.AnimateRecording(writing && presented && !fullscreen);
         CapturePage.ShowRecordingSweep(receiverMode && recording != null && rfHistory.Latest?.Stage == RfClipStage.Recording,
             presented && !fullscreen);
+    }
 
     private void UpdateReceiverCommands()
     {
         ShowStageBadge();
         StatusFooter.SetRecordingState(recording != null, transitioning);
-        UpdateRecordingSweep();
+        UpdateRecordingIndicators();
         CapturePage.ShowRecordingTransition(rfHistory.Latest?.Stage switch
         {
             RfClipStage.Opening => StudioLabels.Get("StartingRecording"),
             RfClipStage.Finalizing => StudioLabels.Get("DsRecordFinalizing"),
             _ => null
         });
-        MonitorViewport.MonitorPicture.ShowRecording(recording != null);
         ClipClock.Update(recording != null);
         bool idle = receiver == null && !transitioning && !discovering && !pickingFolder && recording == null;
         if (idle != CanSwitchSource) { CanSwitchSource = idle; SourceAvailabilityChanged?.Invoke(); }
@@ -439,7 +444,7 @@ public sealed partial class RfFileWorkspace
         ReceiverCommands.ShowActions(StudioLabels.Get(receiver == null ? "StartPreview" : "StopPreview"),
             recording != null ? StudioLabels.Get("StopRecording") : StudioLabels.Get(domesdayMode || HifiRecording ? "StudioRfRecord" : "StudioIqRecord"),
             receiver != null, recording != null);
-        ReceiverCommands.StartButtonPart.IsEnabled = !discovering && !transitioning && recording == null && (domesdayMode ? domesdayProbe != null : SelectedDevice?.Capabilities != null && TuningError == null);
+        ReceiverCommands.StartButtonPart.IsEnabled = !discovering && !transitioning && recording == null && ReceiverReady;
         ReceiverCommands.RecordButtonPart.IsEnabled = recording != null ? recording.Ready.IsCompletedSuccessfully :
             !transitioning && !pickingFolder && receiver?.Latest != null && Path.IsPathFullyQualified(IqFolder.Text);
         UpdatePlaceholder();
