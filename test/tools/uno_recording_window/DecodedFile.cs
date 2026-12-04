@@ -49,6 +49,17 @@ public static partial class StartupHook
             var trace = Control<Polyline>("DecodedTrace");
             await Until(() => Frames() >= 2 && picture.Source is WriteableBitmap && trace.Points.Count > 100,
                 standard + " decoded picture and Y waveform");
+            void CheckGuides()
+            {
+                workspace.UpdateLayout();
+                var decoded = workspace.GetType().GetField("decodedFrame", Members)!.GetValue(workspace)!;
+                var pair = decoded.GetType().GetProperty("SourceTag")!.GetValue(decoded)!;
+                var geometry = (CaptureRack.Monitoring.Video.PreviewRaster)pair.GetType().GetProperty("Geometry")!.GetValue(pair)!;
+                var surface = Control<Border>("PictureBounds");
+                StudioWindowContract.CheckPictureGuides(picture, surface.Width, surface.Height, geometry,
+                    safe.IsChecked == true, !pal && Control<CheckBox>("Crop480").IsChecked == true);
+            }
+            CheckGuides();
             var active = (WriteableBitmap)picture.Source;
             Control<ComboBox>("Raster").SelectedIndex = 1;
             Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.ChromaU;
@@ -125,18 +136,7 @@ public static partial class StartupHook
                 throw new InvalidOperationException($"Expected field pair at {anchor}, got {status.Text} after changing thread count.");
             Control<ComboBox>("Aspect").SelectedIndex = 2;
             await Until(() => bounds.Height > 0 && Math.Abs(bounds.Width / bounds.Height - 16d / 9) < .001, "16:9 held picture");
-            if (Control<Grid>("CropBands").Visibility != (pal ? Visibility.Collapsed : Visibility.Visible))
-                throw new InvalidOperationException("Wrong NTSC guide visibility.");
-            if (!pal)
-            {
-                var tag = workspace.GetType().GetField("decodedFrame", Members)!.GetValue(workspace)!;
-                var pair = tag.GetType().GetProperty("SourceTag")!.GetValue(tag)!;
-                var geometry = (CaptureRack.Monitoring.Video.PreviewRaster)pair.GetType().GetProperty("Geometry")!.GetValue(pair)!;
-                var lines = geometry.Crop!.Value;
-                if (Math.Abs(Control<Border>("CropTop").Height - bounds.Height * lines.Top / geometry.Height) > .001 ||
-                    Math.Abs(Control<Border>("CropBottom").Height - bounds.Height * lines.Bottom / geometry.Height) > .001)
-                    throw new InvalidOperationException("Crop bands do not match the retained source rows.");
-            }
+            CheckGuides();
             Control<ComboBox>("Aspect").SelectedIndex = 0;
             var selector = Control<ComboBox>("SignalPlane");
             Windows.Foundation.Rect ScopeBounds(FrameworkElement element) =>
@@ -258,6 +258,7 @@ public static partial class StartupHook
                 throw new InvalidDataException("Changing the decoded scope moved its source sample.");
             Press(fullScreen);
             await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PreviewFullscreenButton")), "Exit full screen"), "enter full screen");
+            CheckGuides();
             var fullBar = Control<FrameworkElement>("FullscreenBar");
             var transport = Control<FrameworkElement>("FullCommands");
             if (Part(transport, "PlaybackButtonHost").Visibility != Visibility.Visible || Part(transport, "ClockText").Visibility != Visibility.Visible ||
@@ -296,6 +297,7 @@ public static partial class StartupHook
             await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PreviewFullscreenButton")), "Full screen preview"), "exit full screen");
             if (owner.GetValue(workspace) != session || (long)progress.Value != anchor)
                 throw new InvalidOperationException("Layout or fullscreen replaced the reader or moved its playhead");
+            CheckGuides();
             evidence.Add(new { standard, source = real == null ? "generated CVBS" : "recorded S-VHS",
                 active = active.PixelHeight, full = raster.PixelHeight, frames = liveFrames, waveform = trace.Points.Count,
                 target, anchor, next, returned = (long)progress.Value, decodedScopeWidth = ((WriteableBitmap)luma.Source).PixelWidth,

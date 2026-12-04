@@ -68,10 +68,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private Microsoft.UI.Xaml.Shapes.Polyline TraceB => Waveform.Second;
 
     private Image DecodedPicture => PictureLayers.Picture;
-    private Grid ActiveBounds => PictureLayers.Guides;
-    private Grid CropBands => PictureLayers.Crop;
-    private Border CropTop => PictureLayers.TopBand;
-    private Border CropBottom => PictureLayers.BottomBand;
 
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1d / 60) };
     private readonly DispatcherTimer seekDebounce = new() { Interval = TimeSpan.FromMilliseconds(65) };

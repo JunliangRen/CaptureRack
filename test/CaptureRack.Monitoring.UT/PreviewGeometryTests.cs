@@ -5,6 +5,27 @@ namespace CaptureRack.Monitoring.UT;
 
 public sealed class PreviewGeometryTests
 {
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void ReferenceLayersFollowThePictureAndIndependentOperatorSwitches(bool picture, bool safe, bool crop)
+    {
+        var ntsc = PreviewGeometry.MeasureGuides(1280, 960, PreviewRaster.Ntsc486Reference);
+        Assert.Equal((picture && safe, picture && crop), ntsc.VisibleLayers(picture, safe, crop));
+        foreach (var raster in new[] { null, PreviewRaster.Create(768, 625, 16, 40, 4, 9, false),
+                     PreviewRaster.Create(640, 480, 0, 0, 0, 0, true) })
+        {
+            var layout = PreviewGeometry.MeasureGuides(1280, 960, raster);
+            Assert.Equal((picture && safe, false), layout.VisibleLayers(picture, safe, crop));
+        }
+    }
+
     // The two WinUI surfaces use different padding. Their guides must describe the same source rows.
     [Theory]
     [InlineData(1308, 1000, 14, 14, 20, 1280, 960, 100, 65.82857142857142, 28, 5.485714285714286, 73.14285714285714, 9.142857142857142)]

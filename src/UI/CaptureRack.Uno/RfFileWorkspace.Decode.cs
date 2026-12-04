@@ -305,20 +305,12 @@ public sealed partial class RfFileWorkspace
         var size = PreviewGeometry.FitSurface(PictureCanvas.ActualWidth, PictureCanvas.ActualHeight, aspect, fullscreen ? 0 : 14);
         PictureBounds.Width = size.Width;
         PictureBounds.Height = size.Height;
-        var guides = PreviewGeometry.MeasureGuides(size.Width, size.Height, pair.Geometry);
-        ActiveBounds.Visibility = settings.ShowSafeArea ? Visibility.Visible : Visibility.Collapsed;
-        var (left, top, right, bottom) = guides.ActiveInsets;
-        ActiveBounds.Margin = new(left, top, right, bottom);
         bool ntsc = selectedMode?.Options.Standard == PreviewVideoStandard.Ntsc;
+        bool crop = ntsc && settings.ShowNtsc480Guide;
+        var guides = PictureLayers.ApplyGuides(size.Width, size.Height, pair.Geometry, true, settings.ShowSafeArea, crop);
         externalPreview?.SetPreviewImage(DecodedPicture.Source, true);
-        externalPreview?.UpdateGeometry(aspect, settings.ShowSafeArea, ntsc && settings.ShowNtsc480Guide && guides.CanDrawCrop, pair.Geometry);
+        externalPreview?.UpdateGeometry(aspect, settings.ShowSafeArea, crop, pair.Geometry);
         MonitorOptions.SetNtscGuideAvailable(ntsc && guides.CropLines.HasValue);
         MonitorOptions.SetCropLines(ntsc ? guides.CropLines : null);
-        CropBands.Visibility = ntsc && settings.ShowNtsc480Guide && guides.CanDrawCrop ? Visibility.Visible : Visibility.Collapsed;
-        if (CropBands.Visibility == Visibility.Visible)
-        {
-            CropTop.Height = guides.CropHeights.Top;
-            CropBottom.Height = guides.CropHeights.Bottom;
-        }
     }
 }

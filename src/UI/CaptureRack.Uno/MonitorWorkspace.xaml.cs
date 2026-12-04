@@ -271,11 +271,11 @@ public sealed partial class MonitorWorkspace : UserControl
         frame = null;
         externalPreview?.SetPreviewImage(null, false);
         displayedPictures = 0;
-        PictureHud.Visibility = PictureLayers.Crop.Visibility = Visibility.Collapsed;
+        PictureHud.Visibility = Visibility.Collapsed;
         visibleScopes = null;
         Picture.Source = Waveform.Source = VectorPlot.Source = null;
         RefreshScopeAxis();
-        PictureLayers.Guides.Visibility = Visibility.Collapsed;
+        PictureLayers.ClearGuides();
         Metrics.Show(VideoTelemetry.IdleMetrics(StudioLabels.Get));
         ShowStageSignal();
         displayedAudio = null;
@@ -605,7 +605,6 @@ public sealed partial class MonitorWorkspace : UserControl
             cameraFeed.DeinterlaceMode = display.Deinterlace;
             cameraFeed.ColorMatrix = display.Matrix;
         }
-        PictureLayers.Guides.Visibility = frame != null && SpeakerPreferences.ShowSafeArea ? Visibility.Visible : Visibility.Collapsed;
         FitPicture();
     }
 
@@ -621,12 +620,9 @@ public sealed partial class MonitorWorkspace : UserControl
         MonitorViewport.MonitorPicture.PreviewSurface.Width = bounds.Width;
         MonitorViewport.MonitorPicture.PreviewSurface.Height = bounds.Height;
         var raster = ShowNtscGuide ? PreviewRaster.Ntsc486Reference : null;
-        externalPreview?.UpdateGeometry(aspect, frame is { NoInput: false } && SpeakerPreferences.ShowSafeArea,
-            ShowNtscGuide && SpeakerPreferences.ShowNtsc480Guide, raster);
-        var guides = PreviewGeometry.MeasureGuides(bounds.Width, bounds.Height, raster);
-        PictureLayers.TopBand.Height = guides.CanDrawCrop ? guides.CropHeights.Top : 0;
-        PictureLayers.BottomBand.Height = guides.CanDrawCrop ? guides.CropHeights.Bottom : 0;
-        PictureLayers.Crop.Visibility = frame != null && guides.CanDrawCrop && SpeakerPreferences.ShowNtsc480Guide ? Visibility.Visible : Visibility.Collapsed;
+        bool crop = ShowNtscGuide && SpeakerPreferences.ShowNtsc480Guide;
+        PictureLayers.ApplyGuides(bounds.Width, bounds.Height, raster, frame != null, SpeakerPreferences.ShowSafeArea, crop);
+        externalPreview?.UpdateGeometry(aspect, SpeakerPreferences.ShowSafeArea, crop, raster);
     }
 
     private void UpdateClock()
@@ -683,13 +679,12 @@ public sealed partial class MonitorWorkspace : UserControl
             PaintPixels(Picture, frame.Pixels, frame.Width, frame.Height);
         externalPreview?.SetPreviewImage(Picture.Source, true);
         var geometry = (frame.Width, frame.Height, frame.DisplayAspectRatio, frame.NoInput);
-        if (displayedPictures == 0 || externalPreview != null && geometry != lastPictureGeometry)
+        if (displayedPictures == 0 || geometry != lastPictureGeometry)
             FitPicture();
         lastPictureGeometry = geometry;
         PictureHud.Visibility = Visibility.Visible;
         PictureHud.Show(frame.NoInput, frame.SignalWidth, frame.SignalHeight, frame.SignalFormat ?? frame.Format.ToString(),
             frame.SignalScanMode, ++displayedPictures, StudioLabels.Get, StudioLabels.Culture, frame.FilterError);
-        PictureLayers.Guides.Visibility = !frame.NoInput && SpeakerPreferences.ShowSafeArea ? Visibility.Visible : Visibility.Collapsed;
         if (previousNoInput != frame.NoInput)
         {
             RefreshScopeRange();

@@ -122,8 +122,17 @@ public sealed partial class MainWindow
                     rows.Add(new { label = RfScopeValue.Text, scale = RfScaleHigh.Text,
                         points = RfTraceA.Points.Select(p => new[] { p.X, p.Y }).ToArray() });
                 }
-                SetSafeArea(true);
-                SetNtsc480Guide(true);
+                var fieldRaster = ((RfPreviewDecoder.FieldPair)previewFrame!.SourceTag!).Geometry
+                    ?? throw new InvalidDataException("Missing raster on the displayed field pair.");
+                foreach (var safe in new[] { false, true })
+                foreach (var crop in new[] { false, true })
+                {
+                    SetSafeArea(safe);
+                    SetNtsc480Guide(crop);
+                    RootShell.UpdateLayout();
+                    StudioWindowContract.CheckPictureGuides(PreviewImage, PreviewSurface.Width, PreviewSurface.Height,
+                        fieldRaster, safe, crop && !pal);
+                }
                 SetPreviewFullscreen(true);
                 await Until(() => fullscreenWindow?.PreviewImageControl is { ActualWidth: > 0, ActualHeight: > 0 } image &&
                     ReferenceEquals(image.Source, previewBitmap), system + " fullscreen held picture");
@@ -133,6 +142,9 @@ public sealed partial class MainWindow
                     throw new InvalidDataException("Incomplete fullscreen file transport for " + system);
                 var picture = fullscreenWindow.PreviewImageControl;
                 var layers = (CaptureRack.Studio.StudioPreviewPicture)picture.Parent;
+                layers.UpdateLayout();
+                var surface = (Border)((FrameworkElement)layers.Parent).Parent;
+                StudioWindowContract.CheckPictureGuides(picture, surface.Width, surface.Height, fieldRaster, true, !pal);
                 using var bytes = previewBitmap!.PixelBuffer.AsStream();
                 var fullscreen = new
                 {

@@ -33,6 +33,9 @@ public readonly record struct PreviewGuideLayout(
     (int Top, int Bottom)? CropLines, (double Top, double Bottom) CropHeights)
 {
     public bool CanDrawCrop => CropLines.HasValue && double.IsFinite(CropHeights.Top + CropHeights.Bottom);
+
+    public (bool SafeArea, bool Crop) VisibleLayers(bool hasPicture, bool safeArea, bool crop) =>
+        (hasPicture && safeArea, hasPicture && crop && CanDrawCrop);
 }
 
 public static class PreviewGeometry

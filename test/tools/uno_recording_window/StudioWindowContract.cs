@@ -25,6 +25,47 @@ internal static class StudioWindowContract
         return path;
     }
 
+    internal static void CheckPictureGuides(Image image, double width, double height,
+        CaptureRack.Monitoring.Video.PreviewRaster raster, bool safeArea, bool crop)
+    {
+        var layers = (FrameworkElement)image.Parent;
+        var safe = (Grid)layers.FindName("SafeAreaOverlay");
+        var bands = (Grid)layers.FindName("Ntsc480GuideOverlay");
+        bool showBands = crop && raster.Crop.HasValue;
+        if ((safe.Visibility == Visibility.Visible) != safeArea || (bands.Visibility == Visibility.Visible) != showBands)
+            throw new InvalidDataException($"Guide visibility {safe.Visibility}/{bands.Visibility} at {raster.Width}x{raster.Height}.");
+        static void Check(double actual, double expected, string name, double tolerance = .001)
+        {
+            if (!double.IsFinite(actual) || Math.Abs(actual - expected) > tolerance)
+                throw new InvalidDataException($"{name} expected {expected} DIPs, got {actual}.");
+        }
+        double left = width * raster.Left / raster.Width, right = width * raster.Right / raster.Width;
+        double top = height * raster.Top / raster.Height, bottom = height * raster.Bottom / raster.Height;
+        Check(safe.Margin.Left, left, "left inset");
+        Check(safe.Margin.Top, top, "top inset");
+        Check(safe.Margin.Right, right, "right inset");
+        Check(safe.Margin.Bottom, bottom, "bottom inset");
+        if (safeArea)
+        {
+            var strokes = safe.Children.OfType<Microsoft.UI.Xaml.Shapes.Rectangle>().ToArray();
+            if (strokes.Length != 2) throw new InvalidDataException("Missing safe-area center cross.");
+            foreach (var cross in strokes)
+            {
+                var center = cross.TransformToVisual(layers).TransformPoint(new Point(cross.ActualWidth / 2, cross.ActualHeight / 2));
+                Check(center.X, (layers.ActualWidth + left - right) / 2, "cross center X", 1.5);
+                Check(center.Y, (layers.ActualHeight + top - bottom) / 2, "cross center Y", 1.5);
+            }
+        }
+        if (showBands && raster.Crop is { } lines)
+        {
+            bool reference = raster == CaptureRack.Monitoring.Video.PreviewRaster.Ntsc486Reference;
+            Check(((Border)layers.FindName("Ntsc480TopShade")).Height,
+                Math.Max(reference ? 2 : 0, height * lines.Top / raster.Height), "top crop");
+            Check(((Border)layers.FindName("Ntsc480BottomShade")).Height,
+                Math.Max(reference ? 1 : 0, height * lines.Bottom / raster.Height), "bottom crop");
+        }
+    }
+
     internal static bool ShowsRfCarrier(Canvas panel, double fraction, bool iq = false)
     {
         var grid = panel.Children.OfType<Canvas>().Single();

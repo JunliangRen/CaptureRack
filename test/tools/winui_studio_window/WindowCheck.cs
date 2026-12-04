@@ -307,10 +307,20 @@ public sealed partial class MainWindow
             await Until(() => WorkspacePage.Visibility == Visibility.Visible, "capture navigation");
             Press("StartButton");
             await Until(() => previewFrame != null && RecordButton.IsEnabled, "live picture");
+            SetSafeArea(true);
+            SetNtsc480Guide(true);
+            RootShell.UpdateLayout();
+            var reference = CaptureRack.Monitoring.Video.PreviewRaster.Ntsc486Reference;
+            StudioWindowContract.CheckPictureGuides(PreviewImage, PreviewSurface.Width, PreviewSurface.Height, reference, true, true);
             SetPreviewFullscreen(true);
             try
             {
                 await Until(() => fullscreenWindow?.Transport.IsLoaded == true, "live fullscreen commands");
+                var liveImage = fullscreenWindow!.PreviewImageControl;
+                var liveLayers = (FrameworkElement)liveImage.Parent;
+                var liveSurface = (Border)((FrameworkElement)liveLayers.Parent).Parent;
+                liveSurface.UpdateLayout();
+                StudioWindowContract.CheckPictureGuides(liveImage, liveSurface.Width, liveSurface.Height, reference, true, true);
                 var transport = fullscreenWindow!.Transport;
                 if (transport.PlaybackButton.Visibility != Visibility.Collapsed || transport.ClockText.Visibility != Visibility.Collapsed ||
                     transport.StepForwardButton.Visibility != Visibility.Collapsed || transport.RecordButton.Visibility != Visibility.Visible)

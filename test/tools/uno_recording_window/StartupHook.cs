@@ -36,6 +36,20 @@ public static partial class StartupHook
         var preview = (Button)Part(monitor, "PreviewButton");
         var record = (Button)Part(monitor, "RecordButton");
         var picture = Part(Part(monitor, "MonitorViewport"), "MonitorPicture");
+        var options = Part(monitor, "Options");
+        var safe = (CheckBox)Part(options, "SafeAreaCheckBox");
+        var crop = (CheckBox)Part(options, "Ntsc480GuideCheckBox");
+        if (safe.IsChecked != true) Press(safe);
+        if (crop.IsChecked != true) Press(crop);
+        var layers = Part(picture, "PictureLayers");
+        void CheckLayers(bool hasPicture)
+        {
+            var expected = hasPicture ? Visibility.Visible : Visibility.Collapsed;
+            if (Part(layers, "SafeAreaOverlay").Visibility != expected ||
+                Part(layers, "Ntsc480GuideOverlay").Visibility != expected)
+                throw new InvalidDataException($"Test-signal reference layers did not follow the displayed picture ({hasPicture}).");
+        }
+        CheckLayers(false);
         ((ComboBox)Part(monitor, "Scenario")).SelectedIndex = 1;
         bool Writing() => (bool)monitor.GetType().GetProperty("WritingClip", Members)!.GetValue(monitor)!;
         var label = (TextBlock)Part(commands, "StatusText");
@@ -67,10 +81,12 @@ public static partial class StartupHook
             Part(commands, "ClockText").Visibility != Visibility.Visible || Part(commands, "RecordButtonHost").Visibility != Visibility.Visible)
             throw new InvalidDataException("Unexpected stereo recording transport in fullscreen.");
         await Until(() => stageLabel.Text == "视频未锁定", "fullscreen signal loss");
+        CheckLayers(true);
         var lossColor = ((Microsoft.UI.Xaml.Media.SolidColorBrush)dot.Fill).Color;
         if (!Shows(stageLabel.Text) || lossColor == lockedColor || !Writing() || footer.Text != "无输入信号")
             throw new InvalidDataException($"Loss during recording: stage={stageLabel.Text}, fullscreen={label.Text}, locked={lockedColor}, loss={lossColor}, footer={footer.Text}, writing={Writing()}.");
         await Until(() => Shows("视频已锁定") && ((Microsoft.UI.Xaml.Media.SolidColorBrush)dot.Fill).Color == lockedColor, "fullscreen relock");
+        CheckLayers(true);
         if (footer.Text != recordingTitle) throw new InvalidDataException("Relock did not restore the recording status.");
         Press((Button)Part(commands, "ExitButton"));
         await Until(() => toolbar.Visibility == Visibility.Visible && Writing() && record.IsEnabled, "return to recording");
@@ -78,6 +94,7 @@ public static partial class StartupHook
         await Until(() => !Writing() && preview.IsEnabled && record.IsEnabled, "finalized recording after relock");
         Press(preview);
         await Until(() => stageLabel.Text == "待机", "idle after fullscreen recovery");
+        CheckLayers(false);
     }
 
     private static async Task CheckCameraFullscreenAsync(FrameworkElement monitor, Func<long> displayed)

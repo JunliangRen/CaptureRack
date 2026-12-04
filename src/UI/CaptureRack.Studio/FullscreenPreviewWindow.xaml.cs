@@ -12,10 +12,6 @@ namespace CaptureRack.App.Views;
 internal sealed partial class FullscreenPreviewWindow : Window
 {
     private Image PreviewImage => PictureLayers.Picture;
-    private Grid SafeAreaOverlay => PictureLayers.Guides;
-    private Grid Ntsc480GuideOverlay => PictureLayers.Crop;
-    private Border Ntsc480TopShade => PictureLayers.TopBand;
-    private Border Ntsc480BottomShade => PictureLayers.BottomBand;
 
     private Studio.StudioFullscreenCommands Commands => MiniBar.Commands;
     private double aspectRatio = 4d / 3;
@@ -181,30 +177,17 @@ internal sealed partial class FullscreenPreviewWindow : Window
         PreviewSurface.Width = surface.Width;
         PreviewSurface.Height = surface.Height;
         SetSurfaceCenter(surface.Width, surface.Height);
-        UpdateNtsc480GuideLayout();
+        UpdatePreviewGuides();
     }
 
     private void UpdateOverlayVisibility()
     {
         PreviewPlaceholder.Visibility = hasFrame ? Visibility.Collapsed : Visibility.Visible;
-        SafeAreaOverlay.Visibility = hasFrame && showSafeArea ? Visibility.Visible : Visibility.Collapsed;
-        UpdateNtsc480GuideLayout();
+        UpdatePreviewGuides();
     }
 
-    private void UpdateNtsc480GuideLayout()
-    {
-        var guides = PreviewGeometry.MeasureGuides(PreviewSurface.Width, PreviewSurface.Height, cropGuide);
-        var (left, top, right, bottom) = guides.ActiveInsets;
-        SafeAreaOverlay.Margin = new Thickness(left, top, right, bottom);
-
-        var show = hasFrame && showNtsc480Guide;
-        Ntsc480GuideOverlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (show && guides.CanDrawCrop)
-        {
-            Ntsc480TopShade.Height = guides.CropHeights.Top;
-            Ntsc480BottomShade.Height = guides.CropHeights.Bottom;
-        }
-    }
+    private void UpdatePreviewGuides() =>
+        PictureLayers.ApplyGuides(PreviewSurface.Width, PreviewSurface.Height, cropGuide, hasFrame, showSafeArea, showNtsc480Guide);
 
     internal void SetRecordingTally(bool active)
     {

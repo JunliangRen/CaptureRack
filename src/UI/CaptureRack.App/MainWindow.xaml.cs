@@ -134,10 +134,6 @@ public sealed partial class MainWindow : Window
     private FontIcon PlaceholderStartIcon => PreviewPlaceholder.PlaceholderStartIcon;
     private TextBlock PlaceholderStartLabel => PreviewPlaceholder.PlaceholderStartLabel;
     private Image PreviewImage => PictureLayers.Picture;
-    private Grid SafeAreaOverlay => PictureLayers.Guides;
-    private Grid Ntsc480GuideOverlay => PictureLayers.Crop;
-    private Border Ntsc480TopShade => PictureLayers.TopBand;
-    private Border Ntsc480BottomShade => PictureLayers.BottomBand;
 
     private enum ActiveAppPage { Capture, QcCenter, Settings }
 
@@ -334,7 +330,7 @@ public sealed partial class MainWindow : Window
                     if (rfInspector.IsPlayback && rfInspector.PlaybackFile is { } file)
                         _ = InspectPausedRfWindowAsync(file);
                 }
-                UpdateNtsc480GuideLayout();
+                UpdatePreviewGuides();
                 SyncFullscreenPreviewWindow();
             }
             if (settingsReady && !closing && IsRfActive && !rfSession.PreviewActive && rfInspector.PreviewOptions.PreviewType == RfPreviewType.LaserDisc)
@@ -723,7 +719,7 @@ public sealed partial class MainWindow : Window
         LayoutSegmentTrack.ShowAvailable(presentation);
         monitorOptionsBar.ApplyCapabilities(caps, LiveMediaSource?.HasDeinterlace ?? true,
             matrix: !IsRfActive && LiveMediaSource is null, reserveRfControls: IsRfActive);
-        UpdateNtsc480GuideLayout();
+        UpdatePreviewGuides();
         SplitRightSwitcher.SplitSpectrumBtn.Visibility = presentation.OffersSplitSpectrum ? Visibility.Visible : Visibility.Collapsed;
         SplitRightSwitcher.SplitEventsBtn.Visibility = caps.SupportsEvents ? Visibility.Visible : Visibility.Collapsed;
         ApplyWorkspaceLayout();
@@ -931,9 +927,7 @@ public sealed partial class MainWindow : Window
 
     private void ApplySafeAreaOverlay()
     {
-        SafeAreaOverlay.Visibility = showSafeArea && (!IsRfActive || previewBitmap is not null) && PreviewPlaceholder.Visibility == Visibility.Collapsed
-            ? Visibility.Visible : Visibility.Collapsed;
-        UpdateNtsc480GuideLayout();
+        UpdatePreviewGuides();
         SyncFullscreenPreviewWindow();
     }
 
@@ -953,7 +947,7 @@ public sealed partial class MainWindow : Window
         {
             PreviewSurface.Width = surface.Width;
             PreviewSurface.Height = surface.Height;
-            UpdateNtsc480GuideLayout();
+            UpdatePreviewGuides();
         }
         fullscreenWindow?.UpdateGeometry(previewAspectRatio, showSafeArea, NtscGuideEnabled, CurrentGuideRaster);
     }
@@ -2037,7 +2031,7 @@ public sealed partial class MainWindow : Window
         {
             observedPreviewMode = mode;
             observedPreviewModeIsFallback = isFallback;
-            UpdateNtsc480GuideLayout();
+            UpdatePreviewGuides();
             SyncFullscreenPreviewWindow();
             UpdateRecordingEncodingControls();
             UpdateConfigurationStatus();
@@ -2267,8 +2261,7 @@ public sealed partial class MainWindow : Window
         PreviewHudPill.ShowTape(null);
         PreviewPlaceholder.Visibility = Visibility.Visible;
         PreviewHudPill.Visibility = Visibility.Collapsed;
-        SafeAreaOverlay.Visibility = Visibility.Collapsed;
-        UpdateNtsc480GuideLayout();
+        UpdatePreviewGuides();
         decodedDisplayAspectRatio = 0;
         if (feed is null)
             UpdatePreviewScanMode(null);
@@ -2287,7 +2280,7 @@ public sealed partial class MainWindow : Window
         if (rfGuide != geometry)
         {
             rfGuide = geometry;
-            UpdateNtsc480GuideLayout();
+            UpdatePreviewGuides();
             SyncFullscreenPreviewWindow();
         }
 #endif

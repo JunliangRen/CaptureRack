@@ -180,21 +180,13 @@ public sealed partial class MainWindow
 
     private bool NtscGuideEnabled => NtscGuideAvailable && showNtsc480Guide;
 
-    private void UpdateNtsc480GuideLayout()
+    private void UpdatePreviewGuides()
     {
-        var guides = PreviewGeometry.MeasureGuides(PreviewSurface.Width, PreviewSurface.Height, CurrentGuideRaster);
-        var (left, top, right, bottom) = guides.ActiveInsets;
-        SafeAreaOverlay.Margin = new Thickness(left, top, right, bottom);
+        bool hasPicture = (!IsRfActive || previewBitmap is not null) && PreviewPlaceholder.Visibility == Visibility.Collapsed;
+        var guides = PictureLayers.ApplyGuides(PreviewSurface.Width, PreviewSurface.Height, CurrentGuideRaster,
+            hasPicture, showSafeArea, NtscGuideEnabled);
         monitorOptionsBar.SetNtscGuideAvailable(NtscGuideAvailable);
         monitorOptionsBar.SetCropLines(guides.CropLines);
-
-        var show = NtscGuideEnabled && (!IsRfActive || previewBitmap is not null) && PreviewPlaceholder.Visibility == Visibility.Collapsed;
-        Ntsc480GuideOverlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (show && guides.CanDrawCrop)
-        {
-            Ntsc480TopShade.Height = guides.CropHeights.Top;
-            Ntsc480BottomShade.Height = guides.CropHeights.Bottom;
-        }
     }
 
     private void ApplySignalAndMonitorLanguage()
