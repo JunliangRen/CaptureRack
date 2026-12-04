@@ -12,8 +12,25 @@ public static partial class StartupHook
         var outcomes = new List<object>();
         foreach (var (file, title) in new[] { ("clean.mov", "QcPassed"), ("continuity.ts", "TsCheckWarnings"), ("truncated.dv", "DvCheckFailed") })
         {
-            await (Task)check.Invoke(page, [Path.Combine(Evidence, "fixtures", file)])!;
-            var entry = report.GetType().GetProperty("DisplayedEntry")!.GetValue(report)!;
+            var path = Path.Combine(Evidence, "fixtures", file);
+            var displayed = report.GetType().GetProperty("DisplayedEntry")!;
+            var previous = displayed.GetValue(report);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var reserved = RecordingQc(page).EnqueueOnWorker(path, () => release.Task);
+            try
+            {
+                await (Task)check.Invoke(page, [path])!;
+                var status = (InfoBar)page.FindName("Status");
+                if (!ReferenceEquals(displayed.GetValue(report), previous) || !status.IsOpen || status.Title != "Recorded clip")
+                    throw new InvalidDataException($"Opening {file} while its recording QC was pending ran another check.");
+            }
+            finally
+            {
+                release.TrySetResult();
+                await reserved;
+            }
+            await (Task)check.Invoke(page, [path])!;
+            var entry = displayed.GetValue(report)!;
             string? Get(string property) => entry.GetType().GetProperty(property)!.GetValue(entry)?.ToString();
             if (Get("FileName") != file || Get("TitleKey") != title) throw new InvalidDataException(file);
             var banner = (Border)Part(report, "QcOutcomeBanner");

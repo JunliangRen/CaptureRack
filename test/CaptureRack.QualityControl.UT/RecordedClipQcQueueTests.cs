@@ -147,6 +147,30 @@ public sealed class RecordedClipQcQueueTests
         Assert.Equal(0, queue.Count);
     }
 
+    [Theory]
+    [InlineData("capture.mov")]
+    [InlineData("capture.ts")]
+    [InlineData("capture.ts192")]
+    [InlineData("capture.m2t")]
+    [InlineData("capture.dv")]
+    public async Task PublishedFileCanBeRecheckedWhenItsOwnReservationEnds(string file)
+    {
+        var queue = new RecordedClipQcQueue();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var check = queue.EnqueueOnWorker(file, () => release.Task);
+        try
+        {
+            Assert.Equal(QcRecordingPathMatch.PublishedMedia, await queue.MatchReportPathAsync(file));
+            Assert.False(await queue.UsesReportPathsAsync("another-" + file));
+        }
+        finally
+        {
+            release.TrySetResult();
+            await check.WaitAsync(TestContext.Current.CancellationToken);
+        }
+        Assert.False(await queue.UsesReportPathsAsync(file));
+    }
+
     [Fact]
     public async Task SiblingContainerCannotOverwriteQueuedRecordingReport()
     {

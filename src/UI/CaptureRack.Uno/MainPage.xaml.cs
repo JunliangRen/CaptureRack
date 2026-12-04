@@ -599,10 +599,9 @@ public sealed partial class MainPage : Page
 
     private async Task CheckFileAsync(string path)
     {
-        var kind = OfflineFileQc.Identify(path);
-        if (kind is null)
+        if (OfflineFileQc.Identify(path) is null)
             throw new ArgumentException("Choose a .mov, .mp4, .mkv, .dv, .ts, .ts192, or .m2t file.");
-        if (kind == OfflineFileKind.Media && await ShowPendingRecordingAsync(Path.GetFullPath(path)))
+        if (await ShowPendingRecordingAsync(Path.GetFullPath(path)))
             return;
         var check = new OfflineFileQc(path);
         using var cancellation = new CancellationTokenSource();
