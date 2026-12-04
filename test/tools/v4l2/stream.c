@@ -109,6 +109,36 @@ int poll(struct pollfd *fds, nfds_t count, int timeout)
     return 1;
 }
 
+// Padding, offsets and plane tails deliberately differ from the visible Y and UV bytes.
+static int write_nv12(int fd, struct v4l2_buffer *b, unsigned frame, int separate)
+{
+    for (unsigned p = 0; p < (separate ? 2u : 1u); p++) {
+        unsigned offset = separate ? 11 + p : 0;
+        unsigned mapping = separate ? 2 * b->index + p : b->index;
+        unsigned char *data = mmap(NULL, extent, PROT_READ | PROT_WRITE, MAP_SHARED, fd, mapping * extent);
+        if (data == MAP_FAILED) return -1;
+        unsigned used = offset;
+        for (unsigned component = p; component < (separate ? p + 1 : 2); component++) {
+            unsigned rows = component ? height / 2 : height;
+            unsigned pitch = width + (separate && component ? 16 : 8);
+            if (used + rows * pitch + 7 > extent) { munmap(data, extent); return fail(EINVAL); }
+            for (unsigned row = 0; row < rows; row++) {
+                unsigned char *line = data + used + row * pitch;
+                memset(line, 0xed, pitch);
+                if (!component) memset(line, 16 + (frame + row) % 200, width);
+                else for (unsigned x = 0; x < width; x += 2) { line[x] = 80 + row % 16; line[x+1] = 170 + x % 16; }
+            }
+            used += rows * pitch;
+        }
+        if (separate) {
+            b->m.planes[p].data_offset = offset;
+            b->m.planes[p].bytesused = used + 7;
+        } else b->bytesused = used;
+        munmap(data, extent);
+    }
+    return 0;
+}
+
 int ioctl(int fd, unsigned long request, void *value)
 {
     if (request == VIDIOC_QUERYCTRL || request == VIDIOC_QUERYMENU || request == VIDIOC_G_CTRL || request == VIDIOC_S_CTRL)
@@ -123,6 +153,7 @@ int ioctl(int fd, unsigned long request, void *value)
         cap->capabilities = V4L2_CAP_DEVICE_CAPS;
         cap->device_caps = !strcmp(scenario, "replaced") ? V4L2_CAP_META_CAPTURE :
             V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_VIDEO_CAPTURE_MPLANE | V4L2_CAP_STREAMING;
+        if (strcmp(scenario, "legacy-range")) cap->device_caps |= V4L2_CAP_EXT_PIX_FORMAT;
         return 0;
     }
     case VIDIOC_G_FMT:
@@ -137,10 +168,13 @@ int ioctl(int fd, unsigned long request, void *value)
     case VIDIOC_S_FMT:
         if (fmt->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
             pixel_format = fmt->fmt.pix_mp.pixelformat;
+            width = fmt->fmt.pix_mp.width;
+            height = fmt->fmt.pix_mp.height;
             fmt->fmt.pix_mp.num_planes = 2;
+            fmt->fmt.pix_mp.quantization = V4L2_QUANTIZATION_FULL_RANGE;
             for (unsigned p = 0; p < 2; p++) {
                 fmt->fmt.pix_mp.plane_fmt[p].sizeimage = extent;
-                fmt->fmt.pix_mp.plane_fmt[p].bytesperline = 4;
+                fmt->fmt.pix_mp.plane_fmt[p].bytesperline = window_source ? width + 8 * (p + 1) : 4;
             }
         } else {
             pixel_format = fmt->fmt.pix.pixelformat;
@@ -148,6 +182,14 @@ int ioctl(int fd, unsigned long request, void *value)
             height = fmt->fmt.pix.height;
             fmt->fmt.pix.field = V4L2_FIELD_NONE;
             fmt->fmt.pix.bytesperline = width * 2;
+            if (pixel_format == V4L2_PIX_FMT_NV12) {
+                if (!strcmp(scenario, "legacy-range")) {
+                    if (fmt->fmt.pix.priv) return fail(EINVAL);
+                } else if (fmt->fmt.pix.priv != V4L2_PIX_FMT_PRIV_MAGIC) return fail(EINVAL);
+                fmt->fmt.pix.bytesperline = window_source ? width + 8 : width;
+                fmt->fmt.pix.colorspace = V4L2_COLORSPACE_JPEG;
+                fmt->fmt.pix.quantization = V4L2_QUANTIZATION_LIM_RANGE;
+            }
             fmt->fmt.pix.sizeimage = extent;
         }
         return 0;
@@ -208,6 +250,8 @@ int ioctl(int fd, unsigned long request, void *value)
             b->timestamp.tv_usec = now.tv_nsec / 1000;
             b->sequence = frame;
             b->flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
+            if (pixel_format == V4L2_PIX_FMT_NV12 || pixel_format == V4L2_PIX_FMT_NV12M)
+                return write_nv12(fd, b, frame, multi);
             unsigned char *pixels = mmap(NULL, extent, PROT_READ | PROT_WRITE, MAP_SHARED, fd, b->index * extent);
             if (pixels == MAP_FAILED) return -1;
             if (pixel_format == V4L2_PIX_FMT_MJPEG) {
@@ -228,7 +272,8 @@ int ioctl(int fd, unsigned long request, void *value)
         }
         if (!strcmp(scenario, "bad-index")) { b->index = 2; return 0; }
         for (unsigned p = 0; p < (multi ? 2u : 1u); p++) {
-            unsigned length = multi ? 8u >> p : 16;
+            unsigned length = multi ? 8u >> p : pixel_format == V4L2_PIX_FMT_NV12 ? 12 : 16;
+            if (p == 1 && !strcmp(scenario, "short-uv") && frame == 1) length--;
             unsigned offset = multi ? 2 + p : 0;
             unsigned where = extent * (multi ? b->index * 2 + p : b->index);
             unsigned char bytes[16];

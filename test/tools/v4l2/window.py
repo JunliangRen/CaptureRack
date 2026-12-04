@@ -35,6 +35,32 @@ def verify_clips(case):
         print(path.name, len(hashes), "verified packets", flush=True)
 
 
+def verify_planar(case):
+    paths = json.loads((case / "planar-clips.json").read_bytes())
+    assert len(set(paths)) == len(paths) == 4
+    width, height = 720, 480
+    chroma = b"".join(bytes(v for x in range(0, width, 2) for v in (80 + y % 16, 170 + x % 16))
+                      for y in range(height // 2))
+    for i, path in enumerate(map(Path, paths)):
+        expected_range = "pc" if i >= 2 else "tv"
+        stream, = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
+                              "-of", "json", path]))["streams"]
+        assert stream["color_range"] == expected_range and stream["codec_name"] == ("ffv1" if i % 2 else "rawvideo"), stream
+        raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", path, "-map", "0:v:0", "-pix_fmt", "nv12",
+            "-vf", f"scale=in_range={expected_range}:out_range={expected_range}", "-threads:v", "1",
+            "-fps_mode", "passthrough", "-f", "rawvideo", "-"])
+        length = width * height * 3 // 2
+        assert len(raw) % length == 0
+        count = len(raw) // length
+        qc = json.loads(path.with_suffix(".capture.json").read_bytes())["qc"]
+        assert qc["decoded"]["videoFrames"] == count >= 6 and not qc["problems"]
+        first = raw[0] - 16
+        for n in range(count):
+            luma = b"".join(bytes([16 + (first + n + y) % 200]) * width for y in range(height))
+            assert raw[n * length:(n + 1) * length] == luma + chroma, (path, n)
+        print(path.name, stream["codec_name"], expected_range, count, "frames matched Y and UV", flush=True)
+
+
 def verify_pcm(path, video_codec):
     streams = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
                          "-of", "json", str(path)]))["streams"]
@@ -71,7 +97,8 @@ def verify_pcm_clips(case):
 
 
 def verify_encoded_close(case):
-    report_path, = case.glob("*.encoding.json")
+    others = {str(p) + ".encoding.json" for p in json.loads((case / "planar-clips.json").read_bytes())}
+    report_path, = (p for p in case.glob("*.encoding.json") if str(p) not in others)
     report = json.loads(report_path.read_bytes())
     path = Path(str(report_path).removesuffix(".encoding.json"))
     verify_pcm(path, "ffv1")
@@ -143,6 +170,7 @@ def main(app, evidence, hook=None):
         assert result["mode"] == mode and (mode == "real" or result["count"] == int(mode == "fixture")), result
         if mode == "fixture":
             verify_clips(case)
+            verify_planar(case)
             verify_pcm_clips(case)
             verify_encoded_close(case)
         print(result, flush=True)

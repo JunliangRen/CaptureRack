@@ -95,6 +95,44 @@ public sealed class V4l2StreamTests
     }
 
     [Theory]
+    [InlineData(false, "normal", "NV12")]
+    [InlineData(false, "legacy-range", "420f")]
+    [InlineData(true, "normal", "420f")]
+    [InlineData(true, "short-uv", "420f")]
+    public void NormalizedCameraStreamPreservesTimeAndFlagsAndRejectsShortChroma(bool separate, string scenario, string encoding)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        stop.CancelAfter(TimeSpan.FromSeconds(5));
+        uint code = separate ? V4l2Nv12.Separate : V4l2Nv12.Contiguous;
+        var mode = new CameraInspectorMode(separate ? 9u : 1u, code, code, separate ? "NM12" : "NV12", new(4, 2), new(1001, 30000));
+        int frames = 0;
+        CameraVideoStream.Run("fixture/" + scenario, mode, fmt =>
+        {
+            Assert.Equal(encoding, fmt.Encoding);
+            Assert.Equal(4, fmt.Stride);
+            Assert.True(fmt.CanRecord && fmt.IsComplete(12));
+        }, (sample, scan, corrupt) =>
+        {
+            bool shortFrame = scenario == "short-uv" && frames == 1;
+            Assert.Equal(shortFrame || frames == 3, corrupt);
+            Assert.Equal(frames >= 2, sample.Discontinuity);
+            Assert.Equal(CameraScan.Progressive, scan);
+            Assert.Equal(TimeSpan.FromTicks(frames * 333330L), sample.StartTime);
+            Assert.Equal(shortFrame ? 0 : 12, sample.Bytes.Length);
+            if (!shortFrame)
+            {
+                Assert.True(sample.Bytes[..8].IndexOfAnyExcept((byte)(0x20 + frames)) < 0);
+                Assert.True(sample.Bytes[8..].IndexOfAnyExcept((byte)(0x20 + frames + (separate ? 1 : 0))) < 0);
+            }
+            if (++frames == 4) stop.Cancel();
+        }, () => Assert.Fail("V4L2 exposes gaps through the sample."), stop.Token);
+        Assert.Equal(4, frames);
+        Assert.Equal(4u, Count("stream_returns"));
+        Assert.Equal(1u, Count("stream_stops"));
+        CheckCleanup();
+    }
+
+    [Theory]
     [InlineData("bad-map", false, false)]
     [InlineData("bad-index", false, true)]
     [InlineData("bad-length", false, true)]

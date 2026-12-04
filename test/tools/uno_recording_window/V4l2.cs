@@ -4,9 +4,38 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.ApplicationModel.DataTransfer;
 
 public static partial class StartupHook
 {
+    private static async Task<JsonDocument> CopyCameraDiagnosticsAsync(Button button)
+    {
+        // On macOS Uno posts SetContent to the main dispatcher. Verify a fresh system pasteboard write.
+        string marker = Guid.NewGuid().ToString();
+        var package = new DataPackage();
+        package.SetText(marker);
+        Clipboard.SetContent(package);
+        await ReadClipboardAsync(text => text == marker);
+        Press(button);
+        return JsonDocument.Parse(await ReadClipboardAsync(text => text != marker));
+    }
+
+    private static async Task<string> ReadClipboardAsync(Func<string, bool> matches)
+    {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        while (timer.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            var current = Clipboard.GetContent();
+            if (current.Contains(StandardDataFormats.Text))
+            {
+                string text = await current.GetTextAsync();
+                if (matches(text)) return text;
+            }
+            await Task.Delay(30);
+        }
+        throw new TimeoutException("The system clipboard did not publish the expected camera diagnostic text.");
+    }
+
     private static async Task CheckIdleCameraDetailsAsync(FrameworkElement details, string size)
     {
         var negotiate = (Button)Part(details, "NegotiateButton");
@@ -21,10 +50,8 @@ public static partial class StartupHook
         if (received.Text != "Not tested") throw new InvalidDataException("Negotiation reported a sampled frame.");
         Press(sample);
         await Until(() => sample.IsEnabled && received.Text.Contains(" B"), "camera sample readback: " + size);
-        Press((Button)Part(details, "CopyDiagnosticsButton"));
+        using var report = await CopyCameraDiagnosticsAsync((Button)Part(details, "CopyDiagnosticsButton"));
         await Until(() => ((TextBlock)Part(details, "CopyDiagnosticsLabel")).Text == "Copied", "camera diagnostic copy feedback");
-        var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
-        using var report = JsonDocument.Parse(await content.GetTextAsync());
         var root = report.RootElement;
         if (root.GetProperty("Negotiation").GetProperty("Sample").ValueKind != JsonValueKind.Null ||
             root.GetProperty("Negotiation").GetProperty("Negotiated").GetProperty("Size").GetProperty("Width").GetUInt32() == 0 ||
@@ -40,9 +67,7 @@ public static partial class StartupHook
         var copy = (Button)Part(details, "CopyDiagnosticsButton");
         if (sample.IsEnabled || negotiate.IsEnabled || !copy.IsEnabled)
             throw new InvalidDataException("Active camera inspection commands changed.");
-        Press(copy);
-        var content = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
-        using var report = JsonDocument.Parse(await content.GetTextAsync());
+        using var report = await CopyCameraDiagnosticsAsync(copy);
         var preview = report.RootElement.GetProperty("Preview");
         if (!preview.GetProperty("FirstSample").GetProperty("Complete").GetBoolean() ||
             preview.GetProperty("Received").GetInt64() < 2 || preview.GetProperty("Decoded").GetInt64() < 1)
@@ -206,6 +231,32 @@ public static partial class StartupHook
                 return (string?)device?.GetType().GetProperty("Id")?.GetValue(device) == id;
             });
             var output = (ComboBox)Part(outputCard, "RecordingOutputPicker");
+            var planarClips = new List<string>();
+            foreach (var fourCc in new[] { "NV12", "NM12" })
+            {
+                color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == fourCc);
+                Press(preview);
+                await Until(() => source.DecodedFrames >= 3 && record.IsEnabled, "live " + fourCc);
+                for (int profile = 0; profile < 2; profile++)
+                {
+                    output.SelectedIndex = profile;
+                    Press(record);
+                    await Until(() => source.IsRecording, fourCc + " recording");
+                    long start = source.DecodedFrames;
+                    await Until(() => source.DecodedFrames >= start + 8, fourCc + " advancing during recording");
+                    Press(record);
+                    await Until(() => record.IsEnabled && !source.IsFinalizing && !source.IsRecording &&
+                        source.SavedPath is { } path && File.Exists(path) && !planarClips.Contains(path), fourCc + " publication");
+                    planarClips.Add(source.SavedPath!);
+                    long held = source.DecodedFrames;
+                    await Until(() => source.DecodedFrames >= held + 2, fourCc + " live after stop");
+                }
+                Press(preview);
+                await Until(() => !source.IsCapturing && preview.IsEnabled, fourCc + " release");
+            }
+            await Until(() => pending.Values.Cast<Task>().All(t => t.IsCompleted), "planar clip QC completed");
+            File.WriteAllText(Path.Combine(Evidence, "planar-clips.json"), JsonSerializer.Serialize(planarClips));
+            color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == "YUYV");
             output.SelectedIndex = 0;
             SelectInput("CaptureRackUnplug.monitor");
             Press(preview);

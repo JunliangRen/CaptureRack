@@ -11,7 +11,11 @@ namespace CaptureRack.Camera.Linux;
 
 public sealed record CameraPlaneFormat(uint BytesPerLine, uint ImageSize);
 public sealed record CameraStreamFormat(CameraSize Size, uint FourCc, uint Field, FrameInterval? Interval,
-    IReadOnlyList<CameraPlaneFormat> Planes);
+    IReadOnlyList<CameraPlaneFormat> Planes)
+{
+    internal uint ColorSpace { get; init; }
+    internal uint Quantization { get; init; }
+}
 
 // Samples and plane lengths are borrowed only until the callback returns.
 public delegate void CameraFrameHandler(CaptureSample sample, ReadOnlySpan<int> planeLengths,
@@ -74,7 +78,7 @@ public static unsafe partial class V4l2Stream
         uint captureFlag = type == 9 ? 0x1000u : 1u;
         if ((flags & 0x04000000) == 0 || (V4l2Camera.CaptureCapabilities(info.Capabilities, info.DeviceCaps) & captureFlag) == 0)
             throw new NotSupportedException("The device no longer offers the selected V4L2 streaming capture interface.");
-        var format = Configure(fd, mode);
+        var format = Configure(fd, mode, (flags & 0x00200000) != 0);
         var req = new RequestBuffers { Type = type, Memory = 1, Count = 4 };
         Call(fd, Request<RequestBuffers>(8), ref req);
         if (req.Count is 0 or > 32) throw new InvalidDataException($"Invalid V4L2 buffer count {req.Count}.");
@@ -107,7 +111,7 @@ public static unsafe partial class V4l2Stream
                 started = true;
                 controlsReady?.Invoke((change, token) => V4l2Controls.Access(fd, change, token));
                 negotiated(format);
-                Pump(fd, type, maps, planes, planePointer, receive, cancellation, hostOrigin);
+                Pump(fd, type, maps, planes, planePointer, receive, hostOrigin, cancellation);
             }
         }
         catch (Exception error) { captureError = error; throw; }
@@ -131,7 +135,7 @@ public static unsafe partial class V4l2Stream
         }
     }
 
-    private static CameraStreamFormat Configure(SafeFileHandle fd, CameraMode mode)
+    private static CameraStreamFormat Configure(SafeFileHandle fd, CameraMode mode, bool extendedPixelFormat)
     {
         var fmt = new ActiveFormat { Type = mode.Format.BufferType };
         Call(fd, Request<ActiveFormat>(4), ref fmt);
@@ -143,6 +147,8 @@ public static unsafe partial class V4l2Stream
             Height = size.Height,
             PixelFormat = mode.Format.FourCc
         };
+        const uint pixelFormatMagic = 0xfeedcafe;
+        if (fmt.Type == 1 && extendedPixelFormat) fmt.Remaining[4] = pixelFormatMagic;
         Call(fd, Request<ActiveFormat>(5), ref fmt);
         var parm = new StreamParameters { Type = fmt.Type };
         FrameInterval? interval = null;
@@ -163,11 +169,16 @@ public static unsafe partial class V4l2Stream
         for (int p = 0; p < count; p++)
             planes[p] = fmt.Type == 9 ? new(fmt.Remaining[3 + 5 * p], fmt.Remaining[2 + 5 * p]) :
                 new(fmt.Remaining[1], fmt.Remaining[2]);
-        return new(new(fmt.Width, fmt.Height), fmt.PixelFormat, fmt.Remaining[0], interval, planes);
+        return new(new(fmt.Width, fmt.Height), fmt.PixelFormat, fmt.Remaining[0], interval, planes)
+        {
+            ColorSpace = fmt.Type == 9 ? fmt.Remaining[1] : fmt.Remaining[3],
+            Quantization = fmt.Type == 9 ? fmt.Remaining[42] >> 24 :
+                extendedPixelFormat && fmt.Remaining[4] == pixelFormatMagic ? fmt.Remaining[7] : 0
+        };
     }
 
     private static void Pump(SafeFileHandle fd, uint type, Mapping[,] maps, Span<Plane> planes, Plane* pointer,
-        CameraFrameHandler receive, CancellationToken cancellation, long? hostOrigin, Action<CameraPropertyAccess>? controlsReady = null)
+        CameraFrameHandler receive, long? hostOrigin, CancellationToken cancellation)
     {
         var poll = new PollFd { Fd = fd.DangerousGetHandle().ToInt32(), Events = 1 };
         Span<int> lengths = stackalloc int[planes.Length];

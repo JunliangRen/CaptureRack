@@ -45,13 +45,18 @@ int ioctl(int fd, unsigned long request, void *arg)
         struct v4l2_capability *cap = arg;
         strcpy((char *)cap->card, "V4L2 ABI fixture");
         cap->capabilities = V4L2_CAP_DEVICE_CAPS | V4L2_CAP_VIDEO_CAPTURE;
-        cap->device_caps = minor(st.st_rdev) == 5 ? V4L2_CAP_META_CAPTURE : V4L2_CAP_VIDEO_CAPTURE;
+        cap->device_caps = minor(st.st_rdev) == 5 ? V4L2_CAP_META_CAPTURE : V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_VIDEO_CAPTURE_MPLANE;
         return 0;
     }
     case VIDIOC_ENUM_FMT: {
         struct v4l2_fmtdesc *fmt = arg;
-        if (fmt->index > 1 || fmt->type != V4L2_BUF_TYPE_VIDEO_CAPTURE) return end_list();
-        fmt->pixelformat = fmt->index ? V4L2_PIX_FMT_MJPEG : V4L2_PIX_FMT_YUYV;
+        if (fmt->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE && !fmt->index)
+            fmt->pixelformat = V4L2_PIX_FMT_NV12M;
+        else {
+            static const unsigned formats[] = {V4L2_PIX_FMT_YUYV, V4L2_PIX_FMT_MJPEG, V4L2_PIX_FMT_NV12};
+            if (fmt->type != V4L2_BUF_TYPE_VIDEO_CAPTURE || fmt->index >= 3) return end_list();
+            fmt->pixelformat = formats[fmt->index];
+        }
         return 0;
     }
     case VIDIOC_G_FMT: {

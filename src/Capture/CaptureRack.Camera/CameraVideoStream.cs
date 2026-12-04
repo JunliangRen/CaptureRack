@@ -23,6 +23,7 @@ public static class CameraVideoStream
 {
     public static string? LinuxEncoding(uint? code) => code switch
     {
+        V4l2Nv12.Contiguous or V4l2Nv12.Separate => "NV12",
         0x56595559 => "YUY2",
         0x59565955 => "UYVY",
         0x47504a4d => "MJPG",
@@ -70,12 +71,26 @@ public static class CameraVideoStream
             return;
         }
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
+        V4l2Nv12? nv12 = null;
         V4l2Stream.Run(device, mode.ToV4l2Mode(), format =>
         {
-            if (LinuxEncoding(format.FourCc) is not { } tag || format.Planes.Count != 1 ||
+            if (LinuxEncoding(format.FourCc) is not { } tag ||
                 format.Size.Width > 8192 || format.Size.Height > 8192 || format.Field is 2 or 3 or 5 or 6 or 7)
                 throw new NotSupportedException("Unsupported negotiated V4L2 picture layout.");
-            negotiated(new(format.Size, tag, format.Interval, checked((int)format.Planes[0].BytesPerLine), LinuxScan(format.Field)));
-        }, (sample, _, _, flags, field) => receive(sample, LinuxScan(field), (flags & 0x40) != 0), cancellation, hostOrigin, controlsReady);
+            if (tag == "NV12") nv12 = new(format);
+            else if (format.Planes.Count != 1) throw new NotSupportedException("Expected a single packed V4L2 plane.");
+            negotiated(new(format.Size, nv12?.Encoding ?? tag, format.Interval,
+                checked((int)(nv12 == null ? format.Planes[0].BytesPerLine : format.Size.Width)), LinuxScan(format.Field)));
+        }, (sample, lengths, _, flags, field) =>
+        {
+            bool corrupt = (flags & 0x40) != 0;
+            var scan = LinuxScan(field);
+            if (nv12 == null) receive(sample, scan, corrupt);
+            else
+            {
+                var pixels = nv12.Pack(sample.Bytes, lengths);
+                receive(new(pixels, sample.Discontinuity, sample.StartTime, sample.EndTime), scan, corrupt || pixels.IsEmpty);
+            }
+        }, cancellation, hostOrigin, controlsReady);
     }
 }
