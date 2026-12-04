@@ -1248,17 +1248,20 @@ def main(endpoint):
             time.sleep(.1)
         saved = {clip["file"] for clip in recordings}
         closed, = [movie for movie in (out / "home" / "clips").glob("*.mov") if movie.name not in saved]
-        interrupted = json.loads(closed.with_suffix(".capture.json").read_text(encoding="utf-8-sig"))
-        written = interrupted["capture"]["expected"]["videoFrames"]
+        report = json.loads(closed.with_suffix(".capture.json").read_text(encoding="utf-8-sig"))
+        expected, qc = report["capture"]["expected"], report["qc"]
+        written = expected["videoFrames"]
         decoded = command("ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
                           "stream=nb_read_frames", "-of", "json", closed)
         counted = int(json.loads(decoded)["streams"][0]["nb_read_frames"])
-        assert interrupted["qc"]["status"] == "Cancelled" and counted == written > 0
+        assert qc["status"] == "Passed", qc
+        assert counted == qc["decoded"]["videoFrames"] == written > 0, (counted, qc, expected)
+        assert qc["decoded"]["audioSampleFrames"] == expected["audioSampleFrames"] > 0, (qc, expected)
         assert not list(closed.parent.glob("*.partial"))
         result = dict(frames=[frame1, frame2, frame3], meter_lengths=meters, waveform_pixels=traces,
                       parade_pixels=parade_traces(current, wave_bounds), chroma_pixels=chroma_points(current, vector_bounds),
                       loss_and_relock=states, deinterlacing_fallback="displayed and cleared", released_workers=child_pids,
-                      recordings=recordings, speaker=speakers, active_close=dict(file=closed.name, frames=written, qc="Cancelled"))
+                      recordings=recordings, speaker=speakers, active_close=dict(file=closed.name, frames=written, qc=qc["status"]))
         (out / "results.json").write_text(json.dumps(result, indent=2))
         print(result)
     finally:
