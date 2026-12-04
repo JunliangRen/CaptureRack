@@ -30,6 +30,8 @@ static int scanOrder(CMFormatDescriptionRef format)
 static size_t packedRowBytes(OSType subtype, size_t width)
 {
     switch (subtype) {
+        case kCVPixelFormatType_OneComponent8: return width;
+        case kCVPixelFormatType_OneComponent16: case kCVPixelFormatType_16Gray: return width * 2;
         case kCVPixelFormatType_24RGB: case kCVPixelFormatType_24BGR: return width * 3;
         case kCVPixelFormatType_32BGRA: case kCVPixelFormatType_32RGBA:
         case kCVPixelFormatType_32ARGB: case kCVPixelFormatType_32ABGR: return width * 4;

@@ -30,23 +30,25 @@ static void releaseRows(void *unused, const void *rows)
 
 static void exercise(OSType subtype, size_t bytesPerPixel)
 {
-    const size_t width = bytesPerPixel > 2 ? 14 : 16, height = 8;
+    BOOL mono = subtype == kCVPixelFormatType_OneComponent8 || subtype == kCVPixelFormatType_OneComponent16 ||
+                subtype == kCVPixelFormatType_16Gray;
+    const size_t width = mono || bytesPerPixel > 2 ? 14 : 16, height = 8;
     fprintf(stderr, "Checking Core Video subtype 0x%08x\n", (unsigned)subtype);
     CVPixelBufferRef pixels = NULL;
     NSDictionary *attributes = @{(__bridge NSString *)kCVPixelBufferBytesPerRowAlignmentKey: @64};
     CVReturn result;
-    if (bytesPerPixel > 2) {
+    if (mono || bytesPerPixel > 2) {
         CFDictionaryRef description = CVPixelFormatDescriptionCreateWithPixelFormatType(NULL, subtype);
         if (description) CFRelease(description);
         else {
             // Some SDK constants are not registered by the stock runtime. A device plug-in
             // may supply the format. Register a test-only packed layout to exercise delivery.
-            fprintf(stderr, "Registering fixture RGB format 0x%08x\n", (unsigned)subtype);
+            fprintf(stderr, "Registering fixture packed format 0x%08x\n", (unsigned)subtype);
             NSDictionary *layout = @{
-                (__bridge NSString *)kCVPixelFormatName: [NSString stringWithFormat:@"FixtureRGB%08x", (unsigned)subtype],
+                (__bridge NSString *)kCVPixelFormatName: [NSString stringWithFormat:@"FixturePacked%08x", (unsigned)subtype],
                 (__bridge NSString *)kCVPixelFormatConstant: @(subtype),
                 (__bridge NSString *)kCVPixelFormatBitsPerBlock: @(bytesPerPixel * 8),
-                (__bridge NSString *)kCVPixelFormatContainsRGB: @YES,
+                (__bridge NSString *)kCVPixelFormatContainsRGB: @(!mono),
                 (__bridge NSString *)kCVPixelFormatContainsAlpha: @(bytesPerPixel == 4)
             };
             CVPixelFormatDescriptionRegisterDescriptionWithPixelFormatType((__bridge CFDictionaryRef)layout, subtype);
@@ -194,6 +196,9 @@ int main(void)
         exercise('420f', 1);
         exercise(kCVPixelFormatType_420YpCbCr8Planar, 1);
         exercise(kCVPixelFormatType_420YpCbCr8PlanarFullRange, 1);
+        exercise(kCVPixelFormatType_OneComponent8, 1);
+        exercise(kCVPixelFormatType_OneComponent16, 2);
+        exercise(kCVPixelFormatType_16Gray, 2);
         exercise(kCVPixelFormatType_24RGB, 3);
         exercise(kCVPixelFormatType_24BGR, 3);
         exercise(kCVPixelFormatType_32ARGB, 4);

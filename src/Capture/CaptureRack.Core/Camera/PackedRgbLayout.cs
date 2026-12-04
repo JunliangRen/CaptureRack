@@ -1,11 +1,15 @@
 namespace CaptureRack.Camera;
 
-// Byte offsets in a top-down packed RGB pixel. Camera encoding names here follow FFmpeg's pixel formats.
+// Byte offsets for the 8-bit RGB preview of a packed pixel. For monochrome all three select the same byte.
+// The Matroska tag describes the original sample, including all bits and its byte order.
 // DirectShow's RGB24/RGB32 DIB conventions are resolved separately by the Windows adapter.
 public readonly record struct PackedRgbLayout(int BytesPerPixel, int Red, int Green, int Blue, string MatroskaTag)
 {
     public static PackedRgbLayout? FromEncoding(string encoding) => encoding switch
     {
+        "gray" => new(1, 0, 0, 0, "Y800"),
+        "gray16le" => new(2, 1, 1, 1, "Y1\0\u0010"),
+        "gray16be" => new(2, 0, 0, 0, "\u0010\u00001Y"),
         "rgb24" => new(3, 0, 1, 2, "RGB\u0018"),
         "bgr24" => new(3, 2, 1, 0, "BGR\u0018"),
         "rgba" => new(4, 0, 1, 2, "RGBA"),

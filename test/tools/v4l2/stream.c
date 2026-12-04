@@ -218,6 +218,8 @@ int ioctl(int fd, unsigned long request, void *value)
             height = fmt->fmt.pix.height;
             fmt->fmt.pix.field = V4L2_FIELD_NONE;
             fmt->fmt.pix.bytesperline = width * 2;
+            if (window_source && (pixel_format == V4L2_PIX_FMT_GREY || pixel_format == V4L2_PIX_FMT_Y16_BE))
+                fmt->fmt.pix.bytesperline = width * (pixel_format == V4L2_PIX_FMT_GREY ? 1 : 2) + 8;
             if (!strcmp(scenario, "rgb-rows")) {
                 if (width != 3 || height != 2 || pixel_format != V4L2_PIX_FMT_RGB24) return fail(EINVAL);
                 fmt->fmt.pix.bytesperline = 12;
@@ -302,6 +304,18 @@ int ioctl(int fd, unsigned long request, void *value)
                 if (!jpeg) { munmap(pixels, extent); return -1; }
                 b->bytesused = fread(pixels, 1, extent, jpeg);
                 fclose(jpeg);
+            } else if (pixel_format == V4L2_PIX_FMT_GREY || pixel_format == V4L2_PIX_FMT_Y16_BE) {
+                unsigned step = pixel_format == V4L2_PIX_FMT_GREY ? 1 : 2;
+                unsigned pitch = width * step + 8;
+                if ((size_t)pitch * height > extent) { munmap(pixels, extent); return fail(EINVAL); }
+                memset(pixels, 0xee, pitch * height);
+                for (unsigned y = 0; y < height; y++)
+                    for (unsigned x = 0; x < width; x++) {
+                        unsigned char *pixel = pixels + y * pitch + x * step;
+                        pixel[0] = (frame + y) % 200;
+                        if (step == 2) pixel[1] = (unsigned char)x;
+                    }
+                b->bytesused = pitch * height - 8;
             } else {
                 const unsigned row_bytes = width * 2, pitch = row_bytes + 16;
                 b->bytesused = pitch * height - (frame % 2 ? 16 : 0);

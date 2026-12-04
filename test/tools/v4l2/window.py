@@ -37,13 +37,14 @@ def verify_clips(case):
 
 def verify_raw_formats(case):
     paths = json.loads((case / "format-clips.json").read_bytes())
-    assert len(set(paths)) == len(paths) == 10
+    assert len(set(paths)) == len(paths) == 14
     width, height = 720, 480
     chroma = b"".join(bytes(v for x in range(0, width, 2) for v in (80 + y % 16, 170 + x % 16))
                       for y in range(height // 2))
     formats = (("nv12", "tv", 3), ("nv12", "tv", 0), ("nv12", "pc", 0),
                ("nv12", "pc", 2), ("uyvy422", None, 0), ("uyvy422", None, 0),
-               ("yuv420p", "tv", 0), ("yuv420p", "tv", 0), ("yuv420p", "pc", 0), ("yuv420p", "pc", 0))
+               ("yuv420p", "tv", 0), ("yuv420p", "tv", 0), ("yuv420p", "pc", 0), ("yuv420p", "pc", 0),
+               ("gray", None, 0), ("gray", None, 0), ("gray16be", None, 0), ("gray16be", None, 0))
     for i, (path, (pixels, expected_range, gaps)) in enumerate(zip(map(Path, paths), formats, strict=True)):
         stream, = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
                               "-of", "json", path]))["streams"]
@@ -55,7 +56,12 @@ def verify_raw_formats(case):
         raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", path, "-map", "0:v:0", "-pix_fmt", pixels,
             *filters, "-threads:v", "1",
             "-fps_mode", "passthrough", "-f", "rawvideo", "-"])
-        length = width * height * 2 if pixels == "uyvy422" else width * height * 3 // 2
+        if pixels in ("uyvy422", "gray16be"):
+            length = width * height * 2
+        elif pixels == "gray":
+            length = width * height
+        else:
+            length = width * height * 3 // 2
         assert len(raw) % length == 0
         count = len(raw) // length
         qc = json.loads(path.with_suffix(".capture.json").read_bytes())["qc"]
@@ -69,6 +75,18 @@ def verify_raw_formats(case):
         assert report["driverDroppedVideoFrames"] is None
         assert report["queueRejectedVideoPackets" if i % 2 else "writerRejectedPackets"] == 0
         print(path.name, sequence["missingFrames"], "missing input sequence numbers", flush=True)
+        if pixels.startswith("gray"):
+            first = raw[0]
+            low = bytes(x % 256 for x in range(width)) * height
+            for n in range(count):
+                high = b"".join(bytes([(first + n + y) % 200]) * width for y in range(height))
+                frame = raw[n * length:(n + 1) * length]
+                if pixels == "gray16be":
+                    assert frame[::2] == high and frame[1::2] == low, (path, n)
+                else:
+                    assert frame == high, (path, n)
+            print(path.name, stream["codec_name"], count, pixels, "frames matched every sample", flush=True)
+            continue
         if pixels == "uyvy422":
             # Distinct Y0, Y1, U and V values expose misplaced rows and component swaps.
             first = raw[1] - 16

@@ -40,6 +40,20 @@ public sealed class DirectShowPreviewTests
         Assert.Equal(new byte[] { 0, 0, 0, 255, 32, 32, 32, 255, 210, 210, 210, 255, 255, 255, 255, 255 }, output);
     }
 
+    [Theory]
+    [InlineData("L8_IR")]
+    [InlineData("GREY")]
+    [InlineData("Y800")]
+    [InlineData("L16_IR")]
+    public void MonoPreviewUsesTheHighByteAndFillsAllThreeChannels(string tag)
+    {
+        byte[] source = tag == "L16_IR" ? [0xab, 0x12, 0x32, 0x12, 0xba, 0xcd, 0, 0xff] : [0x12, 0x12, 0xcd, 0xff];
+        byte[] output = new byte[16];
+        Assert.True(DirectShowPreviewVideo.TryConvert(Video(tag), tag, source, output, 2, 2));
+        Assert.Equal(new byte[] { 18, 18, 18, 255, 18, 18, 18, 255, 205, 205, 205, 255, 255, 255, 255, 255 }, output);
+        Assert.False(DirectShowPreviewVideo.TryConvert(Video(tag), tag, source.AsSpan(..^1), output, 2, 2));
+    }
+
     [Fact]
     public void Rgb24HonorsBottomUpOrientationAndRowPadding()
     {

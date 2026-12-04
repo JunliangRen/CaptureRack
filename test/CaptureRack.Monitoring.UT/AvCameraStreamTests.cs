@@ -11,6 +11,9 @@ public sealed class AvCameraStreamTests
         new(0, 1, code, "", new CameraSize(width, height), new FrameInterval(1, 25));
 
     [Theory]
+    [InlineData(0x4c303038u, "gray", 4, true)]
+    [InlineData(0x4c303136u, "gray16le", 8, true)]
+    [InlineData(0x62313667u, "gray16be", 8, true)]
     [InlineData(0x32767579u, "UYVY", 8, true)]
     [InlineData(0x79757673u, "YUY2", 8, true)]
     [InlineData(0x34323076u, "NV12", 6, true)]

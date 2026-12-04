@@ -24,6 +24,9 @@ public static class CameraVideoStream
 {
     public static string? LinuxEncoding(uint? code) => code switch
     {
+        0x59455247 => "gray", // GREY
+        0x20363159 => "gray16le", // Y16
+        0xa0363159 => "gray16be", // Y16 with the V4L2 big-endian flag
         0x33424752 => "rgb24", // RGB3
         0x33524742 => "bgr24", // BGR3
         0x34325241 => "bgra", // AR24
@@ -45,6 +48,9 @@ public static class CameraVideoStream
 
     public static string? AppleEncoding(uint? code) => code switch
     {
+        0x4c303038 => "gray", // L008
+        0x4c303136 => "gray16le", // L016
+        0x62313667 => "gray16be", // b16g
         0x79343230 => "I420", // y420
         0x66343230 => "f420", // f420
         24 => "rgb24",

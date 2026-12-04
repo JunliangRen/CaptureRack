@@ -22,14 +22,20 @@ public static class CameraPreviewPixels
         bool fullRange = yuv?.FullRange == true, vFirst = yuv?.VFirst == true;
         if (planar && ((width | height) & 1) != 0)
             return false;
-        var rgb = PackedRgbLayout.FromEncoding(encoding switch { "RGB24" => "bgr24", "RGB32" => "bgr0", _ => encoding });
+        var rgb = PackedRgbLayout.FromEncoding(encoding switch
+        {
+            "RGB24" => "bgr24",
+            "RGB32" => "bgr0",
+            "L16_IR" => "gray16le",
+            "L8_IR" or "GREY" or "Y800" => "gray",
+            _ => encoding
+        });
         var minimumStride = encoding switch
         {
             "RGB24" => (width * 3 + 3) & ~3,
             "RGB32" or "r210" => width * 4,
             "v210" => ((width + 5) / 6) * 16,
             "YUY2" or "UYVY" or "HDYC" or "YVYU" => ((width + 1) / 2) * 4,
-            "L16_IR" => width * 2,
             _ => width * (rgb?.BytesPerPixel ?? 1)
         };
         int stride = minimumStride;
@@ -135,9 +141,6 @@ public static class CameraPreviewPixels
                 pixel[0] = (byte)(rgb >> 2);
                 pixel[1] = (byte)(rgb >> 12);
                 pixel[2] = (byte)(rgb >> 22);
-                break;
-            case "L16_IR":
-                pixel[0] = pixel[1] = pixel[2] = row[x * 2 + 1];
                 break;
             default:
                 pixel[0] = pixel[1] = pixel[2] = row[x];
