@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Media.Imaging;
 using System.Text.Json;
@@ -90,6 +91,17 @@ internal static class StudioWindowContract
         await until(() => FindVisible(root, "RfMeterB") == null &&
             Matches("RfMeterA", "ADC", 12800d / 511, 50, false, false), "mono rail after resetting I/Q peaks and clips");
         await CheckIqAsync();
+    }
+
+    internal static string WritePalWithDropout(string folder)
+    {
+        string path = Path.Combine(folder, "pal_gap_20msps.s16");
+        using var stream = File.Create(path);
+        var block = MemoryMarshal.AsBytes(CompositeFixture.Generate(true).AsSpan());
+        for (int i = 0; i < 12; i++) stream.Write(block);
+        stream.Seek(3L * 20_000_000 * sizeof(short), SeekOrigin.Current);
+        for (int i = 0; i < 16; i++) stream.Write(block);
+        return path;
     }
 
     internal static string WriteRfSpectrumFixture(string directory)

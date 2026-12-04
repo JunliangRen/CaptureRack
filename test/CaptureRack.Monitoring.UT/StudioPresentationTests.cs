@@ -78,6 +78,18 @@ public sealed class StudioPresentationTests
         Assert.False(changes[1]);
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(999, false)]
+    [InlineData(1000, false)]
+    [InlineData(1001, true)]
+    [InlineData(3000, true)]
+    public void RunningRfPictureExpiresOnlyAfterAFullSecondWithoutAField(long elapsed, bool expected)
+    {
+        const long lastField = (long)int.MaxValue - 100;
+        Assert.Equal(expected, RfPreviewDecoder.PictureExpired(lastField, lastField + elapsed));
+    }
+
     private sealed record Settings : DesktopPreferences;
     private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
 

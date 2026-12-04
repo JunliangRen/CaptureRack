@@ -304,15 +304,16 @@ def verify_rf_file(ui):
         dict(opened=initial, seek=moved, replay=replay, iq_initial=iq_initial, iq_seek=iq_seek), indent=2))
 
 
+def preferences_match(path, **expected):
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return False  # Disk persistence runs asynchronously when a flyout closes.
+    return all(saved.get(key) == value for key, value in expected.items())
+
+
 def verify_monitor(ui, app, endpoint):
     prefs = ui.evidence / "preferences.json"
-
-    def preferences_match(**expected):
-        try:
-            saved = json.loads(prefs.read_text(encoding="utf-8-sig"))
-        except FileNotFoundError:
-            return False  # Disk persistence runs asynchronously when a flyout closes.
-        return all(saved.get(key) == value for key, value in expected.items())
 
     def shot(name, condition, frame_matches=None):
         def matches():
@@ -369,7 +370,7 @@ def verify_monitor(ui, app, endpoint):
     mouse("key", "End", "Return")
     app_image(ui).save(ui.evidence / "speaker-pinned.png")
     ui.click_control("BackButton")
-    wait("pinned speaker device " + endpoint, lambda: preferences_match(DeviceId=endpoint))
+    wait("pinned speaker device " + endpoint, lambda: preferences_match(prefs, DeviceId=endpoint))
     clips = ui.evidence / "clips"
     ui.click_control("ToggleInspectorButton")
     ui.click_control("BrowseButton")
@@ -380,7 +381,7 @@ def verify_monitor(ui, app, endpoint):
     # The lock badge grows on the first frame and moves the adjacent speaker button.
     ui.bounds("StageSignalText.Video locked")
     ui.click_control("AudioMonitorMuteButton")
-    wait("speaker listening enabled", lambda: preferences_match(AudioMonitorEnabled=True))
+    wait("speaker listening enabled", lambda: preferences_match(prefs, AudioMonitorEnabled=True))
     playing = check_output(endpoint, (440, 660), (3277, 2333))
     app_image(ui).save(ui.evidence / "speaker-playing.png")
     mouse("key", "Escape")
@@ -440,7 +441,7 @@ def verify_monitor(ui, app, endpoint):
     wait("10-bit native code range", lambda: scope_text("LumaScaleDescription.Y′ 0–1023 (10-bit)"))
     wait("measured luma excursions", lambda: scope_text("ScopeStatus.Luma out of range "))
     select_scopes("End")
-    wait("window selected RGB parade and IRE", lambda: preferences_match(ScopeWaveformMode="RgbParade", ScopeLumaScale="Ire"))
+    wait("window selected RGB parade and IRE", lambda: preferences_match(prefs, ScopeWaveformMode="RgbParade", ScopeLumaScale="Ire"))
     wait("RGB parade IRE caption", lambda: scope_text("LumaScaleDescription.R · G · B · 0–100 IRE"))
     rgb_area = tuple(ui.bounds("WaveformPlot"))
     vector_area = tuple(ui.bounds("VectorPlot"))
@@ -658,7 +659,11 @@ def verify(executable, fixtures, evidence):
         restored.click_control("StartButton")
         wait("first frame after relaunch", lambda: frame_number(app_image(restored), restored.bounds("Metrics")) is not None)
         muted = check_output(endpoint, (0, 0), (0, 0))
-        restored.click_control("AudioMonitorMuteButton")
+        # The earlier run exercises the toolbar button. After restoring TimingFaults,
+        # the lock badge can move that button between an X11 bounds snapshot and a click.
+        mouse("key", "m")
+        wait("restored speaker unmuted on the selected endpoint", lambda:
+             preferences_match(preferences, AudioMonitorEnabled=True, DeviceId=endpoint))
         playing = check_output(endpoint, (440, 660), (3277, 2333))
         (evidence / "speaker-restored.json").write_text(json.dumps(
             dict(device=endpoint, muted=muted, unmuted=playing), indent=2))

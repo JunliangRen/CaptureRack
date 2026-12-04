@@ -39,6 +39,8 @@ internal sealed class RfPreviewDecoder
     private string? error;
     private int ended;
     private RealtimePreviewSession? session;
+    internal static bool PictureExpired(long lastPictureAt, long now) => now - lastPictureAt > 1000;
+
     public PreviewLockStatus? Locks => Volatile.Read(ref session)?.LockStatus;
     public CaptureRack.DeckLink.PreviewFeed ScopeFeed => renderer.ScopeFeed;
     private readonly RfFieldRenderer renderer = new();

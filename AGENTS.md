@@ -189,6 +189,8 @@ Use MISRC-GUI upstream main when comparing RF capture behavior. Bind RF decode o
 
 Both hosts use the displayed picture to lock the preview and settings deinterlace selectors. A progressive picture or a single RF field temporarily shows Original. Returning to an interlaced picture restores the selected filter. In the absence of a frame, use the current DeckLink mode when available. The live RF scope uses the rendered top or bottom field, including when the decoder is changing views.
 
+During active RF decoding, the studio clears a stale picture and its decoded scopes after one second without another field. A paused inspection retains its picture. The desktop window check plays a PAL source with a three-second RF gap through the same reader and verifies that the picture, signal trace, waveform and vectorscope return.
+
 The shared interlaced preview feed uses the FFmpeg BobWeaver (bwdif) filter with one frame of lookahead. Both field orders are checked against reference RGB frame hashes. On a Windows x64 Domesday Duplicator 3.2 PAL VHS preview at 20 MSPS, the live FFmpeg send_field process was observed and the WinUI frame counter advanced by 338 in 6.83 seconds. Software recording uses the same filter definition at frame rate.
 
 For odd-height RF rasters, weave the longer field into even rows and derive displayed field dominance from the first temporal field and the retained crop origin. A 20 MSPS PAL VHS fixture measured 1.12 versus 0.05 lines of median absolute vertical displacement on paired BWDIF outputs.

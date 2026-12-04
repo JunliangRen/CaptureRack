@@ -215,7 +215,7 @@ public sealed partial class RfFileWorkspace
         {
             decodedSpeaker = null;
             decodedAudio = null;
-            DrawDecodedFrame(last);
+            DrawDecodedFrame(last, playing: false);
             if (CanInspect && decodedFrame?.SourceTag is RfPreviewDecoder.FieldPair pair)
             {
                 held = new(pair, 0);
@@ -243,14 +243,14 @@ public sealed partial class RfFileWorkspace
             feed.SetScopeDisplaySize(plot.ActualWidth, plot.ActualHeight,
                 Math.Min(vector.ActualWidth, vector.ActualHeight), XamlRoot?.RasterizationScale ?? 1);
         }
-        DrawDecodedFrame(active);
-        if (feed.RenderScopes) feed.VisitScopes(PaintVideoScopes);
+        DrawDecodedFrame(active, playing: true);
+        if (feed.RenderScopes && decodedFrame != null) feed.VisitScopes(PaintVideoScopes);
         if (decodedAudio is { } audio)
             InstrumentDeck.PaintRfAudio(audio, AudioMeter, ShowPcm, StudioLabels.Get("RfWaitingAudio"),
                 System.Globalization.CultureInfo.CurrentCulture, StudioLabels.Culture);
     }
 
-    private void DrawDecodedFrame(RfPreviewDecoder active)
+    private void DrawDecodedFrame(RfPreviewDecoder active, bool playing)
     {
         var previous = decodedFrame?.SourceTag;
         var fresh = active.ScopeFeed.TryTakeLatest(ref decodedFrame);
@@ -266,11 +266,10 @@ public sealed partial class RfFileWorkspace
         if (DecoderStatus.Text != status) DecoderStatus.Text = status;
         static string? Flag(string label, bool? value) => value.HasValue ? $"{label} {(value.Value ? "✓" : "–")}" : null;
         if (decodedFrame is not { } frame) return;
-        if (!fresh && ScopeSignal == RfScopeSignal.HeadSwitch && Environment.TickCount64 - lastDecodedAt > 1000)
+        if (playing && !fresh && RfPreviewDecoder.PictureExpired(lastDecodedAt, Environment.TickCount64))
         {
-            if (DecodedTrace.Points.Count != 0) DecodedTrace.Points.Clear();
-            string noEdge = StudioLabels.Get("RfHeadSwitchNone");
-            if (ScopeReading.Text != noEdge) ScopeReading.Text = noEdge;
+            ClearInspection(status);
+            return;
         }
         if (fresh)
         {

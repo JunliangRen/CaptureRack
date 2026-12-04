@@ -853,7 +853,7 @@ public sealed partial class MainWindow
                     }
                     lastField = Environment.TickCount64;
                 }
-                else if (previewBitmap is not null && Environment.TickCount64 - lastField > 1000)
+                else if (previewBitmap is not null && RfPreviewDecoder.PictureExpired(lastField, Environment.TickCount64))
                 {
                     DiscardRfInspection();
                     ResetPreview(null);

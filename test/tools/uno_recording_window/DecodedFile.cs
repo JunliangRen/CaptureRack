@@ -1,3 +1,4 @@
+using CaptureRack.Monitoring.Rf;
 using CaptureRack.Monitoring.Session;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -388,6 +389,34 @@ public static partial class StartupHook
                 if (delay.Visibility != Visibility.Collapsed) throw new InvalidOperationException("AC-3 RF delay shown for PCM.");
             }
         }
+        await Open(StudioWindowContract.WritePalWithDropout(folder));
+        Control<ComboBox>("Family").SelectedItem = "CVBS";
+        Control<ComboBox>("Standard").SelectedItem = "PAL";
+        ChooseLayout(workspace, "Split");
+        Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.Luma;
+        var gapPicture = Control<Image>("DecodedPicture");
+        var gapTrace = Control<Polyline>("DecodedTrace");
+        var gapDeck = Control<FrameworkElement>("InstrumentDeck");
+        var gapWaveform = (Image)Part(Part(gapDeck, "LumaCard"), "WaveformPlot");
+        var gapVector = (Image)Part(Part(gapDeck, "VectorBody"), "VectorPlot");
+        var gapSessionField = workspace.GetType().GetField("session", Members)!;
+        var gapSession = (RfFileMonitorSession)gapSessionField.GetValue(workspace)!;
+        Press(Control<Button>("PlayButton"));
+        await Until(() => gapPicture.Source != null && gapTrace.Points.Count > 0 &&
+            gapWaveform.Source != null && gapVector.Source != null, "RF picture and scopes before dropout");
+        long beforeGap = gapSession.Snapshot.Position;
+        await Until(() => gapPicture.Source == null && gapTrace.Points.Count == 0 && gapWaveform.Source == null &&
+            gapVector.Source == null && placeholder.Visibility == Visibility.Visible && gapSession.Snapshot.IsPlaying,
+            "RF dropout clears picture and both decoded scopes");
+        long duringGap = gapSession.Snapshot.Position;
+        await Until(() => gapPicture.Source != null && gapTrace.Points.Count > 0 && gapWaveform.Source != null &&
+            gapVector.Source != null && gapSession.Snapshot.IsPlaying, "RF picture and decoded scopes reacquired");
+        long recovered = gapSession.Snapshot.Position;
+        if (gapSessionField.GetValue(workspace) != gapSession || !(beforeGap < duringGap && duringGap < recovered))
+            throw new InvalidDataException("The RF reader did not advance continuously across the dropout.");
+        File.WriteAllText(Path.Combine(Evidence, "rf-dropout.json"), JsonSerializer.Serialize(new { beforeGap, duringGap, recovered }));
+        Press(Control<Button>("PlayButton"));
+        await Until(() => !gapSession.Snapshot.IsPlaying && Control<Button>("PlayButton").IsEnabled, "pause after RF recovery");
         if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_BETA_HIFI") is { } tape)
         {
             var source = RfPlaybackFile.Open(tape, null, CancellationToken.None) with { Rate = 40_000_000 };

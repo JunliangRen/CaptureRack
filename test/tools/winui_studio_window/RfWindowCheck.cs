@@ -185,6 +185,19 @@ public sealed partial class MainWindow
             Press(RfPlayPauseButton);
             await Until(() => !rfSession.PreviewActive, "pause after fullscreen");
 
+            await OpenRfPlaybackPathAsync(StudioWindowContract.WritePalWithDropout(evidence));
+            RfScopeSource.SelectedIndex = 2;
+            await Until(() => RfPlayPauseButton.IsEnabled, "ready to play RF dropout");
+            Press(RfPlayPauseButton);
+            await Until(() => rfSession.PreviewActive && previewBitmap != null && RfTraceA.Points.Count > 0, "RF picture before dropout");
+            var gapSession = rfFileMonitor!;
+            await Until(() => previewBitmap == null && PreviewImage.Source == null && RfTraceA.Points.Count == 0 &&
+                WaveformPlot.Source == null && VectorPlot.Source == null && rfSession.PreviewActive, "expired picture and scopes");
+            await Until(() => previewBitmap != null && RfTraceA.Points.Count > 0 && rfSession.PreviewActive, "RF picture after dropout");
+            if (rfFileMonitor != gapSession) throw new InvalidDataException("RF dropout replaced the reader.");
+            Press(RfPlayPauseButton);
+            await Until(() => !rfSession.PreviewActive, "pause recovered RF preview");
+
             if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_TAPE") is { Length: > 0 } tape)
             {
                 await OpenRfPlaybackPathAsync(tape);
