@@ -29,6 +29,7 @@ public readonly record struct FireWireMediaFormat(TsLayout? Transport, DvEncodin
 public sealed record FireWireDevice(string Id, string Name, string Vendor, string Model, string DevicePath)
 {
     public bool IsDv { get; init; }
+    public bool DetectFormatFromStream { get; init; }
     public FireWireMediaFormat? SimulatedFormat { get; init; }
 }
 

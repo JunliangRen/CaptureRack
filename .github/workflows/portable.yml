@@ -11,6 +11,7 @@ on:
       - 'src/Capture/CaptureCards/CaptureRack.DeckLink/**'
       - 'third_party/decklink/**'
       - 'test/tools/decklink/**'
+      - 'test/tools/firewire/**'
       - 'RtlSdrAssets.props'
       - 'RealtimePreview.props'
       - 'src/Processing/CaptureRack.RfPreview/**'
@@ -96,6 +97,14 @@ jobs:
           "CAPTURERACK_RTL_FIXTURE=$($library.FullName)" >> $env:GITHUB_ENV
           "CAPTURERACK_TEST_RTL_LIBRARY=1" >> $env:GITHUB_ENV
           if ($IsWindows) { "CAPTURERACK_RTLSDR_LIBRARY=$((Resolve-Path third_party/rtl-sdr/win-x64/rtlsdr.dll).Path)" >> $env:GITHUB_ENV }
+      - name: Check Linux FireWire receive ABI and clip recovery
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get install -y libraw1394-dev libiec61883-dev libavc1394-dev
+          fixture=$(mktemp -d)
+          cc -Wall -Werror -shared -fPIC test/tools/firewire/receiver.c -o "$fixture/libcapturerack_firewire_fixture.so"
+          LD_LIBRARY_PATH="$fixture" CAPTURERACK_TEST_FIREWIRE_ABI=1 dotnet test test/CaptureRack.Monitoring.UT -c Release --filter FullyQualifiedName~LinuxFireWireTests
       - name: Check FFV1 capture and probe support
         shell: bash
         run: |

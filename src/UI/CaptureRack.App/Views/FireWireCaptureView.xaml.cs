@@ -12,10 +12,8 @@ using Microsoft.UI.Xaml.Controls;
 
 #if PORTABLE_FIREWIRE
 using TapeSpeaker = CaptureRack.Audio.SpeakerMonitor;
-using TapeSession = CaptureRack.FireWire.SimulatedFireWireSession;
 #else
 using TapeSpeaker = CaptureRack.Audio.LocalAudioMonitor;
-using TapeSession = CaptureRack.DirectShow.Windows.FireWire.MsTape.FireWireLiveSession;
 #endif
 
 namespace CaptureRack.App.Views;
@@ -53,7 +51,7 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
 
 #if PORTABLE_FIREWIRE
     internal static bool IsSourceAvailable => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
-    private const string EmptyDeviceNotice = "FwSimulationOnly";
+    private static string EmptyDeviceNotice => OperatingSystem.IsLinux() ? "FwNoDevices" : "FwSimulationOnly";
     private string speakerId = "";
     internal void SetSpeakerDevice(string id)
     {
@@ -61,9 +59,13 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
         if (monitor != null) monitor.DeviceId = id;
     }
     private TapeSpeaker OpenSpeaker() => new(SpeakerBackends.Create(), FireWirePreviewDecoder.AudioRate) { DeviceId = speakerId };
-    private static IReadOnlyList<FireWireDevice> ListDevices() => SimulatedFireWireSession.Devices;
+    private static IReadOnlyList<FireWireDevice> ListDevices() =>
+        [.. LinuxFireWireSession.ListDevices(), .. SimulatedFireWireSession.Devices];
+    private static FireWireReceiveSession OpenSession(FireWireDevice device) =>
+        device.SimulatedFormat.HasValue ? new SimulatedFireWireSession() : new LinuxFireWireSession();
 #else
     private const string EmptyDeviceNotice = "FwNoDevices";
+    private static FireWireReceiveSession OpenSession(FireWireDevice device) => new FireWireLiveSession();
     internal static bool IsSourceAvailable => FireWireCapture.IsSupported;
     private static TapeSpeaker OpenSpeaker() => new(FireWirePreviewDecoder.AudioRate);
     private static IReadOnlyList<FireWireDevice> ListDevices() => FireWireCapture.List(includeSimulated: true);
@@ -83,7 +85,8 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
     private FireWireDevice? SelectedDevice => DevicePicker.SelectedItem as FireWireDevice;
     internal FireWireMediaFormat ExpectedFormat => session?.Format ??
         SelectedDevice?.SimulatedFormat ?? (SelectedDevice?.IsDv == true ? FireWireMediaFormat.Dv : new(TsLayout.Ts192));
-    internal string FormatSummary => ExpectedFormat.IsDv
+    private bool WaitingForFormat => SelectedDevice?.DetectFormatFromStream == true && session?.Format is null;
+    internal string FormatSummary => WaitingForFormat ? L("FwInfoWaiting") : ExpectedFormat.IsDv
         ? (session?.DvInfo?.LastFrame?.Encoding ?? session?.Format?.Encoding ?? SelectedDevice?.SimulatedFormat?.Encoding)?.DisplayName() ?? "DV" :
         (session?.Format ?? SelectedDevice?.SimulatedFormat)?.Transport is { } layout ? $"MPEG-TS ({layout.Stride} B)" : "MPEG-TS";
     public long DecodedFrames => decoder?.DecodedFrames ?? 0;
@@ -131,11 +134,13 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
     }
 
     public string? BuildFilenamePreview(string label) =>
-        ExpectedFormat.BuildFileName(label, localTime: null);
+        WaitingForFormat ? null : ExpectedFormat.BuildFileName(label, localTime: null);
 
     public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long previewSkippedFrames,
         Func<string, string> localize, IFormatProvider formatProvider)
     {
+        if (WaitingForFormat)
+            return [];
         if (ExpectedFormat.IsDv || session?.DvInfo is not null)
         {
             var dv = session?.DvInfo;
@@ -306,7 +311,7 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
         using var playback = OpenSpeaker();
         previewStop = stop;
         monitor = playback;
-        var live = new TapeSession();
+        var live = OpenSession(device);
         session = live;
         decodeFailed = false;
         PreviewFailure = null;
@@ -320,7 +325,8 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
         }
         HideNotice();
         Volatile.Write(ref activePreview, feed);
-        var previewDecoder = ffmpeg is null ? null : new FireWirePreviewRecovery(device.IsDv);
+        var previewDecoder = ffmpeg is null ? null : live is LinuxFireWireSession linux
+            ? new FireWirePreviewRecovery(linux.NegotiatedDv) : new FireWirePreviewRecovery(device.IsDv);
         decoder = previewDecoder;
         CaptureSampleHandler? offer = previewDecoder is null ? null : previewDecoder.Offer;
         var decoding = previewDecoder is null ? Task.CompletedTask : DecodePreviewAsync(live, previewDecoder, ffmpeg!, playback, feed, stop.Token);

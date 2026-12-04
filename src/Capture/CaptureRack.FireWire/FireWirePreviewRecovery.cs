@@ -6,8 +6,10 @@ using CaptureRack.FireWire;
 namespace CaptureRack.DirectShow.Windows.FireWire.MsTape;
 
 /// <summary>Re-probes tape audio and video when playback resumes or the decoder stalls.</summary>
-public sealed class FireWirePreviewRecovery(bool dv = false)
+public sealed class FireWirePreviewRecovery(Task<bool> negotiatedDv)
 {
+    public FireWirePreviewRecovery(bool dv = false) : this(Task.FromResult(dv)) { }
+
     private static readonly TimeSpan VideoTimeout = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(200);
     private FireWirePreviewDecoder? decoder;
@@ -38,6 +40,7 @@ public sealed class FireWirePreviewRecovery(bool dv = false)
     {
         try
         {
+            bool dv = await negotiatedDv.WaitAsync(stop).ConfigureAwait(false);
             while (!stop.IsCancellationRequested)
             {
                 var started = Stopwatch.GetTimestamp();
@@ -93,6 +96,6 @@ public sealed class FireWirePreviewRecovery(bool dv = false)
                     await Task.Delay(PollInterval, stop).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested || negotiatedDv.IsCanceled) { }
     }
 }
