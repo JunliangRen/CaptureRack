@@ -2016,6 +2016,7 @@
   <data name="AvCameraNoDevices" xml:space="preserve">
     <value>No video capture devices found.</value>
   </data>
+  <data name="CameraSequenceGaps" xml:space="preserve"><value>Sequence gaps (frames)</value></data>
   <data name="CameraInputDrops" xml:space="preserve"><value>Capture drops</value></data>
   <data name="AvMicrophoneRequest" xml:space="preserve">
     <value>Allow audio input…</value>

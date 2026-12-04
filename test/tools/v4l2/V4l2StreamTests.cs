@@ -82,6 +82,7 @@ public sealed class V4l2StreamTests
             Assert.Equal(TimeSpan.FromTicks(frame * 333330L), sample.StartTime);
             Assert.Equal(frame >= 2, sample.Discontinuity);
             Assert.Equal(frame == 3, (flags & 0x40) != 0);
+            Assert.Equal(sequence, sample.FrameSequence);
             Assert.Equal(1u, field);
             Assert.Equal(multi ? new[] { 8, 4 } : [16], lengths.ToArray());
             Assert.True(sample.Bytes[..lengths[0]].IndexOfAnyExcept((byte)(0x20 + frame)) < 0);
@@ -115,6 +116,7 @@ public sealed class V4l2StreamTests
         {
             bool shortFrame = scenario == "short-uv" && frames == 1;
             Assert.Equal(shortFrame || frames == 3, corrupt);
+            Assert.Equal(unchecked(uint.MaxValue + (uint)frames + (frames >= 2 ? 1u : 0u)), sample.FrameSequence);
             Assert.Equal(frames >= 2, sample.Discontinuity);
             Assert.Equal(CameraScan.Progressive, scan);
             Assert.Equal(TimeSpan.FromTicks(frames * 333330L), sample.StartTime);

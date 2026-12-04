@@ -54,6 +54,13 @@ def verify_planar(case):
         count = len(raw) // length
         qc = json.loads(path.with_suffix(".capture.json").read_bytes())["qc"]
         assert qc["decoded"]["videoFrames"] == count >= 6 and not qc["problems"]
+        report = json.loads(Path(str(path) + (".encoding.json" if i % 2 else ".recording.json")).read_bytes())
+        sequence = report["inputVideoSequence"]
+        assert sequence == {"numberedFrames": count, "comparableIntervals": count - 1,
+                            "missingFrames": (3, 0, 0, 2)[i], "repeatedNumbers": 0, "backwardJumps": 0}, sequence
+        assert report["driverDroppedVideoFrames"] is None
+        assert report["queueRejectedVideoPackets" if i % 2 else "writerRejectedPackets"] == 0
+        print(path.name, sequence["missingFrames"], "missing input sequence numbers", flush=True)
         first = raw[0] - 16
         for n in range(count):
             luma = b"".join(bytes([16 + (first + n + y) % 200]) * width for y in range(height))

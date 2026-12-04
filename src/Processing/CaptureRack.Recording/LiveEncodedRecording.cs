@@ -343,6 +343,7 @@ internal sealed class LiveEncodedRecording : IDisposable
             captureEstimatedMissingVideoFrames = queue.ComparableVideoIntervals > 0 ? queue.EstimatedMissingFrames : (long?)null,
             captureComparableVideoIntervals = queue.ComparableVideoIntervals,
             driverDroppedVideoFrames = CaptureDiagnostics.DriverDroppedVideoFrames,
+            inputVideoSequence = CaptureDiagnostics.VideoSequence.Snapshot(),
             captureVideoDiscontinuities = queue.CaptureDiscontinuities,
             captureVideoTimestampsMissing = queue.TimestampsMissing,
             captureVideoTimestampsRepeated = queue.TimestampsRepeated,

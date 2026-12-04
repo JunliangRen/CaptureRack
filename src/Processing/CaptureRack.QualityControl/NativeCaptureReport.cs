@@ -24,6 +24,8 @@ public sealed record NativeCaptureReport(
 {
     public long? WriterRejectedPackets { get; init; }
     public long? DriverDroppedVideoFrames { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CaptureRack.Core.VideoSequenceStats? InputVideoSequence { get; init; }
 
     public static string PathFor(string mediaPath) => mediaPath + ".recording.json";
 

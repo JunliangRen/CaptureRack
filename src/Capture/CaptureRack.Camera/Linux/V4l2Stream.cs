@@ -231,7 +231,7 @@ public static unsafe partial class V4l2Stream
                 : time - Stopwatch.GetElapsedTime(host).Ticks;
             bool gap = (previous.HasValue && buffer.Sequence != unchecked(previous.Value + 1)) ||
                 (buffer.Flags & 0x40) != 0 || time < previousTime;
-            receive(new CaptureSample(payload, gap, TimeSpan.FromTicks(checked(time - origin.Value))),
+            receive(new CaptureSample(payload, gap, TimeSpan.FromTicks(checked(time - origin.Value))) { FrameSequence = buffer.Sequence },
                 lengths, buffer.Sequence, buffer.Flags, buffer.Field);
             previous = buffer.Sequence;
             previousTime = time;

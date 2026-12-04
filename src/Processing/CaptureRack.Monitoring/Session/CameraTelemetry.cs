@@ -2,6 +2,15 @@ namespace CaptureRack.App;
 
 public static class CameraTelemetry
 {
+    public static TelemetryMetric SequenceGaps(CaptureRack.Core.VideoSequenceStats? sequence,
+        Func<string, string> localize, IFormatProvider formatProvider)
+    {
+        long? missing = sequence?.MissingFrames;
+        var severity = missing > 0 ? TelemetrySeverity.Danger :
+            sequence is { RepeatedNumbers: > 0 } or { BackwardJumps: > 0 } ? TelemetrySeverity.Caution : TelemetrySeverity.Normal;
+        return new("camera-sequence-gaps", localize("CameraSequenceGaps"), missing?.ToString("N0", formatProvider) ?? "—", severity);
+    }
+
     public static TelemetryMetric[] IdleMetrics(Func<string, string> localize) =>
         [new("ds-received", localize("DsVideo"), "—"), new("ds-decoded", localize("MetricValidFrames"), "—"),
          new("ds-skipped", localize("MetricSkipped"), "—"), new("ds-record-rejected", localize("DsRecordRejected"), "—")];

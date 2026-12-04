@@ -47,12 +47,15 @@ public sealed class CameraStreamRecordingTests
                     "V4L2", "fixture", encoding, 2, 2, 400000, order, new RecordingEncoding(), default);
                 byte[] bytes = [16, 128, 16, 128, 16, 128, 16, 128];
                 for (int i = 0; i < 2 * clip; i++)
-                    writer.Accept(true, new CaptureSample(bytes, i == 1, TimeSpan.FromMilliseconds(2000 + i * 40)));
+                    writer.Accept(true, new CaptureSample(bytes, i == 1, TimeSpan.FromMilliseconds(2000 + i * 40))
+                    { FrameSequence = (uint)(clip * 100 + i + (clip == 1 && i > 0 ? 3 : 0)) });
                 writer.Complete();
                 var path = await writer.Completion.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
                 var json = await File.ReadAllTextAsync(NativeCaptureReport.PathFor(path), TestContext.Current.CancellationToken);
                 var report = System.Text.Json.JsonSerializer.Deserialize<NativeCaptureReport>(json, ReportOptions);
                 Assert.NotNull(report);
+                Assert.Equal(new VideoSequenceStats(2 * clip, 2 * clip - 1, clip == 1 ? 3 : 0, 0, 0), report.InputVideoSequence);
+                Assert.Null(report.DriverDroppedVideoFrames);
                 Assert.Equal(encoding, report.Video.Encoding);
                 Assert.Null(report.Audio);
                 Assert.Equal(2 * clip, report.VideoCounts.WrittenPackets);
@@ -62,6 +65,27 @@ public sealed class CameraStreamRecordingTests
                 Assert.Equal(400000, report.Video.FrameInterval100ns);
                 Assert.Equal(order switch { 0 => "progressive", 1 => "top-first", _ => "bottom-first" }, report.Video.FieldOrder);
             }
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Fact]
+    public async Task LastIncompleteFrameRetainsItsInputGapWithoutIncreasingWrittenOrQueueRejectedCounts()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var writer = CameraPacketRecording.StartPackedVideo(Path.Combine(folder.FullName, "short.mkv"), "V4L2",
+                "fixture", "YUY2", 2, 2, 400000, 0, new RecordingEncoding(), default);
+            writer.Accept(true, new CaptureSample(new byte[8], false) { FrameSequence = 125 });
+            writer.RejectIncompleteVideo(128);
+            writer.RejectIncompleteVideo(150);
+            await Assert.ThrowsAsync<InvalidDataException>(() => writer.Completion);
+            var json = await File.ReadAllTextAsync(NativeCaptureReport.PathFor(writer.PartialPath), TestContext.Current.CancellationToken);
+            var report = System.Text.Json.JsonSerializer.Deserialize<NativeCaptureReport>(json, ReportOptions)!;
+            Assert.Equal(new VideoSequenceStats(2, 1, 2, 0, 0), report.InputVideoSequence);
+            Assert.Equal(1, report.VideoCounts.WrittenPackets);
+            Assert.Equal(0, report.WriterRejectedPackets);
         }
         finally { folder.Delete(true); }
     }
@@ -107,6 +131,7 @@ public sealed class CameraStreamRecordingTests
             Assert.True(new FileInfo(writer.PartialPath).Length > 0);
             var json = await File.ReadAllTextAsync(NativeCaptureReport.PathFor(writer.PartialPath), TestContext.Current.CancellationToken);
             var report = System.Text.Json.JsonSerializer.Deserialize<NativeCaptureReport>(json, ReportOptions)!;
+            Assert.Null(report.InputVideoSequence);
             Assert.Equal(error.Message, report.Error);
             Assert.Equal(partialSample ? 1 : 0, report.WriterRejectedPackets);
             Assert.Equal(1, report.VideoCounts.WrittenPackets);

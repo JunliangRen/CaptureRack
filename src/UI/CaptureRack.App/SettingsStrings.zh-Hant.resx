@@ -2016,6 +2016,7 @@
   <data name="AvCameraNoDevices" xml:space="preserve">
     <value>找不到視訊擷取裝置。</value>
   </data>
+  <data name="CameraSequenceGaps" xml:space="preserve"><value>序號缺格</value></data>
   <data name="CameraInputDrops" xml:space="preserve"><value>擷取掉格</value></data>
   <data name="AvMicrophoneRequest" xml:space="preserve">
     <value>允許使用音訊輸入…</value>

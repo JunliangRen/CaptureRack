@@ -89,7 +89,8 @@ public static class CameraVideoStream
             else
             {
                 var pixels = nv12.Pack(sample.Bytes, lengths);
-                receive(new(pixels, sample.Discontinuity, sample.StartTime, sample.EndTime), scan, corrupt || pixels.IsEmpty);
+                receive(new(pixels, sample.Discontinuity, sample.StartTime, sample.EndTime) { FrameSequence = sample.FrameSequence },
+                    scan, corrupt || pixels.IsEmpty);
             }
         }, cancellation, hostOrigin, controlsReady);
     }

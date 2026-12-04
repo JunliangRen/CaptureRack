@@ -35,6 +35,7 @@ public sealed class CameraPacketRecording
     private readonly string source;
     private readonly bool software;
     private readonly LiveEncodingDiagnostics? encodingDiagnostics;
+    private readonly VideoSequenceCounter videoSequence;
     private readonly (string? FfmpegPath, string? FfprobePath) tools;
 
     private CameraPacketRecording(string path, FileStream? file, LiveEncodedRecording? live, NativeVideoTrack video, NativePcmTrack? audio,
@@ -45,6 +46,7 @@ public sealed class CameraPacketRecording
         PartialPath = path + (live is null ? ".partial" : ".partial.mkv");
         software = live is not null;
         encodingDiagnostics = live?.CaptureDiagnostics;
+        videoSequence = encodingDiagnostics?.VideoSequence ?? new();
         this.video = video;
         this.audio = audio;
         this.compressed = compressed;
@@ -161,7 +163,10 @@ public sealed class CameraPacketRecording
                 return;
             (isVideo ? videoEvidence : audioEvidence).Observe(sample);
             if (isVideo)
+            {
+                videoSequence.Observe(sample.FrameSequence);
                 encodingDiagnostics?.ObserveVideo(sample.StartTime?.Ticks, video.Mpeg2 ? 0 : video.FrameTicks, sample.Discontinuity);
+            }
             if (video.Mpeg2 && !startedVideo)
             {
                 if (!isVideo || sample.Bytes.IndexOf(Mpeg2SequenceHeader) < 0)
@@ -193,6 +198,16 @@ public sealed class CameraPacketRecording
                 : encodingDiagnostics.TryEnqueue(queue.Writer, packet, length, isVideo);
             if (!added)
                 Release(packet);
+        }
+    }
+
+    public void RejectIncompleteVideo(uint? frameSequence)
+    {
+        lock (gate)
+        {
+            if (completed) return;
+            videoSequence.Observe(frameSequence);
+            Complete(new InvalidDataException("Incomplete camera frame during recording."));
         }
     }
 
@@ -299,7 +314,11 @@ public sealed class CameraPacketRecording
                         video.Mpeg2 ? null : videoEvidence.WrittenPackets,
                         audio is null ? 0 : audioEvidence.WrittenBytes / audio.BlockAlign,
                         attempts, failure)
-                    { WriterRejectedPackets = RejectedPackets, DriverDroppedVideoFrames = driverDropped >= 0 ? driverDropped : null }.SaveAsync(reportMedia).ConfigureAwait(false);
+                    {
+                        WriterRejectedPackets = RejectedPackets,
+                        DriverDroppedVideoFrames = driverDropped >= 0 ? driverDropped : null,
+                        InputVideoSequence = videoSequence.Snapshot()
+                    }.SaveAsync(reportMedia).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

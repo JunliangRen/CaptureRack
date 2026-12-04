@@ -12,6 +12,8 @@ public readonly ref struct CaptureSample(
     public bool Discontinuity { get; } = discontinuity;
     public TimeSpan? StartTime { get; } = startTime;
     public TimeSpan? EndTime { get; } = endTime;
+    /// <summary>Optional source video frame number, modulo 2^32. Fields of the same frame can share a number.</summary>
+    public uint? FrameSequence { get; init; }
 }
 
 /// <summary>

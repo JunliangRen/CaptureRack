@@ -2016,6 +2016,7 @@
   <data name="AvCameraNoDevices" xml:space="preserve">
     <value>未找到视频采集设备。</value>
   </data>
+  <data name="CameraSequenceGaps" xml:space="preserve"><value>序号缺帧</value></data>
   <data name="CameraInputDrops" xml:space="preserve"><value>采集掉帧</value></data>
   <data name="AvMicrophoneRequest" xml:space="preserve">
     <value>允许使用音频输入…</value>

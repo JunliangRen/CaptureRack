@@ -21,6 +21,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     private volatile CameraVideoFormat? actual;
     private long received, decoded, unreadable, skipped, dropped;
     private long clipDropOrigin;
+    private VideoSequenceCounter inputSequence = new();
     private long? rejected;
     private Func<string> directory = () => "";
     private Func<string> label = () => "";
@@ -65,7 +66,10 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     {
         var metrics = CameraTelemetry.BuildLiveTelemetry(ReceivedUnits, DecodedFrames, Interlocked.Read(ref unreadable),
             previewSkippedFrames + Interlocked.Read(ref skipped), localize, formatProvider, writer?.RejectedPackets ?? rejected);
-        if (!OperatingSystem.IsMacOS() || capture == null) return metrics;
+        if (capture == null) return metrics;
+        if (OperatingSystem.IsLinux())
+            return [.. metrics, CameraTelemetry.SequenceGaps(inputSequence.Snapshot(), localize, formatProvider)];
+        if (!OperatingSystem.IsMacOS()) return metrics;
         long count = Interlocked.Read(ref dropped);
         return [.. metrics, new("camera-input-drops", localize("CameraInputDrops"), count.ToString("N0", formatProvider),
             count > 0 ? TelemetrySeverity.Danger : TelemetrySeverity.Normal)];
@@ -80,6 +84,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         hasPreviewAttempt = showPreviewEvidence = true;
         observedFormat = null;
         observedSample = null;
+        inputSequence = new();
         received = decoded = unreadable = skipped = dropped = 0;
         pcmFailure = null;
         PreviewFailure = RecordingDetail = SavedPath = RecordingReportPath = null;
@@ -128,6 +133,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
                 void Receive(CaptureSample sample, CameraScan scan, bool corrupt)
                 {
                     var fmt = actual!;
+                    inputSequence.Observe(sample.FrameSequence);
                     if (Interlocked.Increment(ref received) == 1)
                     {
                         observedSample = CameraSampleEvidence.From(fmt, sample, scan, corrupt);
@@ -139,7 +145,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
                         if (writer is { } target)
                         {
                             if (corrupt || !fmt.IsComplete(sample.Bytes.Length))
-                                target.Complete(new InvalidDataException("Incomplete camera frame during recording."));
+                                target.RejectIncompleteVideo(sample.FrameSequence);
                             else target.Accept(true, sample);
                         }
                     }

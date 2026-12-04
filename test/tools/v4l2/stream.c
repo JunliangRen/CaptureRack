@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <time.h>
 #include <sys/mman.h>
@@ -19,6 +20,8 @@ static char scenario[32];
 static unsigned pixel_format;
 static unsigned extent, width, height;
 static int window_source;
+static atomic_uint sequence_offset;
+void fixture_skip_sequences(int count) { atomic_fetch_add(&sequence_offset, (unsigned)count); }
 static int fail(int error) { errno = error; return -1; }
 
 // Device-wide controls are visible on idle descriptors and the active MMAP descriptor.
@@ -87,6 +90,7 @@ int open(const char *path, int flags, ...)
     window_source = !strcmp(scenario, "window");
     extent = window_source ? 4 * 1024 * 1024 : 4096;
     queued = dequeued = returned = stopped = 0;
+    atomic_store(&sequence_offset, 0);
     active = 0;
     int fd = memfd_create("capturerack-v4l2-stream", MFD_CLOEXEC);
     if (fd < 0) return -1;
@@ -248,7 +252,7 @@ int ioctl(int fd, unsigned long request, void *value)
             if (clock_gettime(CLOCK_MONOTONIC, &now)) return -1;
             b->timestamp.tv_sec = now.tv_sec;
             b->timestamp.tv_usec = now.tv_nsec / 1000;
-            b->sequence = frame;
+            b->sequence = frame + atomic_load(&sequence_offset);
             b->flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
             if (pixel_format == V4L2_PIX_FMT_NV12 || pixel_format == V4L2_PIX_FMT_NV12M)
                 return write_nv12(fd, b, frame, multi);

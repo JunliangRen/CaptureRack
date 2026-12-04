@@ -2015,6 +2015,7 @@
   <data name="AvCameraNoDevices" xml:space="preserve">
     <value>映像キャプチャデバイスが見つかりません。</value>
   </data>
+  <data name="CameraSequenceGaps" xml:space="preserve"><value>連番の欠落フレーム</value></data>
   <data name="CameraInputDrops" xml:space="preserve"><value>キャプチャ欠落</value></data>
   <data name="AvMicrophoneRequest" xml:space="preserve">
     <value>音声入力を許可…</value>

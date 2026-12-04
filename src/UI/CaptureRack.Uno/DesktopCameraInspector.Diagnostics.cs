@@ -95,7 +95,7 @@ internal sealed partial class DesktopCameraInspector
                 CapturedAt = DateTimeOffset.Now, Device = device.Name, SelectedVideo = selected, SelectedAudio = pcmInput?.Name,
                 Negotiation = Check(negotiationCheck), Sample = Check(sampleCheck),
                 Preview = !hasPreviewAttempt ? null : new { Format = observedFormat, FirstSample = observedSample, Received = ReceivedUnits,
-                    Decoded = DecodedFrames, Failure = Redact(PreviewFailure) } }, DiagnosticJson));
+                    Decoded = DecodedFrames, InputVideoSequence = inputSequence.Snapshot(), Failure = Redact(PreviewFailure) } }, DiagnosticJson));
         }
         catch (Exception error)
         {

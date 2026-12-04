@@ -232,18 +232,33 @@ public static partial class StartupHook
             });
             var output = (ComboBox)Part(outputCard, "RecordingOutputPicker");
             var planarClips = new List<string>();
+            var skipSequences = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(fixture, "fixture_skip_sequences"));
+            var metrics = Part(monitor, "Metrics");
+            string? MissingFrames()
+            {
+                var label = Descendants(metrics).OfType<TextBlock>().FirstOrDefault(block => block.Text == "Sequence gaps (frames)");
+                return (label?.Parent as StackPanel)?.Children.OfType<TextBlock>().LastOrDefault()?.Text;
+            }
             foreach (var fourCc in new[] { "NV12", "NM12" })
             {
                 color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == fourCc);
                 Press(preview);
                 await Until(() => source.DecodedFrames >= 3 && record.IsEnabled, "live " + fourCc);
+                await Until(() => MissingFrames() == "0", fourCc + " clean session");
+                skipSequences(5);
+                await Until(() => MissingFrames() == "5", fourCc + " preview-only gap");
                 for (int profile = 0; profile < 2; profile++)
                 {
                     output.SelectedIndex = profile;
                     Press(record);
                     await Until(() => source.IsRecording, fourCc + " recording");
                     long start = source.DecodedFrames;
+                    await Until(() => source.DecodedFrames >= start + 2, fourCc + " first recorded interval");
+                    if (fourCc == "NV12" && profile == 0) skipSequences(3);
+                    if (fourCc == "NM12" && profile == 1) skipSequences(2);
                     await Until(() => source.DecodedFrames >= start + 8, fourCc + " advancing during recording");
+                    string expected = fourCc == "NV12" ? "8" : profile == 0 ? "5" : "7";
+                    await Until(() => MissingFrames() == expected, fourCc + " visible session sequence gap count");
                     Press(record);
                     await Until(() => record.IsEnabled && !source.IsFinalizing && !source.IsRecording &&
                         source.SavedPath is { } path && File.Exists(path) && !planarClips.Contains(path), fourCc + " publication");
