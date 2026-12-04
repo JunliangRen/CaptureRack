@@ -2,6 +2,13 @@ namespace CaptureRack.App;
 
 public static class CameraTelemetry
 {
+    public static string? PreviewHint(bool capturing, long decodedFrames, long unreadableFrames, bool mpeg2RecordOnly = false)
+    {
+        if (!capturing) return null;
+        if (mpeg2RecordOnly) return "DsMpeg2RecordOnly";
+        return decodedFrames == 0 && unreadableFrames > 0 ? "DsPreviewUnreadable" : "DsWaitingForFrames";
+    }
+
     public static TelemetryMetric SequenceGaps(CaptureRack.Core.VideoSequenceStats? sequence,
         Func<string, string> localize, IFormatProvider formatProvider)
     {

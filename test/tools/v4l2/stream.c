@@ -38,6 +38,9 @@ int input_ioctl(unsigned long request, void *value)
     return 0;
 }
 unsigned fixture_input_sets(void) { return input_sets; }
+// Window tests hold delivery, flag corrupt buffers, then release the same stream.
+static atomic_int picture_state;
+void fixture_picture_state(int value) { atomic_store(&picture_state, value); }
 static atomic_uint sequence_offset;
 void fixture_skip_sequences(int count) { atomic_fetch_add(&sequence_offset, (unsigned)count); }
 static int fail(int error) { errno = error; return -1; }
@@ -128,7 +131,10 @@ int poll(struct pollfd *fds, nfds_t count, int timeout)
 {
     if (count != 1 || timeout < 0 || !active) return fail(EINVAL);
     if (!strcmp(scenario, "idle")) { usleep(timeout * 1000); return 0; }
-    if (window_source) usleep(33333);
+    if (window_source) {
+        usleep(33333);
+        if (atomic_load(&picture_state) == 1) return 0;
+    }
     fds->revents = !strcmp(scenario, "disconnect") ? POLLHUP : POLLIN;
     return 1;
 }
@@ -294,6 +300,7 @@ int ioctl(int fd, unsigned long request, void *value)
             b->timestamp.tv_usec = now.tv_nsec / 1000;
             b->sequence = frame + atomic_load(&sequence_offset);
             b->flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
+            if (atomic_load(&picture_state) == 2) b->flags |= V4L2_BUF_FLAG_ERROR;
             if (pixel_format == V4L2_PIX_FMT_NV12 || pixel_format == V4L2_PIX_FMT_NV12M ||
                 pixel_format == V4L2_PIX_FMT_YUV420 || pixel_format == V4L2_PIX_FMT_YVU420M)
                 return write_yuv420(fd, b, frame, multi);

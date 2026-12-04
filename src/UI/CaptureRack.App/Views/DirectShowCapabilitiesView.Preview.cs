@@ -45,8 +45,16 @@ public sealed partial class DirectShowCapabilitiesView
     public bool HasDeinterlace => HasPreview && ActiveVideo is { FieldOrder: "top-first" or "bottom-first" } video &&
         !DirectShowPreviewVideo.IsJpeg(DirectShowPreviewVideo.Encoding(video)!);
     public string? PreviewFailure { get; private set; }
-    public string? PreviewHint => !IsCapturing ? null : VideoFormat?.IsMpeg2Video == true ? "DsMpeg2RecordOnly" :
-        liveSession.Preview is { Decoded: 0, Unreadable: > 0 } ? "DsPreviewUnreadable" : "DsWaitingForFrames";
+    public string? PreviewHint
+    {
+        get
+        {
+            var preview = liveSession.Preview;
+            bool capturing = IsCapturing;
+            return CameraTelemetry.PreviewHint(capturing, preview?.Decoded ?? 0, preview?.Unreadable ?? 0,
+                capturing && VideoFormat?.IsMpeg2Video == true);
+        }
+    }
 
     public string? BuildFilenamePreview(string label)
     {

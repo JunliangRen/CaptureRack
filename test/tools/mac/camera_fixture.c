@@ -14,7 +14,8 @@ int fixture_camera_requests(void) { return atomic_load(&requests); }
 
 #define MODES "\"minDuration\":[1001,30000],\"maxDuration\":[1001,30000],\"active\":0," \
     "\"formats\":[{\"index\":0,\"subtype\":846624121,\"width\":720,\"height\":480,\"ranges\":[[[1001,30000],[1001,30000]]]}," \
-    "{\"index\":1,\"subtype\":846624121,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}]"
+    "{\"index\":1,\"subtype\":846624121,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}," \
+    "{\"index\":2,\"subtype\":1785750887,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}]"
 
 char *cr_camera_catalog(void)
 {
@@ -98,7 +99,8 @@ int cr_audio_request(void (*complete)(void *), void *context)
     return 1;
 }
 
-static atomic_int sessions, drop_requested;
+static atomic_int sessions, drop_requested, picture_state;
+void fixture_picture_state(int value) { atomic_store(&picture_state, value); }
 int fixture_camera_sessions(void) { return atomic_load(&sessions); }
 void fixture_camera_drop(void) { atomic_store(&drop_requested, 1); }
 
@@ -108,7 +110,8 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
                     const char *audio_id, int rate, int channels, int bits,
                     void (*pcm)(void *, const uint8_t *, size_t, int64_t, int64_t, const char *))
 {
-    if (strcmp(id, "B") || index != 1 || subtype != 0x32767579 || width != 1280 || height != 720 ||
+    int jpeg = index == 2 && subtype == 0x6a706567;
+    if (strcmp(id, "B") || (!jpeg && (index != 1 || subtype != 0x32767579)) || width != 1280 || height != 720 ||
         numerator != 1 || denominator != 25) return strdup("Unexpected camera configuration.");
     if (audio_id && (strcmp(audio_id, "mic-B") || rate != 48000 || channels != 2 || bits != 16))
         return strdup("Unexpected PCM input or format.");
@@ -120,16 +123,27 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
     size_t size = (size_t)width * height * 2;
     uint8_t *bytes = malloc(size);
     if (!bytes) return strdup("Camera fixture allocation failed.");
+    if (jpeg) {
+        const char *path = getenv("CAPTURERACK_TEST_JPEG");
+        FILE *file = path ? fopen(path, "rb") : NULL;
+        size_t length = file ? fread(bytes, 1, size, file) : 0;
+        if (file) fclose(file);
+        if (length <= 2 || length == size) { free(bytes); return strdup("Missing or invalid fixture JPEG."); }
+        size = length;
+    }
     atomic_fetch_add(&sessions, 1);
     for (int64_t i = 0; !stop(context); ++i) {
+        int state = atomic_load(&picture_state);
         if (atomic_exchange(&drop_requested, 0)) {
             frame(context, NULL, 0, 0, INT64_MIN, INT64_MIN, 1);
-        } else {
-            for (size_t offset = 0; offset < size; offset += 2) {
-                bytes[offset] = 128;
-                bytes[offset + 1] = (uint8_t)(16 + i % 200);
+        } else if (state != 1) {
+            if (!jpeg) {
+                for (size_t offset = 0; offset < size; offset += 2) {
+                    bytes[offset] = 128;
+                    bytes[offset + 1] = (uint8_t)(16 + i % 200);
+                }
             }
-            frame(context, bytes, size, 1, 50000000 + i * 400000, 400000, 0);
+            frame(context, bytes, jpeg && state == 2 ? 2 : size, 1, 50000000 + i * 400000, 400000, 0);
         }
         if (audio_id) {
             if (atomic_exchange(&lose_audio, 0)) {

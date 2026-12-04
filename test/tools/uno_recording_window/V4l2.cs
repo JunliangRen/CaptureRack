@@ -88,7 +88,7 @@ public static partial class StartupHook
         File.WriteAllText(Path.Combine(Evidence, "restored-camera.json"), JsonSerializer.Serialize(source.SavedPath));
     }
 
-    private static async Task CheckLiveCameraDetailsAsync(FrameworkElement details)
+    private static async Task CheckLiveCameraDetailsAsync(FrameworkElement details, bool firstComplete)
     {
         var sample = (Button)Part(details, "SampleButton");
         var negotiate = (Button)Part(details, "NegotiateButton");
@@ -97,7 +97,7 @@ public static partial class StartupHook
             throw new InvalidDataException("Active camera inspection commands changed.");
         using var report = await CopyCameraDiagnosticsAsync(copy);
         var preview = report.RootElement.GetProperty("Preview");
-        if (!preview.GetProperty("FirstSample").GetProperty("Complete").GetBoolean() ||
+        if (preview.GetProperty("FirstSample").GetProperty("Complete").GetBoolean() != firstComplete ||
             preview.GetProperty("Received").GetInt64() < 2 || preview.GetProperty("Decoded").GetInt64() < 1)
             throw new InvalidDataException("Active camera diagnostics lost the actual stream.");
     }
@@ -231,14 +231,17 @@ public static partial class StartupHook
                         rate.SelectedItem = rate.Items.Cast<object>().Single(o => Label(o) == "29.97 fps");
                         if (Label(color.SelectedItem) != "YUYV") throw new InvalidDataException("YUYV selection was lost.");
                     }
-                    Press(preview);
+                    if (resolution == "1280 × 720")
+                        await StartWithUnreadableCameraFramesAsync(monitor, source, preview, fixture);
+                    else Press(preview);
                     await Until(() => source.DecodedFrames >= 3 && Displayed() >= 2 && record.IsEnabled,
                         "live V4L2 picture and recording readiness: " + resolution);
+                    StudioWindowContract.CheckPlaceholder(Part(monitor, "IdlePreview"), false, false);
                     Window? external = null;
                     FrameworkElement? externalCommands = null;
                     if (resolution == "1280 × 720")
                     {
-                        await CheckLiveCameraDetailsAsync(details);
+                        await CheckLiveCameraDetailsAsync(details, firstComplete: false);
                         long prior = source.DecodedFrames;
                         Press(reset);
                         await Until(() => apply.IsEnabled && focusValue() == 25 && value.Value == 25 && source.DecodedFrames > prior,

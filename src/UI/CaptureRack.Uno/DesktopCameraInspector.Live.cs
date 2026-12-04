@@ -46,7 +46,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     public CaptureAudioInfo? AudioInfo => pcmReady ? pcmInput?.Format : null;
     public int RecordingAudioRate => pcmInput?.Rate ?? 0;
     public int RecordingAudioChannels => pcmInput?.Channels ?? 0;
-    public string? PreviewHint => null;
+    public string? PreviewHint => CameraTelemetry.PreviewHint(IsCapturing, DecodedFrames, Interlocked.Read(ref unreadable));
     public string? PreviewFailure { get; private set; }
     public string? SavedPath { get; private set; }
     public string? RecordingReportPath { get; private set; }

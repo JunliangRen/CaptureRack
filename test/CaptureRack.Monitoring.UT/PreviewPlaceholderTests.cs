@@ -1,3 +1,4 @@
+using CaptureRack.App;
 using CaptureRack.Monitoring.Session;
 using Xunit;
 using static CaptureRack.Monitoring.Session.WorkspaceInputKind;
@@ -49,6 +50,25 @@ public sealed class PreviewPlaceholderTests
     {
         var state = PreviewPlaceholderState.Resolve(input, false, true, false, true);
         Assert.Equal((true, false, false), (state.Visible, state.WaitingForFrame, state.ShowAction));
+    }
+
+    [Theory]
+    [InlineData(false, 0, 0, false, null)]
+    [InlineData(false, 0, 3, true, null)]
+    [InlineData(true, 0, 0, false, "DsWaitingForFrames")]
+    [InlineData(true, 0, 3, false, "DsPreviewUnreadable")]
+    [InlineData(true, 1, 3, false, "DsWaitingForFrames")]
+    [InlineData(true, 0, 0, true, "DsMpeg2RecordOnly")]
+    [InlineData(true, 0, 3, true, "DsMpeg2RecordOnly")]
+    public void CameraFirstFrameHintFollowsTheCaptureSession(bool active, long decoded, long unreadable,
+        bool recordOnly, string? expected)
+    {
+        string? hint = CameraTelemetry.PreviewHint(active, decoded, unreadable, recordOnly);
+        Assert.Equal(expected, hint);
+        var state = PreviewPlaceholderState.Resolve(Media, decoded > 0, active, !recordOnly, true, mediaHint: hint);
+        Assert.Equal(expected ?? "WaitingPreview", state.TitleKey);
+        Assert.Equal(active && !recordOnly && decoded == 0, state.WaitingForFrame);
+        Assert.Equal(decoded == 0, state.Visible);
     }
 
     [Fact]

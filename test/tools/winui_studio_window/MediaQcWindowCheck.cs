@@ -21,8 +21,16 @@ public sealed partial class MainWindow
         await until(() => picker.IsEnabled && Device() != null, "find " + device);
         picker.SelectedItem = Device();
         await until(() => input.CanStart && StartButton.IsEnabled, "ready " + device);
+        if (!tape)
+            StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
+                L("WaitingPreview"), "", L("StartPreview"));
         press("StartButton");
-        await until(() => input.DecodedFrames >= 5 && RecordButton.IsEnabled, "live preview");
+        await until(() => input.DecodedFrames >= 5 && RecordButton.IsEnabled && previewBitmap != null, "live preview");
+        if (!tape)
+        {
+            if (input.PreviewHint != "DsWaitingForFrames") throw new InvalidDataException("Unexpected DirectShow preview hint.");
+            StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, false, false);
+        }
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var saved = new List<string>();
         bool foreground = Environment.GetEnvironmentVariable("CAPTURERACK_MEDIA_QC_BASELINE") == "1";

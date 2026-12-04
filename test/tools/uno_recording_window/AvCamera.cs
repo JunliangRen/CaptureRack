@@ -104,6 +104,13 @@ public static partial class StartupHook
         Press((Button)Part(details, "DetailsToggleButton"));
         await CheckIdleCameraDetailsAsync(details, "1280 × 720");
         await CheckAvRecordingAsync(page, monitor, handle, false);
+        var source = (ILiveMediaSource)monitor.GetType().GetField("camera", Members)!.GetValue(monitor)!;
+        var preview = (Button)Part(monitor, "PreviewButton");
+        encoding.SelectedItem = encoding.Items.Cast<object>().Single(item => Value(item, "Label") == "jpeg");
+        await StartWithUnreadableCameraFramesAsync(monitor, source, preview, handle);
+        Press(preview);
+        await Until(() => !source.IsCapturing && preview.IsEnabled, "release the recovered JPEG stream");
+        encoding.SelectedItem = encoding.Items.Cast<object>().Single(item => Value(item, "Label") == "2vuy");
         Press(access);
         await Until(() => busy.Visibility == Visibility.Collapsed && Part(card, "MicrophoneNotice").Visibility == Visibility.Visible,
             "microphone denied independently of camera permission");
@@ -149,6 +156,7 @@ public static partial class StartupHook
         int before = opens();
         Press(preview);
         await Until(() => Displayed() >= 2 && record.IsEnabled && (!withAudio || input.AudioInfo?.Channels == 2), "live AVFoundation preview");
+        StudioWindowContract.CheckPlaceholder(Part(monitor, "IdlePreview"), false, false);
         var card = (FrameworkElement)((ContentPresenter)Part(monitor, "CameraInspector")).Content;
         var properties = Part(card, "CameraSettings");
         var apply = (Button)Part(properties, "ApplyCameraControlButton");
@@ -166,7 +174,7 @@ public static partial class StartupHook
             choices.SelectedIndex = 1;
             Press(apply);
             await Until(() => apply.IsEnabled && mode() == 2, "continuous autofocus");
-            await CheckLiveCameraDetailsAsync(Part(card, "FormatDetails"));
+            await CheckLiveCameraDetailsAsync(Part(card, "FormatDetails"), firstComplete: true);
             await CheckCameraFullscreenAsync(monitor, Displayed);
         }
         FrameworkElement? externalCommands = null;

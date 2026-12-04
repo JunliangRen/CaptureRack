@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.QualityControl;
@@ -6,6 +7,35 @@ using Microsoft.UI.Xaml.Controls;
 
 public static partial class StartupHook
 {
+    private static async Task StartWithUnreadableCameraFramesAsync(FrameworkElement monitor, ILiveMediaSource input,
+        Button preview, IntPtr fixture)
+    {
+        var setPicture = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(fixture, "fixture_picture_state"));
+        setPicture(1);
+        try
+        {
+            Press(preview);
+            await CheckWaitingCameraAsync(monitor, input);
+            setPicture(2);
+            await CheckWaitingCameraAsync(monitor, input, unreadable: true);
+        }
+        finally { setPicture(0); }
+        await Until(() => input.DecodedFrames > 0 && Part(monitor, "IdlePreview").Visibility == Visibility.Collapsed,
+            "unreadable camera recovers on the same stream");
+    }
+
+    private static async Task CheckWaitingCameraAsync(FrameworkElement monitor, ILiveMediaSource source,
+        bool unreadable = false)
+    {
+        var placeholder = Part(monitor, "IdlePreview");
+        var title = (TextBlock)Part(placeholder, "PreviewPlaceholderText");
+        var expected = unreadable ? "The device is sending frames that could not be decoded." : "Waiting for video frames";
+        await Until(() => source.IsCapturing && title.Text == expected, expected);
+        if (source.DecodedFrames != 0 || unreadable != (source.ReceivedUnits > 0))
+            throw new InvalidDataException($"Unexpected first-frame counters {source.ReceivedUnits}/{source.DecodedFrames}.");
+        StudioWindowContract.CheckPlaceholder(placeholder, true, true, expected, "");
+    }
+
     private static async Task ExerciseFireWireAsync(FrameworkElement page)
     {
         string cameraSource = OperatingSystem.IsLinux() ? "V4L2" : OperatingSystem.IsMacOS() ? "AvFoundation" : "DirectShow";

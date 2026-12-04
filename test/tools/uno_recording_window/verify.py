@@ -310,12 +310,16 @@ def main(app, evidence, *, firewire_device=None, decklink_device=None):
                 library = Path(folder) / "libfixture.dylib"
                 fixture = Path(__file__).resolve().parents[1] / "mac/camera_fixture.c"
                 subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-dynamiclib", fixture, "-o", library], check=True)
+                jpeg = case / "first-frame.jpg"
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=s=1280x720",
+                                "-frames:v", "1", str(jpeg)], check=True)
                 prefs = case / "settings.json"
                 prefs.write_text(json.dumps(preferences), encoding="utf-8")
                 from speaker.verify_loopback import test_outputs
                 with test_outputs(), (case / "window.log").open("wb") as log:
                     subprocess.run([app], env=dict(env, CAPTURERACK_WINDOW_CHECK=str(case),
-                                   CAPTURERACK_WINDOW_AVCAMERA=str(library), CAPTURERACK_UNO_PREFERENCES=str(prefs)),
+                                   CAPTURERACK_WINDOW_AVCAMERA=str(library), CAPTURERACK_UNO_PREFERENCES=str(prefs),
+                                   CAPTURERACK_TEST_JPEG=str(jpeg)),
                                    stdout=log, stderr=subprocess.STDOUT, timeout=180, check=True)
                 subprocess.run([sys.executable, fixture.with_name("verify_camera_clips.py"), case], check=True)
                 saved = json.loads(prefs.read_bytes())
