@@ -9,6 +9,8 @@
     <ApplicationId>org.capturerack.qc</ApplicationId>
     <ApplicationDisplayVersion>0.9.3</ApplicationDisplayVersion>
     <ApplicationVersion>2</ApplicationVersion>
+    <UnoMacOSCustomInfoPlist>$(MSBuildProjectDirectory)/Platforms/Desktop/Info.plist</UnoMacOSCustomInfoPlist>
+    <UnoMacOSEntitlements>$(MSBuildProjectDirectory)/Platforms/Desktop/Entitlements.plist</UnoMacOSEntitlements>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Capture/CaptureRack.SignalCapture/CaptureRack.SignalCapture.csproj" />

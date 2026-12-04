@@ -1997,4 +1997,22 @@
   <data name="CameraCurrent" xml:space="preserve"><value>デバイスの現在の形式</value></data>
   <data name="CameraInterval" xml:space="preserve"><value>フレーム間隔</value></data>
   <data name="CameraStep" xml:space="preserve"><value>刻み</value></data>
+  <data name="AvCameraName" xml:space="preserve">
+    <value>AVFoundation カメラ</value>
+  </data>
+  <data name="AvCameraDescription" xml:space="preserve">
+    <value>macOS の映像デバイスと対応するキャプチャ形式を確認します。</value>
+  </data>
+  <data name="AvCameraRequestAccess" xml:space="preserve">
+    <value>「更新」を選択してカメラへのアクセスを許可してください。</value>
+  </data>
+  <data name="AvCameraDenied" xml:space="preserve">
+    <value>システム設定の「プライバシーとセキュリティ」→「カメラ」で CaptureRack を許可し、更新してください。</value>
+  </data>
+  <data name="AvCameraRestricted" xml:space="preserve">
+    <value>この Mac ではカメラへのアクセスが制限されています。</value>
+  </data>
+  <data name="AvCameraNoDevices" xml:space="preserve">
+    <value>映像キャプチャデバイスが見つかりません。</value>
+  </data>
 </root>

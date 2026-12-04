@@ -1,5 +1,6 @@
 using CaptureRack.Camera;
 using CaptureRack.Camera.Linux;
+using CaptureRack.Camera.MacOS;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.Studio;
 using Microsoft.UI.Xaml;
@@ -7,12 +8,13 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace CaptureRack.Uno;
 
-internal sealed partial class V4l2Inspector : IDisposable
+internal sealed partial class DesktopCameraInspector : IDisposable
 {
     internal StudioCameraSourceCard Card { get; } = new();
     private CancellationTokenSource? operation;
-    private CameraProbe? probe;
-    private CameraMode? selected;
+    private CameraInspectorFormats? probe;
+    private AvCameraCatalog? apple;
+    private CameraInspectorMode? selected;
     private bool updating;
     private bool disposed;
     private string? language;
@@ -20,10 +22,10 @@ internal sealed partial class V4l2Inspector : IDisposable
     private string? detail;
     private CameraNodeError[] discoveryErrors = [];
 
-    internal V4l2Inspector()
+    internal DesktopCameraInspector()
     {
         Localize();
-        Card.RefreshButton.Click += (_, _) => Refresh();
+        Card.RefreshButton.Click += (_, _) => _ = LoadAsync(true, requestAccess: true);
         Card.DevicePicker.SelectionChanged += (_, _) =>
         {
             if (!updating && !disposed) _ = LoadAsync(false);
@@ -50,7 +52,7 @@ internal sealed partial class V4l2Inspector : IDisposable
     {
         if (language == StudioLabels.Culture.Name) return;
         language = StudioLabels.Culture.Name;
-        Card.ApplyLanguage(StudioLabels.Get, "V4l2CameraName");
+        Card.ApplyLanguage(StudioLabels.Get, OperatingSystem.IsMacOS() ? "AvCameraName" : "V4l2CameraName");
         DisplayNotice();
         SelectFormat(null);
     }
@@ -77,8 +79,9 @@ internal sealed partial class V4l2Inspector : IDisposable
                 return;
             }
             Card.FormatPanel.Visibility = Visibility.Visible;
-            selected = Card.SelectFormats(probe.Choices, selected, changed, m => new CameraModeKey(
-                (int?)m.Size?.Width, (int?)m.Size?.Height, m.Interval?.FramesPerSecond, m.Format.Encoding)).FirstOrDefault();
+            var matches = Card.SelectFormats(probe.Choices, selected, changed, m => new CameraModeKey(
+                (int?)m.Size?.Width, (int?)m.Size?.Height, m.Interval?.FramesPerSecond, m.Encoding));
+            selected = matches.FirstOrDefault(m => m == selected) ?? matches.FirstOrDefault();
             ShowReportedFormat();
         }
         finally { updating = false; }
@@ -91,14 +94,14 @@ internal sealed partial class V4l2Inspector : IDisposable
         static string Interval(FrameInterval t) => $"{t.Numerator}/{t.Denominator} s";
         if (selected is { } mode)
         {
-            var active = probe?.Active.FirstOrDefault(a => a.BufferType == mode.Format.BufferType);
-            if (active != null)
+            var active = probe?.Active.FirstOrDefault(a => a.Group == mode.Group);
+            if (active?.Size is { } activeSize)
             {
-                var encoding = probe!.Choices.FirstOrDefault(m => m.Format.FourCc == active.FourCc)?.Format.Encoding;
-                lines.Add($"{StudioLabels.Get("CameraCurrent")}: {Size(active.Size)} · {encoding ?? $"0x{active.FourCc:X8}"}" +
-                    (active.Interval is { } t ? $" · {Interval(t)}" : ""));
+                lines.Add($"{StudioLabels.Get("CameraCurrent")}: {Size(activeSize)} · {active.Encoding}" +
+                    (active.Interval is { } t ? $" · {Interval(t)}" : active.IntervalRange is { } range
+                        ? $" · {Interval(range.Minimum)} – {Interval(range.Maximum)}" : ""));
             }
-            if (mode.Size is { } size && mode.Format.Sizes.FirstOrDefault(r => r.Minimum != r.Maximum && r.Contains(size)) is { } sizes)
+            if (mode.SizeRange is { } sizes)
                 lines.Add($"{StudioLabels.Get("DsResolution")}: {Size(sizes.Minimum)} – {Size(sizes.Maximum)} ({StudioLabels.Get("CameraStep")} {Size(sizes.Step)})");
             if (mode.IntervalRange is { } rates)
                 lines.Add($"{StudioLabels.Get("CameraInterval")}: {Interval(rates.Minimum)} – {Interval(rates.Maximum)}" +
@@ -108,14 +111,14 @@ internal sealed partial class V4l2Inspector : IDisposable
         Card.ReportedFormatText.Visibility = lines.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private async Task LoadAsync(bool refresh)
+    private async Task LoadAsync(bool refresh, bool requestAccess = false)
     {
-        if (disposed || !OperatingSystem.IsLinux()) return;
+        if (disposed) return;
         operation?.Cancel();
         using var pending = new CancellationTokenSource();
         operation = pending;
         var token = pending.Token;
-        var previous = Card.DevicePicker.SelectedItem as CameraNode;
+        var previous = Card.DevicePicker.SelectedItem as CameraInspectorDevice;
         var previousMode = refresh ? selected : null;
         probe = null;
         selected = null;
@@ -127,37 +130,62 @@ internal sealed partial class V4l2Inspector : IDisposable
         {
             if (refresh)
             {
-                var found = await Task.Run(() => OperatingSystem.IsLinux() ? V4l2Camera.Discover(deviceDirectory, token) : throw new PlatformNotSupportedException(), token);
-                token.ThrowIfCancellationRequested();
-                discoveryErrors = found.Errors;
+                CameraInspectorDevice[] devices;
+                if (OperatingSystem.IsMacOS())
+                {
+                    var catalog = await Task.Run(AvCamera.Discover, token);
+                    token.ThrowIfCancellationRequested();
+                    if (requestAccess && catalog.Access == CameraAccess.NotDetermined)
+                    {
+                        await AvCamera.RequestAccessAsync(token);
+                        catalog = await Task.Run(AvCamera.Discover, token);
+                    }
+                    token.ThrowIfCancellationRequested();
+                    apple = catalog;
+                    devices = catalog.Devices.Select(d => new CameraInspectorDevice(d.Id, d.Name)).ToArray();
+                }
+                else
+                {
+                    var found = await Task.Run(() => OperatingSystem.IsLinux()
+                        ? V4l2Camera.Discover(deviceDirectory, token) : throw new PlatformNotSupportedException(), token);
+                    token.ThrowIfCancellationRequested();
+                    discoveryErrors = found.Errors;
+                    devices = found.Devices.Select(d => new CameraInspectorDevice(d.Path, d.Name)).ToArray();
+                }
                 updating = true;
                 try
                 {
-                    Card.DevicePicker.ItemsSource = found.Devices;
-                    Card.DevicePicker.SelectedItem = found.Devices.FirstOrDefault(d => d == previous) ?? found.Devices.FirstOrDefault();
+                    Card.DevicePicker.ItemsSource = devices;
+                    Card.DevicePicker.SelectedItem = devices.FirstOrDefault(d => d.Id == previous?.Id) ?? devices.FirstOrDefault();
                 }
                 finally { updating = false; }
             }
-            if (Card.DevicePicker.SelectedItem is CameraNode device)
+            if (Card.DevicePicker.SelectedItem is CameraInspectorDevice device)
             {
-                var result = await Task.Run(() =>
+                if (apple != null)
+                    probe = CameraInspectorFormats.FromAvFoundation(apple.Devices.Single(d => d.Id == device.Id));
+                else
                 {
-                    if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
-                    using var camera = V4l2Camera.OpenCaptureNode(device.Path) ?? throw new IOException(device.Path);
-                    return camera.Probe(token);
-                }, token);
-                // A superseded probe must never replace the selected device's formats.
-                token.ThrowIfCancellationRequested();
-                probe = result;
-                selected = previous?.Path == device.Path && previousMode != null
-                    ? probe.Choices.FirstOrDefault(m => m.Size == previousMode.Size && m.Interval == previousMode.Interval &&
-                        m.Format.FourCc == previousMode.Format.FourCc && m.Format.BufferType == previousMode.Format.BufferType)
-                    : null;
-                selected ??= probe.Choices.FirstOrDefault(m => probe.Active.Any(a =>
-                    m.Format.BufferType == a.BufferType && m.Format.FourCc == a.FourCc && m.Size == a.Size && m.Interval == a.Interval));
+                    var result = await Task.Run(() =>
+                    {
+                        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
+                        using var camera = V4l2Camera.OpenCaptureNode(device.Id) ?? throw new IOException(device.Id);
+                        return CameraInspectorFormats.FromV4l2(camera.Probe(token));
+                    }, token);
+                    token.ThrowIfCancellationRequested();
+                    probe = result;
+                }
+                selected = probe.Restore(previous?.Id == device.Id ? previousMode : null);
                 SelectFormat(null);
             }
-            else noticeKey = "V4l2NoDevices";
+            else noticeKey = apple?.Access switch
+            {
+                CameraAccess.NotDetermined => "AvCameraRequestAccess",
+                CameraAccess.Denied => "AvCameraDenied",
+                CameraAccess.Restricted => "AvCameraRestricted",
+                CameraAccess.Authorized => "AvCameraNoDevices",
+                _ => "V4l2NoDevices"
+            };
             if (discoveryErrors.Length > 0)
             {
                 noticeKey = "CameraInspectionFailed";

@@ -124,7 +124,7 @@ public static partial class StartupHook
     private static async Task<Button> ChooseSourceAsync(FrameworkElement page, string id)
     {
         var header = Header(page);
-        string module = id switch { "TestSignal" => "builtin.test-signal", "DirectShow" => "windows.directshow", _ => "windows.signalcapture" };
+        string module = id switch { "TestSignal" => "builtin.test-signal", "DirectShow" => "windows.directshow", "AvFoundation" => "macos.avfoundation", _ => "windows.signalcapture" };
         var trigger = (Button)header.FindName("QuickSourceButton");
         trigger.Flyout.ShowAt(trigger);
         var list = (ItemsControl)header.FindName("SourceRackList");
@@ -314,6 +314,11 @@ public static partial class StartupHook
             var page = (FrameworkElement)window.Content!;
             await Until(() => page.ActualHeight > 0, "initial layout");
             Navigate(page, "CaptureModeButton");
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_AVCAMERA") is { } appleFixture)
+            {
+                await ExerciseAvCameraAsync(page, appleFixture);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_V4L2") is { } v4l2)
             {
                 await ExerciseV4l2Async(page, v4l2);

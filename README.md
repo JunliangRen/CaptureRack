@@ -48,6 +48,10 @@ Capture backends that call a capture-card vendor SDK live under `src/Capture/Cap
 
 FireWire / i.LINK and general DirectShow devices are separate capture sources. The Windows MSTape implementation lives under `CaptureRack.DirectShow/Windows/FireWire/MsTape/`. Reusable COM bindings and DirectShow media-type structures live in `CaptureRack.DirectShow/Windows/Interop/`. The general DirectShow probe uses the same COM bindings and managed sink.
 
+### macOS camera discovery
+
+In Uno Desktop, select **AVFoundation camera** to inspect video devices and their formats. On first use, choose **Refresh** to request camera access. After changing camera access in System Settings, refresh to reload the list. The inspector shows the active format and frame duration alongside the available selections. Live macOS camera preview and recording are pending.
+
 ### Linux camera discovery
 
 Select the V4L2 camera source in Uno Desktop to inspect capture nodes, resolutions, pixel formats and frame intervals. The inspector shows the current driver format separately from the selected combination. Linux Uno can preview single-plane YUYV, UYVY and MJPEG video. With a negotiated frame interval, MJPEG and tightly packed YUYV/UYVY can be recorded directly or through the shared software encoder. Each completed clip is queued for background QC while preview continues. Linux camera audio capture is pending.

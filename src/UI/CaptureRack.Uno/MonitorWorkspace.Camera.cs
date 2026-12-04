@@ -46,7 +46,7 @@ public sealed partial class MonitorWorkspace
             PlaybackDevices.SelectedId = SpeakerPreferences.DeviceId;
         }
 #endif
-        if (selected && OperatingSystem.IsLinux()) camera = new V4l2Inspector();
+        if (selected && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())) camera = new DesktopCameraInspector();
         if (camera != null)
         {
             camera.SetRecordingTarget(() => OutputDirectory.Text.Trim(), () => OutputCard.RecordingLabelBox.Text,
@@ -54,10 +54,10 @@ public sealed partial class MonitorWorkspace
             camera.Bind(StudioLabels.Get);
             camera.StateChanged += CameraChanged;
         }
-        CameraInspector.Content = camera is V4l2Inspector linux ? linux.Card : camera;
+        CameraInspector.Content = camera is DesktopCameraInspector desktop ? desktop.Card : camera;
         CameraInspector.Visibility = camera is null ? Visibility.Collapsed : Visibility.Visible;
         TestInspector.Visibility = camera is null ? Visibility.Visible : Visibility.Collapsed;
-        if (camera is V4l2Inspector v4l2) v4l2.Refresh();
+        if (camera is DesktopCameraInspector inspector) inspector.Refresh();
         ClearPreview();
         SetCameraControls();
         UpdateSpeakerRoutes();

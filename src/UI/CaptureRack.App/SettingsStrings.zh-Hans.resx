@@ -1998,4 +1998,22 @@
   <data name="CameraCurrent" xml:space="preserve"><value>设备当前格式</value></data>
   <data name="CameraInterval" xml:space="preserve"><value>帧间隔</value></data>
   <data name="CameraStep" xml:space="preserve"><value>步长</value></data>
+  <data name="AvCameraName" xml:space="preserve">
+    <value>AVFoundation 摄像头</value>
+  </data>
+  <data name="AvCameraDescription" xml:space="preserve">
+    <value>查看 macOS 视频设备和支持的采集格式。</value>
+  </data>
+  <data name="AvCameraRequestAccess" xml:space="preserve">
+    <value>点击“刷新”以请求摄像头权限。</value>
+  </data>
+  <data name="AvCameraDenied" xml:space="preserve">
+    <value>请在“系统设置 › 隐私与安全性 › 摄像头”中允许 CaptureRack，然后刷新。</value>
+  </data>
+  <data name="AvCameraRestricted" xml:space="preserve">
+    <value>这台 Mac 的摄像头访问受到限制。</value>
+  </data>
+  <data name="AvCameraNoDevices" xml:space="preserve">
+    <value>未找到视频采集设备。</value>
+  </data>
 </root>

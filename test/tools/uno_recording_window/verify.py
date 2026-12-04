@@ -121,6 +121,19 @@ def main(app, evidence):
                    CAPTURERACK_WINDOW_PRIOR_MOV=str(prior), CAPTURERACK_WINDOW_DIRECTORY_ALIAS=str(alias))
         if sys.platform == "darwin":
             env.pop("DOTNET_STARTUP_HOOKS")
+            if not os.environ.get("CAPTURERACK_CAPTURE_LAYOUT"):
+                case = evidence / "camera"
+                case.mkdir()
+                library = Path(folder) / "libfixture.dylib"
+                fixture = Path(__file__).resolve().parents[1] / "mac/camera_fixture.c"
+                subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-dynamiclib", fixture, "-o", library], check=True)
+                prefs = case / "settings.json"
+                prefs.write_text(json.dumps(preferences), encoding="utf-8")
+                with (case / "window.log").open("wb") as log:
+                    subprocess.run([app], env=dict(env, CAPTURERACK_WINDOW_CHECK=str(case),
+                                   CAPTURERACK_WINDOW_AVCAMERA=str(library), CAPTURERACK_UNO_PREFERENCES=str(prefs)),
+                                   stdout=log, stderr=subprocess.STDOUT, timeout=180, check=True)
+                assert json.loads((case / "camera-catalog.json").read_bytes()) == {"requests": 2, "cameras": 2}
         try:
             with (evidence / "window.log").open("wb") as log:
                 subprocess.run([app], env=env, stdout=log, stderr=subprocess.STDOUT, timeout=210, check=True)

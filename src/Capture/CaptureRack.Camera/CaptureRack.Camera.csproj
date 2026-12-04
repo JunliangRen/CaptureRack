@@ -9,4 +9,16 @@
     <ProjectReference Include="../CaptureRack.Core/CaptureRack.Core.csproj" />
     <InternalsVisibleTo Include="CaptureRack.Monitoring.UT" />
   </ItemGroup>
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <AvCameraLibrary>$(BaseIntermediateOutputPath)$(Configuration)/avfoundation/libCaptureRackAvCamera.dylib</AvCameraLibrary>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(AvCameraLibrary)' != ''">
+    <None Include="$(AvCameraLibrary)" Link="libCaptureRackAvCamera.dylib"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildAvCamera" BeforeTargets="PrepareForBuild" Inputs="MacOS/AvCamera.m;$(MSBuildProjectFullPath)"
+          Outputs="$(AvCameraLibrary)" Condition="'$(AvCameraLibrary)' != ''">
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(AvCameraLibrary)'))" />
+    <Exec Command="xcrun clang -dynamiclib -O2 -fobjc-arc -fblocks -Wall -Wextra -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -framework AVFoundation -framework Foundation -framework CoreMedia -install_name @rpath/libCaptureRackAvCamera.dylib MacOS/AvCamera.m -o &quot;$(AvCameraLibrary)&quot;" />
+  </Target>
 </Project>

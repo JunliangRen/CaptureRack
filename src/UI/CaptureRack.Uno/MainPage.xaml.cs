@@ -34,13 +34,15 @@ public sealed partial class MainPage : Page
     private Studio.StudioNavigation Navigation => StudioHeader.Navigation;
     private Button StudioSettingsButton => StudioHeader.OpenSettingsButton;
     private StudioSource selectedSource = StudioSourceCatalog.TestSignal;
-    private static readonly StudioSource LinuxCamera = StudioSourceCatalog.DirectShow with
+    private static readonly StudioSource DesktopCamera = OperatingSystem.IsMacOS()
+        ? StudioSourceCatalog.DirectShow with { Id = "macos.avfoundation", Name = "AvCameraName", Description = "AvCameraDescription" }
+        : StudioSourceCatalog.DirectShow with
         { Id = "linux.v4l2", Name = "V4l2CameraName", Description = "V4l2CameraDescription" };
-    private static readonly IReadOnlyList<StudioSource> Sources = OperatingSystem.IsLinux()
-        ? StudioSourceCatalog.All.Select(s => s == StudioSourceCatalog.DirectShow ? LinuxCamera : s).ToArray()
+    private static readonly IReadOnlyList<StudioSource> Sources = OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
+        ? StudioSourceCatalog.All.Select(s => s == StudioSourceCatalog.DirectShow ? DesktopCamera : s).ToArray()
         : StudioSourceCatalog.All;
     private bool rfSelected => selectedSource == StudioSourceCatalog.Rf;
-    private bool SourceHasMonitor => selectedSource == LinuxCamera || selectedSource.Support == StudioSourceSupport.Shared ||
+    private bool SourceHasMonitor => selectedSource == DesktopCamera || selectedSource.Support == StudioSourceSupport.Shared ||
         selectedSource == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable;
     private readonly StudioInspectorState inspector;
 
@@ -375,7 +377,7 @@ public sealed partial class MainPage : Page
         if (!CanSwitchSource) return;
         var source = Sources.FirstOrDefault(s => s.Id == id);
         if (source == null) return;
-        MonitorContent.SelectCamera(source == LinuxCamera || source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable);
+        MonitorContent.SelectCamera(source == DesktopCamera || source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable);
         selectedSource = source;
         ShowWorkspace(true);
         UpdateSourceHeader();
@@ -404,7 +406,7 @@ public sealed partial class MainPage : Page
             bool writing = active && (rfSelected ? RfContent.WritingClip : MonitorContent.WritingClip);
             var badge = writing ? "RecordingClock" : source.Support switch
             {
-                StudioSourceSupport.Native when source == LinuxCamera => null,
+                StudioSourceSupport.Native when source == DesktopCamera => null,
                 StudioSourceSupport.Native when source == StudioSourceCatalog.DirectShow && MonitorWorkspace.CameraAvailable => null,
                 StudioSourceSupport.Native => "StudioNativeSource",
                 StudioSourceSupport.Planned => "SourceStatusPlanned",

@@ -1998,4 +1998,22 @@
   <data name="CameraCurrent" xml:space="preserve"><value>Device format</value></data>
   <data name="CameraInterval" xml:space="preserve"><value>Frame interval</value></data>
   <data name="CameraStep" xml:space="preserve"><value>step</value></data>
+  <data name="AvCameraName" xml:space="preserve">
+    <value>AVFoundation camera</value>
+  </data>
+  <data name="AvCameraDescription" xml:space="preserve">
+    <value>Inspect video devices and supported capture formats on macOS.</value>
+  </data>
+  <data name="AvCameraRequestAccess" xml:space="preserve">
+    <value>Choose Refresh to allow camera access.</value>
+  </data>
+  <data name="AvCameraDenied" xml:space="preserve">
+    <value>Allow CaptureRack in System Settings › Privacy &amp; Security › Camera, then refresh.</value>
+  </data>
+  <data name="AvCameraRestricted" xml:space="preserve">
+    <value>Camera access is restricted on this Mac.</value>
+  </data>
+  <data name="AvCameraNoDevices" xml:space="preserve">
+    <value>No video capture devices found.</value>
+  </data>
 </root>

@@ -1040,6 +1040,12 @@ def main(endpoint):
         mode = sys.argv[3:4]
         if mode in (["--configuration"], ["--rf"], ["--encoded"], ["--rtl"], ["--ddd"]):
             if mode == ["--configuration"]:
+                # Exercise the distribution's real AVFoundation bridge without asking the runner for permission.
+                ui.click("camera-sources", "Test signal")
+                ui.click("choose-avfoundation", "AVFoundation camera")
+                ui.inspector(True)
+                ui.wait("camera-discovered", "Refresh", ready=lambda: any(ui.locate(label) for label in
+                        ("Choose Refresh", "Privacy", "restricted", "No video capture devices", "Frame rate")))
                 check_configuration(ui, profile, preferences)
             elif mode == ["--rf"]:
                 with ExitStack() as rf_files:

@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Threading.Channels;
 using CaptureRack.App;
 using CaptureRack.Audio;
+using CaptureRack.Camera;
 using CaptureRack.Camera.Linux;
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
@@ -12,7 +13,7 @@ using CaptureRack.Studio;
 
 namespace CaptureRack.Uno;
 
-internal sealed partial class V4l2Inspector : IStudioCameraInput
+internal sealed partial class DesktopCameraInspector : IStudioCameraInput
 {
     private readonly object writerGate = new();
     private CameraPacketRecording? writer;
@@ -30,7 +31,7 @@ internal sealed partial class V4l2Inspector : IStudioCameraInput
     public bool IsStopping => capture?.IsStopping == true;
     public bool CanStart => !disposed && operation == null && capture == null && HasPreview;
     public bool HasInput => IsCapturing && ReceivedUnits > 0;
-    public bool HasPreview => Tag(actual?.FourCc ?? selected?.Format.FourCc) != null;
+    public bool HasPreview => OperatingSystem.IsLinux() && Tag(actual?.FourCc ?? selected?.PixelCode) != null;
     public bool CanRecord => HasInput && !IsStopping && SupportsRecording && !IsFinalizing;
     public bool SupportsRecording => actual is { Interval: not null, Planes.Count: 1 } fmt &&
         (Tag(fmt.FourCc) == "MJPG" || (Tag(fmt.FourCc) is "YUY2" or "UYVY" && fmt.Planes[0].BytesPerLine == ((fmt.Size.Width + 1) / 2) * 4));
@@ -74,7 +75,7 @@ internal sealed partial class V4l2Inspector : IStudioCameraInput
 
     public async Task StartAsync(PreviewFeed feed)
     {
-        if (!OperatingSystem.IsLinux() || !CanStart || selected is not { } mode || Card.DevicePicker.SelectedItem is not CameraNode node) return;
+        if (!OperatingSystem.IsLinux() || !CanStart || selected is not { } mode || Card.DevicePicker.SelectedItem is not CameraInspectorDevice node) return;
         using var run = capture = new CaptureOperation();
         Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = false;
         Card.EnableFormats(false);
@@ -113,7 +114,7 @@ internal sealed partial class V4l2Inspector : IStudioCameraInput
             await Task.Run(() =>
             {
                 if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
-                V4l2Stream.Run(node.Path, mode, fmt =>
+                V4l2Stream.Run(node.Id, mode.ToV4l2Mode(), fmt =>
                 {
                     if (Tag(fmt.FourCc) == null || fmt.Planes.Count != 1 || fmt.Size.Width > 8192 || fmt.Size.Height > 8192 ||
                         fmt.Field is 2 or 3 or 5 or 6 or 7)
@@ -196,7 +197,7 @@ internal sealed partial class V4l2Inspector : IStudioCameraInput
     public Task ToggleRecordingAsync()
     {
         if (writer != null) { Detach(null); return finalization ?? Task.CompletedTask; }
-        if (!CanRecord || actual is not { Interval: { } rate } fmt || Card.DevicePicker.SelectedItem is not CameraNode node)
+        if (!CanRecord || actual is not { Interval: { } rate } fmt || Card.DevicePicker.SelectedItem is not CameraInspectorDevice node)
             return Task.CompletedTask;
         try
         {

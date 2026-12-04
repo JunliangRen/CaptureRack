@@ -102,8 +102,17 @@ jobs:
           [[ "$(readlink "$corelib")" == ../Resources/System.Private.CoreLib.dll ]]
           plist="$app/Contents/Info.plist"
           plutil -lint "$plist"
+          test -n "$(/usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$plist")"
+          camera=$(find "$app/Contents" -type f -name libCaptureRackAvCamera.dylib -print -quit)
+          lipo "$camera" -verify_arch arm64 x86_64
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")
           lipo "$app/Contents/MacOS/$executable" -verify_arch arm64
+          signature=$(codesign -dvv "$app" 2>&1 || true)
+          if [[ "$signature" == *"(runtime)"* ]]; then
+            entitlements="$RUNNER_TEMP/archived-camera-entitlements.plist"
+            codesign -d --entitlements - "$app" > "$entitlements"
+            python3 -c 'import plistlib, sys; p = plistlib.load(open(sys.argv[1], "rb")); assert p["com.apple.security.device.camera"] and p["com.apple.security.cs.allow-jit"]' "$entitlements"
+          fi
           pdb=$(find "$app" -type f -iname '*.pdb' -print -quit)
           if [[ -n "$pdb" ]]; then
             echo "Unexpected debug symbols in release bundle: $pdb"
@@ -141,6 +150,7 @@ jobs:
           name: uno-macos-encoded-window
           path: |
             bin/uno-macos/monitor/layout/
+            bin/uno-macos/monitor/encoded/camera/
             bin/uno-macos/monitor/encoded/*.log
             bin/uno-macos/monitor/encoded/error.txt
             bin/uno-macos/monitor/encoded/*.json

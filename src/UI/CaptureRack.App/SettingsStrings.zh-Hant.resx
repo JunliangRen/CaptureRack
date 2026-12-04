@@ -1998,4 +1998,22 @@
   <data name="CameraCurrent" xml:space="preserve"><value>裝置目前格式</value></data>
   <data name="CameraInterval" xml:space="preserve"><value>影格間隔</value></data>
   <data name="CameraStep" xml:space="preserve"><value>步長</value></data>
+  <data name="AvCameraName" xml:space="preserve">
+    <value>AVFoundation 攝影機</value>
+  </data>
+  <data name="AvCameraDescription" xml:space="preserve">
+    <value>查看 macOS 視訊裝置和支援的擷取格式。</value>
+  </data>
+  <data name="AvCameraRequestAccess" xml:space="preserve">
+    <value>按一下「重新整理」以要求攝影機權限。</value>
+  </data>
+  <data name="AvCameraDenied" xml:space="preserve">
+    <value>請在「系統設定 › 隱私權與安全性 › 攝影機」中允許 CaptureRack，然後重新整理。</value>
+  </data>
+  <data name="AvCameraRestricted" xml:space="preserve">
+    <value>這台 Mac 的攝影機存取受到限制。</value>
+  </data>
+  <data name="AvCameraNoDevices" xml:space="preserve">
+    <value>找不到視訊擷取裝置。</value>
+  </data>
 </root>
