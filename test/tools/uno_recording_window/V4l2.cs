@@ -111,6 +111,12 @@ public static partial class StartupHook
             var rate = (ComboBox)Part(card, "FrameRatePicker");
             var color = (ComboBox)Part(card, "ColorSpacePicker");
             string Label(object? item) => item?.GetType().GetProperty("Label")?.GetValue(item)?.ToString() ?? "";
+            var connectors = (ComboBox)Part(card, "VideoSourcePicker");
+            if (connectors.Items.Count != 2 || connectors.SelectedIndex != 0 || size.Items.Count != 1)
+                throw new InvalidDataException("Composite input or its available formats were not reported.");
+            connectors.SelectedIndex = 1;
+            await Until(() => busy.Visibility == Visibility.Collapsed && connectors.SelectedIndex == 1 && size.Items.Count > 1,
+                "S-Video format enumeration after routing");
             if (Label(size.SelectedItem) != "720 × 480" || Label(color.SelectedItem) != "YUYV" || Label(rate.SelectedItem) != "29.97 fps")
                 throw new InvalidOperationException("Default controls did not match the driver format.");
             var details = Part(card, "FormatDetails");
@@ -192,7 +198,7 @@ public static partial class StartupHook
                     {
                         Press(record);
                         await Until(() => source.IsRecording, "V4L2 clip start");
-                        if (apply.IsEnabled || property.IsEnabled || ((Button)Part(details, "CopyDiagnosticsButton")).IsEnabled) throw new InvalidDataException("Camera edits enabled during recording.");
+                        if (connectors.IsEnabled || apply.IsEnabled || property.IsEnabled || ((Button)Part(details, "CopyDiagnosticsButton")).IsEnabled) throw new InvalidDataException("Camera edits enabled during recording.");
                         if (i == 1 && holdQc)
                         {
                             if (!await checks.UsesReportPathsAsync(clips[0]))

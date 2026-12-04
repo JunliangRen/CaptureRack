@@ -26,6 +26,12 @@
                               DisplayMemberPath="Name" />
                 </StackPanel>
 
+                <StackPanel x:FieldModifier="internal" x:Name="VideoSourcePanel" Visibility="Collapsed">
+                    <TextBlock x:FieldModifier="internal" x:Name="VideoSourceLabel" Style="{StaticResource StudioFieldLabelStyle}" />
+                    <ComboBox x:FieldModifier="internal" x:Name="VideoSourcePicker" DisplayMemberPath="Name"
+                              HorizontalAlignment="Stretch" CornerRadius="3" />
+                </StackPanel>
+
                 <StackPanel x:FieldModifier="internal" x:Name="AudioSourcePanel" Visibility="Collapsed">
                     <TextBlock x:FieldModifier="internal" x:Name="AudioSourceLabel" Style="{StaticResource StudioFieldLabelStyle}" />
                     <ComboBox x:FieldModifier="internal" x:Name="AudioSourcePicker" DisplayMemberPath="Label"

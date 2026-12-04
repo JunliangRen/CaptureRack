@@ -244,7 +244,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             var target = CameraPacketRecording.StartPackedVideo(path, backend, node.Name, fmt.Encoding,
                 checked((int)fmt.Size.Width), checked((int)fmt.Size.Height),
                 (long)Math.Round(TimeSpan.TicksPerSecond * ((double)rate.Numerator / rate.Denominator)),
-                fmt.Scan switch { CameraScan.Progressive => 0u, CameraScan.TopFirst => 1u, CameraScan.BottomFirst => 6u, _ => null }, profile, QcReports.FindTools(), pcmInput?.Format);
+                fmt.Scan switch { CameraScan.Progressive => 0u, CameraScan.TopFirst => 1u, CameraScan.BottomFirst => 6u, _ => null }, profile, QcReports.FindTools(), pcmInput?.Format, selected?.Input);
             lock (writerGate)
             {
                 clipDropOrigin = Interlocked.Read(ref dropped);

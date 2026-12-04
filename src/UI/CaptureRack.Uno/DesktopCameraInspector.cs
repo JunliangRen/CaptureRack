@@ -36,6 +36,11 @@ internal sealed partial class DesktopCameraInspector : IDisposable
             UpdateFormatDetails();
         };
         Localize();
+        Card.VideoSourcePicker.SelectionChanged += (_, _) =>
+        {
+            if (!updating && !disposed && operation == null && !IsCapturing && Card.VideoSourcePicker.SelectedItem is CameraInput input)
+                _ = LoadAsync(false, requestedInput: input.Index);
+        };
         Card.AudioSourcePicker.SelectionChanged += (_, _) =>
         {
             if (updating || disposed) return;
@@ -137,7 +142,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         Card.ReportedFormatText.Visibility = lines.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private async Task LoadAsync(bool refresh, bool requestAccess = false, bool requestMicrophone = false)
+    private async Task LoadAsync(bool refresh, bool requestAccess = false, bool requestMicrophone = false, uint? requestedInput = null)
     {
         if (disposed) return;
         operation?.Cancel();
@@ -152,6 +157,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         Card.CameraSettings.ResetControls();
         UpdatePropertyAvailability();
         selected = null;
+        Card.VideoSourcePanel.Visibility = Visibility.Collapsed;
         Card.AudioSourcePanel.Visibility = Card.MicrophoneControls.Visibility = Visibility.Collapsed;
         noticeKey = detail = propertyError = null;
         DisplayNotice();
@@ -231,14 +237,18 @@ internal sealed partial class DesktopCameraInspector : IDisposable
                     probe = CameraInspectorFormats.FromAvFoundation(apple.Devices.Single(d => d.Id == device.Id));
                 else
                 {
-                    var result = await Task.Run(() =>
-                    {
-                        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
-                        using var camera = V4l2Camera.OpenCaptureNode(device.Id) ?? throw new IOException(device.Id);
-                        return CameraInspectorFormats.FromV4l2(camera.Probe(token));
-                    }, token);
+                    var result = await Task.Run(() => OperatingSystem.IsLinux()
+                        ? V4l2Camera.Inspect(device.Id, requestedInput, token) : throw new PlatformNotSupportedException(), token);
                     token.ThrowIfCancellationRequested();
-                    probe = result;
+                    probe = CameraInspectorFormats.FromV4l2(result.Probe);
+                    Card.VideoSourcePicker.ItemsSource = result.Probe.Inputs;
+                    Card.VideoSourcePicker.SelectedItem = result.Probe.CurrentInput;
+                    Card.VideoSourcePanel.Visibility = result.Probe.Inputs.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+                    if (result.RoutingError != null)
+                    {
+                        noticeKey = "CameraInspectionFailed";
+                        detail = result.RoutingError;
+                    }
                 }
                 if (audioCameraId != device.Id) pcmInput = null;
                 audioCameraId = device.Id;
@@ -263,7 +273,8 @@ internal sealed partial class DesktopCameraInspector : IDisposable
             if (discoveryErrors.Length > 0)
             {
                 noticeKey = "CameraInspectionFailed";
-                detail = string.Join(Environment.NewLine, discoveryErrors.Select(e => e.Path + " · " + e.Message));
+                var errors = discoveryErrors.Select(e => e.Path + " · " + e.Message);
+                detail = string.Join(Environment.NewLine, detail == null ? errors : errors.Prepend(detail));
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

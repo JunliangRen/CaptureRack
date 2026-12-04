@@ -20,6 +20,24 @@ static char scenario[32];
 static unsigned pixel_format;
 static unsigned extent, width, height;
 static int window_source;
+static unsigned current_input;
+static unsigned input_sets;
+int input_ioctl(unsigned long request, void *value)
+{
+    if (request == VIDIOC_ENUMINPUT) {
+        struct v4l2_input *input = value;
+        if (input->index > 1) { errno = EINVAL; return -1; }
+        strcpy((char *)input->name, input->index ? "S-Video" : "Composite");
+        input->type = V4L2_INPUT_TYPE_CAMERA;
+        return 0;
+    }
+    if (request == VIDIOC_G_INPUT) { *(unsigned *)value = current_input; return 0; }
+    if (*(unsigned *)value > 1 || !strcmp(scenario, "input-reject")) { errno = EINVAL; return -1; }
+    if (strcmp(scenario, "input-mismatch")) current_input = *(unsigned *)value;
+    input_sets++;
+    return 0;
+}
+unsigned fixture_input_sets(void) { return input_sets; }
 static atomic_uint sequence_offset;
 void fixture_skip_sequences(int count) { atomic_fetch_add(&sequence_offset, (unsigned)count); }
 static int fail(int error) { errno = error; return -1; }
@@ -84,10 +102,12 @@ int properties_ioctl(unsigned long request, void *arg)
 int open(const char *path, int flags, ...)
 {
     if (strncmp(path, "fixture/", 8) || strlen(path + 8) >= sizeof(scenario) ||
-        (flags & O_ACCMODE) != O_RDWR || !(flags & O_NONBLOCK) || !(flags & O_CLOEXEC))
+        ((flags & O_ACCMODE) != O_RDWR && !strstr(path, "input-")) || !(flags & O_NONBLOCK) || !(flags & O_CLOEXEC))
         return fail(EINVAL);
     strcpy(scenario, path + 8);
     window_source = !strcmp(scenario, "window");
+    if (!window_source) { current_input = 0; input_sets = 0; }
+    if (!strcmp(scenario, "input-readonly") && (flags & O_ACCMODE) == O_RDWR) return fail(EACCES);
     extent = window_source ? 4 * 1024 * 1024 : 4096;
     queued = dequeued = returned = stopped = 0;
     atomic_store(&sequence_offset, 0);
@@ -147,6 +167,10 @@ int ioctl(int fd, unsigned long request, void *value)
 {
     if (request == VIDIOC_QUERYCTRL || request == VIDIOC_QUERYMENU || request == VIDIOC_G_CTRL || request == VIDIOC_S_CTRL)
         return properties_ioctl(request, value);
+    if (request == VIDIOC_ENUMINPUT || request == VIDIOC_G_INPUT || request == VIDIOC_S_INPUT) {
+        if (!window_source && strncmp(scenario, "input-", 6)) return fail(ENOTTY);
+        return input_ioctl(request, value);
+    }
     struct v4l2_format *fmt = value;
     struct v4l2_streamparm *parm = value;
     struct v4l2_buffer *b = value;
@@ -170,6 +194,7 @@ int ioctl(int fd, unsigned long request, void *value)
         }
         return 0;
     case VIDIOC_S_FMT:
+        if (!strcmp(scenario, "input-route") && current_input != 1) return fail(EINVAL);
         if (fmt->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
             pixel_format = fmt->fmt.pix_mp.pixelformat;
             width = fmt->fmt.pix_mp.width;

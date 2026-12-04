@@ -60,6 +60,8 @@ def verify_raw_formats(case):
         qc = json.loads(path.with_suffix(".capture.json").read_bytes())["qc"]
         assert qc["decoded"]["videoFrames"] == count >= 6 and not qc["problems"]
         report = json.loads(Path(str(path) + (".encoding.json" if i % 2 else ".recording.json")).read_bytes())
+        connector = report["inputConnector"] if i % 2 else report["video"]["inputConnector"]
+        assert connector == {"index": 1, "name": "S-Video"}, connector
         sequence = report["inputVideoSequence"]
         assert sequence == {"numberedFrames": count, "comparableIntervals": count - 1,
                             "missingFrames": gaps, "repeatedNumbers": 0, "backwardJumps": 0}, sequence

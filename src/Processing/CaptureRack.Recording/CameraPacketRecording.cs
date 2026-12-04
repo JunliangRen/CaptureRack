@@ -86,7 +86,12 @@ public sealed class CameraPacketRecording
 
     public static CameraPacketRecording StartPackedVideo(string path, string source, string device,
         string encodingTag, int width, int height, long frameTicks, uint? fieldOrder, RecordingEncoding encoding,
-        (string? FfmpegPath, string? FfprobePath) tools, CaptureAudioInfo? pcm)
+        (string? FfmpegPath, string? FfprobePath) tools, CaptureAudioInfo? pcm) =>
+        StartPackedVideo(path, source, device, encodingTag, width, height, frameTicks, fieldOrder, encoding, tools, pcm, null);
+
+    public static CameraPacketRecording StartPackedVideo(string path, string source, string device,
+        string encodingTag, int width, int height, long frameTicks, uint? fieldOrder, RecordingEncoding encoding,
+        (string? FfmpegPath, string? FfprobePath) tools, CaptureAudioInfo? pcm, CaptureRack.Camera.CameraInput? inputConnector)
     {
         NativePcmTrack? audioTrack = null;
         NativeCaptureFormat? audioFormat = null;
@@ -121,7 +126,8 @@ public sealed class CameraPacketRecording
             FullRange = nv12 ? encodingTag == "420f" : null
         };
         var format = new NativeCaptureFormat("Video", encodingTag, Guid.Empty, width, height, frameTicks,
-            fieldOrder switch { 0 => "progressive", 1 => "top-first", 6 => "bottom-first", _ => null }, null, null, null);
+            fieldOrder switch { 0 => "progressive", 1 => "top-first", 6 => "bottom-first", _ => null }, null, null, null)
+        { InputConnector = inputConnector };
         return Start(path, track, audioTrack, format, audioFormat, jpeg, source, tools, device, null, encoding);
     }
 
@@ -131,7 +137,7 @@ public sealed class CameraPacketRecording
         Action<NativeContainerAttempt>? reportProgress, RecordingEncoding? encoding)
     {
         if (encoding?.IsSoftware == true)
-            return new CameraPacketRecording(path, null, new LiveEncodedRecording(path, encoding, videoTrack, audioTrack, tools.FfmpegPath, ffprobe: tools.FfprobePath),
+            return new CameraPacketRecording(path, null, new LiveEncodedRecording(path, encoding, videoTrack, audioTrack, tools.FfmpegPath, ffprobe: tools.FfprobePath, inputConnector: video.InputConnector),
                 videoTrack, audioTrack, video, audio, compressed, source, tools, device, reportProgress);
         var file = new FileStream(path + ".partial", FileMode.CreateNew, FileAccess.Write,
             FileShare.Read, 256 * 1024);

@@ -11,9 +11,14 @@ public sealed record CameraDiscovery(CameraNode[] Devices, CameraNodeError[] Err
 public sealed record CameraPixelFormat(uint BufferType, uint FourCc, string Encoding, CameraSizeRange[] Sizes);
 public sealed record CameraMode(CameraPixelFormat Format, CameraSize? Size, FrameInterval? Interval)
 {
+    public CameraInput? Input { get; init; }
     public FrameIntervalRange? IntervalRange { get; init; }
 }
-public sealed record CameraProbe(CameraActiveFormat[] Active, CameraMode[] Choices);
+public sealed record CameraProbe(CameraActiveFormat[] Active, CameraMode[] Choices)
+{
+    public CameraInput[] Inputs { get; init; } = [];
+    public CameraInput? CurrentInput { get; init; }
+}
 public sealed record CameraActiveFormat(uint BufferType, uint FourCc, CameraSize Size, FrameInterval? Interval);
 
 public sealed class V4l2Camera : IDisposable
@@ -49,11 +54,14 @@ public sealed class V4l2Camera : IDisposable
     }
 
     [SupportedOSPlatform("linux")]
-    public static V4l2Camera? OpenCaptureNode(string path)
+    public static V4l2Camera? OpenCaptureNode(string path) => OpenCaptureNode(path, false);
+
+    [SupportedOSPlatform("linux")]
+    internal static V4l2Camera? OpenCaptureNode(string path, bool writable)
     {
         if (IntPtr.Size != 8 || !BitConverter.IsLittleEndian)
             throw new PlatformNotSupportedException("V4L2 capture requires a little-endian 64-bit Linux host.");
-        var handle = OpenNode(path);
+        var handle = OpenNode(path, writable);
         try
         {
             Capability info = default;
@@ -97,13 +105,67 @@ public sealed class V4l2Camera : IDisposable
 
     public CameraProbe Probe(CancellationToken cancellation = default)
     {
+        List<CameraInput> inputs = [];
+        for (uint index = 0; ; index++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            VideoInput entry = new() { Index = index };
+            if (!Read(fd, 26, ref entry)) break;
+            inputs.Add(new(index, V4l2Io.Name(entry.Name)));
+        }
+        uint? indexReadback = inputs.Count > 0 ? ReadInput(fd) : null;
+        var current = inputs.FirstOrDefault(input => input.Index == indexReadback);
         var active = ReadCurrent();
-        var choices = ExpandModes(ReadFormats(cancellation), active, (code, size) => ReadIntervals(code, size, cancellation));
-        return new(active, choices);
+        var choices = ExpandModes(ReadFormats(cancellation), active, (code, size) => ReadIntervals(code, size, cancellation), current);
+        return new(active, choices)
+        {
+            Inputs = [.. inputs],
+            CurrentInput = current
+        };
+    }
+
+    private static uint? ReadInput(SafeFileHandle handle)
+    {
+        uint current = 0;
+        try { return Read(handle, 38, ref current, query: true) ? current : null; }
+        catch (Win32Exception error) when (error.NativeErrorCode == 22) { return null; }
+    }
+
+    [SupportedOSPlatform("linux")]
+    public static (CameraProbe Probe, string? RoutingError) Inspect(string path, uint? requestedInput, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        string? failure = null;
+        if (requestedInput is { } index)
+        {
+            try
+            {
+                using var writable = OpenCaptureNode(path, true) ?? throw new IOException(path);
+                SelectInput(writable.fd, index);
+                var probe = writable.Probe(cancellation);
+                if (probe.CurrentInput?.Index == index) return (probe, null);
+                failure = $"V4L2 no longer reports video input {index}.";
+            }
+            catch (Exception error) when (error is IOException or Win32Exception)
+            {
+                failure = error.Message;
+            }
+            cancellation.ThrowIfCancellationRequested();
+        }
+        using var camera = OpenCaptureNode(path) ?? throw new IOException(path);
+        return (camera.Probe(cancellation), failure);
+    }
+
+    internal static void SelectInput(SafeFileHandle handle, uint index)
+    {
+        if (ReadInput(handle) == index) return;
+        uint requested = index;
+        if (!Read(handle, 39, ref requested) || ReadInput(handle) != index)
+            throw new IOException($"V4L2 could not confirm video input {index}.");
     }
 
     internal static CameraMode[] ExpandModes(CameraPixelFormat[] formats, CameraActiveFormat[] active,
-        Func<uint, CameraSize, FrameIntervalRange[]> readIntervals)
+        Func<uint, CameraSize, FrameIntervalRange[]> readIntervals, CameraInput? input = null)
     {
         List<CameraMode> choices = [];
         foreach (var format in formats)
@@ -111,15 +173,16 @@ public sealed class V4l2Camera : IDisposable
             var current = active.FirstOrDefault(a => a.BufferType == format.BufferType && a.FourCc == format.FourCc);
             var sizes = format.Sizes.SelectMany(r => CameraModePresets.Sizes(r, current?.Size)).Distinct().ToList();
             if (sizes.Count == 0 && current != null) sizes.Add(current.Size);
-            if (sizes.Count == 0) choices.Add(new(format, null, null));
+            if (sizes.Count == 0) choices.Add(new(format, null, null) { Input = input });
             foreach (var size in sizes)
             {
                 var actual = size == current?.Size ? current.Interval : null;
                 var ranges = readIntervals(format.FourCc, size);
                 var rates = ranges.SelectMany(r => CameraModePresets.Intervals(r, actual)).Distinct().ToList();
-                if (rates.Count == 0) choices.Add(new(format, size, actual));
+                if (rates.Count == 0) choices.Add(new(format, size, actual) { Input = input });
                 else choices.AddRange(rates.Select(rate => new CameraMode(format, size, rate)
                 {
+                    Input = input,
                     IntervalRange = ranges.FirstOrDefault(r => r.Minimum != r.Maximum && r.Contains(rate))
                 }));
             }

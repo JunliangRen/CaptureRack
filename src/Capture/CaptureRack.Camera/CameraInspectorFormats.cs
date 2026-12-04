@@ -7,7 +7,8 @@ namespace CaptureRack.Camera;
 public sealed record CameraInspectorMode(uint Group, uint FormatId, uint PixelCode, string Encoding, CameraSize? Size,
     FrameInterval? Interval, CameraSizeRange? SizeRange = null, FrameIntervalRange? IntervalRange = null)
 {
-    public CameraMode ToV4l2Mode() => new(new(Group, PixelCode, Encoding, []), Size, Interval);
+    public CameraInput? Input { get; init; }
+    public CameraMode ToV4l2Mode() => new(new(Group, PixelCode, Encoding, []), Size, Interval) { Input = Input };
 }
 
 public sealed record CameraInspectorDevice(string Id, string Name);
@@ -19,7 +20,8 @@ public sealed record CameraInspectorFormats(CameraInspectorMode[] Active, Camera
         var choices = probe.Choices.Select(m => new CameraInspectorMode(m.Format.BufferType, m.Format.FourCc,
             m.Format.FourCc, m.Format.Encoding, m.Size, m.Interval,
             m.Format.Sizes.FirstOrDefault(r => r.Minimum != r.Maximum && m.Size.HasValue && r.Contains(m.Size.Value)),
-            m.IntervalRange)).ToArray();
+            m.IntervalRange)
+        { Input = m.Input }).ToArray();
         return new([.. probe.Active.Select(a => new CameraInspectorMode(a.BufferType, a.FourCc, a.FourCc,
             choices.FirstOrDefault(m => m.PixelCode == a.FourCc)?.Encoding ?? $"0x{a.FourCc:X8}", a.Size, a.Interval))], choices);
     }

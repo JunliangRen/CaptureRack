@@ -27,6 +27,17 @@ internal static partial class V4l2Io
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    internal struct VideoInput
+    {
+        internal uint Index;
+        internal Bytes32 Name;
+        internal uint Type, AudioSet, Tuner;
+        internal ulong Standard;
+        internal uint Status, Capabilities;
+        internal Words3 Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     internal struct Format
     {
         internal uint Index, Type, Flags;

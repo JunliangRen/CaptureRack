@@ -29,6 +29,51 @@ public sealed class V4l2StreamTests
     private static CameraMode Mode(bool multi) => new(new(multi ? 9u : 1u,
         multi ? 0x32314d4eu : 0x56595559u, multi ? "NM12" : "YUYV", []), new(4, 2), new(1001, 30000));
 
+    [Theory]
+    [InlineData("input-route", true)]
+    [InlineData("input-reject", false)]
+    [InlineData("input-mismatch", false)]
+    [InlineData("normal", false)]
+    public void CaptureConfirmsConnectorBeforeNegotiation(string scenario, bool success)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        stop.CancelAfter(TimeSpan.FromSeconds(4));
+        bool received = false;
+        void Stream() => V4l2Stream.Run("fixture/" + scenario, Mode(false) with { Input = new(1, "S-Video") },
+            _ => Assert.True(success), (sample, lengths, sequence, flags, field) => { received = true; stop.Cancel(); }, stop.Token);
+        if (success) Stream();
+        else Assert.Throws<IOException>(Stream);
+        Assert.Equal(success, received);
+        CheckCleanup();
+    }
+
+    [Fact]
+    public void ProbeReadsDriverIndexAndNameAndAvoidsResettingCurrentInput()
+    {
+        using var device = V4l2Camera.OpenCaptureNode("fixture/input-probe", true)!;
+        var token = TestContext.Current.CancellationToken;
+        var probe = device.Probe(token);
+        Assert.Equal(new CameraInput[] { new(0, "Composite"), new(1, "S-Video") }, probe.Inputs);
+        Assert.Equal(probe.Inputs[0], probe.CurrentInput);
+        using var fd = File.OpenHandle("/dev/null");
+        V4l2Camera.SelectInput(fd, 1);
+        V4l2Camera.SelectInput(fd, 1);
+        Assert.Equal(1u, Count("fixture_input_sets"));
+        Assert.Equal(probe.Inputs[1], device.Probe(token).CurrentInput);
+    }
+
+    [Theory]
+    [InlineData("input-route", true)]
+    [InlineData("input-readonly", false)]
+    [InlineData("input-reject", false)]
+    [InlineData("input-mismatch", false)]
+    public void InspectionReturnsActualConnectorAfterAnUnconfirmedRequest(string scenario, bool accepted)
+    {
+        var (probe, error) = V4l2Camera.Inspect("fixture/" + scenario, 1, TestContext.Current.CancellationToken);
+        Assert.Equal(accepted, error == null);
+        Assert.Equal(probe.Inputs[accepted ? 1 : 0], probe.CurrentInput);
+    }
+
     private static void CheckCleanup()
     {
         Assert.DoesNotContain("memfd:capturerack-v4l2-stream", File.ReadAllText("/proc/self/maps"));

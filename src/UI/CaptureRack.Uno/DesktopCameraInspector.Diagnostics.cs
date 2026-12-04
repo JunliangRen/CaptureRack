@@ -31,6 +31,7 @@ internal sealed partial class DesktopCameraInspector
     {
         var view = Card.FormatDetails;
         bool idle = !disposed && operation == null && !IsCapturing;
+        Card.VideoSourcePicker.IsEnabled = idle;
         view.SetAvailability(Card.DevicePicker.SelectedItem is CameraInspectorDevice, selected != null, idle && HasPreview,
             !disposed && operation == null && !IsRecording && !IsStopping);
         if (selected == null) return;

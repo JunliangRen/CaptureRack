@@ -4,7 +4,11 @@ using System.Text.Json;
 namespace CaptureRack.QualityControl;
 
 public sealed record NativeCaptureFormat(string Pin, string Encoding, Guid Subtype, int? Width, int? Height,
-    long? FrameInterval100ns, string? FieldOrder, int? SampleRate, int? Channels, int? BitsPerSample);
+    long? FrameInterval100ns, string? FieldOrder, int? SampleRate, int? Channels, int? BitsPerSample)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CaptureRack.Camera.CameraInput? InputConnector { get; init; }
+}
 
 public sealed record NativeCaptureCounts(long ReceivedPackets, long WrittenPackets, long WrittenBytes,
     long MissingStartTimes, long RepeatedStartTimes, long RegressingStartTimes, long Discontinuities);

@@ -9,6 +9,7 @@
 #include <sys/sysmacros.h>
 #include <unistd.h>
 
+int input_ioctl(unsigned long request, void *value);
 int stream_open(const char *, int, ...);
 int stream_ioctl(int, unsigned long, void *);
 
@@ -39,7 +40,12 @@ int ioctl(int fd, unsigned long request, void *arg)
     if (fstat(fd, &st) < 0) return -1;
     if (request == VIDIOC_QUERYCTRL || request == VIDIOC_QUERYMENU || request == VIDIOC_G_CTRL || request == VIDIOC_S_CTRL)
         return properties_ioctl(request, arg);
-    if (S_ISREG(st.st_mode)) return stream_ioctl(fd, request, arg);
+    // Writable probes and MMAP streams open separate memfds. Only an idle probe enumerates inputs.
+    // The MMAP fixture never uses its file position for payloads; use it to mark this descriptor.
+    if (S_ISREG(st.st_mode) && request == VIDIOC_ENUMINPUT && lseek(fd, 1, SEEK_SET) < 0) return -1;
+    if (request == VIDIOC_ENUMINPUT || request == VIDIOC_G_INPUT || request == VIDIOC_S_INPUT)
+        return input_ioctl(request, arg);
+    if (S_ISREG(st.st_mode) && lseek(fd, 0, SEEK_CUR) == 0) return stream_ioctl(fd, request, arg);
     switch (request) {
     case VIDIOC_QUERYCAP: {
         struct v4l2_capability *cap = arg;
@@ -50,6 +56,13 @@ int ioctl(int fd, unsigned long request, void *arg)
     }
     case VIDIOC_ENUM_FMT: {
         struct v4l2_fmtdesc *fmt = arg;
+        unsigned selected = 0;
+        input_ioctl(VIDIOC_G_INPUT, &selected);
+        if (!selected) {
+            if (fmt->type != V4L2_BUF_TYPE_VIDEO_CAPTURE || fmt->index) return end_list();
+            fmt->pixelformat = V4L2_PIX_FMT_YUYV;
+            return 0;
+        }
         if (fmt->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE && !fmt->index)
             fmt->pixelformat = V4L2_PIX_FMT_NV12M;
         else {

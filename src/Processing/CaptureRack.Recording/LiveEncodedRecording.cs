@@ -18,6 +18,7 @@ internal sealed class LiveEncodedRecording : IDisposable
     private readonly DateTimeOffset started = DateTimeOffset.UtcNow;
     private readonly NativeVideoTrack video;
     private readonly NativePcmTrack? audio;
+    private readonly CaptureRack.Camera.CameraInput? inputConnector;
     private readonly LiveMatroskaRecovery recovery = new();
     private readonly Timer watchdog;
     private long writeStarted;
@@ -55,7 +56,8 @@ internal sealed class LiveEncodedRecording : IDisposable
     }
 
     internal LiveEncodedRecording(string outputPath, RecordingEncoding options, NativeVideoTrack video, NativePcmTrack? audio,
-        string? ffmpeg = null, Action? beforeEncoderWrite = null, Func<Task>? beforeDiskWrite = null, string? ffprobe = null, bool verifyEncoders = false)
+        string? ffmpeg = null, Action? beforeEncoderWrite = null, Func<Task>? beforeDiskWrite = null, string? ffprobe = null, bool verifyEncoders = false,
+        CaptureRack.Camera.CameraInput? inputConnector = null)
     {
         path = outputPath;
         partial = outputPath + ".partial.mkv";
@@ -63,6 +65,7 @@ internal sealed class LiveEncodedRecording : IDisposable
         this.options = options;
         this.video = video;
         this.audio = audio;
+        this.inputConnector = inputConnector;
         this.beforeEncoderWrite = beforeEncoderWrite;
         this.beforeDiskWrite = beforeDiskWrite;
         if (Path.Exists(path) || Path.Exists(checkpoint) || Path.Exists(path + ".encoding.json"))
@@ -343,6 +346,7 @@ internal sealed class LiveEncodedRecording : IDisposable
             captureEstimatedMissingVideoFrames = queue.ComparableVideoIntervals > 0 ? queue.EstimatedMissingFrames : (long?)null,
             captureComparableVideoIntervals = queue.ComparableVideoIntervals,
             driverDroppedVideoFrames = CaptureDiagnostics.DriverDroppedVideoFrames,
+            inputConnector,
             inputVideoSequence = CaptureDiagnostics.VideoSequence.Snapshot(),
             captureVideoDiscontinuities = queue.CaptureDiscontinuities,
             captureVideoTimestampsMissing = queue.TimestampsMissing,

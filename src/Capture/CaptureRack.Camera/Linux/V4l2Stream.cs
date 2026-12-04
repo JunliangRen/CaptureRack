@@ -78,6 +78,7 @@ public static unsafe partial class V4l2Stream
         uint captureFlag = type == 9 ? 0x1000u : 1u;
         if ((flags & 0x04000000) == 0 || (V4l2Camera.CaptureCapabilities(info.Capabilities, info.DeviceCaps) & captureFlag) == 0)
             throw new NotSupportedException("The device no longer offers the selected V4L2 streaming capture interface.");
+        if (mode.Input is { } input) V4l2Camera.SelectInput(fd, input.Index);
         var format = Configure(fd, mode, (flags & 0x00200000) != 0);
         var req = new RequestBuffers { Type = type, Memory = 1, Count = 4 };
         Call(fd, Request<RequestBuffers>(8), ref req);
