@@ -149,7 +149,7 @@ public sealed class V4l2StreamTests
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         stop.CancelAfter(TimeSpan.FromSeconds(5));
-        uint code = separate ? V4l2Nv12.Separate : V4l2Nv12.Contiguous;
+        uint code = separate ? V4l2Yuv420.Nv12M : V4l2Yuv420.Nv12;
         var mode = new CameraInspectorMode(separate ? 9u : 1u, code, code, separate ? "NM12" : "NV12", new(4, 2), new(1001, 30000));
         int frames = 0;
         CameraVideoStream.Run("fixture/" + scenario, mode, fmt =>

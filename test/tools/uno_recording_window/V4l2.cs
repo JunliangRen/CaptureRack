@@ -243,7 +243,7 @@ public static partial class StartupHook
                 var label = Descendants(metrics).OfType<TextBlock>().FirstOrDefault(block => block.Text == "Sequence gaps (frames)");
                 return (label?.Parent as StackPanel)?.Children.OfType<TextBlock>().LastOrDefault()?.Text;
             }
-            foreach (var fourCc in new[] { "NV12", "NM12", "UYVY" })
+            foreach (var fourCc in new[] { "NV12", "NM12", "UYVY", "YU12", "YM21" })
             {
                 color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == fourCc);
                 Press(preview);

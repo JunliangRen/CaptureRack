@@ -37,12 +37,13 @@ def verify_clips(case):
 
 def verify_raw_formats(case):
     paths = json.loads((case / "format-clips.json").read_bytes())
-    assert len(set(paths)) == len(paths) == 6
+    assert len(set(paths)) == len(paths) == 10
     width, height = 720, 480
     chroma = b"".join(bytes(v for x in range(0, width, 2) for v in (80 + y % 16, 170 + x % 16))
                       for y in range(height // 2))
     formats = (("nv12", "tv", 3), ("nv12", "tv", 0), ("nv12", "pc", 0),
-               ("nv12", "pc", 2), ("uyvy422", None, 0), ("uyvy422", None, 0))
+               ("nv12", "pc", 2), ("uyvy422", None, 0), ("uyvy422", None, 0),
+               ("yuv420p", "tv", 0), ("yuv420p", "tv", 0), ("yuv420p", "pc", 0), ("yuv420p", "pc", 0))
     for i, (path, (pixels, expected_range, gaps)) in enumerate(zip(map(Path, paths), formats, strict=True)):
         stream, = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
                               "-of", "json", path]))["streams"]
@@ -81,9 +82,10 @@ def verify_raw_formats(case):
             print(path.name, stream["codec_name"], count, "UYVY frames matched all components", flush=True)
             continue
         first = raw[0] - 16
+        expected_chroma = chroma[::2] + chroma[1::2] if pixels == "yuv420p" else chroma
         for n in range(count):
             luma = b"".join(bytes([16 + (first + n + y) % 200]) * width for y in range(height))
-            assert raw[n * length:(n + 1) * length] == luma + chroma, (path, n)
+            assert raw[n * length:(n + 1) * length] == luma + expected_chroma, (path, n)
         print(path.name, stream["codec_name"], expected_range, count, "frames matched Y and UV", flush=True)
 
 

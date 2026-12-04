@@ -20,6 +20,18 @@ public sealed class DirectShowPreviewTests
         Assert.False(DirectShowPreviewVideo.TryConvert(format, encoding, input.AsSpan(0, input.Length - 1), output, 2, 2));
     }
 
+    [Theory]
+    [InlineData("I420", 90, 240)]
+    [InlineData("IYUV", 90, 240)]
+    [InlineData("YV12", 240, 90)]
+    public void PlanarColorBarsPreserveChromaOrder(string encoding, byte first, byte second)
+    {
+        byte[] output = new byte[16];
+        Assert.True(DirectShowPreviewVideo.TryConvert(Video(encoding), encoding,
+            [81, 81, 81, 81, first, second], output, 2, 2));
+        Assert.Equal(Enumerable.Repeat(new byte[] { 0, 0, 255, 255 }, 4).SelectMany(pixel => pixel), output);
+    }
+
     [Fact]
     public void InfraredPreservesTheFullGrayRange()
     {

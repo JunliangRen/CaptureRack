@@ -15,6 +15,8 @@ public sealed class AvCameraStreamTests
     [InlineData(0x79757673u, "YUY2", 8, true)]
     [InlineData(0x34323076u, "NV12", 6, true)]
     [InlineData(0x34323066u, "420f", 6, true)]
+    [InlineData(0x79343230u, "I420", 6, true)]
+    [InlineData(0x66343230u, "f420", 6, true)]
     [InlineData(0x6a706567u, "MJPG", 17, true)]
     [InlineData(0x646d6231u, "MJPG", 17, true)]
     public void NegotiatesOnceBeforeDeliveryAndPreservesEveryByte(uint code, string tag, int count, bool recordable)

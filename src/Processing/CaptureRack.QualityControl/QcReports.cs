@@ -387,7 +387,7 @@ public static class QcReports
             "UYVY" or "HDYC" => ("rawvideo", "uyvy422"),
             "YVYU" => ("rawvideo", "yvyu422"),
             "NV12" => ("rawvideo", "nv12"),
-            "I420" or "IYUV" or "YV12" => ("rawvideo", "yuv420p"),
+            "I420" or "IYUV" or "YV12" or "f420" or "YV12 (full)" => ("rawvideo", "yuv420p"),
             "RGB24" => ("rawvideo", "bgr24"),
             "RGB32" => ("rawvideo", ""),
             "L8_IR" or "Y800" or "GREY" => ("rawvideo", "gray"),

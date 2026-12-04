@@ -17,8 +17,9 @@ public static class CameraPreviewPixels
         if (width is not (> 0 and <= 8192) || height is not (> 0 and <= 8192) ||
             outputWidth is not (> 0 and <= 1280) || outputHeight is not (> 0 and <= 720))
             return false;
-        var biPlanar = encoding is "NV12" or "420f";
-        var planar = biPlanar || encoding is "I420" or "IYUV" or "YV12";
+        var yuv = CameraYuv420.FromEncoding(encoding);
+        bool planar = yuv.HasValue, biPlanar = yuv?.BiPlanar == true;
+        bool fullRange = yuv?.FullRange == true, vFirst = yuv?.VFirst == true;
         if (planar && ((width | height) & 1) != 0)
             return false;
         var rgb = PackedRgbLayout.FromEncoding(encoding switch { "RGB24" => "bgr24", "RGB32" => "bgr0", _ => encoding });
@@ -79,17 +80,22 @@ public static class CameraPreviewPixels
                 if (planar)
                 {
                     int uv = lumaBytes + (y / 2) * chromaStride;
-                    if (encoding == "420f")
-                        WriteFullRangeYuv(pixel, scanline[x], source[uv + (x & ~1)], source[uv + (x & ~1) + 1], hd);
-                    else if (biPlanar)
-                        WriteYuv(pixel, scanline[x], source[uv + (x & ~1)], source[uv + (x & ~1) + 1], hd);
+                    int u, v;
+                    if (biPlanar)
+                    {
+                        uv += x & ~1;
+                        u = source[uv];
+                        v = source[uv + 1];
+                    }
                     else
                     {
                         uv += x / 2;
                         int first = source[uv], second = source[uv + chromaBytes];
-                        WriteYuv(pixel, scanline[x], encoding == "YV12" ? second : first,
-                            encoding == "YV12" ? first : second, hd);
+                        u = vFirst ? second : first;
+                        v = vFirst ? first : second;
                     }
+                    if (fullRange) WriteFullRangeYuv(pixel, scanline[x], u, v, hd);
+                    else WriteYuv(pixel, scanline[x], u, v, hd);
                 }
                 else if (rgb is { } layout)
                 {

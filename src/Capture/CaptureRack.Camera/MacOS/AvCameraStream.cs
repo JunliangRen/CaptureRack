@@ -102,10 +102,16 @@ internal static unsafe partial class AvCameraStream
             if (mode.Size is not { Width: > 0 and <= 8192, Height: > 0 and <= 8192 } size ||
                 CameraVideoStream.AppleEncoding(mode.PixelCode) is not { } encoding)
                 throw new NotSupportedException("Unsupported AVFoundation picture layout.");
-            if (encoding is "NV12" or "420f" && ((size.Width | size.Height) & 1) != 0)
-                throw new NotSupportedException("A bi-planar camera frame requires even dimensions.");
-            var stride = encoding switch { "MJPG" => 0u, "NV12" or "420f" => size.Width, _ when PackedRgbLayout.FromEncoding(encoding) is { } rgb => size.Width * (uint)rgb.BytesPerPixel,
-                _ => (size.Width + 1) / 2 * 4 };
+            bool yuv420 = CameraYuv420.FromEncoding(encoding).HasValue;
+            if (yuv420 && ((size.Width | size.Height) & 1) != 0)
+                throw new NotSupportedException("Camera 4:2:0 capture requires even dimensions.");
+            var stride = encoding switch
+            {
+                "MJPG" => 0u,
+                _ when yuv420 => size.Width,
+                _ when PackedRgbLayout.FromEncoding(encoding) is { } rgb => size.Width * (uint)rgb.BytesPerPixel,
+                _ => (size.Width + 1) / 2 * 4
+            };
             return new(size, encoding, mode.Interval, (int)stride, CameraScan.Unknown);
         }
 

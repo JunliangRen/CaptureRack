@@ -11,10 +11,10 @@ public sealed record CameraVideoFormat(CameraSize Size, string Encoding, FrameIn
 {
     public bool CanRecord => Interval.HasValue && (Encoding == "MJPG" ||
         Encoding is "YUY2" or "UYVY" && Stride == ((long)Size.Width + 1) / 2 * 4 ||
-        Encoding is "NV12" or "420f" && Stride == Size.Width ||
+        CameraYuv420.FromEncoding(Encoding).HasValue && Stride == Size.Width ||
         PackedRgbLayout.FromEncoding(Encoding) is { } rgb && Stride == (long)Size.Width * rgb.BytesPerPixel);
 
-    public bool IsComplete(int count) => count > 0 && (Encoding == "MJPG" || count == (long)Stride * (Size.Height + (Encoding is "NV12" or "420f" ? Size.Height / 2 : 0)));
+    public bool IsComplete(int count) => count > 0 && (Encoding == "MJPG" || count == (long)Stride * (Size.Height + (CameraYuv420.FromEncoding(Encoding).HasValue ? Size.Height / 2 : 0)));
 }
 
 // The payload is owned by the capture backend until receive returns.
@@ -34,7 +34,9 @@ public static class CameraVideoStream
         0x34324258 => "rgb0", // XB24
         0x34324142 => "argb", // BA24
         0x34325842 => "0rgb", // BX24
-        V4l2Nv12.Contiguous or V4l2Nv12.Separate => "NV12",
+        V4l2Yuv420.Nv12 or V4l2Yuv420.Nv12M => "NV12",
+        V4l2Yuv420.Yu12 or V4l2Yuv420.Ym12 => "I420",
+        V4l2Yuv420.Yv12 or V4l2Yuv420.Ym21 => "YV12",
         0x56595559 => "YUY2",
         0x59565955 => "UYVY",
         0x47504a4d => "MJPG",
@@ -43,6 +45,8 @@ public static class CameraVideoStream
 
     public static string? AppleEncoding(uint? code) => code switch
     {
+        0x79343230 => "I420", // y420
+        0x66343230 => "f420", // f420
         24 => "rgb24",
         32 => "argb",
         0x32344247 => "bgr24", // 24BG
@@ -88,26 +92,26 @@ public static class CameraVideoStream
             return;
         }
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
-        V4l2Nv12? nv12 = null;
+        V4l2Yuv420? yuv = null;
         V4l2PackedRows? packed = null;
         V4l2Stream.Run(device, mode.ToV4l2Mode(), format =>
         {
             if (LinuxEncoding(format.FourCc) is not { } tag ||
                 format.Size.Width > 8192 || format.Size.Height > 8192 || format.Field is 2 or 3 or 5 or 6 or 7)
                 throw new NotSupportedException("Unsupported negotiated V4L2 picture layout.");
-            if (tag == "NV12") nv12 = new(format);
+            if (CameraYuv420.FromEncoding(tag).HasValue) yuv = new(format);
             else if (format.Planes.Count != 1) throw new NotSupportedException("Expected a single packed V4L2 plane.");
             else if (tag != "MJPG") packed = new(format.Size, format.Planes[0].BytesPerLine, tag);
-            int stride = packed?.RowBytes ?? checked((int)(nv12 == null ? format.Planes[0].BytesPerLine : format.Size.Width));
-            negotiated(new(format.Size, nv12?.Encoding ?? tag, format.Interval, stride, LinuxScan(format.Field)));
+            int stride = packed?.RowBytes ?? checked((int)(yuv == null ? format.Planes[0].BytesPerLine : format.Size.Width));
+            negotiated(new(format.Size, yuv?.Encoding ?? tag, format.Interval, stride, LinuxScan(format.Field)));
         }, (sample, lengths, _, flags, field) =>
         {
             bool corrupt = (flags & 0x40) != 0;
             var scan = LinuxScan(field);
-            if (nv12 == null && packed == null) receive(sample, scan, corrupt);
+            if (yuv == null && packed == null) receive(sample, scan, corrupt);
             else
             {
-                var pixels = nv12 != null ? nv12.Pack(sample.Bytes, lengths) : packed!.Pack(sample.Bytes);
+                var pixels = yuv != null ? yuv.Pack(sample.Bytes, lengths) : packed!.Pack(sample.Bytes);
                 receive(new(pixels, sample.Discontinuity, sample.StartTime, sample.EndTime) { FrameSequence = sample.FrameSequence },
                     scan, corrupt || pixels.IsEmpty);
             }

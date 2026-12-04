@@ -102,23 +102,26 @@ static size_t packedRowBytes(OSType subtype, size_t width)
             return;
         }
         @try {
-            if (self.subtype == '420v' || self.subtype == '420f') {
-                if (CVPixelBufferGetPlaneCount(image) != 2 || ((self.width | self.height) & 1)) {
-                    self.failure = @"Invalid bi-planar camera format."; return;
+            BOOL planar = self.subtype == 'y420' || self.subtype == 'f420';
+            if (planar || self.subtype == '420v' || self.subtype == '420f') {
+                size_t planes = planar ? 3 : 2;
+                if (CVPixelBufferGetPlaneCount(image) != planes || ((self.width | self.height) & 1)) {
+                    self.failure = @"Invalid 4:2:0 camera format."; return;
                 }
                 self.scratch.length = (size_t)self.width * (self.height + self.height / 2);
                 uint8_t *dst = self.scratch.mutableBytes;
-                for (size_t plane = 0; plane < 2; ++plane) {
-                    size_t rows = self.height >> plane;
+                for (size_t plane = 0; plane < planes; ++plane) {
+                    size_t rows = plane ? self.height / 2 : self.height;
+                    size_t columns = plane && planar ? self.width / 2 : self.width;
                     size_t pitch = CVPixelBufferGetBytesPerRowOfPlane(image, plane);
                     const uint8_t *src = CVPixelBufferGetBaseAddressOfPlane(image, plane);
-                    if (!src || pitch < self.width || pitch > SIZE_MAX / rows ||
-                        CVPixelBufferGetWidthOfPlane(image, plane) != (self.width >> plane) ||
+                    if (!src || pitch < columns || pitch > SIZE_MAX / rows ||
+                        CVPixelBufferGetWidthOfPlane(image, plane) != (plane ? self.width / 2 : self.width) ||
                         CVPixelBufferGetHeightOfPlane(image, plane) != rows) {
                         self.failure = @"Invalid camera luminance or chrominance plane."; return;
                     }
-                    for (size_t y = 0; y < rows; ++y, dst += self.width)
-                        memcpy(dst, src + y * pitch, self.width);
+                    for (size_t y = 0; y < rows; ++y, dst += columns)
+                        memcpy(dst, src + y * pitch, columns);
                 }
                 self.frame(self.context, self.scratch.bytes, self.scratch.length, order, pts, duration, 0);
                 return;
@@ -189,7 +192,7 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
         AVCaptureDevice *device = [AVCaptureDevice deviceWithUniqueID:[NSString stringWithUTF8String:id]];
         if (!device || !device.isConnected) return strdup("The selected camera is disconnected.");
         if (!width || !height || width > 8192 || height > 8192 || denominator > INT_MAX ||
-            (packedRowBytes(subtype, width) == 0 && subtype != 'jpeg' && subtype != 'dmb1' && subtype != '420v' && subtype != '420f'))
+            (packedRowBytes(subtype, width) == 0 && subtype != 'jpeg' && subtype != 'dmb1' && subtype != '420v' && subtype != '420f' && subtype != 'y420' && subtype != 'f420'))
             return strdup("Unsupported camera format.");
         AVCaptureSession *session = [AVCaptureSession new];
         AVCaptureVideoDataOutput *output = [AVCaptureVideoDataOutput new];

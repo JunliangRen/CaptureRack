@@ -63,10 +63,10 @@ int ioctl(int fd, unsigned long request, void *arg)
             fmt->pixelformat = V4L2_PIX_FMT_YUYV;
             return 0;
         }
-        if (fmt->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE && !fmt->index)
-            fmt->pixelformat = V4L2_PIX_FMT_NV12M;
+        if (fmt->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE && fmt->index < 2)
+            fmt->pixelformat = fmt->index ? V4L2_PIX_FMT_YVU420M : V4L2_PIX_FMT_NV12M;
         else {
-            static const unsigned formats[] = {V4L2_PIX_FMT_YUYV, V4L2_PIX_FMT_MJPEG, V4L2_PIX_FMT_NV12, V4L2_PIX_FMT_UYVY};
+            static const unsigned formats[] = {V4L2_PIX_FMT_YUYV, V4L2_PIX_FMT_MJPEG, V4L2_PIX_FMT_NV12, V4L2_PIX_FMT_UYVY, V4L2_PIX_FMT_YUV420};
             if (fmt->type != V4L2_BUF_TYPE_VIDEO_CAPTURE || fmt->index >= sizeof(formats) / sizeof(formats[0])) return end_list();
             fmt->pixelformat = formats[fmt->index];
         }

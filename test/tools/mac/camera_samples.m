@@ -69,7 +69,7 @@ static void exercise(OSType subtype, size_t bytesPerPixel)
         uint8_t *data = planes ? CVPixelBufferGetBaseAddressOfPlane(pixels, plane) : CVPixelBufferGetBaseAddress(pixels);
         size_t stride = planes ? CVPixelBufferGetBytesPerRowOfPlane(pixels, plane) : CVPixelBufferGetBytesPerRow(pixels);
         size_t rows = plane == 0 ? height : height / 2;
-        size_t columns = planes ? width : width * bytesPerPixel;
+        size_t columns = planes == 3 && plane ? width / 2 : planes ? width : width * bytesPerPixel;
         assert(stride >= columns);
         for (size_t row = 0; row < rows; row++) {
             memset(data + row * stride, 0xed, stride);
@@ -192,6 +192,8 @@ int main(void)
         exercise('yuvs', 2);
         exercise('420v', 1);
         exercise('420f', 1);
+        exercise(kCVPixelFormatType_420YpCbCr8Planar, 1);
+        exercise(kCVPixelFormatType_420YpCbCr8PlanarFullRange, 1);
         exercise(kCVPixelFormatType_24RGB, 3);
         exercise(kCVPixelFormatType_24BGR, 3);
         exercise(kCVPixelFormatType_32ARGB, 4);
