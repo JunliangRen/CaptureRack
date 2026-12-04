@@ -201,7 +201,7 @@ public sealed partial class QcCenterView : UserControl
         {
             RfRampResultSection.Visibility = Visibility.Collapsed;
             QcPipelineCard.Visibility = Visibility.Visible;
-            UpdatePipeline(entry.LastStage, isRunning: false, finalStatus: entry.MovResult?.Status ?? QcStatus.Failed);
+            UpdatePipeline(entry.LastStage, isRunning: false, finalStatus: entry.MediaCheckStatus);
             MovResultSection.Visibility = Visibility.Visible;
             TsResultSection.Visibility = Visibility.Collapsed;
 

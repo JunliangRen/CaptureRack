@@ -27,6 +27,47 @@ public sealed class StudioQcHistoryTests
         Assert.StartsWith("ja-", translated.Summary);
     }
 
+    [Theory]
+    [InlineData(QcStatus.Passed, TelemetrySeverity.Normal)]
+    [InlineData(QcStatus.Failed, TelemetrySeverity.Danger)]
+    public void FinishedCheckKeepsTheQueuedClipIdentityAndCaptureCounts(QcStatus status, TelemetrySeverity expected)
+    {
+        var capture = new QcCaptureLog("DeckLink", "", "", "", "", default, default,
+            new(3, 4800, "", 16, "", 720, 486), 3, 0, 0, 0, 0, null, null, []);
+        var pending = new QcSessionHistoryEntry(Guid.NewGuid(), "clip.mov", "clip.mov", QcEntryKind.Recording,
+            DateTimeOffset.UnixEpoch, "QcChecking", "", TelemetrySeverity.Info, [], CaptureLog: capture);
+        var report = new QcResult(status, "", "clip.capture.json", null, null, []);
+        var row = pending.WithResult(QcEntryKind.Mov, new OfflineQcResult.Media(report), k => k, CultureInfo.InvariantCulture);
+        Assert.Equal((pending.Id, pending.CheckedAt, pending.FilePath, pending.FileName), (row.Id, row.CheckedAt, row.FilePath, row.FileName));
+        Assert.Null(pending.MediaCheckStatus);
+        Assert.Equal(status, row.MediaCheckStatus);
+        Assert.Equal(expected, row.Severity);
+        Assert.Equal(QcEntryKind.Mov, row.Kind);
+        Assert.Same(report, row.MovResult);
+        Assert.Same(capture, row.CaptureLog);
+        var failed = pending.WithQcFailure(new IOException("Cannot read file"));
+        Assert.Equal(QcStatus.Failed, failed.MediaCheckStatus);
+        Assert.Equal(pending with { TitleKey = "QcFailed", Summary = "Cannot read file", Severity = TelemetrySeverity.Danger }, failed);
+    }
+
+    [Theory]
+    [InlineData("final.mov", QcEntryKind.Mov)]
+    [InlineData("final.mp4", QcEntryKind.Mov)]
+    [InlineData("final.mkv", QcEntryKind.Mov)]
+    [InlineData("final.ts", QcEntryKind.TransportStream)]
+    [InlineData("final.dv", QcEntryKind.Dv)]
+    [InlineData("final.unknown", QcEntryKind.Recording)]
+    public void QueueUsesThePublishedPathAndShowsNoFailureBeforeQcRuns(string name, QcEntryKind expected)
+    {
+        var active = QcSessionHistoryEntry.ForRecording(Guid.NewGuid(), "staging.mkv", "RecordingActive", "", TelemetrySeverity.Info);
+        var path = Path.Combine("clips", name);
+        var row = QcSessionHistoryEntry.ForPublishedRecording(path, null, active);
+        Assert.Equal((active.Id, active.CheckedAt, path, name), (row.Id, row.CheckedAt, row.FilePath, row.FileName));
+        Assert.Equal(expected, row.Kind);
+        Assert.Equal("ClipQcQueued", row.TitleKey);
+        Assert.Null(row.MediaCheckStatus);
+    }
+
     [Fact]
     public void ViewingARecordedClipRetainsCaptureWarningsAfterLanguageChanges()
     {

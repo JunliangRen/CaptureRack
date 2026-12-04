@@ -1818,8 +1818,7 @@ public sealed partial class MainWindow : Window
 
     private async Task QueueRecordingQcAsync(string path, QcCaptureLog log)
     {
-        var entry = new QcSessionHistoryEntry(Guid.NewGuid(), path, Path.GetFileName(path),
-            QcEntryKind.Mov, DateTimeOffset.Now, "QcChecking", "", TelemetrySeverity.Info, [], CaptureLog: log);
+        var entry = QcSessionHistoryEntry.ForPublishedRecording(path, log);
         var completed = clipChecks.Enqueue(path, CheckAsync);
         PublishBackgroundQcEntry(entry);
         await completed;
@@ -1830,17 +1829,14 @@ public sealed partial class MainWindow : Window
         {
             try
             {
+                PublishBackgroundQcEntry(entry with { TitleKey = "QcChecking" });
                 var check = new OfflineFileQc(path);
                 var result = (OfflineQcResult.Media)await check.RunAsync(log);
-                entry = QcSessionHistoryEntry.FromResult(path, QcEntryKind.Mov, result, log, null, L, settingsCulture) with
-                {
-                    Id = entry.Id,
-                    CheckedAt = entry.CheckedAt
-                };
+                entry = entry.WithResult(QcEntryKind.Mov, result, L, settingsCulture);
             }
             catch (Exception ex)
             {
-                entry = entry with { TitleKey = "QcFailed", Summary = ex.Message, Severity = TelemetrySeverity.Danger };
+                entry = entry.WithQcFailure(ex);
             }
             PublishBackgroundQcEntry(entry);
         }

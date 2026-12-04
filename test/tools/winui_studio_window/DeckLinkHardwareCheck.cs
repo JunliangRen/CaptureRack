@@ -47,6 +47,7 @@ public sealed partial class MainWindow
             }
             var receiver = captureTask ?? throw new InvalidOperationException("No running capture.");
             var paths = new List<string>();
+            QcSessionHistoryEntry? queuedFirst = null;
             _ = clipChecks.Enqueue(Path.Combine(evidence, "held-qc.mov"), () => release.Task);
             for (int i = 0; i < 2; i++)
             {
@@ -56,6 +57,9 @@ public sealed partial class MainWindow
                 {
                     if (clipChecks.Count < 2 || File.Exists(Path.ChangeExtension(paths[0], ".capture.json")))
                         throw new InvalidDataException("First QC did not overlap second recording.");
+                    queuedFirst = qcHistory.Entries.Single(e => e.FilePath == paths[0]);
+                    if (queuedFirst.TitleKey != "ClipQcQueued" || queuedFirst.MediaCheckStatus != null)
+                        throw new InvalidDataException("A waiting check displayed a result before it ran.");
                     release.SetResult();
                 }
                 await Task.Delay(1000);
@@ -78,6 +82,18 @@ public sealed partial class MainWindow
                     expected.AudioSampleFrames != entry.MovResult.DecodedAudioSampleFrames || entry.CaptureLog.Device != name)
                     throw new InvalidDataException("Physical clip report mismatch: " + path);
             }
+            var completedFirst = qcHistory.Find(queuedFirst!.Id);
+            if (completedFirst?.CheckedAt != queuedFirst.CheckedAt || completedFirst.FilePath != paths[0] ||
+                !ReferenceEquals(queuedFirst.CaptureLog, completedFirst.CaptureLog))
+                throw new InvalidDataException("The completed check no longer describes the queued physical clip.");
+
+            // Model a file removed externally after publication. Keep the two real recordings intact.
+            var missing = Path.Combine(evidence, "unavailable-after-publication.mov");
+            await QueueRecordingQcAsync(missing, queuedFirst.CaptureLog!);
+            var failed = qcHistory.Entries.Single(e => e.FilePath == missing);
+            if (failed.TitleKey != "QcFailed" || failed.Severity != TelemetrySeverity.Danger ||
+                !RecordButton.IsEnabled || !File.Exists(paths[0]) || !File.Exists(paths[1]))
+                throw new InvalidDataException("A QC read failure disabled recording or lost a saved clip.");
             press("StartButton");
             await until(() => captureTask == null, "stop physical preview");
             press("StartButton");

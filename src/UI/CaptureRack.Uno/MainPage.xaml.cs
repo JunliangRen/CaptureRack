@@ -313,7 +313,7 @@ public sealed partial class MainPage : Page
     private void QueueCameraQc(string path, QcCaptureLog? capture)
     {
         var dispatcher = DispatcherQueue;
-        var entry = QcSessionHistoryEntry.ForRecording(Guid.NewGuid(), path, "ClipQcQueued", "", TelemetrySeverity.Info);
+        var entry = QcSessionHistoryEntry.ForPublishedRecording(path, capture);
         PublishBackground(entry);
         _ = recordedQc.EnqueueOnWorker(path, async () =>
         {
@@ -327,15 +327,13 @@ public sealed partial class MainPage : Page
                     : await check.RunAsync();
                 dispatcher.TryEnqueue(() =>
                 {
-                    if (!closing) PublishBackground(QcSessionHistoryEntry.FromResult(path,
-                        QcSessionHistoryEntry.KindFor(check.Kind),
-                        result, capture, null, StudioLabels.Get, StudioLabels.Culture) with { Id = entry.Id });
+                    if (!closing) PublishBackground(entry.WithResult(QcSessionHistoryEntry.KindFor(check.Kind), result,
+                        StudioLabels.Get, StudioLabels.Culture));
                 });
             }
             catch (Exception ex)
             {
-                dispatcher.TryEnqueue(() => { if (!closing) PublishBackground(entry with
-                    { TitleKey = "RecordingFailed", Severity = TelemetrySeverity.Danger, Summary = ex.Message }); });
+                dispatcher.TryEnqueue(() => { if (!closing) PublishBackground(entry.WithQcFailure(ex)); });
             }
         });
     }
@@ -357,27 +355,33 @@ public sealed partial class MainPage : Page
             catch (Exception) { return; } // The start command presents the opening error.
             var entry = QcSessionHistoryEntry.ForRecording(Guid.NewGuid(), handle.Path, "RecordingActive", "", TelemetrySeverity.Info);
             Publish(entry);
+            TestSignalRecordedClip clip;
+            try { clip = await handle.Completion; }
+            catch (Exception ex)
+            {
+                var path = handle.PublishedPath ?? entry.FilePath;
+                Publish(entry with { FilePath = path, FileName = Path.GetFileName(path), TitleKey = "RecordingFailed",
+                    Summary = ex.Message, Severity = TelemetrySeverity.Danger });
+                return;
+            }
+            entry = QcSessionHistoryEntry.ForPublishedRecording(clip.Path, clip.Capture, entry);
+            Publish(entry);
             try
             {
-                var clip = await handle.Completion;
-                entry = entry with { FilePath = clip.Path, FileName = Path.GetFileName(clip.Path) };
-                Publish(entry with { TitleKey = "ClipQcQueued", Summary = clip.Capture.CaptureError ?? "" });
                 await recordedQc.EnqueueOnWorker(clip.Path, async () =>
                 {
                     Publish(entry with { TitleKey = "QcChecking" });
                     var result = await clip.RunQcAsync();
                     dispatcher.TryEnqueue(() =>
                     {
-                        if (!closing) PublishBackground(QcSessionHistoryEntry.FromResult(clip.Path, QcEntryKind.Mov, new OfflineQcResult.Media(result),
-                                clip.Capture, null, StudioLabels.Get, StudioLabels.Culture) with { Id = entry.Id });
+                        if (!closing) PublishBackground(entry.WithResult(QcEntryKind.Mov,
+                            new OfflineQcResult.Media(result), StudioLabels.Get, StudioLabels.Culture));
                     });
                 });
             }
             catch (Exception ex)
             {
-                var path = handle.PublishedPath ?? entry.FilePath;
-                Publish(entry with { FilePath = path, FileName = Path.GetFileName(path), TitleKey = "RecordingFailed",
-                    Summary = ex.Message, Severity = TelemetrySeverity.Danger });
+                Publish(entry.WithQcFailure(ex));
             }
         });
         clipChecks.Add((opening, check));

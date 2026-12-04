@@ -55,19 +55,34 @@ public sealed record QcSessionHistoryEntry(
 
     internal static QcSessionHistoryEntry FromResult(string path, QcEntryKind kind, OfflineQcResult result,
         QcCaptureLog? capture, QcStage? stage, Func<string, string> localize, IFormatProvider culture, QcOutcome? outcome = null)
+        => new QcSessionHistoryEntry(Guid.NewGuid(), path, Path.GetFileName(path), kind, DateTimeOffset.UtcNow,
+            "", "", TelemetrySeverity.Info, [], LastStage: stage, CaptureLog: capture).WithResult(kind, result, localize, culture, outcome);
+
+    internal QcStatus? MediaCheckStatus => MovResult?.Status ?? (TitleKey == "QcFailed" ? QcStatus.Failed : null);
+
+    internal static QcSessionHistoryEntry ForPublishedRecording(string path, QcCaptureLog? capture, QcSessionHistoryEntry? active = null) =>
+        new(active?.Id ?? Guid.NewGuid(), path, Path.GetFileName(path),
+            OfflineFileQc.Identify(path) is { } kind ? KindFor(kind) : QcEntryKind.Recording,
+            active?.CheckedAt ?? DateTimeOffset.UtcNow, "ClipQcQueued", capture?.CaptureError ?? "", TelemetrySeverity.Info, [], CaptureLog: capture);
+
+    internal QcSessionHistoryEntry WithQcFailure(Exception failure) =>
+        this with { TitleKey = "QcFailed", Summary = failure.Message, Severity = TelemetrySeverity.Danger };
+
+    internal QcSessionHistoryEntry WithResult(QcEntryKind kind, OfflineQcResult result, Func<string, string> localize,
+        IFormatProvider culture, QcOutcome? outcome = null)
     {
-        outcome ??= QcOutcome.From(result, capture);
+        outcome ??= QcOutcome.From(result, CaptureLog);
         var severity = outcome.Severity switch
         {
             QcSeverity.Success => TelemetrySeverity.Normal,
             QcSeverity.Warning => TelemetrySeverity.Caution,
             _ => TelemetrySeverity.Danger
         };
-        return new(Guid.NewGuid(), path, Path.GetFileName(path), kind, DateTimeOffset.UtcNow, outcome.TitleKey,
+        return new(Id, FilePath, FileName, kind, CheckedAt, outcome.TitleKey,
             outcome.Detail.Format(localize, culture), severity,
             outcome.Warnings.Select(w => w.Format(localize, culture)).ToArray(),
-            kind == QcEntryKind.Mov ? null : outcome.Detail.Key, stage, (result as OfflineQcResult.Media)?.Report,
-            capture, (result as OfflineQcResult.TransportStream)?.Report, (result as OfflineQcResult.Dv)?.Report);
+            kind == QcEntryKind.Mov ? null : outcome.Detail.Key, LastStage, (result as OfflineQcResult.Media)?.Report,
+            CaptureLog, (result as OfflineQcResult.TransportStream)?.Report, (result as OfflineQcResult.Dv)?.Report);
     }
 
     internal QcSessionHistoryEntry Relocalize(Func<string, string> localize, IFormatProvider culture)
