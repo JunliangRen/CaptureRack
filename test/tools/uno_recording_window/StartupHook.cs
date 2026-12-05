@@ -597,17 +597,21 @@ public static partial class StartupHook
         string? remainingWarning = notice.IsOpen ? notice.Message : null;
         if (notice.IsOpen && (string.IsNullOrWhiteSpace(remainingWarning) || remainingWarning == detail))
             throw new InvalidDataException("The monitor output warning did not identify its own failure.");
-        void CheckRecoveredInspector(FrameworkElement root)
+        async Task CheckRecoveredInspectorAsync(FrameworkElement root)
         {
-            if (remainingWarning != null)
-                StudioWindowContract.ReadInspectorWarning(root, remainingWarning);
-            else if (StudioWindowContract.FindVisible(root, "InspectorNotice") != null)
-                throw new InvalidDataException("The capture inspector retained the resolved settings warning.");
+            await Until(() =>
+            {
+                if (StudioWindowContract.FindVisible(root, "InspectorPanel") == null) return false;
+                var text = StudioWindowContract.FindVisible(root, "InspectorNoticeText") as TextBlock;
+                return remainingWarning != null ? text?.Text == remainingWarning :
+                    StudioWindowContract.FindVisible(root, "InspectorNotice") == null;
+            }, "render the recovered inspector and current audio output status");
+            if (remainingWarning != null) StudioWindowContract.ReadInspectorWarning(root, remainingWarning);
         }
         Press((Button)Part(panel, "BackButton"));
-        CheckRecoveredInspector(rf);
+        await CheckRecoveredInspectorAsync(rf);
         await ChooseSourceAsync(page, "TestSignal");
-        CheckRecoveredInspector(monitor);
+        await CheckRecoveredInspectorAsync(monitor);
         File.WriteAllText(Path.Combine(Evidence, "recovery.json"), JsonSerializer.Serialize(new
         {
             title, translatedTitle, monitorWarning, rfWarning, remainingWarning, theme = ((ComboBoxItem)theme.SelectedItem).Tag

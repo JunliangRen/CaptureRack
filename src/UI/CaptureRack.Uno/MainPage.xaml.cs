@@ -371,7 +371,7 @@ public sealed partial class MainPage : Page
     {
         var latest = reports.Latest;
         var activity = StudioQcActivity.From(foregroundQcKey, runningQc, pendingMediaQc.Count, pendingRampQc.Count);
-        RefreshCaptureFooter();
+        UpdateSourceAvailability();
         Reports.IsCancelEnabled = activity.CanCancel;
         Navigation.ShowQualityBadge(activity.IsActive, latest?.Severity);
         foreach (var footer in new[] { MonitorContent.Footer, RfContent.Footer })
@@ -521,6 +521,7 @@ public sealed partial class MainPage : Page
         header.ConfigurationSummary.Text = Label(selected.Name);
         header.QuickSourceIcon.Glyph = selected.Icon;
         header.SourceRackHeading.Text = Label("SourceRackHeading");
+        header.SourceRackLockNotice.Text = Label("SourceRackLockedNotice");
         header.SourceRackList.ItemsSource = Sources.Select(source =>
         {
             var active = source.Id == selected.Id;
@@ -535,7 +536,7 @@ public sealed partial class MainPage : Page
                 _ => null
             };
             return header.SourceRow(source.Id, source.Icon, Label(source.Name), Label(source.Description),
-                badge == null ? null : Label(badge), writing, active, CanSwitchSource);
+                badge == null ? null : Label(badge), writing, active);
         }).ToArray();
         MonitorContent.ApplyLayoutLanguage();
         RfContent.ApplyLayoutLanguage();
@@ -563,10 +564,12 @@ public sealed partial class MainPage : Page
         selectedSource == StudioSourceCatalog.DeckLink && !DeckLinkReady ? "StudioTextMutedBrush" :
         SourceHasMonitor ? MonitorContent.SourceDot : "StudioInfoBrush");
 
-    private bool CanSwitchSource => rfSelected ? RfContent.CanSwitchSource : MonitorContent.CanSwitchSource;
+    private bool CanSwitchSource => WorkspaceCommandState.CanSwitch(
+        inputBusy: !(rfSelected ? RfContent.CanSwitchSource : MonitorContent.CanSwitchSource),
+        foregroundQc: runningQc != null);
     private void UpdateSourceAvailability()
     {
-        StudioHeader.SetRackAvailability(CanSwitchSource, StudioLabels.Get("SourceRackLockedNotice"));
+        StudioHeader.SetRackAvailability(CanSwitchSource);
         RefreshCaptureFooter();
     }
 

@@ -285,7 +285,21 @@ public sealed partial class MainWindow
             var previousBackend = activeModule.Descriptor.BackendId;
             SelectBackendModule("windows.audio", persist: false);
             await StudioWindowContract.CheckUnavailableSourceAsync(RootShell, button => Press(button.Name), evidence);
+            var sourceCheck = RunMediaQcFileAsync(Path.Combine(evidence, "fixtures", "clean.mov"));
+            foreach (var cancelling in new[] { false, true })
+            {
+                if (cancelling) CancelActiveQc();
+                RenderSourceRackList();
+                if (qcStop?.IsCancellationRequested != cancelling || TitleBarGrid.SourceRackLockNotice.Visibility != Visibility.Visible)
+                    throw new InvalidDataException("The native source rack did not report the foreground check.");
+                SelectBackendModule(previousBackend, persist: false);
+                if (activeModule.Descriptor.BackendId != "windows.audio")
+                    throw new InvalidDataException("The native source changed during a foreground check.");
+            }
+            await sourceCheck;
             SelectBackendModule(previousBackend, persist: false);
+            if (activeModule.Descriptor.BackendId != previousBackend || TitleBarGrid.SourceRackLockNotice.Visibility != Visibility.Collapsed)
+                throw new InvalidDataException("The native source rack stayed locked after the foreground check.");
             Press("QcModeButton");
             await Until(() => QcCenterPage.Visibility == Visibility.Visible, "QC navigation");
             Press("OpenSettingsButton");

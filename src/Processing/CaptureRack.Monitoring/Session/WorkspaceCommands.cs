@@ -37,7 +37,9 @@ public readonly record struct WorkspaceCommandState
         RecordingActive, RecordingTransition, ForegroundQc != WorkspaceQcState.Idle);
 
     public static bool CanSwitch(bool inputBusy, bool recording, bool changingRecording, bool foregroundQc) =>
-        !inputBusy && !recording && !changingRecording && !foregroundQc;
+        CanSwitch(inputBusy || recording || changingRecording, foregroundQc);
+
+    public static bool CanSwitch(bool inputBusy, bool foregroundQc) => !inputBusy && !foregroundQc;
 
     public WorkspaceCommands Evaluate()
     {

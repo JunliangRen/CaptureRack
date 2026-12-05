@@ -392,6 +392,11 @@ public sealed class RfFileMonitorTests : IDisposable
         long sequenceBeforePause = 0;
         await monitor.PlayAsync(null, (_, _, position) =>
         {
+            // The meter reports on wall time. A delayed reader can otherwise deliver the
+            // entire second tone while catching up, before its next report is due.
+            int block = RfPlaybackFile.ReadBlockFrames(file.Rate);
+            if (position == section - block || position == section * 2 - block)
+                Thread.Sleep(TimeSpan.FromSeconds(2d / RfMeterClock.ReportsPerSecond));
             if (position != section * 2) return;
             sequenceBeforePause = monitor.Spectrum!.Sequence;
             _ = monitor.PauseAsync();

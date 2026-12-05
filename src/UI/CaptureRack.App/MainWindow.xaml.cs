@@ -706,8 +706,8 @@ public sealed partial class MainWindow : Window
 
     private void RenderSourceRackList()
     {
-        var canSwitch = CanSwitchWorkspaceSource;
-        TitleBarGrid.SetRackAvailability(canSwitch, L("SourceRackLockedNotice"));
+        TitleBarGrid.SourceRackLockNotice.Text = L("SourceRackLockedNotice");
+        TitleBarGrid.SetRackAvailability(CanSwitchWorkspaceSource);
 
         rackShowsRecording = CapturingToFile;
         SourceRackList.ItemsSource = moduleRegistry.Modules.Select(module =>
@@ -717,7 +717,7 @@ public sealed partial class MainWindow : Window
             bool writing = selected && rackShowsRecording;
             string? badge = writing ? L("RecordingClock") : source.IsImplementedInUi ? null : L("SourceStatusPlanned");
             return TitleBarGrid.SourceRow(source.BackendId, source.IconGlyph, L(source.DisplayNameKey), L(source.SubtitleKey),
-                badge, writing, selected, canSwitch);
+                badge, writing, selected);
         }).ToArray();
     }
 
@@ -2240,6 +2240,7 @@ public sealed partial class MainWindow : Window
     {
         UpdateSpeakerStatus();
         if (rackShowsRecording != CapturingToFile) RenderSourceRackList();
+        else if (SourceRackList.IsEnabled != CanSwitchWorkspaceSource) TitleBarGrid.SetRackAvailability(CanSwitchWorkspaceSource);
         UpdateRecordingEncodingControls();
         var media = LiveMediaSource;
         var state = ReadCommandState(media);

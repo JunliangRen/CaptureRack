@@ -238,6 +238,20 @@ public sealed class WorkspaceCommandTests
         Assert.False(closing.Evaluate().CanChooseOutput);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AggregatedInputActivityLocksTheSameRackAsIndividualSessionTransitions(bool busy, bool foregroundQc)
+    {
+        var expected = !busy && !foregroundQc;
+        Assert.Equal(expected, WorkspaceCommandState.CanSwitch(busy, foregroundQc));
+        Assert.Equal(expected, WorkspaceCommandState.CanSwitch(busy, false, false, foregroundQc));
+        Assert.Equal(expected, WorkspaceCommandState.CanSwitch(false, busy, false, foregroundQc));
+        Assert.Equal(expected, WorkspaceCommandState.CanSwitch(false, false, busy, foregroundQc));
+    }
+
     [Fact]
     public void OutputPickerAndRackRespectDifferentTransitions()
     {

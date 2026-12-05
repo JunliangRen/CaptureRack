@@ -42,7 +42,7 @@
                         <ItemsControl x:Name="SourceRackList" x:FieldModifier="internal">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Tag="{Binding BackendId}" IsEnabled="{Binding IsSelectable}"
+                                    <Button Tag="{Binding BackendId}"
                                         Click="SelectSource" HorizontalAlignment="Stretch"
                                         Height="64" HorizontalContentAlignment="Stretch" Padding="0" Margin="0,0,0,8"
                                         ToolTipService.ToolTip="{Binding Subtitle}">

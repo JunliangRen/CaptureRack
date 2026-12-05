@@ -48,19 +48,44 @@ public static partial class StartupHook
             (Button)Part(Part(Part(page, "MonitorContent"), "Footer"), "CancelQcButton"),
             (Button)Part(Part(Part(page, "RfContent"), "Footer"), "CancelQcButton")
         };
-        foreach (var button in cancelButtons)
+        var header = Header(page);
+        var opener = (Button)header.FindName("QuickSourceButton");
+        var rack = (ItemsControl)header.FindName("SourceRackList");
+        var notice = (TextBlock)header.FindName("SourceRackLockNotice");
+        var summary = (TextBlock)header.FindName("ConfigurationSummary");
+        var selectSource = page.GetType().GetMethod("SelectSource", Members)!;
+        foreach (var (button, source) in cancelButtons.Zip(new[] { "Audio", "RfFile", "TestSignal" }))
         {
+            await ChooseSourceAsync(page, source);
+            Navigate(page, "QcModeButton");
+            opener.Flyout.ShowAt(opener);
+            Button? TestSignalRow() => Descendants(rack).OfType<Button>().FirstOrDefault(row => Equals(row.Tag, "builtin.test-signal"));
+            await Until(() => TestSignalRow() is { IsEnabled: true }, "background ramp QC allows source selection");
+            var original = summary.Text;
+            void AssertLocked()
+            {
+                if (notice.Visibility != Visibility.Visible || TestSignalRow() is not { IsEnabled: false })
+                    throw new InvalidDataException("Foreground QC left the open source rack selectable.");
+                selectSource.Invoke(page, [source == "TestSignal" ? "windows.audio" : "builtin.test-signal"]);
+                if (summary.Text != original)
+                    throw new InvalidDataException("The source changed during foreground QC.");
+            }
             var active = (Task)check.Invoke(page, [Path.Combine(Evidence, "fixtures", "clean.mov")])!;
             if (active.IsCompleted || cancelButtons.Any(b => !b.IsEnabled))
                 throw new InvalidDataException("The foreground check should enable all cancellation controls.");
             page.UpdateLayout();
+            AssertLocked();
             var visibleCancel = StudioWindowContract.FindVisible(page, "CancelQcButton");
-            if (!ReferenceEquals(visibleCancel, cancelButtons[1]))
-                throw new InvalidDataException("The selected unavailable source did not expose foreground QC cancellation.");
+            if (!ReferenceEquals(visibleCancel, cancelButtons[source == "RfFile" ? 2 : 1]))
+                throw new InvalidDataException("The selected source did not expose foreground QC cancellation.");
             Press(button);
             if (cancelButtons.Any(b => b.IsEnabled))
                 throw new InvalidDataException("Cancelling a foreground check left another cancel action enabled.");
+            AssertLocked();
             await active;
+            await Until(() => notice.Visibility == Visibility.Collapsed && TestSignalRow() is { IsEnabled: true },
+                "the open rack unlocks after cancellation while background QC is pending");
+            opener.Flyout.Hide();
             ExpectRamp(1);
         }
         await ChooseSourceAsync(page, "TestSignal");

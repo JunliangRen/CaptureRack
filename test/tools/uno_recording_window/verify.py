@@ -61,6 +61,8 @@ def check_capture_restore(app, evidence, env):
         subprocess.run([app], env=dict(env, CAPTURERACK_WINDOW_CHECK=str(recovery),
             CAPTURERACK_UNO_PREFERENCES=str(blocked_path), CAPTURERACK_WINDOW_RESTORE="write-failure"),
             stdout=log, stderr=subprocess.STDOUT, timeout=60, check=True)
+    if (error := recovery / "error.txt").exists():
+        raise AssertionError(error.read_text(encoding="utf-8-sig"))
     result = json.loads((recovery / "recovery.json").read_bytes())
     assert result["theme"] == json.loads(blocked_path.read_bytes())["Theme"], result
     assert result["rfWarning"] == result["monitorWarning"], result

@@ -29,6 +29,8 @@ This is the repository handoff for coding agents. Start with the current Git sta
 
 `CaptureRack.slnx` is the main Windows solution. Build Uno directly from its project file. Put future vendor-SDK capture providers under `Capture/CaptureCards/`. Keep device-specific code near its provider and organize shared processing by the media it receives.
 
+Both hosts lock the source rack during foreground QC, including cancellation, and unlock it after completion even while a background recording check is pending. Update the shared list and the source-selection command together. The Uno window check keeps the rack open across those transitions on an unavailable source, RF playback and the test signal.
+
 The shared stage toolbar displays idle, waiting, locked and lost video input from the same presentation rules on both hosts. For decoded FireWire preview, receiving transport packets can precede the first decoded picture. During recording the fullscreen video badge follows the stage through loss and relock while the footer retains the recording details. The Uno Chinese window check exercises those transitions on the running test signal.
 
 WinUI and Uno share the selected-source status rules and the recording tally, reel and preview bezel animations. The Chinese capture-window check samples the visible dot, bars and reel while writing, then checks that the tally disappears after stop and that the header follows signal loss and relock.
