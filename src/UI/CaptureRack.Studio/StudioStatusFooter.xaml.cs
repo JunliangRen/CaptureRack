@@ -47,11 +47,13 @@ public sealed partial class StudioStatusFooter : UserControl
         RefreshResultButton();
     }
 
-    internal void ShowQc(bool active, bool canCancel, bool hasResult)
+    internal void ShowQc(StudioQcActivity activity, bool hasResult, Func<string, string> label, IFormatProvider culture)
     {
-        FooterQcActivePill.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        FooterQcActiveSpinner.IsActive = active;
-        CancelQcButton.Visibility = canCancel ? Visibility.Visible : Visibility.Collapsed;
+        FooterQcStageText.Text = activity.Caption(label, culture);
+        FooterQcActivePill.Visibility = activity.IsActive ? Visibility.Visible : Visibility.Collapsed;
+        FooterQcActiveSpinner.IsActive = activity.IsActive;
+        CancelQcButton.IsEnabled = activity.CanCancel;
+        CancelQcButton.Visibility = activity.ForegroundKey is not null ? Visibility.Visible : Visibility.Collapsed;
         hasQcResult = hasResult;
         RefreshResultButton();
     }

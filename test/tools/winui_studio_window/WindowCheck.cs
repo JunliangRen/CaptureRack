@@ -287,7 +287,13 @@ public sealed partial class MainWindow
             foreach (var file in new[] { "clean.mov", "continuity.ts", "truncated.dv", "missing.ts", "missing.dv" })
             {
                 var path = Path.Combine(evidence, "fixtures", file);
-                await RunMediaQcFileAsync(path);
+                string[] stages = Path.GetExtension(file) switch
+                {
+                    ".mov" => [L("QcStarting"), L("QcInspecting"), L("QcDecoding"), L("QcAnalyzing")],
+                    ".ts" => [L("TsChecking")],
+                    _ => [L("DvChecking")]
+                };
+                await StudioWindowContract.CheckQcStagesAsync(FooterRightCluster.FooterQcStageText, stages, () => RunMediaQcFileAsync(path));
                 var entry = QcCenterPage.DisplayedEntry ?? throw new InvalidOperationException(file);
                 if (entry.FilePath != path || qcHistory.Find(entry.Id) == null) throw new InvalidOperationException(file);
                 var footer = FooterRightCluster;
@@ -404,6 +410,8 @@ public sealed partial class MainWindow
                     throw new InvalidOperationException("Second recording failed to overlap first QC.");
                 if (i == 1 && Environment.GetEnvironmentVariable("CAPTURERACK_EXPECT_BACKGROUND") == "1")
                 {
+                    if (FooterRightCluster.FooterQcStageText.Text != LocalFormat("ClipQcQueueRunning", 2))
+                        throw new InvalidDataException("Missing background QC count while recording the second clip.");
                     // Inject only the displayed input state, while both the clip and QC worker are live.
                     var observed = liveSignal;
                     var originalTitle = SignalStatus.Title;

@@ -25,6 +25,72 @@ public sealed class StudioQcPresentationTests
         Assert.Equal(Label(entry.TitleKey), entry.ResultLabel(Label, English));
     }
 
+    [Theory]
+    [InlineData(OfflineFileKind.Media, null, "QcStarting")]
+    [InlineData(OfflineFileKind.Media, QcStage.Inspecting, "QcInspecting")]
+    [InlineData(OfflineFileKind.Media, QcStage.Decoding, "QcDecoding")]
+    [InlineData(OfflineFileKind.Media, QcStage.Analyzing, "QcAnalyzing")]
+    [InlineData(OfflineFileKind.Dv, null, "DvChecking")]
+    [InlineData(OfflineFileKind.TransportStream, null, "TsChecking")]
+    public void ForegroundStageKeepsPriorityAcrossLanguages(OfflineFileKind kind, QcStage? stage, string expected)
+    {
+        var activity = new StudioQcActivity(StudioQcActivity.FileStage(kind, stage), 2, 1);
+        foreach (var name in new[] { "en", "zh-Hans", "zh-Hant", "ja" })
+        {
+            var culture = CultureInfo.GetCultureInfo(name);
+            Assert.True(activity.IsActive);
+            Assert.Equal(Label(expected, culture), activity.Caption(key => Label(key, culture), culture));
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 0, null)]
+    [InlineData(0, 2, "RfQcQueueRunning")]
+    [InlineData(3, 0, "ClipQcQueueRunning")]
+    [InlineData(2, 3, "ClipQcQueueRunning")]
+    public void FinishingForegroundRevealsRemainingChecks(int media, int ramps, string? expected)
+    {
+        var recovering = new StudioQcActivity("MkvRecovering", media, ramps);
+        Assert.Equal(Label("MkvRecovering"), recovering.Caption(Label, English));
+        var background = recovering with { ForegroundKey = null };
+        Assert.Equal(expected != null, background.IsActive);
+        Assert.Equal(expected is null ? "" : string.Format(English, Label(expected), media + ramps),
+            background.Caption(Label, English));
+    }
+
+    [Fact]
+    public void CancelTargetsOnlyTheCurrentForegroundCheck()
+    {
+        using var stop = new CancellationTokenSource();
+        static StudioQcActivity Read(CancellationTokenSource? foreground) => StudioQcActivity.From("QcDecoding", foreground, 0, 1);
+        Assert.True(Read(stop).CanCancel);
+        stop.Cancel();
+        Assert.True(Read(stop).IsActive);
+        Assert.False(Read(stop).CanCancel);
+        Assert.Equal(Label("QcDecoding"), Read(stop).Caption(Label, English));
+        Assert.False(Read(null).CanCancel);
+        Assert.Equal(string.Format(English, Label("RfQcQueueRunning"), 1), Read(null).Caption(Label, English));
+    }
+
+    [Fact]
+    public void LatestFollowsBackgroundUpdatesWhileAnotherReportRemainsSelected()
+    {
+        var reports = new QcSessionHistory(2);
+        var a = QcSessionHistoryEntry.ForPublishedRecording("a.dv", null);
+        var b = QcSessionHistoryEntry.ForPublishedRecording("b.ts", null);
+        reports.Record(a);
+        reports.Record(b);
+        Assert.Same(b, reports.Latest);
+        var failed = a.WithQcFailure(new IOException("read"));
+        Assert.False(reports.RecordBackground(failed, b.Id, true));
+        Assert.Same(failed, reports.Latest);
+        Assert.Same(b, reports.Find(b.Id));
+        reports.TransformAll(row => row with { Summary = "localized" });
+        Assert.Equal("localized", reports.Latest!.Summary);
+        reports.Clear();
+        Assert.Null(reports.Latest);
+    }
+
     private static QcSessionHistoryEntry Present(OfflineQcResult result, string path = "clip.mov", QcCaptureLog? capture = null) =>
         QcSessionHistoryEntry.FromResult(path, QcSessionHistoryEntry.KindFor(OfflineFileQc.Identify(path)!.Value),
             result, capture, null, Label, English);

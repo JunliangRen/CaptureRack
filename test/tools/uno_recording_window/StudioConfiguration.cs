@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -9,6 +10,46 @@ public static partial class StartupHook
         Navigate(page, "QcModeButton");
         var report = (UserControl)page.FindName("Reports");
         var check = page.GetType().GetMethod("CheckFileAsync", Members)!;
+        // Feed receiver notifications at the same boundary as an attached ramp writer.
+        var update = page.GetType().GetMethod("UpdateRfClip", Members)!;
+        var ramp = new RfClipEntry(Guid.NewGuid(), Path.Combine(Evidence, "ramp.raw"), RfClipStage.Verifying, false);
+        var other = ramp with { Id = Guid.NewGuid(), Path = Path.Combine(Evidence, "second.raw") };
+        void Ramp(RfClipEntry row) => update.Invoke(page, [row]);
+        void ExpectRamp(int count)
+        {
+            foreach (var workspace in new[] { "MonitorContent", "RfContent" })
+            {
+                var footer = Part(Part(page, workspace), "Footer");
+                var busy = (ProgressRing)Part(footer, "FooterQcActiveSpinner");
+                var caption = ((TextBlock)Part(footer, "FooterQcStageText")).Text;
+                if (busy.IsActive != (count > 0) || (count > 0 && caption != $"RF ramp QC ({count})") ||
+                    ((Button)Part(footer, "CancelQcButton")).Visibility != Visibility.Collapsed)
+                    throw new InvalidDataException($"RF ramp count {count} in {workspace}: {caption}");
+            }
+        }
+        Ramp(ramp);
+        Ramp(ramp);
+        Ramp(other);
+        ExpectRamp(2);
+        Ramp(other with { Stage = RfClipStage.Failed, Error = "input error" });
+        ExpectRamp(1);
+        var cancelButtons = new[]
+        {
+            (Button)Part(report, "QcCancelButton"),
+            (Button)Part(Part(Part(page, "MonitorContent"), "Footer"), "CancelQcButton"),
+            (Button)Part(Part(Part(page, "RfContent"), "Footer"), "CancelQcButton")
+        };
+        foreach (var button in cancelButtons)
+        {
+            var active = (Task)check.Invoke(page, [Path.Combine(Evidence, "fixtures", "clean.mov")])!;
+            if (active.IsCompleted || cancelButtons.Any(b => !b.IsEnabled))
+                throw new InvalidDataException("The foreground check should enable all cancellation controls.");
+            Press(button);
+            if (cancelButtons.Any(b => b.IsEnabled))
+                throw new InvalidDataException("Cancelling a foreground check left another cancel action enabled.");
+            await active;
+            ExpectRamp(1);
+        }
         var outcomes = new List<object>();
         foreach (var (file, title) in new[] { ("clean.mov", "QcPassed"), ("continuity.ts", "TsCheckWarnings"), ("truncated.dv", "DvCheckFailed") })
         {
@@ -29,7 +70,16 @@ public static partial class StartupHook
                 release.TrySetResult();
                 await reserved;
             }
-            await (Task)check.Invoke(page, [path])!;
+            string[] stages = Path.GetExtension(file) switch
+            {
+                ".mov" => ["Starting file QC.", "Inspecting video and audio tracks.",
+                    "Decoding video and PCM and writing FrameMD5.", "Analyzing video and audio for QCTools."],
+                ".ts" => ["Analyzing transport stream\u2026"],
+                _ => ["Checking DV"]
+            };
+            TextBlock Caption(string workspace) => (TextBlock)Part(Part(Part(page, workspace), "Footer"), "FooterQcStageText");
+            await StudioWindowContract.CheckQcStagesAsync(Caption("MonitorContent"), stages, () =>
+                StudioWindowContract.CheckQcStagesAsync(Caption("RfContent"), stages, () => (Task)check.Invoke(page, [path])!));
             var entry = displayed.GetValue(report)!;
             string? Get(string property) => entry.GetType().GetProperty(property)!.GetValue(entry)?.ToString();
             if (Get("FileName") != file || Get("TitleKey") != title) throw new InvalidDataException(file);
@@ -53,6 +103,9 @@ public static partial class StartupHook
             }
             outcomes.Add(new { file, title, severity = Get("Severity"), summary = Get("Summary"), resultLabel });
         }
+        ExpectRamp(1);
+        Ramp(ramp with { Stage = RfClipStage.Saved });
+        ExpectRamp(0);
         var settings = (Button)Header(page).FindName("OpenSettingsButton");
         Press(settings);
         var panel = (UserControl)page.FindName("SettingsPage");

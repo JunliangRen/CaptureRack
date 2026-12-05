@@ -176,6 +176,7 @@ public sealed class QcSessionHistory(int maxEntries = 30)
     private readonly QcHistory<QcSessionHistoryEntry> history = new(entry => entry.Id, maxEntries);
 
     public IReadOnlyList<QcSessionHistoryEntry> Entries => history.Entries;
+    internal QcSessionHistoryEntry? Latest => Entries.Count == 0 ? null : Entries[0];
     public void Record(QcSessionHistoryEntry entry) => history.Record(entry);
     public void TransformAll(Func<QcSessionHistoryEntry, QcSessionHistoryEntry> transform) => history.TransformAll(transform);
     public QcSessionHistoryEntry? Find(Guid id) => history.Find(id);
@@ -186,6 +187,31 @@ public sealed class QcSessionHistory(int maxEntries = 30)
     }
 
     public void Clear() => history.Clear();
+}
+
+internal readonly record struct StudioQcActivity(string? ForegroundKey, int MediaPending, int RampsPending, bool CancellationRequested = false)
+{
+    internal static StudioQcActivity From(string key, CancellationTokenSource? foreground, int media, int ramps) =>
+        new(foreground is null ? null : key, media, ramps, foreground?.IsCancellationRequested == true);
+
+    internal bool CanCancel => ForegroundKey is not null && !CancellationRequested;
+    internal bool IsActive => ForegroundKey is not null || MediaPending + RampsPending > 0;
+
+    internal string Caption(Func<string, string> label, IFormatProvider culture)
+    {
+        if (ForegroundKey is not null) return label(ForegroundKey);
+        if (!IsActive) return "";
+        return string.Format(culture, label(MediaPending > 0 ? "ClipQcQueueRunning" : "RfQcQueueRunning"),
+            MediaPending + RampsPending);
+    }
+
+    internal static string FileStage(OfflineFileKind kind, QcStage? stage = null) => kind switch
+    {
+        OfflineFileKind.Media => stage.HasValue ? $"Qc{stage}" : "QcStarting",
+        OfflineFileKind.Dv => "DvChecking",
+        OfflineFileKind.TransportStream => "TsChecking",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
 }
 
 public static class QcPresentationHelper

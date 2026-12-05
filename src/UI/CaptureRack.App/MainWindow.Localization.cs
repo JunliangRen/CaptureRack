@@ -48,10 +48,7 @@ public sealed partial class MainWindow
         QcCenterPage.ApplyLanguage(L, settingsCulture);
         RenderSourceRackList();
 
-        if (qcStop is not null)
-            FooterQcStageText.Text = activeQcStage is { } stage ? L($"Qc{stage}") : L("QcStarting");
-        else if (BackgroundQcPendingCount > 0)
-            FooterQcStageText.Text = BackgroundQcLabel;
+        RenderQcActivity();
 
         RenderApiVersion();
         RenderStatus();
@@ -69,9 +66,6 @@ public sealed partial class MainWindow
             return;
 
         qcHistory.TransformAll(entry => entry.Relocalize(L, settingsCulture));
-
-        if (latestQcEntry is not null && qcHistory.Find(latestQcEntry.Id) is { } updatedLatest)
-            latestQcEntry = updatedLatest;
 
         var displayedId = QcCenterPage.DisplayedEntry?.Id;
         if (displayedId is { } id && qcHistory.Find(id) is { } updatedDisplayed)
@@ -145,7 +139,7 @@ public sealed partial class MainWindow
         TelemetryStrip.Show(metrics);
     }
 
-    private void RenderQcSummaryBadge() => FooterRightCluster.ShowQcResult(latestQcEntry, L, settingsCulture);
+    private void RenderQcSummaryBadge() => FooterRightCluster.ShowQcResult(qcHistory.Latest, L, settingsCulture);
 
     private readonly record struct PreviewCaption(bool NoInput, int Width, int Height, string Format, PreviewScanMode ScanMode, long Frames);
 }

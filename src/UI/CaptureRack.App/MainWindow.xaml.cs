@@ -114,7 +114,6 @@ public sealed partial class MainWindow : Window
     private TextBlock StorageStatus => FooterRightCluster.StorageStatus;
     private ProgressBar FooterStorageBar => FooterRightCluster.FooterStorageBar;
     private Border FooterQcActivePill => FooterRightCluster.FooterQcActivePill;
-    private TextBlock FooterQcStageText => FooterRightCluster.FooterQcStageText;
     private Button CancelQcButton => FooterRightCluster.CancelQcButton;
     private TextBlock StatusTitleText => FooterRightCluster.StatusTitleText;
     private InfoBar SignalStatus => FooterRightCluster.SignalStatus;
@@ -157,7 +156,7 @@ public sealed partial class MainWindow : Window
     private long displayedPreviewSkips;
     private long lastMissingFrames;
     private string? statusFilePath;
-    private QcSessionHistoryEntry? latestQcEntry;
+    private string foregroundQcKey = "QcStarting";
     private QcStage? activeQcStage;
     private PreviewFeed? preview;
     private PreviewFrame? previewFrame;
@@ -416,7 +415,6 @@ public sealed partial class MainWindow : Window
         QcCenterPage.ClearHistoryRequested += (_, _) =>
         {
             qcHistory.Clear();
-            latestQcEntry = null;
             QcCenterPage.ClearDisplayedEntry();
             QcCenterPage.RenderHistory(qcHistory.Entries, null);
             RenderQcSummaryBadge();
@@ -1751,7 +1749,7 @@ public sealed partial class MainWindow : Window
         activeQcStage = null;
         statusFilePath = saveFile.Path;
         QcCenterPage.BeginRunning(sourceFile.Path, QcEntryKind.TransportStream, L("MkvRecovering"));
-        FooterQcStageText.Text = L("MkvRecovering");
+        foregroundQcKey = "MkvRecovering";
         SetStatus("MkvRecovering", () => Path.GetFileName(sourceFile.Path));
         UpdateControls();
 
@@ -1790,7 +1788,8 @@ public sealed partial class MainWindow : Window
     private readonly StudioRecordingQc recordingQc;
     private readonly RecordedClipQcQueue clipChecks = new();
     private int BackgroundQcPendingCount => rfQcPendingCount + clipChecks.Count;
-    private string BackgroundQcLabel => LocalFormat(clipChecks.Count == 0 ? "RfQcQueueRunning" : "ClipQcQueueRunning", BackgroundQcPendingCount);
+    private StudioQcActivity QcActivity => StudioQcActivity.From(foregroundQcKey, qcStop, clipChecks.Count, rfQcPendingCount);
+    private void RenderQcActivity() => FooterRightCluster.ShowQc(QcActivity, qcHistory.Latest != null, L, settingsCulture);
 
     private void OnRecordingPublished(string path, QcCaptureLog? log)
     {
@@ -1811,7 +1810,6 @@ public sealed partial class MainWindow : Window
 
     private void PublishBackgroundQcEntry(QcSessionHistoryEntry entry)
     {
-        latestQcEntry = entry;
         QcCenterPage.PublishBackground(qcHistory, entry, qcStop != null);
         RenderQcSummaryBadge();
         UpdateQcNavBadge();
@@ -1847,9 +1845,10 @@ public sealed partial class MainWindow : Window
 
         void SetMediaProgress(QcStage? stage)
         {
-            var key = stage.HasValue ? $"Qc{stage}" : "QcStarting";
+            var key = StudioQcActivity.FileStage(check.Kind, stage);
             activeQcStage = stage;
-            FooterQcStageText.Text = L(key);
+            foregroundQcKey = key;
+            RenderQcActivity();
             QcCenterPage.UpdateMovStage(stage);
             SetStatus(log is null ? "QcChecking" : "RecordingSaved",
                 () => log is null ? L(key) : WithModeChangeNotice(LocalFormat("SavedQcProgress", L(key))),
@@ -1859,8 +1858,8 @@ public sealed partial class MainWindow : Window
             SetMediaProgress(null);
         else
         {
-            var checking = kind == QcEntryKind.Dv ? "DvChecking" : "TsChecking";
-            FooterQcStageText.Text = L(checking);
+            var checking = StudioQcActivity.FileStage(check.Kind);
+            foregroundQcKey = checking;
             SetStatus(checking, checking + "Detail");
         }
         UpdateControls();
@@ -1906,7 +1905,6 @@ public sealed partial class MainWindow : Window
 
     private void RecordAndDisplayQcEntry(QcSessionHistoryEntry entry)
     {
-        latestQcEntry = entry;
         qcHistory.Record(entry);
         QcCenterPage.RenderEntry(entry);
         QcCenterPage.RenderHistory(qcHistory.Entries, entry.Id);
@@ -2289,12 +2287,9 @@ public sealed partial class MainWindow : Window
         ToolTipService.SetToolTip(StartButtonHost, previewTip);
         ToolTipService.SetToolTip(RfPlayPauseButtonHost, previewTip);
         ToolTipService.SetToolTip(RecordButtonHost, LocalizedReason(workspaceCommands.Recording));
-        CancelQcButton.IsEnabled = QcCenterPage.IsCancelEnabled = workspaceCommands.CanCancelQc;
-        var anyQcActive = workspaceCommands.ShowQcActivity;
+        QcCenterPage.IsCancelEnabled = workspaceCommands.CanCancelQc;
         FooterRightCluster.SetRecordingState(IsCaptureRecording, recordingTransition);
-        FooterRightCluster.ShowQc(anyQcActive, workspaceCommands.ShowCancelQc, latestQcEntry != null);
-        if (qcStop is null && BackgroundQcPendingCount > 0)
-            FooterQcStageText.Text = BackgroundQcLabel;
+        RenderQcActivity();
         QcCenterPage.IsCancelVisible = workspaceCommands.ShowCancelQc;
         RecordingClock.Visibility = recordingClock.IsRunning ? Visibility.Visible : Visibility.Collapsed;
         UpdateNavigationStyles();
@@ -2311,7 +2306,7 @@ public sealed partial class MainWindow : Window
         command.DisabledReasonKey is { } key ? L(key) : null;
 
     private void UpdateQcNavBadge() =>
-        Navigation.ShowQualityBadge(qcStop is not null || BackgroundQcPendingCount > 0, latestQcEntry?.Severity);
+        Navigation.ShowQualityBadge(QcActivity.IsActive, qcHistory.Latest?.Severity);
 
     private void UpdateLivePreviewStatus()
     {

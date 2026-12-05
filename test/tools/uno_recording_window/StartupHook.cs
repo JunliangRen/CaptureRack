@@ -788,6 +788,10 @@ public static partial class StartupHook
                     }
                     if (index == 1)
                     {
+                        var footer = Part(workspace, "Footer");
+                        if (((TextBlock)Part(footer, "FooterQcStageText")).Text != "Background QC (1)" ||
+                            ((Button)Part(footer, "CancelQcButton")).Visibility != Visibility.Collapsed)
+                            throw new InvalidDataException("The queued file must remain in background QC during the second clip.");
                         if (File.Exists(Path.ChangeExtension(files[0], ".capture.json")))
                             throw new InvalidOperationException("QC gate did not hold the first clip.");
                         release.TrySetResult();

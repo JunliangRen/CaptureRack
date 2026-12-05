@@ -14,6 +14,19 @@ using Windows.Foundation;
 // Both acceptance hosts inspect the rendered control tree through this same fixture.
 internal static class StudioWindowContract
 {
+    internal static async Task CheckQcStagesAsync(TextBlock caption, string[] expected, Func<Task> check)
+    {
+        var seen = new System.Collections.Generic.List<string>();
+        long token = caption.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+        {
+            if (expected.Contains(caption.Text)) seen.Add(caption.Text);
+        });
+        try { await check(); }
+        finally { caption.UnregisterPropertyChangedCallback(TextBlock.TextProperty, token); }
+        if (!seen.Distinct().SequenceEqual(expected))
+            throw new InvalidDataException($"QC stages: {string.Join(" | ", seen)}; expected {string.Join(" | ", expected)}.");
+    }
+
     internal static async Task CheckRfFieldHoldAsync(ComboBox picker, Button next, Button reset,
         Func<int> renderedMode, Action<Button> press, Func<Func<bool>, string, Task> until)
     {

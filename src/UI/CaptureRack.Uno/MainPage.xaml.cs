@@ -18,7 +18,9 @@ namespace CaptureRack.Uno;
 public sealed partial class MainPage : Page
 {
     private CancellationTokenSource? runningQc;
-    private readonly HashSet<Guid> pendingBackgroundQc = [];
+    private string foregroundQcKey = "QcStarting";
+    private readonly HashSet<Guid> pendingMediaQc = [];
+    private readonly HashSet<Guid> pendingRampQc = [];
     private readonly QcSessionHistory reports = new();
     private bool savingReport;
 
@@ -82,7 +84,7 @@ public sealed partial class MainPage : Page
             };
             footer.QcResultsButtonRequested += (_, _) => ShowWorkspace(false);
             footer.QcModeButtonRequested += (_, _) => ShowWorkspace(false);
-            footer.CancelQcButtonRequested += (_, _) => runningQc?.Cancel();
+            footer.CancelQcButtonRequested += (_, _) => CancelActiveQc();
         }
         Navigation.Capture.Click += SelectWorkspace_Click;
         Navigation.QualityControl.Click += SelectWorkspace_Click;
@@ -287,31 +289,44 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void UpdateRfClip(RfClipEntry entry) => PublishBackground(QcSessionHistoryEntry.ForRfClip(entry));
+    private void UpdateRfClip(RfClipEntry entry)
+    {
+        if (entry.Stage == RfClipStage.Verifying) pendingRampQc.Add(entry.Id);
+        else pendingRampQc.Remove(entry.Id);
+        UpdateQcHistory(QcSessionHistoryEntry.ForRfClip(entry));
+    }
 
     private void PublishBackground(QcSessionHistoryEntry entry)
     {
-        if (entry.TitleKey is "ClipQcQueued" or "QcChecking" or "RfVerifyRamp")
-            pendingBackgroundQc.Add(entry.Id);
-        else
-            pendingBackgroundQc.Remove(entry.Id);
+        if (entry.TitleKey is "ClipQcQueued" or "QcChecking") pendingMediaQc.Add(entry.Id);
+        else pendingMediaQc.Remove(entry.Id);
+        UpdateQcHistory(entry);
+    }
+
+    private void UpdateQcHistory(QcSessionHistoryEntry entry)
+    {
         Reports.PublishBackground(reports, entry, runningQc != null);
         RefreshFooterQc();
     }
 
     private void RefreshFooterQc()
     {
-        var latest = reports.Entries.FirstOrDefault();
-        int pending = pendingBackgroundQc.Count;
-        bool checking = runningQc != null || pending > 0;
-        Navigation.ShowQualityBadge(checking, latest?.Severity);
+        var latest = reports.Latest;
+        var activity = StudioQcActivity.From(foregroundQcKey, runningQc, pendingMediaQc.Count, pendingRampQc.Count);
+        Reports.IsCancelEnabled = activity.CanCancel;
+        Navigation.ShowQualityBadge(activity.IsActive, latest?.Severity);
         foreach (var footer in new[] { MonitorContent.Footer, RfContent.Footer })
         {
-            footer.ShowQc(checking, runningQc != null, latest != null);
-            footer.FooterQcStageText.Text = runningQc != null ? StudioLabels.Get("QcChecking")
-                : string.Format(StudioLabels.Culture, StudioLabels.Get("ClipQcQueueRunning"), pending);
+            footer.ShowQc(activity, latest != null, StudioLabels.Get, StudioLabels.Culture);
             footer.ShowQcResult(latest, StudioLabels.Get, StudioLabels.Culture);
         }
+    }
+
+    private void CancelActiveQc()
+    {
+        if (runningQc is not { IsCancellationRequested: false } active) return;
+        active.Cancel();
+        RefreshFooterQc();
     }
 
     private void QueueCameraQc(string path, QcCaptureLog? capture)
@@ -592,11 +607,12 @@ public sealed partial class MainPage : Page
         var check = new OfflineFileQc(path);
         using var cancellation = new CancellationTokenSource();
         runningQc = cancellation;
+        foregroundQcKey = StudioQcActivity.FileStage(check.Kind);
         RefreshFooterQc();
         var entryKind = QcSessionHistoryEntry.KindFor(check.Kind);
         Status.IsOpen = false;
         Reports.BeginRunning(path, entryKind);
-        Reports.IsCancelVisible = Reports.IsCancelEnabled = true;
+        Reports.IsCancelVisible = true;
         QcStage? latest = null;
 
         var dispatcher = DispatcherQueue;
@@ -607,6 +623,8 @@ public sealed partial class MainPage : Page
                 if (ReferenceEquals(runningQc, cancellation) && !cancellation.IsCancellationRequested)
                 {
                     latest = stage;
+                    foregroundQcKey = StudioQcActivity.FileStage(check.Kind, stage);
+                    RefreshFooterQc();
                     Reports.UpdateMovStage(stage);
                 }
             }
@@ -676,7 +694,7 @@ public sealed partial class MainPage : Page
         Reports.CanCheckFile = true;
         Reports.RecoverMkvRequested += async (_, _) => await RecoverAsync();
         Reports.CheckFileRequested += async (_, _) => await OpenFileAsync();
-        Reports.CancelQcRequested += (_, _) => { runningQc?.Cancel(); Reports.IsCancelEnabled = false; };
+        Reports.CancelQcRequested += (_, _) => CancelActiveQc();
         Reports.FileDropped += async (_, path) =>
         {
             if (!Reports.CanCheckFile || runningQc != null) return;
@@ -768,8 +786,9 @@ public sealed partial class MainPage : Page
             using (var stop = new CancellationTokenSource())
             {
                 runningQc = stop;
+                foregroundQcKey = "MkvRecovering";
                 RefreshFooterQc();
-                Reports.IsCancelVisible = Reports.IsCancelEnabled = true;
+                Reports.IsCancelVisible = true;
                 try { await Task.Run(() => CaptureRack.Recording.LiveMatroskaRecovery.RecoverAsync(source.Path, target, stop.Token)); }
                 finally { runningQc = null; }
             }
