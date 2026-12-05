@@ -16,6 +16,10 @@ public sealed partial class MainWindow
     [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
     private static partial int PostWindowMessage(nint window, uint message, nuint wParam, nint lParam);
 
+    // Post the same cancellable close request as the title-bar button.
+    private void RequestFixtureClose() =>
+        PostWindowMessage(WinRT.Interop.WindowNative.GetWindowHandle(this), 0x0010, 0, 0);
+
     internal async void CheckRfWindow(string evidence)
     {
         async Task Until(Func<bool> ready, string stage)
@@ -335,10 +339,6 @@ public sealed partial class MainWindow
             File.WriteAllText(Path.Combine(evidence, "rf-window.json"), JsonSerializer.Serialize(new { geometry, points, bin, peak, sample, decoderChoices, listeningStates, restored }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }
-        finally
-        {
-            // Exercise the same cancellable AppWindow.Closing path as the title-bar button.
-            PostWindowMessage(WinRT.Interop.WindowNative.GetWindowHandle(this), 0x0010, 0, 0);
-        }
+        finally { RequestFixtureClose(); }
     }
 }

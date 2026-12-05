@@ -27,6 +27,14 @@ public partial class App : Application
         var store = typeof(CaptureSettingsStore).GetField("Store", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
         store.GetType().GetField("filePath", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(store, profile);
         var main = new MainWindow();
+        bool sawCloseRequest = false;
+        main.AppWindow.Closing += (_, _) => sawCloseRequest = true;
+        main.Closed += (_, _) =>
+        {
+            var error = Path.Combine(evidence, "error.txt");
+            if (!sawCloseRequest && !File.Exists(error))
+                File.WriteAllText(error, "The window closed without running the operator's close handler.");
+        };
         window = main;
         main.Activate();
         if (rf) main.CheckRfWindow(evidence);

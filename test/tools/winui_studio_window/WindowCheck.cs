@@ -506,6 +506,10 @@ public sealed partial class MainWindow
             File.WriteAllText(Path.Combine(evidence, "window.json"), JsonSerializer.Serialize(new { geometry, responsive, clips }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }
-        finally { hold.TrySetResult(); if (!closeRequested) Close(); }
+        finally
+        {
+            hold.TrySetResult();
+            if (!closeRequested) RequestFixtureClose();
+        }
     }
 }
