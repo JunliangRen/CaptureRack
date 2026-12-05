@@ -180,6 +180,7 @@ jobs:
             bin/uno-macos/monitor/firewire/window.log
             bin/uno-macos/monitor/firewire/error.txt
             bin/uno-macos/monitor/encoded/cold-start/*.json
+            bin/uno-macos/monitor/encoded/cold-start/write-failure/
             bin/uno-macos/monitor/encoded/decklink/
             bin/uno-macos/monitor/encoded/camera/
             bin/uno-macos/monitor/encoded/*.log

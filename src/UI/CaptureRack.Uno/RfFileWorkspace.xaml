@@ -18,7 +18,7 @@
             <TextBlock x:Name="DecoderStatus" TextWrapping="Wrap" />
         </studio:StudioCapturePage.PictureDetail>
         <studio:StudioCapturePage.Inspector>
-            <StackPanel Style="{StaticResource StudioInspectorCardsStyle}">
+            <StackPanel Spacing="8">
                 <studio:StudioRfInspector x:Name="RfPanel" />
                 <studio:StudioOutputCard x:Name="ReceiverOutput" Visibility="Collapsed" />
             </StackPanel>

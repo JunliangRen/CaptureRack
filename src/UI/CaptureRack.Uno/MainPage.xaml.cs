@@ -195,15 +195,30 @@ public sealed partial class MainPage : Page
         ShowSettingsNotice();
     }
 
+    private (string Key, string Detail)? CurrentSettingsNotice =>
+        preferenceWriteError is { } error ? ("SaveError", error) : settingsNotice;
+
+    private string? SettingsNoticeDetail => CurrentSettingsNotice is { Key: "AudioOutputLabel" } audio
+        ? string.Format(StudioLabels.Culture, StudioLabels.Get("StudioOutputListError"), audio.Detail)
+        : CurrentSettingsNotice?.Detail;
+
     private void ShowSettingsNotice()
     {
-        (string Key, string Detail)? notice = preferenceWriteError is { } error ? ("SaveError", error) : settingsNotice;
-        if (notice is { } value)
-            SettingsPage.ShowNotice(StudioLabels.Get(value.Key), value.Key == "AudioOutputLabel"
-                ? string.Format(StudioLabels.Culture, StudioLabels.Get("StudioOutputListError"), value.Detail)
-                : value.Detail, InfoBarSeverity.Warning, true);
-        else
-            SettingsPage.ShowNotice("", "", InfoBarSeverity.Informational, false);
+        var notice = CurrentSettingsNotice;
+        SettingsPage.ShowNotice(notice is { } value ? StudioLabels.Get(value.Key) : "", SettingsNoticeDetail ?? "",
+            notice != null ? InfoBarSeverity.Warning : InfoBarSeverity.Informational, notice != null);
+        UpdateInspectorNotice();
+    }
+
+    private void UpdateInspectorNotice()
+    {
+        string? detail = SettingsNoticeDetail;
+        var notice = selectedSource == StudioSourceCatalog.DeckLink && UnixDeckLinkAvailable && !scanningDeckLink
+            ? DeckLinkInspector.GetNotice(MonitorContent.SpeakerPreferences.DeckLink, detail, deckLinkInput?.IsCapturing == true)
+            : InspectorFeedback.Settings(detail);
+        var active = rfSelected ? RfContent.CaptureWorkbench :
+            SourceHasMonitor ? MonitorContent.CaptureWorkbench : SourceInfoWorkbench;
+        active.ShowInspectorNotice(notice);
     }
 
     private bool applyingAppearance;
@@ -492,6 +507,7 @@ public sealed partial class MainPage : Page
 
     private void UpdateMonitorPresentation()
     {
+        UpdateInspectorNotice();
         bool monitor = monitoring && SourceHasMonitor;
         SourceInfoWorkbench.Visibility = VisibleWhen(monitoring && !SourceHasMonitor);
         bool rf = rfSelected;

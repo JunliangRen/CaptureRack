@@ -275,6 +275,8 @@ public sealed partial class MainWindow
             var originalLabel = RecordingLabelBox.Text;
             var profilePath = Path.Combine(evidence, "settings.json");
             SavePendingSettings(synchronous: true);
+            object inspectorWarning;
+            string failureTitle;
             using (File.OpenRead(profilePath))
             {
                 RecordingLabelBox.Text = "held settings write";
@@ -282,17 +284,30 @@ public sealed partial class MainWindow
                 await Until(() => notice.IsOpen && notice.Title == L("SaveError"), "settings writer reports a held file");
                 if (string.IsNullOrWhiteSpace(notice.Message) || CaptureSettingsStore.Load().RecordingLabel == RecordingLabelBox.Text)
                     throw new InvalidDataException("The held settings file changed or its failure detail was empty.");
+                failureTitle = notice.Title;
+                Press("BackButton");
+                await Until(() => QcCenterPage.Visibility == Visibility.Visible, "return to QC from failed save");
+                Press("CaptureModeButton");
+                if (InspectorPanel.Visibility != Visibility.Visible) Press("ToggleInspectorButton");
+                await Until(() => StudioWindowContract.FindVisible(RootShell, "InspectorNoticeText") != null, "show capture inspector warning");
+                inspectorWarning = StudioWindowContract.ReadInspectorWarning(RootShell, notice.Message);
             }
-            var failureTitle = notice.Title;
             RecordingLabelBox.Text = "retry settings write";
             SavePendingSettings();
             SavePendingSettings(synchronous: true);
-            await Until(() => !notice.IsOpen, "settings writer recovers after release");
+            await Until(() => !notice.IsOpen && CaptureSettingsStore.Load().RecordingLabel == "retry settings write",
+                "settings writer publishes the retry after release");
             var durableLabel = CaptureSettingsStore.Load().RecordingLabel;
             if (durableLabel != RecordingLabelBox.Text) throw new InvalidDataException("Settings retry was lost.");
-            File.WriteAllText(Path.Combine(evidence, "settings-recovery.json"), JsonSerializer.Serialize(new { failureTitle, durableLabel }));
+            File.WriteAllText(Path.Combine(evidence, "settings-recovery.json"), JsonSerializer.Serialize(new { failureTitle, durableLabel, inspectorWarning }));
             RecordingLabelBox.Text = originalLabel;
             SavePendingSettings(synchronous: true);
+            if (StudioWindowContract.FindVisible(RootShell, "InspectorNotice") != null)
+                throw new InvalidDataException("The recovered capture inspector retained the warning.");
+            Press("QcModeButton");
+            await Until(() => QcCenterPage.Visibility == Visibility.Visible, "restore QC navigation after recovery");
+            Press("OpenSettingsButton");
+            await Until(() => SettingsPage.Visibility == Visibility.Visible, "restore settings navigation after recovery");
             Press("BackButton");
             await Until(() => QcCenterPage.Visibility == Visibility.Visible, "settings returns to QC");
             var settings = new List<object>();
@@ -533,6 +548,35 @@ public sealed partial class MainWindow
                     StartButton.IsEnabled, recordingEnabled = RecordButton.IsEnabled });
             }
             File.WriteAllText(Path.Combine(evidence, "decklink-idle.json"), JsonSerializer.Serialize(idle));
+            if (InspectorPanel.Visibility != Visibility.Visible) Press("ToggleInspectorButton");
+            var priorDeckLink = this.settings.DeckLink;
+            var notices = new List<object>();
+            foreach (string missing in new[] { "device", "video", "audio", "mode", "none" })
+            {
+                bool absent = missing == "device";
+                var selection = priorDeckLink with
+                {
+                    DeviceId = IdleDeviceId, DeviceName = device.Name, VideoSource = missing == "video" ? 999u : 1u,
+                    AudioSource = missing == "audio" ? 999u : 1u, ModeSelected = true,
+                    ModeId = missing == "mode" ? 999u : interlaced.Id
+                };
+                deckLinkInspector.SetDevices(absent ? [] : [device], selection.DeviceId, selection.DeviceName,
+                    selection.VideoSource, selection.AudioSource, true, selection.ModeId);
+                this.settings = this.settings with { DeckLink = selection };
+                UpdateConfigurationStatus();
+                if (missing == "none")
+                {
+                    if (StudioWindowContract.FindVisible(RootShell, "InspectorNotice") != null)
+                        throw new InvalidDataException("Restored input retained the missing selection warning.");
+                    continue;
+                }
+                var expected = absent ? LocalFormat("MissingDevice", device.Name) : L("MissingSelection");
+                await Until(() => StudioWindowContract.FindVisible(RootShell, "InspectorNoticeText") is TextBlock t &&
+                    t.Text == expected, "missing DeckLink " + missing);
+                notices.Add(new { missing, expected, style = StudioWindowContract.ReadInspectorWarning(RootShell, expected) });
+            }
+            this.settings = this.settings with { DeckLink = priorDeckLink };
+            File.WriteAllText(Path.Combine(evidence, "decklink-notices.json"), JsonSerializer.Serialize(notices));
             File.WriteAllText(Path.Combine(evidence, "window.json"), JsonSerializer.Serialize(new { geometry, responsive, clips }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }

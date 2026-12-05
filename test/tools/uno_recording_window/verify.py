@@ -45,6 +45,7 @@ def check_capture_restore(app, evidence, env):
             stdout=log, stderr=subprocess.STDOUT, timeout=60, check=True)
     result = json.loads((recovery / "recovery.json").read_bytes())
     assert result["theme"] == json.loads(blocked_path.read_bytes())["Theme"], result
+    assert result["rfWarning"] == result["monitorWarning"], result
 
     rf_settings = dict(DeviceKey="rf:playback", RtlCustomFrequency=True, RtlFrequencyHz=1600000, RtlCustomRate=True,
                        RtlSampleRateHz=1150000, RtlModeIndex=1, RtlVgaIndex=4, PreviewDecodeThreads=2,

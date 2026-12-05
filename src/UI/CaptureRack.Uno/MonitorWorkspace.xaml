@@ -11,7 +11,7 @@
             <instruments:PreviewMonitorOptionsBar x:Name="MonitorOptions" />
         </studio:StudioCapturePage.Options>
         <studio:StudioCapturePage.Inspector>
-            <StackPanel Style="{StaticResource StudioInspectorCardsStyle}">
+            <StackPanel Spacing="8">
                 <views:TestSignalInspectorView x:Name="TestInspector" />
                 <ContentPresenter x:Name="CameraInspector" Visibility="Collapsed" />
                 <studio:StudioOutputCard x:Name="OutputCard" />

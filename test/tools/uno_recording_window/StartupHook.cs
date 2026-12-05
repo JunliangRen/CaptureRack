@@ -523,12 +523,49 @@ public static partial class StartupHook
         language.SelectedItem = language.Items.OfType<ComboBoxItem>().First(item => Equals(item.Tag, "zh-Hans"));
         await Until(() => notice.IsOpen && notice.Title == "无法保存设置", "relocalize the outstanding settings error");
         string translatedTitle = notice.Title;
+        string detail = notice.Message;
+        Press((Button)Part(panel, "BackButton"));
+        var monitor = (FrameworkElement)page.FindName("MonitorContent");
+        var rf = (FrameworkElement)page.FindName("RfContent");
+        if (StudioWindowContract.FindVisible(monitor, "InspectorPanel") == null)
+            Press((Button)Header(page).FindName("ToggleInspectorButton"));
+        await Until(() => StudioWindowContract.FindVisible(monitor, "InspectorNoticeText") != null,
+            "test signal inspector warning");
+        var monitorWarning = StudioWindowContract.ReadInspectorWarning(monitor, detail);
+        await ChooseSourceAsync(page, "RfFile");
+        await Until(() => StudioWindowContract.FindVisible(rf, "InspectorNoticeText") != null, "RF inspector warning");
+        var rfWarning = StudioWindowContract.ReadInspectorWarning(rf, detail);
+        Press((Button)Header(page).FindName("OpenSettingsButton"));
         Directory.Move(prefs, Path.Combine(Evidence, "obstacle"));
         theme.SelectedIndex = theme.SelectedIndex == 1 ? 2 : 1;
-        await Until(() => !notice.IsOpen && File.Exists(prefs), "recover from settings write failure");
+        string? lastStatus = null;
+        await Until(() =>
+        {
+            bool saved = File.Exists(prefs);
+            bool loading = page.GetType().GetField("loadingDevices", Members)!.GetValue(page) is true;
+            var status = $"saved={saved}, loading={loading}, open={notice.IsOpen}, title={notice.Title}, message={notice.Message}";
+            if (status != lastStatus) Console.WriteLine(lastStatus = status);
+            return saved && !loading && (!notice.IsOpen || notice.Title != translatedTitle);
+        }, "recover from settings write failure");
+        if (notice.IsOpen && notice.Title != "监听输出设备")
+            throw new InvalidDataException($"Unexpected warning after settings recovery: {notice.Title}: {notice.Message}");
+        string? remainingWarning = notice.IsOpen ? notice.Message : null;
+        if (notice.IsOpen && (string.IsNullOrWhiteSpace(remainingWarning) || remainingWarning == detail))
+            throw new InvalidDataException("The monitor output warning did not identify its own failure.");
+        void CheckRecoveredInspector(FrameworkElement root)
+        {
+            if (remainingWarning != null)
+                StudioWindowContract.ReadInspectorWarning(root, remainingWarning);
+            else if (StudioWindowContract.FindVisible(root, "InspectorNotice") != null)
+                throw new InvalidDataException("The capture inspector retained the resolved settings warning.");
+        }
+        Press((Button)Part(panel, "BackButton"));
+        CheckRecoveredInspector(rf);
+        await ChooseSourceAsync(page, "TestSignal");
+        CheckRecoveredInspector(monitor);
         File.WriteAllText(Path.Combine(Evidence, "recovery.json"), JsonSerializer.Serialize(new
         {
-            title, translatedTitle, theme = ((ComboBoxItem)theme.SelectedItem).Tag
+            title, translatedTitle, monitorWarning, rfWarning, remainingWarning, theme = ((ComboBoxItem)theme.SelectedItem).Tag
         }));
     }
 

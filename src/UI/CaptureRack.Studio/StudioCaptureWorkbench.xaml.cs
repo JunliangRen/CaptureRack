@@ -6,7 +6,32 @@ namespace CaptureRack.Studio;
 
 public sealed partial class StudioCaptureWorkbench : UserControl
 {
-    public StudioCaptureWorkbench() => InitializeComponent();
+    private InspectorFeedback feedback;
+
+    public StudioCaptureWorkbench()
+    {
+        InitializeComponent();
+        ActualThemeChanged += (_, _) => ApplyNoticeBrushes();
+    }
+
+    internal void ShowInspectorNotice(InspectorFeedback value)
+    {
+        if (value == feedback) return;
+        feedback = value;
+        InspectorNotice.Visibility = value.Message is null ? Visibility.Collapsed : Visibility.Visible;
+        InspectorNoticeText.Text = value.Message ?? "";
+        InspectorNoticeIcon.Glyph = value.Warning ? "\uE7BA" : "\uE946";
+        ApplyNoticeBrushes();
+    }
+
+    private void ApplyNoticeBrushes()
+    {
+        if (feedback.Message is null) return;
+        InspectorNotice.Background = CaptureRack.App.StudioBrushes.Resolve(this,
+            feedback.Warning ? "StudioCautionSoftBrush" : "StudioInfoSoftBrush");
+        InspectorNoticeIcon.Foreground = InspectorNotice.BorderBrush = CaptureRack.App.StudioBrushes.Resolve(this,
+            feedback.Warning ? "StudioCautionBrush" : "StudioInfoBrush");
+    }
 
     public UIElement Stage
     {

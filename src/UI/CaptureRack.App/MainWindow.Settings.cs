@@ -455,15 +455,7 @@ public sealed partial class MainWindow
             TitleBarGrid.ShowSourceIndicator(IsRfActive ? ResolveRfDotBrushKey() :
                 VideoTelemetry.SourceDot(!HasLiveCapture || LiveMediaSource is not { CanStart: false },
                     HasLiveCapture && IsCaptureInputActive, liveSignal));
-            InspectorNotice.Visibility = settingsError is not null ? Visibility.Visible : Visibility.Collapsed;
-            if (settingsError is { } err)
-            {
-                InspectorNoticeText.Text = err.Message;
-                InspectorNotice.Background = ThemeBrush("StudioCautionSoftBrush");
-                InspectorNotice.BorderBrush = ThemeBrush("StudioCautionBrush");
-                InspectorNoticeIcon.Foreground = ThemeBrush("StudioCautionBrush");
-                InspectorNoticeIcon.Glyph = "\uE7BA";
-            }
+            WorkspacePage.ShowInspectorNotice(InspectorFeedback.Settings(settingsError?.Message));
             SettingsPage.ShowNotice(
                 settingsError is { } fail ? L(fail.Key) : "",
                 settingsError?.Message ?? "",
@@ -474,33 +466,19 @@ public sealed partial class MainWindow
         }
 
         var device = deckLinkInspector.SelectedDevice;
-        var video = deckLinkInspector.SelectedVideoSource;
-        var audio = deckLinkInspector.SelectedAudioSource;
         var mode = deckLinkInspector.SelectedMode;
         var selectedMode = mode?.Id is { } id
-            ? video?.ModesFor(deckLinkInspector.SelectedVideoFormat).FirstOrDefault(option => option.Id == id)
+            ? deckLinkInspector.SelectedVideoSource?.ModesFor(deckLinkInspector.SelectedVideoFormat).FirstOrDefault(option => option.Id == id)
             : mode is not null ? observedPreviewMode : null;
         deckLinkInspector.UpdateBitrateBadge(selectedMode);
 
-        var missingSelection = device is not null && ((video is null && settings.DeckLink.VideoSource is not null) ||
-            (audio is null && settings.DeckLink.AudioSource is not null) || (mode is null && settings.DeckLink.ModeSelected));
-        var message = settingsError is { } error ? error.Message :
-            device is null && settings.DeckLink.DeviceName is { } name ? LocalFormat("MissingDevice", name) :
-            missingSelection ? L("MissingSelection") : captureTask is not null ? L("ChangeCapture") : "";
-        var isWarning = settingsError is not null || missingSelection || device is null;
-
+        var notice = deckLinkInspector.GetNotice(settings.DeckLink, settingsError?.Message, captureTask is not null);
+        WorkspacePage.ShowInspectorNotice(notice);
         SettingsPage.ShowNotice(
             settingsError is { } failure ? L(failure.Key) : "",
-            message,
-            isWarning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational,
+            notice.Message ?? "",
+            notice.Warning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational,
             settingsError is not null);
-
-        InspectorNotice.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        InspectorNoticeText.Text = message;
-        InspectorNotice.Background = ThemeBrush(isWarning ? "StudioCautionSoftBrush" : "StudioInfoSoftBrush");
-        InspectorNotice.BorderBrush = ThemeBrush(isWarning ? "StudioCautionBrush" : "StudioInfoBrush");
-        InspectorNoticeIcon.Foreground = ThemeBrush(isWarning ? "StudioCautionBrush" : "StudioInfoBrush");
-        InspectorNoticeIcon.Glyph = isWarning ? "\uE7BA" : "\uE946";
 
         TitleBarGrid.ShowSourceIndicator(VideoTelemetry.SourceDot(device != null, device != null && captureTask != null, liveSignal));
 

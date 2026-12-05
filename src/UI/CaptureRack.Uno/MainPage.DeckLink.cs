@@ -27,7 +27,11 @@ public sealed partial class MainPage
                 DeckLinkInspector.UpdateBitrateBadge(mode);
                 MonitorContent.RefreshDeckLinkSelection();
             });
-        deckLinkInput.StateChanged += (_, _) => DeckLinkInspector.UpdateModeDetection();
+        deckLinkInput.StateChanged += (_, _) =>
+        {
+            DeckLinkInspector.UpdateModeDetection();
+            if (selectedSource == StudioSourceCatalog.DeckLink) UpdateInspectorNotice();
+        };
         DeckLinkInspector.VancScanRequested += async (_, _) =>
         {
             if (DeckLinkInspector.ActiveVancScan != null ||
@@ -43,6 +47,7 @@ public sealed partial class MainPage
             var settings = DeckLinkInspector.ExportSettings(preferences.DeckLink ?? new());
             if (settings != preferences.DeckLink)
                 MonitorContent.SetDisplayPreferences(preferences with { DeckLink = settings });
+            UpdateInspectorNotice();
         }
         DeckLinkInspector.SelectionChanged += SaveSelection;
         DeckLinkInspector.AudioChannelsChanged += SaveSelection;

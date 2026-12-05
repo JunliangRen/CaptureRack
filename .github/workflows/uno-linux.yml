@@ -131,6 +131,7 @@ jobs:
             bin/uno-linux-qc/*.json
             bin/uno-linux-qc/fixtures/*.capture.json
             bin/uno-linux-qc/clips/*.capture.json
+            bin/uno-linux-encoded/cold-start/write-failure/
             bin/uno-linux-encoded/decklink/
             bin/uno-linux-encoded/*.json
             bin/uno-linux-encoded/*.txt

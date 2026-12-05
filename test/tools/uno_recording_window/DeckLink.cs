@@ -146,6 +146,14 @@ public static partial class StartupHook
         Press(preview);
         await Until(() => input.PreviewFailure != null ? throw new InvalidOperationException(input.PreviewFailure) :
             Displayed() >= 3 && record.IsEnabled && input.AudioInfo?.Channels == 2, "received DeckLink picture and PCM");
+        if (StudioWindowContract.FindVisible(monitor, "InspectorPanel") == null)
+            Press((Button)Header(page).FindName("ToggleInspectorButton"));
+        await Until(() => StudioWindowContract.FindVisible(monitor, "DevicePicker") != null, "open DeckLink inspector");
+        Console.WriteLine($"DeckLink inspector notice: {((TextBlock)Part(monitor, "InspectorNoticeText")).Text}");
+        await Until(() => StudioWindowContract.FindVisible(monitor, "InspectorNoticeText") is TextBlock text &&
+            text.Text == "Stop preview to change the device, inputs or formats." &&
+            StudioWindowContract.FindVisible(monitor, "InspectorNoticeIcon") is FontIcon icon && icon.Glyph == "\uE946",
+            "DeckLink inspector explains active capture");
         if (devices.IsEnabled || route() != 2) throw new InvalidDataException("Active DeckLink routing was not applied and locked.");
         await CheckCameraFullscreenAsync(monitor, Displayed);
         signal(0);
@@ -244,6 +252,8 @@ public static partial class StartupHook
         await Until(() => sessions() == beforeFailure + 1 && input.CanRecord, "manual recovery after failed depth switch");
         Press(preview);
         await Until(() => !input.IsCapturing, "closed recovered DeckLink input");
+        if (StudioWindowContract.FindVisible(monitor, "InspectorNotice") != null)
+            throw new InvalidDataException("DeckLink kept the active capture hint after stop.");
         var scenario = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_vanc"));
         var mappings = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(handle, "fixture_mappings"));
         video.SelectedIndex = 0;

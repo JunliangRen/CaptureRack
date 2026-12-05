@@ -1,4 +1,5 @@
 using CaptureRack.Audio;
+using CaptureRack.Monitoring.Session;
 using System.Globalization;
 using CaptureRack.DeckLink;
 using Microsoft.UI.Text;
@@ -40,6 +41,14 @@ public sealed partial class DeckLinkInspectorView : UserControl
     public VideoInputSource? SelectedVideoSource => VideoInputPicker.SelectedItem as VideoInputSource;
     public AudioInputSource? SelectedAudioSource => AudioInputPicker.SelectedItem as AudioInputSource;
     public DeckLinkModeOption? SelectedMode => ModePicker.SelectedItem as DeckLinkModeOption;
+
+    internal InspectorFeedback GetNotice(DeckLinkSettings? saved, string? error, bool capturing)
+    {
+        bool missing = (SelectedVideoSource is null && saved?.VideoSource != null) ||
+            (SelectedAudioSource is null && saved?.AudioSource != null) || (SelectedMode is null && saved?.ModeSelected == true);
+        return InspectorFeedback.DeckLink(error, SelectedDevice != null,
+            saved?.DeviceName, missing, capturing, localize, culture);
+    }
 
     public bool HasOpenDropdown =>
         DevicePicker.IsDropDownOpen || VideoInputPicker.IsDropDownOpen ||

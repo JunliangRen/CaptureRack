@@ -18,23 +18,7 @@
                 <ContentPresenter x:Name="StageSlot" Visibility="Collapsed" />
             </studio:StudioCapturePage.Overlay>
             <studio:StudioCapturePage.Inspector>
-                <StackPanel Style="{StaticResource StudioInspectorCardsStyle}">
-                    <Border x:Name="InspectorNotice" Visibility="Collapsed" CornerRadius="3"
-                            Padding="10,8" BorderThickness="1"
-                            Background="{ThemeResource StudioInfoSoftBrush}"
-                            BorderBrush="{ThemeResource StudioInfoBrush}">
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <FontIcon x:Name="InspectorNoticeIcon" Glyph="&#xE946;" FontSize="13"
-                                      Foreground="{ThemeResource StudioInfoBrush}" VerticalAlignment="Top" Margin="0,1,0,0" />
-                            <TextBlock x:Name="InspectorNoticeText" Grid.Column="1" FontSize="12" TextWrapping="Wrap"
-                                       Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-                        </Grid>
-                    </Border>
-
+                <StackPanel Spacing="8">
                     <!-- Pluggable Slot: Active Backend Configuration Cards (DeckLink / DirectShow / FireWire / TestSignal / Planned) -->
                     <studio:StudioInspectorSlot x:Name="InspectorSlot" />
 
