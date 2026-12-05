@@ -131,6 +131,36 @@ public sealed record QcSessionHistoryEntry(
     internal QcReportFiles ReportFiles => new(FilePath, MovResult);
 }
 
+// Run inside the host's recorded-clip queue. A closing desktop may stop presenting
+// updates while the queued file check still has to finish.
+internal sealed class StudioRecordingQc(Action<Action> present, Action<QcSessionHistoryEntry> publish,
+    Func<string, string> localize, Func<IFormatProvider> currentCulture)
+{
+    internal void Show(QcSessionHistoryEntry row) => present(() => publish(row));
+
+    internal async Task CheckAsync(QcSessionHistoryEntry clip)
+    {
+        OfflineQcResult result;
+        try
+        {
+            Show(clip with { TitleKey = "QcChecking" });
+            result = await new OfflineFileQc(clip.FilePath).RunAfterRecordingAsync(clip.CaptureLog);
+        }
+        catch (Exception error)
+        {
+            Show(clip.WithQcFailure(error));
+            return;
+        }
+        present(() =>
+        {
+            QcSessionHistoryEntry row;
+            try { row = clip.WithResult(clip.Kind, result, localize, currentCulture()); }
+            catch (Exception error) { row = clip.WithQcFailure(error); }
+            publish(row);
+        });
+    }
+}
+
 public static class QcWarningFormatter
 {
     public static IReadOnlyList<string> BuildMovWarnings(

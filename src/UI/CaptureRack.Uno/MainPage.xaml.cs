@@ -24,6 +24,7 @@ public sealed partial class MainPage : Page
 
     private readonly List<(Task<TestSignalRecording> Opening, Task Check)> clipChecks = [];
     private readonly RecordedClipQcQueue recordedQc = new();
+    private readonly StudioRecordingQc recordingQc;
     private Task? closingChecks;
     private bool monitoring;
     private bool closing;
@@ -50,6 +51,9 @@ public sealed partial class MainPage : Page
     public MainPage()
     {
         InitializeComponent();
+        var dispatcher = DispatcherQueue;
+        recordingQc = new(action => dispatcher.TryEnqueue(() => { if (!closing) action(); }),
+            PublishBackground, StudioLabels.Get, () => StudioLabels.Culture);
         inspector = new(MonitorContent.SpeakerPreferences.InspectorPinned);
         StudioHeader.TitleBarRightInset.Width = new GridLength(0);
         StudioHeader.SourceSelected += SelectSource;
@@ -312,37 +316,16 @@ public sealed partial class MainPage : Page
 
     private void QueueCameraQc(string path, QcCaptureLog? capture)
     {
-        var dispatcher = DispatcherQueue;
         var entry = QcSessionHistoryEntry.ForPublishedRecording(path, capture);
         PublishBackground(entry);
-        _ = recordedQc.EnqueueOnWorker(path, async () =>
-        {
-            try
-            {
-                dispatcher.TryEnqueue(() => { if (!closing) PublishBackground(entry with { TitleKey = "QcChecking" }); });
-                var check = new OfflineFileQc(path);
-                var result = await check.RunAfterRecordingAsync(capture);
-                dispatcher.TryEnqueue(() =>
-                {
-                    if (!closing) PublishBackground(entry.WithResult(QcSessionHistoryEntry.KindFor(check.Kind), result,
-                        StudioLabels.Get, StudioLabels.Culture));
-                });
-            }
-            catch (Exception ex)
-            {
-                dispatcher.TryEnqueue(() => { if (!closing) PublishBackground(entry.WithQcFailure(ex)); });
-            }
-        });
+        _ = CheckRecordingOnWorker(entry);
     }
+
+    private Task CheckRecordingOnWorker(QcSessionHistoryEntry entry) =>
+        recordedQc.EnqueueOnWorker(entry.FilePath, () => recordingQc.CheckAsync(entry));
 
     private void ObserveNewRecording(Task<TestSignalRecording> opening)
     {
-        var dispatcher = DispatcherQueue;
-        void Publish(QcSessionHistoryEntry row) => dispatcher.TryEnqueue(() =>
-        {
-            if (!closing) PublishBackground(row);
-        });
-
         // Publication and QC finish on workers, including when the window closes during a clip.
         clipChecks.RemoveAll(work => work.Check.IsCompleted);
         var check = Task.Run(async () =>
@@ -351,34 +334,25 @@ public sealed partial class MainPage : Page
             try { handle = await opening; }
             catch (Exception) { return; } // The start command presents the opening error.
             var entry = QcSessionHistoryEntry.ForRecording(Guid.NewGuid(), handle.Path, "RecordingActive", "", TelemetrySeverity.Info);
-            Publish(entry);
+            recordingQc.Show(entry);
             TestSignalRecordedClip clip;
             try { clip = await handle.Completion; }
             catch (Exception ex)
             {
                 var path = handle.PublishedPath ?? entry.FilePath;
-                Publish(entry with { FilePath = path, FileName = Path.GetFileName(path), TitleKey = "RecordingFailed",
+                recordingQc.Show(entry with { FilePath = path, FileName = Path.GetFileName(path), TitleKey = "RecordingFailed",
                     Summary = ex.Message, Severity = TelemetrySeverity.Danger });
                 return;
             }
             entry = QcSessionHistoryEntry.ForPublishedRecording(clip.Path, clip.Capture, entry);
-            Publish(entry);
+            recordingQc.Show(entry);
             try
             {
-                await recordedQc.EnqueueOnWorker(clip.Path, async () =>
-                {
-                    Publish(entry with { TitleKey = "QcChecking" });
-                    var result = await clip.RunQcAsync();
-                    dispatcher.TryEnqueue(() =>
-                    {
-                        if (!closing) PublishBackground(entry.WithResult(QcEntryKind.Mov,
-                            new OfflineQcResult.Media(result), StudioLabels.Get, StudioLabels.Culture));
-                    });
-                });
+                await CheckRecordingOnWorker(entry);
             }
             catch (Exception ex)
             {
-                Publish(entry.WithQcFailure(ex));
+                recordingQc.Show(entry.WithQcFailure(ex));
             }
         });
         clipChecks.Add((opening, check));

@@ -234,6 +234,7 @@ public sealed partial class MainWindow : Window
         rfSeekDebounce.Tick += (_, _) => CommitDebouncedRfSeek();
 
         InitializeComponent();
+        recordingQc = new(action => action(), PublishBackgroundQcEntry, L, () => settingsCulture);
         Studio.StudioShortcuts.Install(RootShell, InvokeStudioShortcut);
         RfPlaybackBar.Visibility = Visibility.Collapsed;
         RfPlaybackBar.AllowDrop = true;
@@ -1786,6 +1787,7 @@ public sealed partial class MainWindow : Window
         CloseAfterRecordingIfRequested();
     }
 
+    private readonly StudioRecordingQc recordingQc;
     private readonly RecordedClipQcQueue clipChecks = new();
     private int BackgroundQcPendingCount => rfQcPendingCount + clipChecks.Count;
     private string BackgroundQcLabel => LocalFormat(clipChecks.Count == 0 ? "RfQcQueueRunning" : "ClipQcQueueRunning", BackgroundQcPendingCount);
@@ -1800,27 +1802,11 @@ public sealed partial class MainWindow : Window
     private async Task QueueRecordingQcAsync(string path, QcCaptureLog? log)
     {
         var entry = QcSessionHistoryEntry.ForPublishedRecording(path, log);
-        var completed = clipChecks.Enqueue(path, CheckAsync);
+        var completed = clipChecks.Enqueue(path, () => recordingQc.CheckAsync(entry));
         PublishBackgroundQcEntry(entry);
         await completed;
         if (!closing)
             UpdateControls();
-
-        async Task CheckAsync()
-        {
-            try
-            {
-                PublishBackgroundQcEntry(entry with { TitleKey = "QcChecking" });
-                var check = new OfflineFileQc(path);
-                var result = await check.RunAfterRecordingAsync(log);
-                entry = entry.WithResult(QcSessionHistoryEntry.KindFor(check.Kind), result, L, settingsCulture);
-            }
-            catch (Exception ex)
-            {
-                entry = entry.WithQcFailure(ex);
-            }
-            PublishBackgroundQcEntry(entry);
-        }
     }
 
     private void PublishBackgroundQcEntry(QcSessionHistoryEntry entry)
