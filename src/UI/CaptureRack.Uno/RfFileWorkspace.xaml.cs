@@ -86,6 +86,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private bool updating;
     private bool working;
     private bool presented;
+    private bool PictureVisible => presented && (Workbench.Visibility == Visibility.Visible || externalPreview != null);
     private bool closed;
     private string? fileError;
     private string? openingPath;
@@ -300,6 +301,15 @@ public sealed partial class RfFileWorkspace : UserControl
     }
 
     internal event Action? SourceAvailabilityChanged;
+    internal bool SessionActive { get; private set; }
+    private void SetSourceAvailability(bool idle, bool active)
+    {
+        if (CanSwitchSource == idle && SessionActive == active) return;
+        CanSwitchSource = idle;
+        SessionActive = active;
+        SourceAvailabilityChanged?.Invoke();
+    }
+
     internal bool CanSwitchSource { get; private set; } = true;
     internal bool CanOpenFile => !receiverMode && !closed && !working && !stepping && !seeking && pendingSeek == null;
 
@@ -313,7 +323,7 @@ public sealed partial class RfFileWorkspace : UserControl
             _ = RefreshReceiversAsync();
         }
         RefreshCapacity();
-        session?.RenderSpectrum = !receiverMode && visible && InstrumentDeck.ShowsRfSpectrum;
+        session?.RenderSpectrum = !receiverMode && PictureVisible && InstrumentDeck.ShowsRfSpectrum;
         if (visible && (receiverMode ? receiver != null : session != null))
         {
             displayedState = null;
@@ -462,7 +472,7 @@ public sealed partial class RfFileWorkspace : UserControl
         UpdateAudioVisibility();
         RfMeterRack.Visibility = fullscreen ? Visibility.Collapsed : Visibility.Visible;
         RfMeterRack.IsIq = iq;
-        session?.RenderSpectrum = !receiverMode && presented && InstrumentDeck.ShowsRfSpectrum;
+        session?.RenderSpectrum = !receiverMode && PictureVisible && InstrumentDeck.ShowsRfSpectrum;
         RefreshNow();
     }
 
@@ -523,7 +533,7 @@ public sealed partial class RfFileWorkspace : UserControl
         session = new RfFileMonitorSession(source, ffmpeg)
         {
             MinimumSpectrumInterval = RfFftAnalyzer.DisplayInterval,
-            RenderSpectrum = presented && InstrumentDeck.ShowsRfSpectrum
+            RenderSpectrum = PictureVisible && InstrumentDeck.ShowsRfSpectrum
         };
         displayedEpoch = -1;
         displayedPosition = null;
@@ -676,11 +686,7 @@ public sealed partial class RfFileWorkspace : UserControl
             PreviewActive = playing,
             PreviewStop = PreviewStopState.Available
         }.Evaluate();
-        if (CanSwitchSource != commands.Idle)
-        {
-            CanSwitchSource = commands.Idle;
-            SourceAvailabilityChanged?.Invoke();
-        }
+        SetSourceAvailability(commands.Idle, playing);
         var transport = new RfPlaybackControls(playing, file != null && state?.Position == file.Samples,
             !CanOpenFile, stepping, DecoderToolbar.IsTemporaryFieldHold, HasDecodedVideo && held != null, HasDecodedVideo && playing);
         OpenButton.IsEnabled = CanOpenFile;
@@ -756,6 +762,24 @@ public sealed partial class RfFileWorkspace : UserControl
     private void Paint(object? sender, object e)
     {
         if (closed || !presented) return;
+        if (!PictureVisible)
+        {
+            // Keep transport and measurement readouts current without painting the hidden monitor.
+            if (Environment.TickCount64 < nextTextUpdate) return;
+            nextTextUpdate = Environment.TickCount64 + 150;
+            if (receiverMode)
+            {
+                if (receiver?.TakeMeasurement() is { } footerReading) ShowRfMetrics(footerReading);
+                UpdateReceiverCommands();
+            }
+            else if (session?.Snapshot is { } snapshot)
+            {
+                ShowRfMetrics(snapshot.Measurement);
+                UpdateCommands();
+                if (!snapshot.IsPlaying && !working && !seeking && pendingSeek == null) clock.Stop();
+            }
+            return;
+        }
         PaintDecoded();
         if (receiverMode) { PaintReceiver(); return; }
         if (session is not { } active || file is not { } source) return;

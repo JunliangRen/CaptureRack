@@ -330,7 +330,7 @@ public sealed partial class MainWindow
     private void UpdateCaptureFooter()
     {
         var sessionActive = IsCaptureInputActive || IsCaptureRecording || recordingTransition || qcStop is not null || BackgroundQcPendingCount > 0;
-        CaptureFooter.Visibility = activePage != ActiveAppPage.Settings || sessionActive
+        CaptureFooter.Visibility = pageNavigation.ShowsCaptureFooter(sessionActive)
             ? Visibility.Visible : Visibility.Collapsed;
     }
 

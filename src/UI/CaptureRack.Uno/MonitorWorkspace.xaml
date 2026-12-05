@@ -6,7 +6,7 @@
     xmlns:studio="using:CaptureRack.Studio"
     xmlns:instruments="using:CaptureRack.App.Controls"
     SizeChanged="Workspace_SizeChanged">
-    <studio:StudioCapturePage x:Name="CapturePage">
+    <studio:StudioCapturePage x:Name="CapturePage" x:FieldModifier="internal">
         <studio:StudioCapturePage.Options>
             <instruments:PreviewMonitorOptionsBar x:Name="MonitorOptions" />
         </studio:StudioCapturePage.Options>

@@ -4,7 +4,7 @@
     xmlns:studio="using:CaptureRack.Studio"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:instruments="using:CaptureRack.App.Controls">
-    <studio:StudioCapturePage x:Name="CapturePage" HasPlaybackRow="True">
+    <studio:StudioCapturePage x:Name="CapturePage" x:FieldModifier="internal" HasPlaybackRow="True">
         <studio:StudioCapturePage.Options>
             <StackPanel Orientation="Horizontal" Spacing="6">
                 <studio:StudioRfDecoderToolbar x:Name="DecoderToolbar" />

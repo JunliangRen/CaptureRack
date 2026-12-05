@@ -443,7 +443,7 @@ public sealed partial class RfFileWorkspace
         });
         ClipClock.Update(recording != null);
         bool idle = receiver == null && !transitioning && !discovering && !pickingFolder && recording == null;
-        if (idle != CanSwitchSource) { CanSwitchSource = idle; SourceAvailabilityChanged?.Invoke(); }
+        SetSourceAvailability(idle, receiver != null || recording != null || transitioning);
         SourceKind.IsEnabled = RefreshReceivers.IsEnabled = idle;
         FrequencyPreset.IsEnabled = FrequencyHz.IsEnabled = RatePreset.IsEnabled = InputRate.IsEnabled = idle;
         RtlMode.IsEnabled = HifiFormat.IsEnabled = idle;

@@ -31,7 +31,7 @@ public sealed partial class StudioCapturePage : Grid
         StereoMeter.Visibility = !fullscreen && presentation.ShowsAudioMeter(width, rfAudio)
             ? Visibility.Visible : Visibility.Collapsed;
 
-    // The native host overlays QC/settings above capture.
+    // Navigation replaces the workbench above the current session's footer.
     public UIElement? Navigation
     {
         get;
@@ -41,6 +41,13 @@ public sealed partial class StudioCapturePage : Grid
             if (value != null) Children.Insert(1, value);
             field = value;
         }
+    }
+
+    internal static void ShowPage(ActiveAppPage page, FrameworkElement workbench, FrameworkElement qc, FrameworkElement settings)
+    {
+        workbench.Visibility = page == ActiveAppPage.Capture ? Visibility.Visible : Visibility.Collapsed;
+        qc.Visibility = page == ActiveAppPage.QcCenter ? Visibility.Visible : Visibility.Collapsed;
+        settings.Visibility = page == ActiveAppPage.Settings ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private bool sweepAnimated;

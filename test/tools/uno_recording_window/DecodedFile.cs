@@ -18,6 +18,11 @@ public static partial class StartupHook
         await ChooseSourceAsync(page, "RfFile");
         var workspace = (UserControl)page.FindName("RfContent");
         T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
+        var rfFooter = Part(workspace, "TransportFooter");
+        Navigate(page, "QcModeButton");
+        await Until(() => ReferenceEquals(StudioWindowContract.FindVisible(page, "CaptureFooter"), rfFooter) &&
+            StudioWindowContract.FindVisible(page, "CheckFileButton") != null, "RF file transport and QC on the same page");
+        Navigate(page, "CaptureModeButton");
         var previewFilter = Control<ComboBox>("Filter");
         var settingsFilter = (ComboBox)Part(Part(page, "SettingsPage"), "SettingsDeinterlacePicker");
         var placeholder = Part(workspace, "IdlePreview");

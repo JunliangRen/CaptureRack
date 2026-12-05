@@ -10,11 +10,7 @@
     <studio:StudioShellView x:Name="WorkspaceShell" SizeChanged="Shell_SizeChanged">
         <studio:StudioHeader x:Name="StudioHeader" />
 
-        <Grid x:Name="WorkspaceBody" Grid.Row="1">
-            <Grid x:Name="QcContent" RowDefinitions="Auto,*">
-                <InfoBar x:Name="Status" Grid.Row="0" IsOpen="False" IsClosable="True" />
-                <views:QcCenterView x:Name="Reports" Grid.Row="1" />
-            </Grid>
+        <Grid Grid.Row="1">
             <studio:StudioCaptureWorkbench x:Name="SourceInfoWorkbench" Visibility="Collapsed">
                 <studio:StudioCaptureWorkbench.Stage><views:PlannedBackendStageView x:Name="SourceInfoStage" /></studio:StudioCaptureWorkbench.Stage>
                 <studio:StudioCaptureWorkbench.Inspector>
@@ -27,6 +23,14 @@
             <local:MonitorWorkspace x:Name="MonitorContent" Visibility="Collapsed" />
             <local:RfFileWorkspace x:Name="RfContent" Visibility="Collapsed" />
         </Grid>
-        <views:SettingsView x:Name="SettingsPage" Grid.Row="1" Visibility="Collapsed" />
+        <Grid x:Name="NavigationHost" Grid.Row="1">
+            <Grid x:Name="NavigationPages">
+                <Grid x:Name="QcContent" RowDefinitions="Auto,*">
+                    <InfoBar x:Name="Status" Grid.Row="0" IsOpen="False" IsClosable="True" />
+                    <views:QcCenterView x:Name="Reports" Grid.Row="1" />
+                </Grid>
+                <views:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
+            </Grid>
+        </Grid>
     </studio:StudioShellView>
 </Page>

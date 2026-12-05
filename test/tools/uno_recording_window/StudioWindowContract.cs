@@ -700,10 +700,20 @@ internal static class StudioWindowContract
         root.UpdateLayout();
         if (panel.Visibility != Visibility.Collapsed) throw new InvalidDataException("The gear did not close settings.");
         bool fromQc = FindVisible(root, "CheckFileButton") != null;
+        var captureFooter = FindVisible(root, "CaptureFooter") ?? throw new InvalidDataException("Missing capture footer.");
         foreach (var (tab, content) in new[] { ("CaptureModeButton", "LayoutFocusBtn"), ("QcModeButton", "CheckFileButton") })
         {
             await Go("OpenSettingsButton", "BackButton", content);
+            if (FindVisible(root, "CaptureFooter") != null) throw new InvalidDataException("Idle settings showed capture commands.");
             await Go(tab, content, "BackButton");
+            var layout = System.Diagnostics.Stopwatch.StartNew();
+            while (FindVisible(root, "CaptureFooter") == null && layout.Elapsed.TotalSeconds < 3)
+            {
+                await Task.Delay(30);
+                root.UpdateLayout();
+            }
+            if (!ReferenceEquals(captureFooter, FindVisible(root, "CaptureFooter")))
+                throw new InvalidDataException($"{tab} replaced or hid the current capture footer.");
             await Go("OpenSettingsButton", "BackButton", content);
             await Go("BackButton", content, "BackButton");
         }

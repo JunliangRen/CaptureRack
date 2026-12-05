@@ -6,6 +6,20 @@ namespace CaptureRack.Monitoring.UT;
 public class StudioPageNavigationTests
 {
     [Theory]
+    [InlineData(ActiveAppPage.Capture, true, true)]
+    [InlineData(ActiveAppPage.Capture, false, true)]
+    [InlineData(ActiveAppPage.QcCenter, true, true)]
+    [InlineData(ActiveAppPage.QcCenter, false, true)]
+    [InlineData(ActiveAppPage.Settings, true, true)]
+    [InlineData(ActiveAppPage.Settings, false, false)]
+    public void FooterFollowsTheVisiblePageAndCurrentActivity(ActiveAppPage page, bool active, bool visible)
+    {
+        StudioPageNavigation pages = new();
+        pages.Select(page);
+        Assert.Equal(visible, pages.ShowsCaptureFooter(active));
+    }
+
+    [Theory]
     [InlineData(ActiveAppPage.Capture)]
     [InlineData(ActiveAppPage.QcCenter)]
     public void OpeningSettingsRepeatedlyKeepsTheReturnWorkspace(ActiveAppPage workspace)

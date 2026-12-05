@@ -52,8 +52,10 @@ public sealed partial class MonitorWorkspace : UserControl
     internal event Action<Task<TestSignalRecording>>? RecordingStarted;
     internal event Action? SourceAvailabilityChanged;
     internal bool WritingClip => (recording != null || camera?.IsRecording == true) && !ChangingRecording;
+    internal bool SessionActive { get; private set; }
     internal bool CanSwitchSource => Scenario.IsEnabled;
     private bool presented;
+    private bool PictureVisible => presented && (Workbench.Visibility == Visibility.Visible || externalPreview != null);
     private bool stopping;
     private bool closed;
 
@@ -513,8 +515,10 @@ public sealed partial class MonitorWorkspace : UserControl
             writing ? StudioLabels.Get("StopRecording") : StudioLabels.Get("StartRecording"),
             receiving, writing, transition);
         PreviewButton.IsEnabled = commands.PreviewOrPlayback.Enabled;
-        if (Scenario.IsEnabled != commands.Idle)
+        bool active = receiving || writing || transition;
+        if (Scenario.IsEnabled != commands.Idle || SessionActive != active)
         {
+            SessionActive = active;
             Scenario.IsEnabled = commands.Idle;
             SourceAvailabilityChanged?.Invoke();
         }
@@ -593,8 +597,8 @@ public sealed partial class MonitorWorkspace : UserControl
         CapturePage.ShowMeter(Presentation, XamlRoot?.Size.Width ?? ActualWidth, rfAudio: false, fullscreen);
         if (cameraFeed != null)
         {
-            if (presented && spectrum) PaintSpectrum(monitorLevels);
-            cameraFeed.RenderScopes = presented && layout.ShowsLuma;
+            if (PictureVisible && spectrum) PaintSpectrum(monitorLevels);
+            cameraFeed.RenderScopes = PictureVisible && layout.ShowsLuma;
             cameraFeed.ScopeWaveformMode = SelectedScopeMode;
             cameraFeed.ScopeIreScale = IreScale;
             UpdateWaveformSize();
@@ -602,8 +606,8 @@ public sealed partial class MonitorWorkspace : UserControl
         if (session is { } active)
         {
             active.SetScopeDisplayMode(SelectedScopeMode, IreScale);
-            active.RenderScopes = presented && layout.ShowsLuma;
-            active.RenderSpectrum = presented && spectrum;
+            active.RenderScopes = PictureVisible && layout.ShowsLuma;
+            active.RenderSpectrum = PictureVisible && spectrum;
             if (!active.RenderSpectrum && displayedSpectrum is not null)
                 ClearSpectrum();
             UpdateWaveformSize();
@@ -693,6 +697,7 @@ public sealed partial class MonitorWorkspace : UserControl
         UpdateSpeakerStatus();
         if (canRecord != active.CanStartRecording)
             UpdateCommands();
+        if (!PictureVisible) return;
         bool? previousNoInput = frame?.NoInput;
         if (active.TryTakeLatest(ref frame) && frame != null) PaintFrame(frame, previousNoInput);
         if (active.RenderScopes)

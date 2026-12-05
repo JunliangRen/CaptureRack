@@ -86,6 +86,7 @@ public sealed partial class MainPage : Page
         {
             footer.OpenInspectorFromFooterRequested += (_, _) =>
             {
+                if (pageNavigation.Current != ActiveAppPage.Capture) ShowWorkspace(true);
                 if (!inspector.IsOpen(ActualWidth)) ChangeInspector(InspectorAction.Toggle);
             };
             footer.QcResultsButtonRequested += (_, _) => ShowWorkspace(false);
@@ -180,6 +181,7 @@ public sealed partial class MainPage : Page
             fullDisplayAvailable = full && displayHost.CanSwitch;
             RfContent.SetFullscreen(full && rfSelected);
             MonitorContent.SetFullscreen(full && SourceHasMonitor && !rfSelected);
+            RefreshCaptureFooter();
             ArrangeInspector();
         }
         MonitorContent.ToggleFullscreen = RfContent.ToggleFullscreen = displayHost.Toggle;
@@ -369,6 +371,7 @@ public sealed partial class MainPage : Page
     {
         var latest = reports.Latest;
         var activity = StudioQcActivity.From(foregroundQcKey, runningQc, pendingMediaQc.Count, pendingRampQc.Count);
+        RefreshCaptureFooter();
         Reports.IsCancelEnabled = activity.CanCancel;
         Navigation.ShowQualityBadge(activity.IsActive, latest?.Severity);
         foreach (var footer in new[] { MonitorContent.Footer, RfContent.Footer })
@@ -436,17 +439,41 @@ public sealed partial class MainPage : Page
     {
         pageNavigation.Select(capture ? ActiveAppPage.Capture : ActiveAppPage.QcCenter);
         UpdateNavigation();
-        bool monitor = monitoring;
-        QcContent.Visibility = VisibleWhen(!monitor);
-        UpdateMonitorPresentation();
     }
+
+    private Studio.StudioCapturePage? navigationOwner;
 
     private void UpdateNavigation()
     {
-        var current = pageNavigation.Current;
-        StudioHeader.ShowPage(current);
-        WorkspaceBody.Visibility = VisibleWhen(current != ActiveAppPage.Settings);
-        SettingsPage.Visibility = VisibleWhen(current == ActiveAppPage.Settings);
+        StudioHeader.ShowPage(pageNavigation.Current);
+        UpdateMonitorPresentation();
+    }
+
+    private void ArrangePages()
+    {
+        var page = pageNavigation.Current;
+        bool capture = page == ActiveAppPage.Capture;
+        var owner = SourceHasMonitor ? (rfSelected ? RfContent.CapturePage : MonitorContent.CapturePage) : null;
+        if (owner != navigationOwner)
+        {
+            if (navigationOwner == null) NavigationHost.Children.Remove(NavigationPages);
+            else navigationOwner.Navigation = null;
+            if (owner == null) NavigationHost.Children.Add(NavigationPages);
+            else owner.Navigation = NavigationPages;
+            navigationOwner = owner;
+        }
+        NavigationHost.Visibility = VisibleWhen(owner == null && !capture);
+        NavigationPages.Visibility = VisibleWhen(!capture);
+        Studio.StudioCapturePage.ShowPage(page, owner?.Workbench ?? SourceInfoWorkbench, QcContent, SettingsPage);
+        RefreshCaptureFooter();
+    }
+
+    private void RefreshCaptureFooter()
+    {
+        if (navigationOwner == null) return;
+        bool active = (rfSelected ? RfContent.SessionActive : MonitorContent.SessionActive) || runningQc != null ||
+            pendingMediaQc.Count != 0 || pendingRampQc.Count != 0;
+        navigationOwner.CaptureFooter.Visibility = VisibleWhen(!fullscreen && pageNavigation.ShowsCaptureFooter(active));
     }
 
     private void SelectSource(string id)
@@ -523,15 +550,14 @@ public sealed partial class MainPage : Page
     private void UpdateMonitorPresentation()
     {
         UpdateInspectorNotice();
-        bool monitor = monitoring && SourceHasMonitor;
-        SourceInfoWorkbench.Visibility = VisibleWhen(monitoring && !SourceHasMonitor);
+        if (SourceHasMonitor) SourceInfoWorkbench.Visibility = Visibility.Collapsed;
         bool rf = rfSelected;
         RfContent.UseReceiver(rf && RfContent.ReceiverKind > 0, rf && RfContent.ReceiverKind == 2);
-        MonitorContent.Visibility = VisibleWhen(monitor && !rf);
-        RfContent.Visibility = VisibleWhen(monitor && rf);
-        bool showPicture = monitor || displays?.IsExternal == true;
-        MonitorContent.SetPresented(showPicture && !rf);
-        RfContent.SetPresented(showPicture && rf);
+        MonitorContent.Visibility = VisibleWhen(SourceHasMonitor && !rf);
+        RfContent.Visibility = VisibleWhen(SourceHasMonitor && rf);
+        ArrangePages();
+        MonitorContent.SetPresented(SourceHasMonitor && !rf);
+        RfContent.SetPresented(SourceHasMonitor && rf);
         UpdateSourceAvailability();
         UpdateSourceIndicator();
     }
@@ -542,7 +568,11 @@ public sealed partial class MainPage : Page
         SourceHasMonitor ? MonitorContent.SourceDot : "StudioInfoBrush");
 
     private bool CanSwitchSource => rfSelected ? RfContent.CanSwitchSource : MonitorContent.CanSwitchSource;
-    private void UpdateSourceAvailability() => StudioHeader.SetRackAvailability(CanSwitchSource, StudioLabels.Get("SourceRackLockedNotice"));
+    private void UpdateSourceAvailability()
+    {
+        StudioHeader.SetRackAvailability(CanSwitchSource, StudioLabels.Get("SourceRackLockedNotice"));
+        RefreshCaptureFooter();
+    }
 
     private void ChangeInspector(InspectorAction action)
     {
@@ -598,7 +628,7 @@ public sealed partial class MainPage : Page
     {
         if (SettingsPage.Visibility == Visibility.Visible) return;
         bool qc = QcContent.Visibility == Visibility.Visible && Reports.CanCheckFile;
-        bool rf = RfContent.Visibility == Visibility.Visible && RfContent.CanOpenFile;
+        bool rf = pageNavigation.Current == ActiveAppPage.Capture && rfSelected && RfContent.CanOpenFile;
         var accept = (qc || rf) && e.DataView.Contains(StandardDataFormats.StorageItems);
         e.AcceptedOperation = accept ? DataPackageOperation.Copy : DataPackageOperation.None;
     }
@@ -606,7 +636,7 @@ public sealed partial class MainPage : Page
     private async void Page_Drop(object sender, DragEventArgs e)
     {
         if (SettingsPage.Visibility == Visibility.Visible) return;
-        if (RfContent.Visibility == Visibility.Visible && RfContent.CanOpenFile && e.DataView.Contains(StandardDataFormats.StorageItems))
+        if (pageNavigation.Current == ActiveAppPage.Capture && rfSelected && RfContent.CanOpenFile && e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             await RfContent.OpenDroppedAsync(e.DataView);
             return;

@@ -920,6 +920,14 @@ public static partial class StartupHook
                             throw new InvalidDataException("The queued file must remain in background QC during the second clip.");
                         if (File.Exists(Path.ChangeExtension(files[0], ".capture.json")))
                             throw new InvalidOperationException("QC gate did not hold the first clip.");
+                        Navigate(page, "QcModeButton");
+                        var elapsed = (TextBlock)Part(Part(workspace, "ClipClock"), "RecordingElapsed");
+                        var tick = elapsed.Text;
+                        await Until(() => ReferenceEquals(StudioWindowContract.FindVisible(page, "RecordingElapsed"), elapsed) &&
+                            elapsed.Text != tick, "same recording clock advancing in QC");
+                        if (!ReferenceEquals(clip, Field<TestSignalRecording>("recording")) || !record.IsEnabled)
+                            throw new InvalidDataException("Opening QC replaced the recording or disabled its stop command.");
+                        Navigate(page, "CaptureModeButton");
                         release.TrySetResult();
                     }
                     ChooseLayout(workspace, index == 0 ? "Scopes" : "Spectrum");

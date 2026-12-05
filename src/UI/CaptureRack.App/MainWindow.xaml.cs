@@ -816,9 +816,7 @@ public sealed partial class MainWindow : Window
             SavePendingSettings();
 
         pageNavigation.Select(target);
-        WorkspacePage.Visibility = target == ActiveAppPage.Capture ? Visibility.Visible : Visibility.Collapsed;
-        QcCenterPage.Visibility = target == ActiveAppPage.QcCenter ? Visibility.Visible : Visibility.Collapsed;
-        SettingsPage.Visibility = target == ActiveAppPage.Settings ? Visibility.Visible : Visibility.Collapsed;
+        Studio.StudioCapturePage.ShowPage(target, WorkspacePage, QcCenterPage, SettingsPage);
 
         if (target == ActiveAppPage.Settings)
         {

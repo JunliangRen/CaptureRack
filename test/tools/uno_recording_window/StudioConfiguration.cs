@@ -31,6 +31,13 @@ public static partial class StartupHook
         Ramp(ramp);
         Ramp(other);
         ExpectRamp(2);
+        await Until(() => StudioWindowContract.FindVisible(page, "CaptureFooter") != null, "capture footer in QC");
+        var footerBeforeSettings = StudioWindowContract.FindVisible(page, "CaptureFooter");
+        Press((Button)Header(page).FindName("OpenSettingsButton"));
+        await Until(() => StudioWindowContract.FindVisible(page, "BackButton") != null, "settings during queued ramp QC");
+        if (footerBeforeSettings == null || !ReferenceEquals(footerBeforeSettings, StudioWindowContract.FindVisible(page, "CaptureFooter")))
+            throw new InvalidDataException("Settings hid the source footer while two ramp checks were pending.");
+        Press((Button)Header(page).FindName("OpenSettingsButton"));
         Ramp(other with { Stage = RfClipStage.Failed, Error = "input error" });
         ExpectRamp(1);
         var cancelButtons = new[]

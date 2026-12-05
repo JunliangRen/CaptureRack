@@ -221,6 +221,7 @@ public sealed partial class MonitorWorkspace
             nextMetricsUpdate = now + 250;
         }
         if (canRecord != input.CanRecord) UpdateCommands();
+        if (!PictureVisible) return;
         var previousNoInput = frame?.NoInput;
         if (feed.TryTakeLatest(ref frame) && frame != null) PaintFrame(frame, previousNoInput);
         if (feed.RenderScopes) feed.VisitScopes(PaintScope);
