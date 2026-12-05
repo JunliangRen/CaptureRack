@@ -82,6 +82,32 @@ public sealed class V4l2StreamTests
     }
 
     [Theory]
+    [InlineData("Pan", -36000, 36000, 3600, 0, -7200)]
+    [InlineData("Tilt", -18000, 18000, 3600, 0, 3600)]
+    [InlineData("Iris", 2, 16, 2, 4, 10)]
+    public void ManualCameraControlUsesDriverRangeAndReadback(string id, int min, int max, int step, int initial, int target)
+    {
+        using var handle = File.OpenHandle("/dev/null");
+        var token = TestContext.Current.CancellationToken;
+        CameraProperty Read(CameraPropertyChange? change) =>
+            Assert.Single(V4l2Controls.Access(handle, change, token), p => p.Id == id);
+        var observed = Read(null);
+        Assert.Equal((min, max, step, (int?)initial), (observed.Minimum, observed.Maximum, observed.Step, observed.DefaultValue));
+        Assert.True(observed.SupportsManual);
+        Assert.False(observed.SupportsAuto);
+        try
+        {
+            Assert.Equal(target, Read(new(id, target, false)).Value);
+            Assert.Throws<ArgumentOutOfRangeException>(() => Read(new(id, target + 1, false)));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Read(new(id, max + step, false)));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Read(new(id, target, true)));
+            Assert.Throws<NotSupportedException>(() => V4l2Controls.Access(handle, new("Roll", 0, false), token));
+            Assert.Equal(target, Read(null).Value);
+        }
+        finally { Read(new(id, observed.Value, false)); }
+    }
+
+    [Theory]
     [InlineData("Focus", 55, 85)]
     [InlineData("WhiteBalance", 5250, 5151)]
     [InlineData("Exposure", 330, 600)]

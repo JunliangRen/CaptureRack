@@ -16,6 +16,7 @@ public static class V4l2Controls
     [
         new("Exposure", CameraBase + 2, CameraBase + 1, true), new("Focus", CameraBase + 10, CameraBase + 12),
         new("WhiteBalance", UserBase + 26, UserBase + 12), new("Zoom", CameraBase + 13),
+        new("Pan", CameraBase + 8), new("Tilt", CameraBase + 9), new("Iris", CameraBase + 17),
         new("Brightness", UserBase), new("Contrast", UserBase + 1), new("Saturation", UserBase + 2),
         new("Sharpness", UserBase + 27), new("Hue", UserBase + 3), new("Gamma", UserBase + 16),
         new("Gain", UserBase + 19, UserBase + 18), new("BacklightCompensation", UserBase + 28)

@@ -48,11 +48,15 @@ static int fail(int error) { errno = error; return -1; }
 // Device-wide controls are visible on idle descriptors and the active MMAP descriptor.
 static int focus = 25, auto_focus = 1, exposure = 110, exposure_mode = V4L2_EXPOSURE_APERTURE_PRIORITY;
 static int wb = 4500, auto_wb = 1;
+static int pan, tilt, iris = 4;
 static int *control_value(unsigned id)
 {
     switch (id) {
     case V4L2_CID_FOCUS_ABSOLUTE: return &focus;
     case V4L2_CID_FOCUS_AUTO: return &auto_focus;
+    case V4L2_CID_PAN_ABSOLUTE: return &pan;
+    case V4L2_CID_TILT_ABSOLUTE: return &tilt;
+    case V4L2_CID_IRIS_ABSOLUTE: return &iris;
     case V4L2_CID_EXPOSURE_ABSOLUTE: return &exposure;
     case V4L2_CID_EXPOSURE_AUTO: return &exposure_mode;
     case V4L2_CID_WHITE_BALANCE_TEMPERATURE: return &wb;
@@ -73,6 +77,11 @@ int properties_ioctl(unsigned long request, void *arg)
         if (q->id == V4L2_CID_FOCUS_ABSOLUTE) {
             q->type = V4L2_CTRL_TYPE_INTEGER; q->maximum = 100; q->step = 5; q->default_value = 25;
             if (auto_focus) q->flags = V4L2_CTRL_FLAG_INACTIVE;
+        } else if (q->id == V4L2_CID_PAN_ABSOLUTE || q->id == V4L2_CID_TILT_ABSOLUTE) {
+            q->type = V4L2_CTRL_TYPE_INTEGER; q->maximum = q->id == V4L2_CID_PAN_ABSOLUTE ? 36000 : 18000;
+            q->minimum = -q->maximum; q->step = 3600; q->default_value = 0;
+        } else if (q->id == V4L2_CID_IRIS_ABSOLUTE) {
+            q->type = V4L2_CTRL_TYPE_INTEGER; q->minimum = 2; q->maximum = 16; q->step = 2; q->default_value = 4;
         } else if (q->id == V4L2_CID_EXPOSURE_AUTO) {
             q->type = V4L2_CTRL_TYPE_MENU; q->maximum = 3; q->default_value = 3;
         } else if (q->id == V4L2_CID_EXPOSURE_ABSOLUTE) {

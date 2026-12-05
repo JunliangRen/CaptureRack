@@ -215,7 +215,7 @@ public static partial class StartupHook
             var focusMode = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(fixture, "fixture_auto_focus"));
             var exposureMode = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(fixture, "fixture_exposure_mode"));
             Press((Button)Part(settings, "CameraControlsToggleButton"));
-            await Until(() => property.Items.Count == 3 && apply.IsEnabled, "camera property enumeration");
+            await Until(() => property.Items.Count == 6 && apply.IsEnabled, "camera property enumeration");
             void SelectProperty(string label) => property.SelectedItem = property.Items.Cast<object>().Single(o => Label(o) == label);
             if (automatic.IsChecked != true || value.IsEnabled || exposureMode() != 3) throw new InvalidDataException("Exposure priority was lost.");
             automatic.IsChecked = false;
@@ -224,6 +224,16 @@ public static partial class StartupHook
             automatic.IsChecked = true;
             Press(apply);
             await Until(() => apply.IsEnabled && exposureMode() == 3, "supported automatic exposure menu entry");
+            foreach (var (name, target) in new[] { ("Pan", -7200), ("Tilt", 3600), ("Iris", 10) })
+            {
+                SelectProperty(name);
+                if (!value.IsEnabled || automatic.Visibility != Visibility.Collapsed) throw new InvalidDataException(name + " is manual only.");
+                value.Value = target;
+                Press(apply);
+                await Until(() => apply.IsEnabled && value.Value == target, name + " write");
+                Press(reset);
+                await Until(() => apply.IsEnabled && value.Value == (name == "Iris" ? 4 : 0), name + " reset");
+            }
             SelectProperty("Focus");
             automatic.IsChecked = false;
             value.Value = 85;
