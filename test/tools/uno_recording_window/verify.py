@@ -372,6 +372,9 @@ def main(app, evidence, *, firewire_device=None, decklink_device=None):
         if not firewire and not any(os.environ.get(key) for key in
                 ("CAPTURERACK_CAPTURE_LAYOUT", "CAPTURERACK_SETTINGS_CHECK", "CAPTURERACK_CAMERA_DEVICE")):
             check_capture_restore(app, evidence, env)
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+            from verify_qc_close import verify_qc_close
+            verify_qc_close(app, evidence / "close-qc", prior, env)
         try:
             with (evidence / "window.log").open("wb") as log:
                 subprocess.run([app], env=env, stdout=log, stderr=subprocess.STDOUT, timeout=210, check=True)

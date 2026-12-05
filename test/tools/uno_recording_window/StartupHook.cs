@@ -672,6 +672,13 @@ public static partial class StartupHook
             var page = (FrameworkElement)window.Content!;
             await Until(() => page.ActualHeight > 0, "initial layout");
             Navigate(page, "CaptureModeButton");
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_CLOSE_QC_FILE") is { } closeFile)
+            {
+                _ = (Task)page.GetType().GetMethod("CheckFileAsync", Members)!.Invoke(page, [closeFile])!;
+                if (!(bool)page.GetType().GetProperty("NeedsDeferredClose", Members)!.GetValue(page)!)
+                    throw new InvalidOperationException("An active file check did not defer close.");
+                return; // Exercise the ordinary Window.Close path, including a synchronous Closed event.
+            }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RESTORE") is { } restorePhase)
             {
                 if (restorePhase == "rf-profile") await CheckLegacyRfProfileAsync(page);

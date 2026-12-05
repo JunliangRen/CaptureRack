@@ -18,6 +18,7 @@ namespace CaptureRack.Uno;
 public sealed partial class MainPage : Page
 {
     private CancellationTokenSource? runningQc;
+    private Task foregroundWork = Task.CompletedTask;
     private string foregroundQcKey = "QcStarting";
     private readonly HashSet<Guid> pendingMediaQc = [];
     private readonly HashSet<Guid> pendingRampQc = [];
@@ -600,7 +601,7 @@ public sealed partial class MainPage : Page
         ArrangeInspector();
     }
 
-    internal bool NeedsDeferredClose => MonitorContent.CameraNeedsClose || recordedQc.Count != 0 ||
+    internal bool NeedsDeferredClose => !foregroundWork.IsCompleted || MonitorContent.CameraNeedsClose || recordedQc.Count != 0 ||
         clipChecks.Any(work => !work.Check.IsCompleted);
     internal Task StopCameraForCloseAsync() => MonitorContent.StopCameraForCloseAsync();
 
@@ -624,7 +625,14 @@ public sealed partial class MainPage : Page
         runningQc?.Cancel();
         MonitorContent.Close();
         // An opening clip can publish after this snapshot. Its observer also awaits that clip's queued check.
-        return closingChecks = Task.WhenAll(clipChecks.Select(work => work.Check).Append(recordedQc.Completion));
+        return closingChecks = Task.WhenAll(clipChecks.Select(work => work.Check).Append(recordedQc.Completion).Append(DrainForegroundAsync()));
+
+        async Task DrainForegroundAsync()
+        {
+            try { await foregroundWork.ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { System.Diagnostics.Trace.TraceError("Closing during QC: {0}", error); }
+        }
     }
 
     private bool CanStartFileQc => !closing && runningQc is null &&
@@ -728,20 +736,28 @@ public sealed partial class MainPage : Page
 
         try
         {
-            var result = await check.RunAsync(stageChanged: UpdateStage, cancellation: cancellation.Token);
+            // A programmatic window close may drain this worker synchronously on the UI thread.
+            var analysis = Task.Run(() => check.RunAsync(stageChanged: UpdateStage, cancellation: cancellation.Token));
+            foregroundWork = analysis;
+            var result = await analysis;
+            if (closing) return;
             TrackResult(path, entryKind, result, latest);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
             InvalidOperationException or ArgumentException or Win32Exception)
         {
-            Display(QcSessionHistoryEntry.FromFailure(path, check.Kind, ex, null, latest, StudioLabels.Get, StudioLabels.Culture));
+            if (!closing) Display(QcSessionHistoryEntry.FromFailure(path, check.Kind, ex, null, latest, StudioLabels.Get, StudioLabels.Culture));
         }
         finally
         {
+            foregroundWork = Task.CompletedTask;
             runningQc = null;
-            RefreshFooterQc();
-            Reports.FinishRunning();
-            Reports.IsCancelVisible = false;
+            if (!closing)
+            {
+                RefreshFooterQc();
+                Reports.FinishRunning();
+                Reports.IsCancelVisible = false;
+            }
         }
     }
 
@@ -876,21 +892,29 @@ public sealed partial class MainPage : Page
                 foregroundQcKey = "MkvRecovering";
                 RefreshFooterQc();
                 Reports.IsCancelVisible = true;
-                try { await Task.Run(() => CaptureRack.Recording.LiveMatroskaRecovery.RecoverAsync(source.Path, target, stop.Token)); }
+                try
+                {
+                    foregroundWork = Task.Run(() => CaptureRack.Recording.LiveMatroskaRecovery.RecoverAsync(source.Path, target, stop.Token));
+                    await foregroundWork;
+                }
                 finally
                 {
+                    foregroundWork = Task.CompletedTask;
                     runningQc = null;
-                    Reports.IsCancelVisible = false;
-                    RefreshFooterQc();
+                    if (!closing)
+                    {
+                        Reports.IsCancelVisible = false;
+                        RefreshFooterQc();
+                    }
                 }
             }
             if (!closing) await CheckFileAsync(target);
         }
-        catch (OperationCanceledException) { ShowStatus(StudioLabels.Get("QcCancelled"), ""); }
+        catch (OperationCanceledException) { if (!closing) ShowStatus(StudioLabels.Get("QcCancelled"), ""); }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or
             InvalidOperationException or NotSupportedException or COMException or Win32Exception)
         {
-            ShowStatus(StudioLabels.Get("MkvRecoverFailed"), ex.Message, InfoBarSeverity.Error);
+            if (!closing) ShowStatus(StudioLabels.Get("MkvRecoverFailed"), ex.Message, InfoBarSeverity.Error);
         }
     }
 

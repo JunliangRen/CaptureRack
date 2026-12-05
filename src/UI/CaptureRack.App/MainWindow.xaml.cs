@@ -1680,7 +1680,6 @@ public sealed partial class MainWindow : Window
         {
             NavigateToPage(ActiveAppPage.QcCenter);
             await RunMediaQcFileAsync(file.Path);
-            CloseAfterRecordingIfRequested();
         }
     }
 
@@ -1881,6 +1880,7 @@ public sealed partial class MainWindow : Window
             QcCenterPage.FinishRunning();
             if (!closing)
                 UpdateControls();
+            CloseAfterRecordingIfRequested();
         }
     }
 

@@ -165,6 +165,10 @@ if __name__ == "__main__":
         print("Native RF geometry, paused field and waveform parity verified.")
         sys.exit(0)
     compare(exercise(baseline, evidence / "before", args.baseline_background_qc), exercise(candidate, evidence / "after", True))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from verify_qc_close import verify_qc_close
+    verify_qc_close(evidence / "after/app/CaptureRack.App.exe", evidence / "close-qc",
+                    evidence / "after/fixtures/clean.mov", os.environ)
     for name in ("settings-window.json", "settings-matched.json", "settings-recovery.json", "instruments.json", "scope-labels.json", "instrument-captions.json", "interactions.json", "camera-formats.json", "decklink-routing.json", "decklink-vanc.json", "decklink-idle.json", "decklink-notices.json", "unavailable-source.json", "storage-views.json", "bad-settings/read.json"):
         assert json.loads((evidence / "before" / name).read_bytes()) == json.loads((evidence / "after" / name).read_bytes()), name
     def profiles(folder):

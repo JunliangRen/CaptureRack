@@ -74,6 +74,12 @@ public sealed partial class MainWindow
                 return;
             }
             await Until(() => settingsReady && IsTestSignalActive && RootShell.ActualWidth > 0, "configured test source");
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_CLOSE_QC_FILE") is { } closeFile)
+            {
+                _ = RunMediaQcFileAsync(closeFile);
+                if (qcStop == null) throw new InvalidOperationException("The file check did not start.");
+                return; // The normal fixture close posts WM_CLOSE while the file is being checked.
+            }
 #if STUDIO_MEDIA_QC_CHECK
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_MEDIA_QC") is { Length: > 0 } mediaDevice)
             {
