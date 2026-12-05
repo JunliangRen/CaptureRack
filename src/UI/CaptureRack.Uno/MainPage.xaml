@@ -7,15 +7,15 @@
     xmlns:local="using:CaptureRack.Uno"
     Background="{ThemeResource StudioWindowBackgroundBrush}"
     AllowDrop="True" DragOver="Page_DragOver" Drop="Page_Drop">
-    <Grid>
-        <studio:StudioShellView x:Name="WorkspaceShell" SizeChanged="Shell_SizeChanged">
-            <studio:StudioHeader x:Name="StudioHeader" />
+    <studio:StudioShellView x:Name="WorkspaceShell" SizeChanged="Shell_SizeChanged">
+        <studio:StudioHeader x:Name="StudioHeader" />
 
-            <Grid x:Name="QcContent" Grid.Row="1" RowDefinitions="Auto,*">
+        <Grid x:Name="WorkspaceBody" Grid.Row="1">
+            <Grid x:Name="QcContent" RowDefinitions="Auto,*">
                 <InfoBar x:Name="Status" Grid.Row="0" IsOpen="False" IsClosable="True" />
                 <views:QcCenterView x:Name="Reports" Grid.Row="1" />
             </Grid>
-            <studio:StudioCaptureWorkbench x:Name="SourceInfoWorkbench" Grid.Row="1" Visibility="Collapsed">
+            <studio:StudioCaptureWorkbench x:Name="SourceInfoWorkbench" Visibility="Collapsed">
                 <studio:StudioCaptureWorkbench.Stage><views:PlannedBackendStageView x:Name="SourceInfoStage" /></studio:StudioCaptureWorkbench.Stage>
                 <studio:StudioCaptureWorkbench.Inspector>
                     <Grid>
@@ -24,9 +24,9 @@
                     </Grid>
                 </studio:StudioCaptureWorkbench.Inspector>
             </studio:StudioCaptureWorkbench>
-            <local:MonitorWorkspace x:Name="MonitorContent" Grid.Row="1" Visibility="Collapsed" />
-            <local:RfFileWorkspace x:Name="RfContent" Grid.Row="1" Visibility="Collapsed" />
-        </studio:StudioShellView>
-        <views:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
-    </Grid>
+            <local:MonitorWorkspace x:Name="MonitorContent" Visibility="Collapsed" />
+            <local:RfFileWorkspace x:Name="RfContent" Visibility="Collapsed" />
+        </Grid>
+        <views:SettingsView x:Name="SettingsPage" Grid.Row="1" Visibility="Collapsed" />
+    </studio:StudioShellView>
 </Page>

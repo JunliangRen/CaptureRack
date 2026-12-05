@@ -322,7 +322,7 @@ public sealed partial class MainWindow
         if (activePage != ActiveAppPage.Settings)
             return false;
 
-        NavigateToPage(pageBeforeSettings == ActiveAppPage.Settings ? ActiveAppPage.Capture : pageBeforeSettings);
+        NavigateToPage(pageNavigation.Workspace);
         OpenSettingsButton.Focus(FocusState.Programmatic);
         return true;
     }

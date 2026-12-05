@@ -678,8 +678,40 @@ internal static class StudioWindowContract
             throw new InvalidDataException($"Unexpected capture controls during recording={recording}: {label.Text}");
     }
 
-    internal static async Task CheckSettingsAsync(Window window, FrameworkElement panel, string folder)
+    internal static async Task CheckSettingsAsync(Window window, FrameworkElement panel, string folder, Action<Button> press)
     {
+        var root = (FrameworkElement)window.Content;
+        async Task Go(string buttonName, string expected, string hidden)
+        {
+            var button = FindVisible(root, buttonName) as Button ?? throw new InvalidDataException($"Missing navigation button {buttonName}.");
+            press(button);
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            while (FindVisible(root, expected) == null || FindVisible(root, hidden) != null)
+            {
+                if (elapsed.Elapsed.TotalSeconds > 5) throw new InvalidDataException($"{buttonName} did not navigate to {expected}.");
+                await Task.Delay(30);
+                root.UpdateLayout();
+            }
+        }
+        // Return to the caller's original workspace before continuing the settings comparison.
+        var gear = (Button)(FindVisible(root, "OpenSettingsButton") ?? throw new InvalidDataException("Settings hid the studio header."));
+        press(gear);
+        await Task.Delay(100);
+        root.UpdateLayout();
+        if (panel.Visibility != Visibility.Collapsed) throw new InvalidDataException("The gear did not close settings.");
+        bool fromQc = FindVisible(root, "CheckFileButton") != null;
+        foreach (var (tab, content) in new[] { ("CaptureModeButton", "LayoutFocusBtn"), ("QcModeButton", "CheckFileButton") })
+        {
+            await Go("OpenSettingsButton", "BackButton", content);
+            await Go(tab, content, "BackButton");
+            await Go("OpenSettingsButton", "BackButton", content);
+            await Go("BackButton", content, "BackButton");
+        }
+        await Go("OpenSettingsButton", "BackButton", "CheckFileButton");
+        await Go("ToggleInspectorButton", "LayoutFocusBtn", "BackButton");
+        await Go("ToggleInspectorButton", "LayoutFocusBtn", "BackButton");
+        await Go(fromQc ? "QcModeButton" : "CaptureModeButton", fromQc ? "CheckFileButton" : "LayoutFocusBtn", "BackButton");
+        await Go("OpenSettingsButton", "BackButton", fromQc ? "CheckFileButton" : "LayoutFocusBtn");
         await CheckSettingsCardAsync(panel);
         if (!OperatingSystem.IsWindows())
         {

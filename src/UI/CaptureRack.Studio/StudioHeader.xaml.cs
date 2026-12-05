@@ -1,3 +1,4 @@
+using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -7,6 +8,15 @@ namespace CaptureRack.Studio;
 public sealed partial class StudioHeader : Grid
 {
     public StudioHeader() => InitializeComponent();
+
+    internal void ShowPage(ActiveAppPage page)
+    {
+        Navigation.SetActive(page == ActiveAppPage.Capture, page == ActiveAppPage.QcCenter);
+        var background = page == ActiveAppPage.Settings
+            ? CaptureRack.App.StudioBrushes.Resolve(this, "StudioSegmentActiveBrush")
+            : CaptureRack.App.StudioBrushes.Transparent;
+        if (!ReferenceEquals(OpenSettingsButton.Background, background)) OpenSettingsButton.Background = background;
+    }
 
     internal void ShowSourceIndicator(string brushKey)
     {

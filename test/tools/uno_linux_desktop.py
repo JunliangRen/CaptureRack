@@ -118,7 +118,11 @@ class Desktop:
 
     def bounds(self, name):
         path = self.evidence / "studio-bounds.json"
-        return wait("arranged " + name, lambda: json.loads(path.read_text()).get(name) if path.exists() else None)
+        try:
+            return wait("arranged " + name, lambda: json.loads(path.read_text()).get(name) if path.exists() else None)
+        except RuntimeError:
+            app_image(self).save(self.evidence / "missing-control.png")
+            raise
 
     def click_control(self, name, *, y_fraction=.5):
         left, top, right, bottom = self.bounds(name)
@@ -364,6 +368,18 @@ def verify_monitor(ui, app, endpoint):
     mouse("key", "shift+Tab", "shift+Tab", "shift+Tab", "shift+Tab", "Return")
     ui.resize(1024, 965)
     wait("wide studio header after resize", lambda: ui.bounds("OpenSettingsButton")[0] > 900)
+    ui.click_control("QcModeButton")
+    ui.bounds("CheckFileButton")
+    ui.click_control("OpenSettingsButton")
+    ui.bounds("BackButton")
+    ui.bounds("OpenSettingsButton")
+    mouse("mousemove", "--window", ui.app, 400, 260, "click", 8)
+    ui.bounds("CheckFileButton")
+    ui.click_control("OpenSettingsButton")
+    ui.bounds("BackButton")
+    mouse("key", "alt+Left")
+    ui.bounds("CheckFileButton")
+    ui.click_control("CaptureModeButton")
     ui.click_control("OpenSettingsButton")
     ui.click_control("AudioOutputPicker")
     # The private server has A then B. Keyboard selection also works when OCR splits the sink name.

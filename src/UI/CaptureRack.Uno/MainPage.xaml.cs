@@ -28,7 +28,8 @@ public sealed partial class MainPage : Page
     private readonly RecordedClipQcQueue recordedQc = new();
     private readonly StudioRecordingQc recordingQc;
     private Task? closingChecks;
-    private bool monitoring;
+    private readonly StudioPageNavigation pageNavigation = new();
+    private bool monitoring => pageNavigation.Workspace == ActiveAppPage.Capture;
     private bool closing;
     private bool loadingDevices;
     private IReadOnlyList<PlaybackDevice> audioOutputs = [];
@@ -69,7 +70,11 @@ public sealed partial class MainPage : Page
         RfContent.ReceiverKindChanged += UpdateMonitorPresentation;
         StudioHeader.SourceRackFlyout.Opening += (_, _) => UpdateSourceHeader();
         StudioSettingsButton.Click += OpenSettings_Click;
-        StudioHeader.ToggleInspectorButton.Click += (_, _) => ChangeInspector(InspectorAction.Toggle);
+        StudioHeader.ToggleInspectorButton.Click += (_, _) =>
+        {
+            if (pageNavigation.Current != ActiveAppPage.Capture) ShowWorkspace(true);
+            ChangeInspector(InspectorAction.Toggle);
+        };
         foreach (var workspace in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench, SourceInfoWorkbench })
         {
             workspace.PinInspectorButton.Click += (_, _) => ChangeInspector(InspectorAction.Pin);
@@ -239,6 +244,7 @@ public sealed partial class MainPage : Page
             SettingsPage.ShowAudioOutputs(audioOutputs, settings.DeviceId, settings.DeviceName, StudioLabels.Get);
             ShowSettingsNotice();
             RefreshToolchain();
+            StudioHeader.ShowPage(pageNavigation.Current);
             Navigation.SetLabels(StudioLabels.Get("CaptureModeTab"), StudioLabels.Get("QcCenterTab"));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StudioSettingsButton, StudioLabels.Get("Settings"));
             UpdateSourceHeader();
@@ -287,16 +293,21 @@ public sealed partial class MainPage : Page
 
     private async void OpenSettings_Click(object sender, RoutedEventArgs e)
     {
-        WorkspaceShell.Visibility = Visibility.Collapsed;
-        SettingsPage.Visibility = Visibility.Visible;
+        if (pageNavigation.Current == ActiveAppPage.Settings)
+        {
+            CloseSettings();
+            return;
+        }
+        pageNavigation.Select(ActiveAppPage.Settings);
+        UpdateNavigation();
         SettingsPage.FocusBack();
         await RefreshSpeakerDevicesAsync();
     }
 
     private void CloseSettings()
     {
-        SettingsPage.Visibility = Visibility.Collapsed;
-        WorkspaceShell.Visibility = Visibility.Visible;
+        pageNavigation.Select(pageNavigation.Workspace);
+        UpdateNavigation();
         StudioSettingsButton.Focus(FocusState.Programmatic);
     }
 
@@ -423,17 +434,19 @@ public sealed partial class MainPage : Page
 
     private void ShowWorkspace(bool capture)
     {
-        monitoring = capture;
+        pageNavigation.Select(capture ? ActiveAppPage.Capture : ActiveAppPage.QcCenter);
         UpdateNavigation();
         bool monitor = monitoring;
         QcContent.Visibility = VisibleWhen(!monitor);
-        StudioHeader.ToggleInspectorButton.Visibility = VisibleWhen(monitor);
         UpdateMonitorPresentation();
     }
 
     private void UpdateNavigation()
     {
-        Navigation.SetActive(monitoring, !monitoring);
+        var current = pageNavigation.Current;
+        StudioHeader.ShowPage(current);
+        WorkspaceBody.Visibility = VisibleWhen(current != ActiveAppPage.Settings);
+        SettingsPage.Visibility = VisibleWhen(current == ActiveAppPage.Settings);
     }
 
     private void SelectSource(string id)

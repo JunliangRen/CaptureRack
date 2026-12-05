@@ -1,8 +1,6 @@
 using System.Runtime.InteropServices;
-using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Windows.Foundation;
 
 namespace CaptureRack.App;
@@ -18,8 +16,6 @@ public sealed partial class MainWindow
 
     private void InitializeSettingsInput()
     {
-        SettingsPage.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(SettingsPointerPressed), true);
-
         foreach (var scroller in new[] { SettingsPage.Scroller, QcCenterPage.Scroller, InspectorScroller })
         {
             scroller.PointerEntered += (_, _) =>
@@ -97,13 +93,6 @@ public sealed partial class MainWindow
     {
         if (settingsWindowProc is { } procedure && SetWindowSubclass(window, procedure, 1, 0))
             settingsInputWindows.Add(window);
-    }
-
-    private void SettingsPointerPressed(object sender, PointerRoutedEventArgs args)
-    {
-        if (args.GetCurrentPoint(SettingsPage).Properties.PointerUpdateKind == PointerUpdateKind.XButton1Pressed &&
-            TryBackFromSettings())
-            args.Handled = true;
     }
 
     private nint SettingsWindowMessage(nint window, uint message, nuint wParam, nint lParam, nuint id, nuint data)

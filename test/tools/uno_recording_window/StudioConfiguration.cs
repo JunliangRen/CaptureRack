@@ -113,7 +113,7 @@ public static partial class StartupHook
         await Until(() => StudioWindowContract.FindVisible(panel, "LanguagePicker") != null, "render shared settings controls");
         var theme = (ComboBox)StudioWindowContract.FindVisible(panel, "ThemePicker")!;
         var language = (ComboBox)StudioWindowContract.FindVisible(panel, "LanguagePicker")!;
-        await StudioWindowContract.CheckSettingsAsync(window, panel, Evidence);
+        await StudioWindowContract.CheckSettingsAsync(window, panel, Evidence, Press);
         var heading = (TextBlock)report.FindName("QcHeading");
         // The selected DV report remains in history while a new MOV is being decoded.
         // Switching the UI language must leave the foreground file and its progress visible.

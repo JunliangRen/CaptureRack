@@ -119,8 +119,6 @@ public sealed partial class MainWindow : Window
     private Button PlaceholderStartButton => PreviewPlaceholder.PlaceholderStartButton;
     private Image PreviewImage => PictureLayers.Picture;
 
-    private enum ActiveAppPage { Capture, QcCenter, Settings }
-
     private static readonly DeckLinkBackend DeckLink = new CaptureBackendRegistry(new DeckLinkBackend())
             .Get<DeckLinkBackend>(DeckLinkBackend.BackendId);
     private readonly WorkspaceModuleRegistry moduleRegistry = new();
@@ -176,8 +174,8 @@ public sealed partial class MainWindow : Window
     private PreviewRecorder? previewRecorder;
     private bool pickingOutput;
 
-    private ActiveAppPage activePage = ActiveAppPage.Capture;
-    private ActiveAppPage pageBeforeSettings = ActiveAppPage.Capture;
+    private readonly StudioPageNavigation pageNavigation = new();
+    private ActiveAppPage activePage => pageNavigation.Current;
     private WorkspaceLayoutMode workspaceLayout = WorkspaceLayoutMode.Split;
     private SplitSecondaryInstrument splitSecondary = SplitSecondaryInstrument.Vector;
     private Border InspectorPanel => WorkspacePage.InspectorPanel;
@@ -816,10 +814,8 @@ public sealed partial class MainWindow : Window
 
         if (activePage == ActiveAppPage.Settings)
             SavePendingSettings();
-        if (target == ActiveAppPage.Settings)
-            pageBeforeSettings = activePage;
 
-        activePage = target;
+        pageNavigation.Select(target);
         WorkspacePage.Visibility = target == ActiveAppPage.Capture ? Visibility.Visible : Visibility.Collapsed;
         QcCenterPage.Visibility = target == ActiveAppPage.QcCenter ? Visibility.Visible : Visibility.Collapsed;
         SettingsPage.Visibility = target == ActiveAppPage.Settings ? Visibility.Visible : Visibility.Collapsed;
@@ -847,12 +843,7 @@ public sealed partial class MainWindow : Window
         Navigation.QualityControl.IsEnabled = OpenSettingsButton.IsEnabled = !locked;
         ToolTipService.SetToolTip(Navigation.QualityControl, locked ? L("NavigationLockedRecording") : null);
         ToolTipService.SetToolTip(OpenSettingsButton, locked ? L("NavigationLockedRecording") : L("Settings"));
-        Navigation.SetActive(activePage == ActiveAppPage.Capture, activePage == ActiveAppPage.QcCenter);
-        var settingsBg = activePage == ActiveAppPage.Settings
-            ? ThemeBrush("StudioSegmentActiveBrush")
-            : StudioBrushes.Transparent;
-        if (!ReferenceEquals(OpenSettingsButton.Background, settingsBg))
-            OpenSettingsButton.Background = settingsBg;
+        TitleBarGrid.ShowPage(activePage);
     }
 
     private void ApplySegmentState(Button button, bool active) =>

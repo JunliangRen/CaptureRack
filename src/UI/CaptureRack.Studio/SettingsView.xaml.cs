@@ -34,6 +34,12 @@ public sealed partial class SettingsView : UserControl
     public SettingsView()
     {
         InitializeComponent();
+        AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
+        {
+            if (args.GetCurrentPoint(this).Properties.PointerUpdateKind != PointerUpdateKind.XButton1Pressed) return;
+            BackRequested?.Invoke(this, EventArgs.Empty);
+            args.Handled = true;
+        }), true);
         PreviewKeyDown += (_, args) =>
         {
             if (args.Key != Windows.System.VirtualKey.Left) return;

@@ -286,7 +286,7 @@ public sealed partial class MainWindow
             await Until(() => QcCenterPage.Visibility == Visibility.Visible, "QC navigation");
             Press("OpenSettingsButton");
             await Until(() => StudioWindowContract.FindVisible(SettingsPage, "AudioOutputPicker") != null, "render settings page");
-            await StudioWindowContract.CheckSettingsAsync(this, SettingsPage, evidence);
+            await StudioWindowContract.CheckSettingsAsync(this, SettingsPage, evidence, button => Press(button.Name));
             var notice = (InfoBar)SettingsPage.FindName("SettingsNotice");
             var originalLabel = RecordingLabelBox.Text;
             var profilePath = Path.Combine(evidence, "settings.json");
