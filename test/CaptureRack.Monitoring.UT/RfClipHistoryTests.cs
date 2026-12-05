@@ -185,10 +185,45 @@ public sealed class RfClipHistoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ClearingTheDestinationSuppressesTheOutstandingVolume()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var probe = new RecordingFolderProbe<(ulong Available, ulong Total)>(_ =>
+        {
+            started.TrySetResult();
+            release.Task.WaitAsync(TimeSpan.FromSeconds(10), Stop).GetAwaiter().GetResult();
+            return (42, 100);
+        });
+        var displayed = new List<string>();
+        var old = probe.RefreshAsync("previous", (path, _) => displayed.Add(path));
+        try
+        {
+            await started.Task.WaitAsync(Stop);
+            probe.Clear();
+        }
+        finally
+        {
+            release.TrySetResult();
+            await old.WaitAsync(Stop);
+        }
+        Assert.Empty(displayed);
+        await probe.RefreshAsync("current", (path, result) =>
+        {
+            Assert.Equal((42UL, 100UL), result);
+            displayed.Add(path);
+        });
+        Assert.Equal("current", Assert.Single(displayed));
+    }
+
+    [Fact]
     public void NewFolderUsesItsExistingVolumeAndFilesHaveNoCapacity()
     {
         string path = Path.Combine(folder.FullName, "new", "folder");
-        Assert.True(RecordingFolderSpace.AvailableBytes(path) > 0);
+        var volume = RecordingFolderSpace.QueryVolume(path);
+        Assert.True(volume is { AvailableBytes: > 0, TotalBytes: > 0 });
+        Assert.True(volume.Value.TotalBytes >= volume.Value.AvailableBytes);
+        Assert.Equal(RecordingFolderSpace.QueryVolume(folder.FullName)?.TotalBytes, volume.Value.TotalBytes);
         Assert.False(Directory.Exists(path));
         File.WriteAllText(Path.Combine(folder.FullName, "new"), "file");
         Assert.Null(RecordingFolderSpace.AvailableBytes(path));

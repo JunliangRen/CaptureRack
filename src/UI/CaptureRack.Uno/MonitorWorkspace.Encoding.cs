@@ -57,10 +57,11 @@ public sealed partial class MonitorWorkspace
         UpdateCommands();
     }
 
-    private readonly RecordingFolderSpace space = new(RecordingFolderSpace.AvailableBytes);
+    private readonly RecordingFolderProbe<(ulong AvailableBytes, ulong TotalBytes)> space = new(RecordingFolderSpace.QueryVolume);
     private readonly DispatcherTimer spaceTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private string? capacityFolder;
-    private ulong? freeBytes;
+    private string? measuredFolder;
+    private (ulong AvailableBytes, ulong TotalBytes)? volume;
 
     private void RestoreEncoding()
     {
@@ -84,32 +85,47 @@ public sealed partial class MonitorWorkspace
 
     private void RefreshCapacity(bool query = false)
     {
-        var folder = OutputDirectory.Text;
+        var folder = OutputDirectory.Text.Trim();
         if (folder != capacityFolder)
         {
             capacityFolder = folder;
-            freeBytes = null;
+            measuredFolder = null;
+            volume = null;
             query = true;
         }
-        if (!presented || closed || !Path.IsPathFullyQualified(folder))
+        if (!presented || closed)
         {
             space.Clear();
-            CapacityText.Text = "";
-            StatusFooter.StorageStatus.Text = StudioLabels.Get("ChooseStorage");
             return;
         }
-        if (query) _ = space.RefreshAsync(folder, (_, bytes) => { freeBytes = bytes; RefreshCapacity(); });
+        if (!Path.IsPathFullyQualified(folder))
+        {
+            space.Clear();
+            measuredFolder = folder;
+        }
+        else if (query)
+        {
+            _ = space.RefreshAsync(folder, (path, result) =>
+            {
+                measuredFolder = path;
+                volume = result;
+                RefreshCapacity();
+            });
+        }
+        RecordingCapacity? capacity = volume is { } current ? EstimateCapacity(current.AvailableBytes) : null;
+        OutputCard.ShowStorage(StatusFooter, folder, measuredFolder, capacity, volume?.TotalBytes ?? 0, StudioLabels.Get, StudioLabels.Culture);
+    }
+
+    private RecordingCapacity EstimateCapacity(ulong available)
+    {
         var (encoding, valid) = SelectedEncoding();
-        if (freeBytes is not ulong available) { CapacityText.Text = "";
-            StatusFooter.StorageStatus.Text = StudioLabels.Get("ChooseStorage"); return; }
-        var capacity = camera switch
+        return camera switch
         {
             null => TestSignalRecording.EstimateCapacity(available, encoding, valid, SourceChannels),
             IStudioCameraInput input when encoding.IsSoftware => RecordingCapacity.ForSoftware(available, valid ? input.EstimateSoftwareRate(encoding) : null),
             DeckLinkMonitorInput input => input.NativeCapacity(available),
             _ => RecordingCapacity.FreeSpaceOnly(available)
         };
-        (CapacityText.Text, StatusFooter.StorageStatus.Text) = capacity.Format(StudioLabels.Get, StudioLabels.Culture);
     }
 
     private bool UpdateEncodingControls()

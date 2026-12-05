@@ -3,14 +3,14 @@ using CaptureRack.Recording.Windows;
 namespace CaptureRack.Recording;
 
 // All requests and callbacks use one presentation context. A slow filesystem gets one worker.
-public sealed class RecordingFolderSpace(Func<string, ulong?> query)
+public sealed class RecordingFolderProbe<T>(Func<string, T?> query) where T : struct
 {
-    private (string Path, Action<string, ulong?> Display)? requested;
+    private (string Path, Action<string, T?> Display)? requested;
     private bool reading;
 
     public void Clear() => requested = null;
 
-    public async Task RefreshAsync(string folder, Action<string, ulong?> display)
+    public async Task RefreshAsync(string folder, Action<string, T?> display)
     {
         requested = (folder, display);
         if (reading) return;
@@ -19,21 +19,30 @@ public sealed class RecordingFolderSpace(Func<string, ulong?> query)
         {
             while (requested is { Path: var path })
             {
-                ulong? bytes;
-                try { bytes = await Task.Run(() => query(path)); }
+                T? result;
+                try { result = await Task.Run(() => query(path)); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
                 {
-                    bytes = null;
+                    result = null;
                 }
                 if (requested is not { } latest || latest.Path != path) continue;
                 requested = null;
-                latest.Display(path, bytes);
+                latest.Display(path, result);
             }
         }
         finally { reading = false; }
     }
+}
 
-    public static ulong? AvailableBytes(string folder)
+public sealed class RecordingFolderSpace(Func<string, ulong?> query)
+{
+    private readonly RecordingFolderProbe<ulong> probe = new(query);
+
+    public void Clear() => probe.Clear();
+    public Task RefreshAsync(string folder, Action<string, ulong?> display) => probe.RefreshAsync(folder, display);
+    public static ulong? AvailableBytes(string folder) => QueryVolume(folder)?.AvailableBytes;
+
+    public static (ulong AvailableBytes, ulong TotalBytes)? QueryVolume(string folder)
     {
         if (!Path.IsPathFullyQualified(folder)) return null;
         var directory = new DirectoryInfo(folder);
@@ -42,8 +51,9 @@ public sealed class RecordingFolderSpace(Func<string, ulong?> query)
             try
             {
                 if ((File.GetAttributes(directory.FullName) & FileAttributes.Directory) == 0) return null;
-                return OperatingSystem.IsWindows() ? WindowsDiskSpace.Query(directory.FullName)?.AvailableBytes :
-                    checked((ulong)new DriveInfo(directory.FullName).AvailableFreeSpace);
+                if (OperatingSystem.IsWindows()) return WindowsDiskSpace.Query(directory.FullName);
+                var drive = new DriveInfo(directory.FullName);
+                return (checked((ulong)drive.AvailableFreeSpace), checked((ulong)drive.TotalSize));
             }
             catch (FileNotFoundException) { directory = directory.Parent; }
             catch (DirectoryNotFoundException) { directory = directory.Parent; }

@@ -34,6 +34,7 @@ internal static class CaptureSettingsStore
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public static CaptureSettings Load() => Store.Load();
+    public static (CaptureSettings Profile, Exception? Error) LoadForStartup() => Store.LoadForStartup();
     public static void Save(CaptureSettings settings) => Store.Save(settings);
     internal static CaptureSettings Read(Stream stream) => Store.Read(stream);
     internal static string Serialize(CaptureSettings settings) => Store.Serialize(settings);

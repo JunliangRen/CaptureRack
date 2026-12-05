@@ -132,6 +132,7 @@ public sealed partial class MainPage : Page
         RfContent.SourceAvailabilityChanged += UpdateSourceAvailability;
         MonitorContent.SourceSignalChanged += UpdateSourceIndicator;
         RfContent.SourceSignalChanged += UpdateSourceIndicator;
+        MonitorContent.FinishPreferenceRestore();
     }
 
     private static void BindDestinationText(TextBox rf, TextBox monitor) =>
@@ -196,7 +197,8 @@ public sealed partial class MainPage : Page
     }
 
     private (string Key, string Detail)? CurrentSettingsNotice =>
-        preferenceWriteError is { } error ? ("SaveError", error) : settingsNotice;
+        preferenceWriteError is { } error ? ("SaveError", error) :
+        MonitorContent.PreferenceReadError is { } read ? ("ReadError", read) : settingsNotice;
 
     private string? SettingsNoticeDetail => CurrentSettingsNotice is { Key: "AudioOutputLabel" } audio
         ? string.Format(StudioLabels.Culture, StudioLabels.Get("StudioOutputListError"), audio.Detail)

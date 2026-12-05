@@ -357,6 +357,7 @@ public static partial class StartupHook
         await Until(() => Control<TextBlock>("CapacityStatus").Text.Contains("GiB"), "recording capacity");
         Control<CheckBox>("DddRamp").IsChecked = true;
         var output = Part(workspace, "ReceiverOutput");
+        CheckStorageMeters(output, Part(workspace, "StatusFooter"), Evidence, true);
         ((TextBox)Part(output, "RecordingLabelBox")).Text = "Side:03";
         await Until(() => ((TextBlock)Part(output, "RecordingFilenamePreview")).Text ==
             "Side_03_CaptureRack_YYYYMMDD_HHmmss_fff_TestData_DdD_40.000msps.flac", "labeled RF filename preview");
@@ -503,6 +504,50 @@ public static partial class StartupHook
         File.WriteAllText(Path.Combine(Evidence, "restore-rf-profile.json"), JsonSerializer.Serialize(result));
     }
 
+    private static async Task CheckUnreadableSettingsAsync(FrameworkElement page, bool recover)
+    {
+        var monitor = (FrameworkElement)page.FindName("MonitorContent");
+        var destination = Part(monitor, "OutputCard");
+        var label = (TextBox)Part(destination, "RecordingLabelBox");
+        if (label.Text != "" || ((TextBox)Part(destination, "OutputPath")).Text != "")
+            throw new InvalidDataException("Unreadable profile did not restore the default destination.");
+        Press((Button)Header(page).FindName("OpenSettingsButton"));
+        var panel = (FrameworkElement)page.FindName("SettingsPage");
+        var notice = (InfoBar)Part(panel, "SettingsNotice");
+        var text = new System.Resources.ResourceManager("CaptureRack.Studio.Labels", page.GetType().Assembly);
+        var title = text.GetString("ReadError", System.Globalization.CultureInfo.GetCultureInfo(
+            CaptureRack.Core.Settings.SettingsLanguage.Resolve(null, System.Globalization.CultureInfo.CurrentUICulture.Name)));
+        await Until(() => notice.IsOpen && notice.Title == title && !string.IsNullOrWhiteSpace(notice.Message),
+            "show profile read error in the current language");
+        string detail = notice.Message;
+        Press((Button)Part(panel, "BackButton"));
+        if (StudioWindowContract.FindVisible(monitor, "InspectorPanel") == null)
+            Press((Button)Header(page).FindName("ToggleInspectorButton"));
+        await Until(() => StudioWindowContract.FindVisible(monitor, "InspectorNoticeText") is TextBlock t && t.Text == detail,
+            "display unchanged read failure in the capture inspector");
+        if (recover)
+        {
+            label.Text = "Recovered settings";
+            await Until(() => notice.Title != title, "clear read failure after publishing an operator edit");
+        }
+        File.WriteAllText(Path.Combine(Evidence, "read.json"), JsonSerializer.Serialize(new { title, detail, label = label.Text }));
+    }
+
+    private static void CheckStorageMeters(FrameworkElement output, FrameworkElement footer, string folder, bool measured)
+    {
+        var inspector = (ProgressBar)Part(output, "InspectorStorageBar");
+        var bar = (ProgressBar)Part(footer, "FooterStorageBar");
+        var caption = (TextBlock)Part(output, "InspectorStorageStatus");
+        var status = (TextBlock)Part(footer, "StorageStatus");
+        if (string.IsNullOrWhiteSpace(caption.Text) || string.IsNullOrWhiteSpace(status.Text) ||
+            ToolTipService.GetToolTip(Part(footer, "FooterStorageButton")) as string !=
+                (folder.Length == 0 ? caption.Text : $"{folder}\n{caption.Text}") ||
+            inspector.Visibility != bar.Visibility || (bar.Visibility == Visibility.Visible) != measured ||
+            (measured && (inspector.Value != bar.Value || inspector.Value is < 0 or > 100)) ||
+            (!measured && caption.Text != status.Text))
+            throw new InvalidDataException($"Storage display for {folder}: {caption.Text}, {status.Text}, {bar.Visibility}, {bar.Value}");
+    }
+
     private static async Task CheckSettingsWriteFailureAsync(FrameworkElement page)
     {
         var prefs = Path.Combine(Evidence, "settings.json");
@@ -626,6 +671,8 @@ public static partial class StartupHook
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RESTORE") is { } restorePhase)
             {
                 if (restorePhase == "rf-profile") await CheckLegacyRfProfileAsync(page);
+                else if (restorePhase is "read-failure" or "read-recovery")
+                    await CheckUnreadableSettingsAsync(page, restorePhase == "read-recovery");
                 else if (restorePhase == "write-failure") await CheckSettingsWriteFailureAsync(page);
                 else await CheckCaptureRestoreAsync(page, restorePhase);
                 return;
@@ -746,8 +793,20 @@ public static partial class StartupHook
             track.SelectedIndex = 0;
             scenario.SelectedIndex = 2;
             format.SelectedIndex = 1;
+            var outputCard = Part(workspace, "OutputCard");
+            var storageFooter = Part(workspace, "StatusFooter");
+            var capacityFolder = Control<TextBox>("OutputDirectory");
+            foreach (var unusable in new[] { Path.Combine(Evidence, "volume-file"), "", "relative" })
+            {
+                if (Path.IsPathFullyQualified(unusable)) File.WriteAllText(unusable, "not a directory");
+                capacityFolder.Text = unusable;
+                string expected = unusable.Length == 0 ? "Choose an output folder to see available space." : "Output folder unavailable";
+                await Until(() => ((TextBlock)Part(outputCard, "InspectorStorageStatus")).Text == expected, "unavailable recording capacity");
+                CheckStorageMeters(outputCard, storageFooter, unusable, false);
+            }
             Control<TextBox>("OutputDirectory").Text = Evidence;
             await Until(() => Control<TextBlock>("CapacityText").Text.Contains("GiB"), "recording volume capacity");
+            CheckStorageMeters(outputCard, storageFooter, Evidence, true);
             Button("PreviewButton");
             ChooseLayout(workspace, "Split");
             var record = Control<Button>("RecordButton");

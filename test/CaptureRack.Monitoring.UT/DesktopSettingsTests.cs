@@ -25,19 +25,22 @@ public sealed class DesktopSettingsTests : IDisposable
     {
         var store = FileStore();
         CheckDefaults(store.Load());
+        var (profile, error) = store.LoadForStartup();
+        CheckDefaults(profile);
+        Assert.Null(error);
         Assert.False(Directory.Exists(Path.GetDirectoryName(FilePath)));
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         CheckDefaults(store.Load());
         Assert.False(File.Exists(FilePath));
+    }
 
-        static void CheckDefaults(TestProfile p)
-        {
-            Assert.Null(p.LanguageOverride);
-            Assert.Equal(("System", "Split", 0.63, true), (p.Theme, p.WorkspaceLayout, p.SplitPreviewRatio, p.InspectorPinned));
-            Assert.Equal((false, false, "BobWeave", "Auto", "Auto"),
-                (p.ShowSafeArea, p.ShowNtsc480Guide, p.PreviewDeinterlace, p.PreviewAspectRatio, p.PreviewColorMatrix));
-            Assert.Equal(("Luma", "Code", false, 0.8), (p.ScopeWaveformMode, p.ScopeLumaScale, p.AudioMonitorEnabled, p.AudioMonitorVolume));
-        }
+    private static void CheckDefaults(TestProfile p)
+    {
+        Assert.Null(p.LanguageOverride);
+        Assert.Equal(("System", "Split", 0.63, true), (p.Theme, p.WorkspaceLayout, p.SplitPreviewRatio, p.InspectorPinned));
+        Assert.Equal((false, false, "BobWeave", "Auto", "Auto"),
+            (p.ShowSafeArea, p.ShowNtsc480Guide, p.PreviewDeinterlace, p.PreviewAspectRatio, p.PreviewColorMatrix));
+        Assert.Equal(("Luma", "Code", false, 0.8), (p.ScopeWaveformMode, p.ScopeLumaScale, p.AudioMonitorEnabled, p.AudioMonitorVolume));
     }
 
     [Fact]
@@ -75,7 +78,22 @@ public sealed class DesktopSettingsTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         File.WriteAllText(FilePath, json);
         Assert.ThrowsAny<JsonException>(() => FileStore().Load());
+        var (profile, failure) = FileStore().LoadForStartup();
+        CheckDefaults(profile);
+        Assert.IsType<JsonException>(failure, exactMatch: false);
         Assert.Equal(json, File.ReadAllText(FilePath));
+    }
+
+    [Fact]
+    public void StartupUsesTheStoredProfileAndPropagatesUnexpectedMigrationFailures()
+    {
+        var store = FileStore();
+        store.Save(new TestProfile { Theme = "Dark" });
+        var (profile, error) = store.LoadForStartup();
+        Assert.Equal("Dark", profile.Theme);
+        Assert.Null(error);
+        var brokenMigration = new SettingsFile<TestProfile>(FilePath, _ => throw new InvalidOperationException("migration"));
+        Assert.Throws<InvalidOperationException>(() => brokenMigration.LoadForStartup());
     }
 
     [Fact]
@@ -141,6 +159,9 @@ public sealed class DesktopSettingsTests : IDisposable
         var store = new SettingsFile<TestProfile>(FilePath, _ => throw new FileNotFoundException("Missing host profile"));
         var error = Assert.Throws<FileNotFoundException>(() => store.Load());
         Assert.Equal("Missing host profile", error.Message);
+        var (profile, failure) = store.LoadForStartup();
+        CheckDefaults(profile);
+        Assert.Equal(error.Message, Assert.IsType<FileNotFoundException>(failure).Message);
     }
 
     [Fact]

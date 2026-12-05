@@ -18,7 +18,7 @@ public partial class App : Application
         UnhandledException += (_, failure) => File.WriteAllText(Path.Combine(evidence, "unhandled.txt"), failure.Exception.ToString());
         bool rf = Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_RF") == "1";
         var profile = Path.Combine(evidence, "settings.json");
-        File.WriteAllText(profile, JsonSerializer.Serialize(new
+        File.WriteAllText(profile, Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_BAD_SETTINGS") == "1" ? "{" : JsonSerializer.Serialize(new
         {
             CaptureBackendId = rf ? "windows.signalcapture" : "builtin.test-signal", Rf = new { DeviceKey = "rf:playback" }, DeckLink = new { }, OutputFolder = evidence,
             LanguageOverride = Environment.GetEnvironmentVariable("CAPTURERACK_CAPTURE_LANGUAGE") ?? "en", WorkspaceLayout = "Focus"

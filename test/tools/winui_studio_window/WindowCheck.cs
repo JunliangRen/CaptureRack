@@ -57,6 +57,22 @@ public sealed partial class MainWindow
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_BAD_SETTINGS") == "1")
+            {
+                await Until(() => settingsReady && RootShell.ActualWidth > 0, "fallback from malformed profile");
+                var warning = (InfoBar)SettingsPage.FindName("SettingsNotice");
+                if (!warning.IsOpen || warning.Title != L("ReadError") || string.IsNullOrWhiteSpace(warning.Message) ||
+                    !IsDeckLinkActive || OutputPath.Text != "" || RecordingLabelBox.Text != "")
+                    throw new InvalidDataException($"Profile read failure: {warning.Title}, {warning.Message}");
+                var readTitle = warning.Title;
+                RecordingLabelBox.Text = "Recovered settings";
+                SavePendingSettings(synchronous: true);
+                await Until(() => !warning.IsOpen && File.ReadAllText(Path.Combine(evidence, "settings.json")) != "{" &&
+                    CaptureSettingsStore.Load().RecordingLabel == "Recovered settings",
+                    "replace invalid settings with operator edit");
+                File.WriteAllText(Path.Combine(evidence, "read.json"), JsonSerializer.Serialize(new { readTitle, label = RecordingLabelBox.Text }));
+                return;
+            }
             await Until(() => settingsReady && IsTestSignalActive && RootShell.ActualWidth > 0, "configured test source");
 #if STUDIO_MEDIA_QC_CHECK
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_MEDIA_QC") is { Length: > 0 } mediaDevice)
@@ -304,6 +320,35 @@ public sealed partial class MainWindow
             SavePendingSettings(synchronous: true);
             if (StudioWindowContract.FindVisible(RootShell, "InspectorNotice") != null)
                 throw new InvalidDataException("The recovered capture inspector retained the warning.");
+            var originalFolder = OutputPath.Text;
+            var originalMeasurement = (checkedFolder, diskSpace);
+            var storageViews = new List<object>();
+            foreach (var (state, freeGiB) in new[] { ("empty", -1), ("checking", -1), ("offline", -1),
+                ("normal", 50), ("caution", 10), ("danger", 2) })
+            {
+                OutputPath.Text = state == "empty" ? "" : evidence;
+                checkedFolder = state == "checking" ? null : OutputPath.Text;
+                diskSpace = freeGiB < 0 ? null : ((ulong)freeGiB << 30, 100UL << 30);
+                ShowStorageStatus(null, null);
+                var bar = OutputStorageCard.InspectorStorageBar;
+                var footerBar = FooterRightCluster.FooterStorageBar;
+                bool visible = bar.Visibility == Visibility.Visible;
+                if (bar.Visibility != footerBar.Visibility || visible != (freeGiB >= 0) ||
+                    (visible && (Math.Abs(bar.Value - (100 - freeGiB)) > 0.001 || footerBar.Value != bar.Value)))
+                    throw new InvalidDataException($"Incorrect storage meters in {state}.");
+                string path = OutputPath.Text;
+                var caption = OutputStorageCard.InspectorStorageStatus.Text;
+                string tooltip = (string)ToolTipService.GetToolTip(FooterRightCluster.FooterStorageButton);
+                if (tooltip != (path.Length == 0 ? caption : $"{path}\n{caption}"))
+                    throw new InvalidDataException($"Incorrect storage tooltip in {state}.");
+                storageViews.Add(new { state, caption, footer = FooterRightCluster.StorageStatus.Text, visible,
+                    percent = visible ? bar.Value : (double?)null,
+                    color = visible ? ((Microsoft.UI.Xaml.Media.SolidColorBrush)bar.Foreground).Color.ToString() : null });
+            }
+            File.WriteAllText(Path.Combine(evidence, "storage-views.json"), JsonSerializer.Serialize(storageViews));
+            OutputPath.Text = originalFolder;
+            (checkedFolder, diskSpace) = originalMeasurement;
+            UpdateConfigurationStatus();
             Press("QcModeButton");
             await Until(() => QcCenterPage.Visibility == Visibility.Visible, "restore QC navigation after recovery");
             Press("OpenSettingsButton");

@@ -109,16 +109,12 @@ public sealed partial class MainWindow : Window
     private TextBlock RecordingLabelHeading => OutputStorageCard.RecordingLabelHeading;
     private TextBox RecordingLabelBox => OutputStorageCard.RecordingLabelBox;
     private TextBlock RecordingFilenamePreview => OutputStorageCard.RecordingFilenamePreview;
-    private ProgressBar InspectorStorageBar => OutputStorageCard.InspectorStorageBar;
     private Button FooterStorageButton => FooterRightCluster.FooterStorageButton;
-    private TextBlock StorageStatus => FooterRightCluster.StorageStatus;
-    private ProgressBar FooterStorageBar => FooterRightCluster.FooterStorageBar;
     private Border FooterQcActivePill => FooterRightCluster.FooterQcActivePill;
     private Button CancelQcButton => FooterRightCluster.CancelQcButton;
     private TextBlock StatusTitleText => FooterRightCluster.StatusTitleText;
     private InfoBar SignalStatus => FooterRightCluster.SignalStatus;
     private TextBlock LivePreviewStatus => FooterRightCluster.LivePreviewStatus;
-    private TextBlock InspectorStorageStatus => OutputStorageCard.InspectorStorageStatus;
     private TextBlock OutputHelpText => OutputStorageCard.OutputHelpText;
     private Button PlaceholderStartButton => PreviewPlaceholder.PlaceholderStartButton;
     private Image PreviewImage => PictureLayers.Picture;

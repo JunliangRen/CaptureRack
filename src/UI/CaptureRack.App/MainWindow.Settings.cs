@@ -5,7 +5,6 @@ using CaptureRack.Audio;
 using System.Globalization;
 using System.Resources;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using CaptureRack.DeckLink;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;
@@ -28,7 +27,7 @@ public sealed partial class MainWindow
     private bool settingsReady;
     private bool settingsPending;
     private (string Key, string Message)? settingsError;
-    private bool checkingStorage;
+    private readonly RecordingFolderProbe<(ulong AvailableBytes, ulong TotalBytes)> storageProbe = new(WindowsDiskSpace.Query);
     private string? checkedFolder;
     private (ulong AvailableBytes, ulong TotalBytes)? diskSpace;
     private string? verifiedOutputFolder;
@@ -66,16 +65,10 @@ public sealed partial class MainWindow
     private async Task RestoreSettingsAsync()
     {
         loading = true;
-        var loaded = false;
-        try
-        {
-            settings = await Task.Run(CaptureSettingsStore.Load);
-            loaded = true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            ShowSettingsError("ReadError", ex.Message);
-        }
+        var result = await Task.Run(CaptureSettingsStore.LoadForStartup);
+        settings = result.Profile;
+        if (result.Error != null)
+            ShowSettingsError("ReadError", result.Error.Message);
 
         if (closing)
             return;
@@ -122,7 +115,7 @@ public sealed partial class MainWindow
         _ = VerifyOutputFolderAsync();
         RecordingLabelBox.Text = settings.RecordingLabel ?? "";
         UpdateRecordingFilenamePreview();
-        if (loaded && settings.LanguageOverride != language)
+        if (result.Error == null && settings.LanguageOverride != language)
             EnqueueSettingsSave(settings with { LanguageOverride = language });
         settingsReady = true;
         loading = false;
@@ -485,76 +478,35 @@ public sealed partial class MainWindow
         ShowStorageStatus(selectedMode, mode);
     }
 
-    private async Task RefreshStorageAsync()
+    private Task RefreshStorageAsync()
     {
-        if (checkingStorage || !settingsReady || closing)
-            return;
-
         var directory = OutputPath.Text.Trim();
-        if (directory.Length == 0)
-            return;
-
-        checkingStorage = true;
-        try
+        if (!settingsReady || closing || directory.Length == 0)
         {
-            var result = await Task.Run(() => WindowsDiskSpace.Query(directory));
-            if (!closing && string.Equals(directory, OutputPath.Text.Trim(), StringComparison.Ordinal))
-            {
-                checkedFolder = directory;
-                diskSpace = result;
-                var prevExists = string.Equals(verifiedOutputFolder, directory, StringComparison.Ordinal) && verifiedOutputFolderExists;
-                verifiedOutputFolder = directory;
-                verifiedOutputFolderExists = result is not null;
-                if (prevExists != verifiedOutputFolderExists)
-                    UpdateControls();
-                else
-                    UpdateConfigurationStatus();
-            }
+            storageProbe.Clear();
+            return Task.CompletedTask;
         }
-        finally
+        return storageProbe.RefreshAsync(directory, (path, result) =>
         {
-            checkingStorage = false;
-        }
-        if (!closing && !string.Equals(directory, OutputPath.Text.Trim(), StringComparison.Ordinal))
-            await RefreshStorageAsync();
+            if (closing || path != OutputPath.Text.Trim()) return;
+            checkedFolder = path;
+            diskSpace = result;
+            bool previouslyAvailable = verifiedOutputFolder == path && verifiedOutputFolderExists;
+            verifiedOutputFolder = path;
+            verifiedOutputFolderExists = result.HasValue;
+            if (previouslyAvailable != verifiedOutputFolderExists)
+                UpdateControls();
+            else
+                UpdateConfigurationStatus();
+        });
     }
 
     private void ShowStorageStatus(VideoMode? selectedMode, Views.DeckLinkModeOption? mode)
     {
         var directory = OutputPath.Text.Trim();
-        if (directory.Length == 0)
-        {
-            StorageStatus.Text = InspectorStorageStatus.Text = L("ChooseStorage");
-            InspectorStorageBar.Visibility = FooterStorageBar.Visibility = Visibility.Collapsed;
-        }
-        else if (!string.Equals(checkedFolder, directory, StringComparison.Ordinal))
-        {
-            StorageStatus.Text = InspectorStorageStatus.Text = L("StorageChecking");
-            InspectorStorageBar.Visibility = FooterStorageBar.Visibility = Visibility.Collapsed;
-        }
-        else if (diskSpace is not { } space)
-        {
-            StorageStatus.Text = InspectorStorageStatus.Text = L("StorageUnavailable");
-            InspectorStorageBar.Visibility = FooterStorageBar.Visibility = Visibility.Collapsed;
-        }
-        else
-        {
-            var capacity = GetRecordingCapacity(space.AvailableBytes, selectedMode, mode);
-            (InspectorStorageStatus.Text, StorageStatus.Text) = capacity.Format(L, settingsCulture);
-            if (capacity.MeasureVolume(space.TotalBytes) is { } volume)
-            {
-                InspectorStorageBar.Value = FooterStorageBar.Value = volume.UsedPercent;
-                InspectorStorageBar.Visibility = FooterStorageBar.Visibility = Visibility.Visible;
-                var barBrush = ThemeBrush(volume.Warning switch
-                {
-                    SpaceWarning.Danger => "StudioDangerBrush",
-                    SpaceWarning.Caution => "StudioCautionBrush",
-                    _ => "StudioAccentBrush"
-                });
-                InspectorStorageBar.Foreground = FooterStorageBar.Foreground = barBrush;
-            }
-        }
-        ToolTipService.SetToolTip(FooterStorageButton, directory.Length == 0 ? L("ChooseStorage") : $"{directory}\n{InspectorStorageStatus.Text}");
+        var capacity = directory == checkedFolder && diskSpace is { } space
+            ? GetRecordingCapacity(space.AvailableBytes, selectedMode, mode) : (RecordingCapacity?)null;
+        OutputStorageCard.ShowStorage(FooterRightCluster, directory, checkedFolder, capacity, diskSpace?.TotalBytes ?? 0, L, settingsCulture);
     }
 
     private RecordingCapacity GetRecordingCapacity(ulong availableBytes, VideoMode? video, Views.DeckLinkModeOption? mode)

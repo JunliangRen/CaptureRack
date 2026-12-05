@@ -30,6 +30,15 @@ public sealed class SettingsFile<TSettings>(string path, Func<JsonElement, TSett
             return readProfile(document.RootElement);
     }
 
+    public (TSettings Profile, Exception? Error) LoadForStartup()
+    {
+        try { return (Load(), null); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return (new(), ex);
+        }
+    }
+
     public TSettings Read(Stream stream)
     {
         using var document = JsonDocument.Parse(stream);

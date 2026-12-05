@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text.Json;
 using CaptureRack.Audio;
 using CaptureRack.Core.Settings;
 
@@ -13,6 +12,9 @@ public sealed partial class MonitorWorkspace
     private readonly SettingsWriteQueue<UnoSpeakerPreferences> preferenceWrites;
     internal event Action<string?>? PreferenceWriteStatus;
     private UnoSpeakerPreferences? savedPreferences;
+    private string? readError;
+    internal string? PreferenceReadError => Volatile.Read(ref readError);
+    private bool restoringUnreadableProfile;
     private bool speakerReady;
     private SpeakerMonitor? speaker;
 
@@ -22,11 +24,10 @@ public sealed partial class MonitorWorkspace
 
     private void LoadSpeakerPreferences()
     {
-        try { SpeakerPreferences = preferenceStore.Load(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            Debug.WriteLine(ex);
-        }
+        var result = preferenceStore.LoadForStartup();
+        SpeakerPreferences = result.Profile;
+        readError = result.Error?.Message;
+        restoringUnreadableProfile = readError != null;
         Listening.CaptureEnabled = SpeakerPreferences.AudioMonitorEnabled;
         savedPreferences = SpeakerPreferences;
         speakerReady = true;
@@ -67,9 +68,16 @@ public sealed partial class MonitorWorkspace
         SaveSpeakerPreferences();
     }
 
+    internal void FinishPreferenceRestore()
+    {
+        if (!restoringUnreadableProfile) return;
+        savedPreferences = SpeakerPreferences;
+        restoringUnreadableProfile = false;
+    }
+
     internal void SaveSpeakerPreferences()
     {
-        if (speakerReady) preferenceWrites.Enqueue(SpeakerPreferences);
+        if (speakerReady && !restoringUnreadableProfile) preferenceWrites.Enqueue(SpeakerPreferences);
     }
 
     private void WritePreferences(UnoSpeakerPreferences snapshot)
@@ -77,6 +85,7 @@ public sealed partial class MonitorWorkspace
         if (snapshot == savedPreferences) return;
         preferenceStore.Save(snapshot);
         savedPreferences = snapshot;
+        if (Interlocked.Exchange(ref readError, null) != null) ReportPreferenceWrite(null);
     }
 
     private void ReportPreferenceWrite(Exception? error)

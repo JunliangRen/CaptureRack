@@ -67,3 +67,24 @@ public readonly record struct RecordingCapacity
         };
     }
 }
+
+public readonly record struct RecordingStorageDisplay(string Inspector, string Footer, string ToolTip,
+    (double UsedPercent, SpaceWarning Warning)? Volume)
+{
+    public static RecordingStorageDisplay ForFolder(string folder, string? measuredFolder, RecordingCapacity? capacity,
+        ulong totalBytes, Func<string, string> localize, IFormatProvider culture)
+    {
+        if (folder.Length == 0)
+        {
+            var choose = localize("ChooseStorage");
+            return new(choose, choose, choose, null);
+        }
+        if (folder != measuredFolder || capacity == null)
+        {
+            var message = localize(folder != measuredFolder ? "StorageChecking" : "StorageUnavailable");
+            return new(message, message, $"{folder}\n{message}", null);
+        }
+        var (inspector, footer) = capacity.Value.Format(localize, culture);
+        return new(inspector, footer, $"{folder}\n{inspector}", capacity.Value.MeasureVolume(totalBytes));
+    }
+}

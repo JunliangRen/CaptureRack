@@ -18,10 +18,10 @@ public sealed partial class RfFileWorkspace
 
     private readonly RfClipHistory rfHistory = new();
     internal event Action<RfClipEntry>? ClipChanged;
-    private readonly RecordingFolderSpace folderSpace = new(RecordingFolderSpace.AvailableBytes);
+    private readonly RecordingFolderProbe<(ulong AvailableBytes, ulong TotalBytes)> folderSpace = new(RecordingFolderSpace.QueryVolume);
     private readonly DispatcherTimer spaceClock = new() { Interval = TimeSpan.FromSeconds(5) };
     private string? measuredFolder;
-    private ulong? freeBytes;
+    private (ulong AvailableBytes, ulong TotalBytes)? volume;
 
     private CaptureRack.App.RfSettings rfSettings = new();
     private bool bindingTuning;
@@ -289,11 +289,23 @@ public sealed partial class RfFileWorkspace
     {
         if (closed || !receiverMode || !presented) { folderSpace.Clear(); spaceClock.Stop(); return; }
         spaceClock.Start();
-        string folder = IqFolder.Text;
-        if (folder != measuredFolder) { measuredFolder = folder; freeBytes = null; }
+        string folder = IqFolder.Text.Trim();
+        if (!Path.IsPathFullyQualified(folder))
+        {
+            folderSpace.Clear();
+            measuredFolder = folder;
+            volume = null;
+        }
+        else
+        {
+            _ = folderSpace.RefreshAsync(folder, (path, result) =>
+            {
+                measuredFolder = path;
+                volume = result;
+                ShowCapacity();
+            });
+        }
         ShowCapacity();
-        if (!Path.IsPathFullyQualified(folder)) { folderSpace.Clear(); return; }
-        _ = folderSpace.RefreshAsync(folder, (_, bytes) => { freeBytes = bytes; ShowCapacity(); });
     }
 
     private void ShowCapacity()
@@ -307,13 +319,10 @@ public sealed partial class RfFileWorkspace
         };
         ReceiverOutput.RecordingFilenamePreview.Text = request == null ? "" :
             RecordingPaths.BuildPrefix(ReceiverOutput.RecordingLabelBox.Text, null) + request.Suffix;
-        if (freeBytes is not ulong bytes)
-        {
-            StatusFooter.StorageStatus.Text = StudioLabels.Get("ChooseStorage");
-            CapacityStatus.Text = string.IsNullOrWhiteSpace(IqFolder.Text) ? "" : StudioLabels.Get("StudioFreeSpaceUnknown");
-            return;
-        }
-        (CapacityStatus.Text, StatusFooter.StorageStatus.Text) = (request?.Capacity(bytes) ?? RecordingCapacity.FreeSpaceOnly(bytes)).Format(StudioLabels.Get, StudioLabels.Culture);
+        var folder = IqFolder.Text.Trim();
+        RecordingCapacity? capacity = folder == measuredFolder && volume is { } current
+            ? request?.Capacity(current.AvailableBytes) ?? RecordingCapacity.FreeSpaceOnly(current.AvailableBytes) : null;
+        ReceiverOutput.ShowStorage(StatusFooter, folder, measuredFolder, capacity, volume?.TotalBytes ?? 0, StudioLabels.Get, StudioLabels.Culture);
     }
 
     private async void ReceiverPreview_Click(object sender, RoutedEventArgs e)
@@ -385,11 +394,11 @@ public sealed partial class RfFileWorkspace
             if (!closed) UpdateReceiverCommands();
             return;
         }
-        if (receiver == null || !Path.IsPathFullyQualified(IqFolder.Text)) return;
+        if (receiver == null || !Path.IsPathFullyQualified(IqFolder.Text.Trim())) return;
         try
         {
             rfHistory.ClearSelection();
-            string directory = IqFolder.Text;
+            string directory = IqFolder.Text.Trim();
             string prefix = Path.Combine(directory, RecordingPaths.BuildPrefix(ReceiverOutput.RecordingLabelBox.Text, DateTime.Now));
             recording = receiver.StartClip(prefix, createDirectory: true);
             UpdateReceiverCommands();
@@ -446,7 +455,7 @@ public sealed partial class RfFileWorkspace
             receiver != null, recording != null);
         ReceiverCommands.StartButtonPart.IsEnabled = !discovering && !transitioning && recording == null && ReceiverReady;
         ReceiverCommands.RecordButtonPart.IsEnabled = recording != null ? recording.Ready.IsCompletedSuccessfully :
-            !transitioning && !pickingFolder && receiver?.Latest != null && Path.IsPathFullyQualified(IqFolder.Text);
+            !transitioning && !pickingFolder && receiver?.Latest != null && Path.IsPathFullyQualified(IqFolder.Text.Trim());
         UpdatePlaceholder();
         UpdateFullscreenControls();
     }

@@ -44,6 +44,36 @@ public sealed class RecordingCapacityTests
     };
 
     [Theory]
+    [InlineData("", null, "ChooseStorage")]
+    [InlineData("", "/old", "ChooseStorage")]
+    [InlineData("/new", null, "StorageChecking")]
+    [InlineData("/new", "/old", "StorageChecking")]
+    [InlineData("/new", "/new", "StorageUnavailable")]
+    public void UnmeasuredFolderClearsBothMeters(string folder, string? measured, string key)
+    {
+        RecordingCapacity? stale = measured == folder ? null : RecordingCapacity.FreeSpaceOnly(Available);
+        var display = RecordingStorageDisplay.ForFolder(folder, measured, stale, Available * 2, Resource, CultureInfo.InvariantCulture);
+        Assert.Equal(new RecordingStorageDisplay(key, key, folder.Length == 0 ? key : $"{folder}\n{key}", null), display);
+    }
+
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(2, 50d)]
+    [InlineData(10, 90d)]
+    [InlineData(100, 99d)]
+    public void MeasuredFolderShowsBothCaptionsAndTheActualVolume(int multiplier, double? used)
+    {
+        var capacity = RecordingCapacity.MissingVideoMode(Available, true);
+        var display = RecordingStorageDisplay.ForFolder("/chosen", "/chosen", capacity, (ulong)multiplier * Available,
+            Resource, CultureInfo.InvariantCulture);
+        Assert.Equal($"{Free} · StorageWaitingForAutoMode", display.Inspector);
+        Assert.Equal(Free, display.Footer);
+        Assert.Equal($"/chosen\n{display.Inspector}", display.ToolTip);
+        Assert.Equal(used, display.Volume?.UsedPercent);
+        Assert.Equal(capacity.MeasureVolume((ulong)multiplier * Available), display.Volume);
+    }
+
+    [Theory]
     [InlineData(false, "StorageNeedsMode")]
     [InlineData(true, "StorageWaitingForAutoMode")]
     public void PendingNativeModeShowsReasonInInspectorAndFreeSpaceInFooter(bool automatic, string reason)

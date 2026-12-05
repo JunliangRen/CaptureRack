@@ -36,6 +36,24 @@ def check_capture_restore(app, evidence, env):
         assert saved["OutputFolder"] == result["folder"] and saved["RecordingLabel"] == result["label"]
         assert saved["TestSignalScenario"] == "MultiChannel"
 
+    for phase in ("read-failure", "read-recovery"):
+        check = case / phase
+        check.mkdir()
+        broken = check / "settings.json"
+        broken.write_bytes(b"{")
+        with (check / "window.log").open("wb") as log:
+            subprocess.run([app], env=dict(env, CAPTURERACK_WINDOW_CHECK=str(check),
+                CAPTURERACK_UNO_PREFERENCES=str(broken), CAPTURERACK_WINDOW_RESTORE=phase),
+                stdout=log, stderr=subprocess.STDOUT, timeout=120, check=True)
+        if (error := check / "error.txt").exists():
+            raise AssertionError(error.read_text(encoding="utf-8-sig"))
+        info = json.loads((check / "read.json").read_bytes())
+        assert info["detail"] and info["title"]
+        if phase == "read-failure":
+            assert broken.read_bytes() == b"{"
+        else:
+            assert json.loads(broken.read_bytes())["RecordingLabel"] == info["label"] == "Recovered settings"
+
     recovery = case / "write-failure"
     blocked_path = recovery / "settings.json"
     blocked_path.mkdir(parents=True)

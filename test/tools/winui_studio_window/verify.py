@@ -75,6 +75,12 @@ def exercise(checkout, output, background, *, rf=False, card=None, firewire=Fals
             result["outcome"] = "clips-and-close-verified"
         return result
     result = "settings-window.json" if os.environ.get("CAPTURERACK_SETTINGS_CHECK") == "1" else "rf-window.json" if rf else "window.json"
+    if result == "window.json":
+        bad = output / "bad-settings"
+        subprocess.run([binary / "CaptureRack.App.exe"], env=dict(env, CAPTURERACK_STUDIO_CHECK=str(bad),
+            CAPTURERACK_STUDIO_BAD_SETTINGS="1"), timeout=120, check=True)
+        if (error := bad / "error.txt").exists():
+            raise AssertionError(error.read_text(encoding="utf-8-sig"))
     return json.loads((output / result).read_bytes())
 
 
@@ -156,7 +162,7 @@ if __name__ == "__main__":
         print("Native RF geometry, paused field and waveform parity verified.")
         sys.exit(0)
     compare(exercise(baseline, evidence / "before", args.baseline_background_qc), exercise(candidate, evidence / "after", True))
-    for name in ("settings-window.json", "settings-matched.json", "settings-recovery.json", "instruments.json", "scope-labels.json", "instrument-captions.json", "interactions.json", "camera-formats.json", "decklink-routing.json", "decklink-vanc.json", "decklink-idle.json", "decklink-notices.json"):
+    for name in ("settings-window.json", "settings-matched.json", "settings-recovery.json", "instruments.json", "scope-labels.json", "instrument-captions.json", "interactions.json", "camera-formats.json", "decklink-routing.json", "decklink-vanc.json", "decklink-idle.json", "decklink-notices.json", "storage-views.json", "bad-settings/read.json"):
         assert json.loads((evidence / "before" / name).read_bytes()) == json.loads((evidence / "after" / name).read_bytes()), name
     def profiles(folder):
         return json.loads((evidence / folder / "profiles.json").read_bytes())

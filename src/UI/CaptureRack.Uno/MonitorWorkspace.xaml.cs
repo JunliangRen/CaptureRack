@@ -372,7 +372,7 @@ public sealed partial class MonitorWorkspace : UserControl
             }
             else
             {
-                var directory = OutputDirectory.Text;
+                var directory = OutputDirectory.Text.Trim();
                 if (!Path.IsPathFullyQualified(directory))
                     throw new ArgumentException("Enter an absolute output folder.");
                 var channels = SourceChannels;
