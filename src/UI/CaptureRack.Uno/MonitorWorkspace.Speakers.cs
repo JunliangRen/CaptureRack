@@ -10,7 +10,8 @@ public sealed partial class MonitorWorkspace
     internal static string PreferencesPath => Environment.GetEnvironmentVariable("CAPTURERACK_UNO_PREFERENCES") ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CaptureRack", "Uno", "preferences.json");
     private readonly SettingsFile<UnoSpeakerPreferences> preferenceStore = UnoSpeakerPreferences.Store(PreferencesPath);
-    private Task preferenceWrite = Task.CompletedTask;
+    private readonly SettingsWriteQueue<UnoSpeakerPreferences> preferenceWrites;
+    internal event Action<string?>? PreferenceWriteStatus;
     private UnoSpeakerPreferences? savedPreferences;
     private bool speakerReady;
     private SpeakerMonitor? speaker;
@@ -68,17 +69,23 @@ public sealed partial class MonitorWorkspace
 
     internal void SaveSpeakerPreferences()
     {
-        var snapshot = SpeakerPreferences;
-        preferenceWrite = preferenceWrite.ContinueWith(_ =>
+        if (speakerReady) preferenceWrites.Enqueue(SpeakerPreferences);
+    }
+
+    private void WritePreferences(UnoSpeakerPreferences snapshot)
+    {
+        if (snapshot == savedPreferences) return;
+        preferenceStore.Save(snapshot);
+        savedPreferences = snapshot;
+    }
+
+    private void ReportPreferenceWrite(Exception? error)
+    {
+        if (error != null) Trace.TraceWarning("{0}", error);
+        DispatcherQueue.TryEnqueue(() =>
         {
-            if (snapshot == savedPreferences) return;
-            try
-            {
-                preferenceStore.Save(snapshot);
-                savedPreferences = snapshot;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Trace.TraceWarning("{0}", ex); }
-        }, TaskScheduler.Default);
+            if (!closed) PreferenceWriteStatus?.Invoke(error?.Message);
+        });
     }
 
     internal void ToggleListening(bool rfAudio)

@@ -36,6 +36,16 @@ def check_capture_restore(app, evidence, env):
         assert saved["OutputFolder"] == result["folder"] and saved["RecordingLabel"] == result["label"]
         assert saved["TestSignalScenario"] == "MultiChannel"
 
+    recovery = case / "write-failure"
+    blocked_path = recovery / "settings.json"
+    blocked_path.mkdir(parents=True)
+    with (recovery / "window.log").open("wb") as log:
+        subprocess.run([app], env=dict(env, CAPTURERACK_WINDOW_CHECK=str(recovery),
+            CAPTURERACK_UNO_PREFERENCES=str(blocked_path), CAPTURERACK_WINDOW_RESTORE="write-failure"),
+            stdout=log, stderr=subprocess.STDOUT, timeout=60, check=True)
+    result = json.loads((recovery / "recovery.json").read_bytes())
+    assert result["theme"] == json.loads(blocked_path.read_bytes())["Theme"], result
+
     rf_settings = dict(DeviceKey="rf:playback", RtlCustomFrequency=True, RtlFrequencyHz=1600000, RtlCustomRate=True,
                        RtlSampleRateHz=1150000, RtlModeIndex=1, RtlVgaIndex=4, PreviewDecodeThreads=2,
                        FieldViewIndex=0, FullRaster=True)

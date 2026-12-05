@@ -271,6 +271,28 @@ public sealed partial class MainWindow
             Press("OpenSettingsButton");
             await Until(() => StudioWindowContract.FindVisible(SettingsPage, "AudioOutputPicker") != null, "render settings page");
             await StudioWindowContract.CheckSettingsAsync(this, SettingsPage, evidence);
+            var notice = (InfoBar)SettingsPage.FindName("SettingsNotice");
+            var originalLabel = RecordingLabelBox.Text;
+            var profilePath = Path.Combine(evidence, "settings.json");
+            SavePendingSettings(synchronous: true);
+            using (File.OpenRead(profilePath))
+            {
+                RecordingLabelBox.Text = "held settings write";
+                SavePendingSettings();
+                await Until(() => notice.IsOpen && notice.Title == L("SaveError"), "settings writer reports a held file");
+                if (string.IsNullOrWhiteSpace(notice.Message) || CaptureSettingsStore.Load().RecordingLabel == RecordingLabelBox.Text)
+                    throw new InvalidDataException("The held settings file changed or its failure detail was empty.");
+            }
+            var failureTitle = notice.Title;
+            RecordingLabelBox.Text = "retry settings write";
+            SavePendingSettings();
+            SavePendingSettings(synchronous: true);
+            await Until(() => !notice.IsOpen, "settings writer recovers after release");
+            var durableLabel = CaptureSettingsStore.Load().RecordingLabel;
+            if (durableLabel != RecordingLabelBox.Text) throw new InvalidDataException("Settings retry was lost.");
+            File.WriteAllText(Path.Combine(evidence, "settings-recovery.json"), JsonSerializer.Serialize(new { failureTitle, durableLabel }));
+            RecordingLabelBox.Text = originalLabel;
+            SavePendingSettings(synchronous: true);
             Press("BackButton");
             await Until(() => QcCenterPage.Visibility == Visibility.Visible, "settings returns to QC");
             var settings = new List<object>();

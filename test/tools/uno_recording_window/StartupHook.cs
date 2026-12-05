@@ -503,6 +503,35 @@ public static partial class StartupHook
         File.WriteAllText(Path.Combine(Evidence, "restore-rf-profile.json"), JsonSerializer.Serialize(result));
     }
 
+    private static async Task CheckSettingsWriteFailureAsync(FrameworkElement page)
+    {
+        var prefs = Path.Combine(Evidence, "settings.json");
+        if (Path.GetFullPath(Environment.GetEnvironmentVariable("CAPTURERACK_UNO_PREFERENCES")!) !=
+            Path.GetFullPath(prefs) || !Directory.Exists(prefs))
+            throw new InvalidDataException("Missing isolated settings write obstacle.");
+        Press((Button)Header(page).FindName("OpenSettingsButton"));
+        var panel = (FrameworkElement)page.FindName("SettingsPage");
+        var language = (ComboBox)Part(panel, "LanguagePicker");
+        var theme = (ComboBox)Part(panel, "ThemePicker");
+        var notice = (InfoBar)Part(panel, "SettingsNotice");
+        language.SelectedItem = language.Items.OfType<ComboBoxItem>().First(item => Equals(item.Tag, "en"));
+        theme.SelectedIndex = theme.SelectedIndex == 1 ? 2 : 1;
+        await Until(() => panel.Visibility == Visibility.Visible && notice.IsOpen &&
+            notice.Title == "Could not save settings" && !string.IsNullOrWhiteSpace(notice.Message),
+            "display settings write failure");
+        string title = notice.Title;
+        language.SelectedItem = language.Items.OfType<ComboBoxItem>().First(item => Equals(item.Tag, "zh-Hans"));
+        await Until(() => notice.IsOpen && notice.Title == "无法保存设置", "relocalize the outstanding settings error");
+        string translatedTitle = notice.Title;
+        Directory.Move(prefs, Path.Combine(Evidence, "obstacle"));
+        theme.SelectedIndex = theme.SelectedIndex == 1 ? 2 : 1;
+        await Until(() => !notice.IsOpen && File.Exists(prefs), "recover from settings write failure");
+        File.WriteAllText(Path.Combine(Evidence, "recovery.json"), JsonSerializer.Serialize(new
+        {
+            title, translatedTitle, theme = ((ComboBoxItem)theme.SelectedItem).Tag
+        }));
+    }
+
     private static async Task CheckCaptureRestoreAsync(FrameworkElement page, string phase)
     {
         var monitor = (FrameworkElement)page.FindName("MonitorContent");
@@ -560,6 +589,7 @@ public static partial class StartupHook
             if (Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RESTORE") is { } restorePhase)
             {
                 if (restorePhase == "rf-profile") await CheckLegacyRfProfileAsync(page);
+                else if (restorePhase == "write-failure") await CheckSettingsWriteFailureAsync(page);
                 else await CheckCaptureRestoreAsync(page, restorePhase);
                 return;
             }

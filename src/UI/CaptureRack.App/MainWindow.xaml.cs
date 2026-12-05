@@ -225,6 +225,7 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
+        settingsWrites = new(CaptureSettingsStore.Save, ReportSettingsWrite);
         activeModule = moduleRegistry.DefaultModule;
 
         rfSeekDebounce = DispatcherQueue.CreateTimer();

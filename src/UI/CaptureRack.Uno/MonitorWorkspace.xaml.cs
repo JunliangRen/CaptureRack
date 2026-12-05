@@ -134,6 +134,7 @@ public sealed partial class MonitorWorkspace : UserControl
 
     public MonitorWorkspace()
     {
+        preferenceWrites = new(WritePreferences, ReportPreferenceWrite);
         InitializeComponent();
         MonitorViewport.MonitorPicture.FullscreenRequested += () => ToggleFullscreen?.Invoke();
         PictureArea.SizeChanged += PictureArea_SizeChanged;
@@ -805,7 +806,7 @@ public sealed partial class MonitorWorkspace : UserControl
         catch (Exception ex) { Debug.WriteLine(ex); }
         session = null;
         SaveSpeakerPreferences();
-        preferenceWrite.GetAwaiter().GetResult();
+        preferenceWrites.DrainAsync().GetAwaiter().GetResult();
         ClearPreview();
     }
 }

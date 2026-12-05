@@ -34,10 +34,7 @@ public sealed partial class MainWindow
     private string? verifiedOutputFolder;
     private bool verifiedOutputFolderExists;
     private int outputFolderCheckVersion;
-    private readonly Lock settingsSaveGate = new();
-    private CaptureSettings? queuedSettingsSave;
-    private bool savingSettingsInBackground;
-    private Task settingsSaveTask = Task.CompletedTask;
+    private readonly SettingsWriteQueue<CaptureSettings> settingsWrites;
     private string activeTheme = "System";
 
     private void InitializeSettings()
@@ -233,7 +230,7 @@ public sealed partial class MainWindow
         if (!settingsPending)
         {
             if (synchronous)
-                WaitForPendingSettingsWrite(discardQueued: false);
+                settingsWrites.DrainAsync().GetAwaiter().GetResult();
             return;
         }
 
@@ -271,7 +268,7 @@ public sealed partial class MainWindow
         };
         if (synchronous)
         {
-            WaitForPendingSettingsWrite(discardQueued: true);
+            settingsWrites.DrainAsync(discardPending: true).GetAwaiter().GetResult();
             SaveSettings(updated);
         }
         else
@@ -287,60 +284,22 @@ public sealed partial class MainWindow
     {
         settings = updated;
         settingsError = null;
-        lock (settingsSaveGate)
-        {
-            queuedSettingsSave = updated;
-            if (!savingSettingsInBackground)
-            {
-                savingSettingsInBackground = true;
-                settingsSaveTask = Task.Run(FlushSettingsSaveLoop);
-            }
-        }
+        settingsWrites.Enqueue(updated);
     }
 
-    private void FlushSettingsSaveLoop()
+    private void ReportSettingsWrite(Exception? error)
     {
-        while (true)
+        DispatcherQueue.TryEnqueue(() =>
         {
-            CaptureSettings next;
-            lock (settingsSaveGate)
+            if (closing) return;
+            if (error != null)
+                ShowSettingsError("SaveError", error.Message);
+            else if (settingsError is { Key: "SaveError" })
             {
-                if (queuedSettingsSave is not { } snapshot)
-                {
-                    savingSettingsInBackground = false;
-                    return;
-                }
-                next = snapshot;
-                queuedSettingsSave = null;
+                settingsError = null;
+                UpdateConfigurationStatus();
             }
-
-            try
-            {
-                CaptureSettingsStore.Save(next);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                var message = ex.Message;
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    if (!closing)
-                        ShowSettingsError("SaveError", message);
-                });
-            }
-        }
-    }
-
-    private void WaitForPendingSettingsWrite(bool discardQueued)
-    {
-        Task active;
-        lock (settingsSaveGate)
-        {
-            if (discardQueued)
-                queuedSettingsSave = null;
-            active = settingsSaveTask;
-        }
-        try { active.GetAwaiter().GetResult(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        });
     }
 
     private void SaveSettings(CaptureSettings updated)

@@ -53,6 +53,7 @@ public sealed partial class MainPage : Page
     public MainPage()
     {
         InitializeComponent();
+        MonitorContent.PreferenceWriteStatus += UpdatePreferenceWriteNotice;
         var dispatcher = DispatcherQueue;
         recordingQc = new(action => dispatcher.TryEnqueue(() => { if (!closing) action(); }),
             PublishBackground, StudioLabels.Get, () => StudioLabels.Culture);
@@ -185,6 +186,26 @@ public sealed partial class MainPage : Page
         InstallMonitorShortcuts();
     }
 
+    private string? preferenceWriteError;
+    private (string Key, string Detail)? settingsNotice;
+
+    private void UpdatePreferenceWriteNotice(string? message)
+    {
+        preferenceWriteError = message;
+        ShowSettingsNotice();
+    }
+
+    private void ShowSettingsNotice()
+    {
+        (string Key, string Detail)? notice = preferenceWriteError is { } error ? ("SaveError", error) : settingsNotice;
+        if (notice is { } value)
+            SettingsPage.ShowNotice(StudioLabels.Get(value.Key), value.Key == "AudioOutputLabel"
+                ? string.Format(StudioLabels.Culture, StudioLabels.Get("StudioOutputListError"), value.Detail)
+                : value.Detail, InfoBarSeverity.Warning, true);
+        else
+            SettingsPage.ShowNotice("", "", InfoBarSeverity.Informational, false);
+    }
+
     private bool applyingAppearance;
 
     private void ApplyAppearance()
@@ -199,6 +220,7 @@ public sealed partial class MainPage : Page
             SettingsPage.ApplyLanguage(StudioLabels.Get, settings.Theme, language, settings.WorkspaceLayout, settings.PreviewDeinterlace, ActiveDeinterlaceLocked, settings.PreviewAspectRatio, settings.PreviewColorMatrix);
             SyncMonitorOptions(languageChanged: true);
             SettingsPage.ShowAudioOutputs(audioOutputs, settings.DeviceId, settings.DeviceName, StudioLabels.Get);
+            ShowSettingsNotice();
             RefreshToolchain();
             Navigation.SetLabels(StudioLabels.Get("CaptureModeTab"), StudioLabels.Get("QcCenterTab"));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StudioSettingsButton, StudioLabels.Get("Settings"));
@@ -234,7 +256,8 @@ public sealed partial class MainPage : Page
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
         {
-            SettingsPage.ShowNotice(StudioLabels.Get("FolderError"), ex.Message, InfoBarSeverity.Warning, true);
+            settingsNotice = ("FolderError", ex.Message);
+            ShowSettingsNotice();
         }
     }
 
@@ -264,7 +287,8 @@ public sealed partial class MainPage : Page
     {
         if (loadingDevices) return;
         loadingDevices = true;
-        SettingsPage.ShowNotice("", "", InfoBarSeverity.Informational, false);
+        settingsNotice = null;
+        ShowSettingsNotice();
         IReadOnlyList<PlaybackDevice> devices = [];
         try
         {
@@ -274,7 +298,11 @@ public sealed partial class MainPage : Page
             ArgumentException or NotSupportedException or COMException or Win32Exception or DllNotFoundException or
             EntryPointNotFoundException or BadImageFormatException)
         {
-            if (!closing) SettingsPage.ShowNotice(StudioLabels.Get("AudioOutputLabel"), string.Format(StudioLabels.Culture, StudioLabels.Get("StudioOutputListError"), ex.Message), InfoBarSeverity.Warning, true);
+            if (!closing)
+            {
+                settingsNotice = ("AudioOutputLabel", ex.Message);
+                ShowSettingsNotice();
+            }
         }
         finally
         {
