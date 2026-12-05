@@ -48,6 +48,15 @@ public sealed partial class MainWindow
         bool closeDuringRf = Environment.GetEnvironmentVariable("CAPTURERACK_MEDIA_QC_RF_CLOSE") == "1";
         bool closeActiveClip = !foreground && !closeDuringRf;
         int clipCount = closeActiveClip ? 3 : 2;
+        var reference = Path.Combine(evidence, "reference.mov");
+        if (!QcCenterPage.CanCheckFile) throw new InvalidDataException("Live media preview blocked a manual check.");
+        var manualCheck = RunMediaQcFileAsync(reference);
+        if (qcStop == null || RecordButton.IsEnabled || !StartButton.IsEnabled)
+            throw new InvalidDataException("Manual QC did not preserve preview stop and disable recording.");
+        await manualCheck;
+        if (qcHistory.Entries.Single(e => e.FilePath == reference).MovResult?.DecodedVideoFrames != 5 ||
+            !input.IsCapturing || !RecordButton.IsEnabled)
+            throw new InvalidDataException("Checking the reference lost its report or changed preview.");
         if (!foreground)
             _ = clipChecks.Enqueue(Path.Combine(evidence, "held-qc.mov"), () => hold.Task);
         try
@@ -56,6 +65,9 @@ public sealed partial class MainWindow
             {
                 press("RecordButton");
                 await until(() => input.IsRecording && RecordButton.IsEnabled, "record");
+                if (!foreground && (QcCenterPage.CanCheckFile || await RunMediaQcFileAsync(reference) ||
+                    qcHistory.Entries.Count(e => e.FilePath == reference) != 1))
+                    throw new InvalidDataException("Recording admitted a second manual check.");
                 long start = input.DecodedFrames;
                 await until(() => input.DecodedFrames >= start + (device.StartsWith("simulate:hdv-", StringComparison.Ordinal) ? 40 : 20), "deliver samples");
                 if (index == 2) break;

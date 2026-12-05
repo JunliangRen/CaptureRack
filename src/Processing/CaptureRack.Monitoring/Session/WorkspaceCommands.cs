@@ -33,6 +33,13 @@ public readonly record struct WorkspaceCommandState
     public bool HasOutputPath { get; init; }
     public bool OutputDirectoryReady { get; init; }
 
+    public static WorkspaceQcState GetForegroundQcState(CancellationTokenSource? check) => check switch
+    {
+        null => WorkspaceQcState.Idle,
+        { IsCancellationRequested: true } => WorkspaceQcState.Cancelling,
+        _ => WorkspaceQcState.Running
+    };
+
     public bool CanSwitchSource => CanSwitch(PreviewActive || Scanning || RestartingPreview,
         RecordingActive, RecordingTransition, ForegroundQc != WorkspaceQcState.Idle);
 

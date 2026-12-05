@@ -329,9 +329,16 @@ public sealed partial class MainWindow
             RecordingLabelBox.Text = "retry settings write";
             SavePendingSettings();
             SavePendingSettings(synchronous: true);
-            await Until(() => !notice.IsOpen && CaptureSettingsStore.Load().RecordingLabel == "retry settings write",
+            string? durableLabel = null;
+            bool RetryPublished()
+            {
+                if (notice.IsOpen) return false;
+                try { durableLabel = CaptureSettingsStore.Load().RecordingLabel; }
+                catch (IOException ex) when ((ex.HResult & 0xffff) == 32) { return false; }
+                return durableLabel == "retry settings write";
+            }
+            await Until(RetryPublished,
                 "settings writer publishes the retry after release");
-            var durableLabel = CaptureSettingsStore.Load().RecordingLabel;
             if (durableLabel != RecordingLabelBox.Text) throw new InvalidDataException("Settings retry was lost.");
             File.WriteAllText(Path.Combine(evidence, "settings-recovery.json"), JsonSerializer.Serialize(new { failureTitle, durableLabel, inspectorWarning }));
             RecordingLabelBox.Text = originalLabel;
@@ -541,6 +548,8 @@ public sealed partial class MainWindow
                     }
                 }
                 StudioWindowContract.CheckCaptureActions(RootShell, true);
+                if (QcCenterPage.CanCheckFile || ((Button)QcCenterPage.FindName("RecoverMkvButton")).IsEnabled)
+                    throw new InvalidDataException("Recording enabled a manual QC or recovery command.");
                 if (Button("QcModeButton").IsEnabled) throw new InvalidOperationException("QC navigation unlocked during recording.");
                 await Task.Delay(i == 0 ? 1700 : 600);
                 clips.Add(statusFilePath!);

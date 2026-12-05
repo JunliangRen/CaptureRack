@@ -302,15 +302,25 @@ public sealed partial class RfFileWorkspace : UserControl
 
     internal event Action? SourceAvailabilityChanged;
     internal bool SessionActive { get; private set; }
-    private void SetSourceAvailability(bool idle, bool active)
+    internal bool CanCheckFile { get; private set; }
+    private void SetSourceAvailability(WorkspaceCommands commands, bool active)
     {
-        if (CanSwitchSource == idle && SessionActive == active) return;
-        CanSwitchSource = idle;
+        if (CanSwitchSource == commands.Idle && CanCheckFile == commands.CanCheckFile && SessionActive == active) return;
+        CanCheckFile = commands.CanCheckFile;
+        CanSwitchSource = commands.Idle;
         SessionActive = active;
         SourceAvailabilityChanged?.Invoke();
     }
 
     internal bool CanSwitchSource { get; private set; } = true;
+    private WorkspaceQcState foregroundQc;
+    internal void SetForegroundQc(WorkspaceQcState value)
+    {
+        if (foregroundQc == value) return;
+        foregroundQc = value;
+        UpdateCommands();
+    }
+
     internal bool CanOpenFile => !receiverMode && !closed && !working && !stepping && !seeking && pendingSeek == null;
 
     internal void SetPresented(bool visible)
@@ -579,7 +589,7 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private async void Play_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanOpenFile || session is not { } active) return;
+        if (!PlayButton.IsEnabled || !CanOpenFile || session is not { } active) return;
         working = true;
         fileError = null;
         UpdateCommands();
@@ -679,6 +689,7 @@ public sealed partial class RfFileWorkspace : UserControl
         var commands = new WorkspaceCommandState
         {
             Input = WorkspaceInputKind.RfFile,
+            ForegroundQc = foregroundQc,
             SettingsReady = true,
             SourceReady = session != null,
             Loading = working || stepping || seeking || pendingSeek != null,
@@ -686,7 +697,7 @@ public sealed partial class RfFileWorkspace : UserControl
             PreviewActive = playing,
             PreviewStop = PreviewStopState.Available
         }.Evaluate();
-        SetSourceAvailability(commands.Idle, playing);
+        SetSourceAvailability(commands, playing);
         var transport = new RfPlaybackControls(playing, file != null && state?.Position == file.Samples,
             !CanOpenFile, stepping, DecoderToolbar.IsTemporaryFieldHold, HasDecodedVideo && held != null, HasDecodedVideo && playing);
         OpenButton.IsEnabled = CanOpenFile;

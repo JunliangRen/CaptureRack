@@ -172,6 +172,33 @@ public sealed class WorkspaceCommandTests
     }
 
     [Fact]
+    public void ForegroundQcOwnsAdmissionUntilItsCancellationFinishes()
+    {
+        using var check = new CancellationTokenSource();
+        Assert.Equal(WorkspaceQcState.Idle, WorkspaceCommandState.GetForegroundQcState(null));
+        Assert.Equal(WorkspaceQcState.Running, WorkspaceCommandState.GetForegroundQcState(check));
+        check.Cancel();
+        Assert.Equal(WorkspaceQcState.Cancelling, WorkspaceCommandState.GetForegroundQcState(check));
+    }
+
+    [Theory]
+    [InlineData(WorkspaceInputKind.Media, true)]
+    [InlineData(WorkspaceInputKind.Capture, false)]
+    [InlineData(WorkspaceInputKind.RfReceiver, false)]
+    [InlineData(WorkspaceInputKind.RfFile, false)]
+    public void FileSelectionCompletingAfterTheSessionChangesUsesCurrentAdmission(WorkspaceInputKind source, bool allowPreview)
+    {
+        var state = Selected(source) with { BackgroundQcPending = true };
+        Assert.True(state.Evaluate().CanCheckFile);
+        state = state with { PreviewActive = true };
+        Assert.Equal(allowPreview, state.Evaluate().CanCheckFile);
+        Assert.False((state with { RecordingTransition = true }).Evaluate().CanCheckFile);
+        Assert.False((state with { RecordingActive = true }).Evaluate().CanCheckFile);
+        Assert.Equal(allowPreview, state.Evaluate().CanCheckFile);
+        Assert.True((state with { PreviewActive = false }).Evaluate().CanCheckFile);
+    }
+
+    [Fact]
     public void RecordingDisabledReasonsRetainPriorityAndSourceSpecificChecks()
     {
         var capture = Running(WorkspaceInputKind.Capture);

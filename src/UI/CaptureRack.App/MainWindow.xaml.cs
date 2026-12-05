@@ -394,11 +394,7 @@ public sealed partial class MainWindow : Window
         QcCenterPage.CheckFileRequested += async (_, _) => await PickAndCheckMediaFileAsync();
         QcCenterPage.RecoverMkvRequested += async (_, _) => await RecoverPartialMkvAsync();
         QcCenterPage.CancelQcRequested += (_, _) => CancelActiveQc();
-        QcCenterPage.FileDropped += async (_, path) =>
-        {
-            if (qcStop is null && !closing && captureTask is null && !loading && !pickingOutput && !recordingTransition)
-                await RunMediaQcFileAsync(path);
-        };
+        QcCenterPage.FileDropped += async (_, path) => await RunMediaQcFileAsync(path);
         QcCenterPage.OpenArtifactRequested += async (_, tag) => await OpenQcArtifactAsync(tag);
         QcCenterPage.SaveTsReportRequested += async (_, report) => await SaveStreamReportAsync(QcJsonExport.From(report));
         QcCenterPage.SaveDvReportRequested += async (_, report) => await SaveStreamReportAsync(QcJsonExport.From(report));
@@ -1680,7 +1676,7 @@ public sealed partial class MainWindow : Window
                 UpdateControls();
         }
 
-        if (file is not null && !closing)
+        if (file is not null && workspaceCommands.CanCheckFile && !closing)
         {
             NavigateToPage(ActiveAppPage.QcCenter);
             await RunMediaQcFileAsync(file.Path);
@@ -1728,6 +1724,7 @@ public sealed partial class MainWindow : Window
                 UpdateControls();
         }
 
+        if (closing || !workspaceCommands.CanCheckFile) return;
         using var cancellation = new CancellationTokenSource();
         qcStop = cancellation;
         activeQcStage = null;
@@ -1805,7 +1802,7 @@ public sealed partial class MainWindow : Window
         {
             return false;
         }
-        if (closing || qcStop is not null)
+        if (closing || qcStop is not null || !ReadCommandState(LiveMediaSource).Evaluate().CanCheckFile)
             return false;
         OfflineFileQc check;
         try { check = new(path); }
@@ -2211,12 +2208,7 @@ public sealed partial class MainWindow : Window
             Scanning = VancScanTask is not null,
             RestartingPreview = restartPreviewRequested,
             RecordingTransition = recordingTransition,
-            ForegroundQc = qcStop switch
-            {
-                null => WorkspaceQcState.Idle,
-                { IsCancellationRequested: true } => WorkspaceQcState.Cancelling,
-                _ => WorkspaceQcState.Running
-            },
+            ForegroundQc = WorkspaceCommandState.GetForegroundQcState(qcStop),
             BackgroundQcPending = BackgroundQcPendingCount > 0,
             PreviewActive = IsCaptureInputActive,
             RecordingActive = IsCaptureRecording,

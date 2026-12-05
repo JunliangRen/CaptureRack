@@ -54,6 +54,15 @@ public sealed partial class MonitorWorkspace : UserControl
     internal bool WritingClip => (recording != null || camera?.IsRecording == true) && !ChangingRecording;
     internal bool SessionActive { get; private set; }
     internal bool CanSwitchSource => Scenario.IsEnabled;
+    internal bool CanCheckFile { get; private set; }
+    private WorkspaceQcState foregroundQc;
+    internal void SetForegroundQc(WorkspaceQcState value)
+    {
+        if (foregroundQc == value) return;
+        foregroundQc = value;
+        UpdateCommands();
+    }
+
     private bool presented;
     private bool PictureVisible => presented && (Workbench.Visibility == Visibility.Visible || externalPreview != null);
     private bool stopping;
@@ -244,7 +253,7 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private void Preview_Click(object sender, RoutedEventArgs e)
     {
-        if (closed || stopping || !sourceAvailable)
+        if (!PreviewButton.IsEnabled || closed || stopping || !sourceAvailable)
             return;
         if (camera is { } input)
         {
@@ -372,7 +381,7 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private async void Record_Click(object sender, RoutedEventArgs e)
     {
-        if (!sourceAvailable) return;
+        if (!RecordButton.IsEnabled || !sourceAvailable) return;
         if (camera is { } input)
         {
             if (!closed && !input.IsStopping && !input.IsFinalizing && (input.IsRecording || input.CanRecord))
@@ -517,6 +526,7 @@ public sealed partial class MonitorWorkspace : UserControl
             Scanning = camera is DeckLinkMonitorInput { IsScanning: true },
             FinalizingRecording = transition,
             SettingsReady = true,
+            ForegroundQc = foregroundQc,
             SourceReady = camera?.CanStart ?? true,
             Closing = closed,
             PreviewActive = receiving,
@@ -536,8 +546,9 @@ public sealed partial class MonitorWorkspace : UserControl
             receiving, writing, transition);
         PreviewButton.IsEnabled = commands.PreviewOrPlayback.Enabled;
         bool active = receiving || writing || transition;
-        if (Scenario.IsEnabled != commands.Idle || SessionActive != active)
+        if (Scenario.IsEnabled != commands.Idle || SessionActive != active || CanCheckFile != commands.CanCheckFile)
         {
+            CanCheckFile = commands.CanCheckFile;
             SessionActive = active;
             Scenario.IsEnabled = commands.Idle;
             SourceAvailabilityChanged?.Invoke();

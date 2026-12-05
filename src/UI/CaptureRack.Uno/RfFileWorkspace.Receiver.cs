@@ -327,6 +327,7 @@ public sealed partial class RfFileWorkspace
 
     private async void ReceiverPreview_Click(object sender, RoutedEventArgs e)
     {
+        if (!ReceiverCommands.StartButtonPart.IsEnabled) return;
         if (receiver != null)
         {
             transitioning = true;
@@ -387,6 +388,7 @@ public sealed partial class RfFileWorkspace
 
     private async void RecordIq_Click(object sender, RoutedEventArgs e)
     {
+        if (!ReceiverCommands.RecordButtonPart.IsEnabled) return;
         if (recording is { } existing)
         {
             await existing.StopAsync();
@@ -442,8 +444,25 @@ public sealed partial class RfFileWorkspace
             _ => null
         });
         ClipClock.Update(recording != null);
-        bool idle = receiver == null && !transitioning && !discovering && !pickingFolder && recording == null;
-        SetSourceAvailability(idle, receiver != null || recording != null || transitioning);
+        var commands = new WorkspaceCommandState
+        {
+            Input = WorkspaceInputKind.RfReceiver,
+            ForegroundQc = foregroundQc,
+            SettingsReady = true,
+            Closing = closed,
+            Loading = discovering,
+            PickingOutput = pickingFolder,
+            PreviewActive = receiver != null,
+            RecordingActive = recording != null,
+            RecordingTransition = transitioning,
+            PreviewStop = PreviewStopState.Available,
+            SourceReady = ReceiverReady,
+            PreviewReady = receiver?.Latest != null,
+            OutputDirectoryReady = Path.IsPathFullyQualified(IqFolder.Text.Trim()),
+            FinalizingRecording = recording != null && !recording.Ready.IsCompletedSuccessfully
+        }.Evaluate();
+        bool idle = commands.Idle;
+        SetSourceAvailability(commands, receiver != null || recording != null || transitioning);
         SourceKind.IsEnabled = RefreshReceivers.IsEnabled = idle;
         FrequencyPreset.IsEnabled = FrequencyHz.IsEnabled = RatePreset.IsEnabled = InputRate.IsEnabled = idle;
         RtlMode.IsEnabled = HifiFormat.IsEnabled = idle;
@@ -453,9 +472,9 @@ public sealed partial class RfFileWorkspace
         ReceiverCommands.ShowActions(StudioLabels.Get(receiver == null ? "StartPreview" : "StopPreview"),
             recording != null ? StudioLabels.Get("StopRecording") : StudioLabels.Get(domesdayMode || HifiRecording ? "StudioRfRecord" : "StudioIqRecord"),
             receiver != null, recording != null);
-        ReceiverCommands.StartButtonPart.IsEnabled = !discovering && !transitioning && recording == null && ReceiverReady;
-        ReceiverCommands.RecordButtonPart.IsEnabled = recording != null ? recording.Ready.IsCompletedSuccessfully :
-            !transitioning && !pickingFolder && receiver?.Latest != null && Path.IsPathFullyQualified(IqFolder.Text.Trim());
+        ReceiverCommands.StartButtonPart.IsEnabled = commands.PreviewOrPlayback.Enabled && !discovering && ReceiverReady;
+        ReceiverCommands.RecordButtonPart.IsEnabled = commands.Recording.Enabled && (recording != null ||
+            (!transitioning && !pickingFolder && receiver?.Latest != null));
         UpdatePlaceholder();
         UpdateFullscreenControls();
     }

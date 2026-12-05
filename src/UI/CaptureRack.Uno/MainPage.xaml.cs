@@ -23,6 +23,7 @@ public sealed partial class MainPage : Page
     private readonly HashSet<Guid> pendingRampQc = [];
     private readonly QcSessionHistory reports = new();
     private bool savingReport;
+    private bool fileRequestPending;
 
     private readonly List<(Task<TestSignalRecording> Opening, Task Check)> clipChecks = [];
     private readonly RecordedClipQcQueue recordedQc = new();
@@ -371,6 +372,9 @@ public sealed partial class MainPage : Page
     {
         var latest = reports.Latest;
         var activity = StudioQcActivity.From(foregroundQcKey, runningQc, pendingMediaQc.Count, pendingRampQc.Count);
+        var state = WorkspaceCommandState.GetForegroundQcState(runningQc);
+        MonitorContent.SetForegroundQc(state);
+        RfContent.SetForegroundQc(state);
         UpdateSourceAvailability();
         Reports.IsCancelEnabled = activity.CanCancel;
         Navigation.ShowQualityBadge(activity.IsActive, latest?.Severity);
@@ -569,6 +573,7 @@ public sealed partial class MainPage : Page
         foregroundQc: runningQc != null);
     private void UpdateSourceAvailability()
     {
+        UpdateFileQcAvailability();
         StudioHeader.SetRackAvailability(CanSwitchSource);
         RefreshCaptureFooter();
     }
@@ -622,6 +627,24 @@ public sealed partial class MainPage : Page
         return closingChecks = Task.WhenAll(clipChecks.Select(work => work.Check).Append(recordedQc.Completion));
     }
 
+    private bool CanStartFileQc => !closing && runningQc is null &&
+        (rfSelected ? RfContent.CanCheckFile : MonitorContent.CanCheckFile);
+
+    private void UpdateFileQcAvailability() => Reports.CanCheckFile = CanStartFileQc && !fileRequestPending && !savingReport;
+
+    private async Task RunFileRequestAsync(Func<Task> action)
+    {
+        if (!CanStartFileQc || fileRequestPending || savingReport) return;
+        fileRequestPending = true;
+        UpdateFileQcAvailability();
+        try { await action(); }
+        finally
+        {
+            fileRequestPending = false;
+            UpdateFileQcAvailability();
+        }
+    }
+
     private void Page_DragOver(object sender, DragEventArgs e)
     {
         if (SettingsPage.Visibility == Visibility.Visible) return;
@@ -643,35 +666,19 @@ public sealed partial class MainPage : Page
             !e.DataView.Contains(StandardDataFormats.StorageItems))
             return;
 
-        Reports.CanCheckFile = false;
-        try
+        await OpenQcFileAsync(async () =>
         {
             var items = await e.DataView.GetStorageItemsAsync();
-            var file = items.OfType<StorageFile>().FirstOrDefault(item =>
-                OfflineFileQc.Identify(item.Path).HasValue);
-            if (file is not null)
-                await CheckFileAsync(file.Path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
-            InvalidOperationException or ArgumentException or Win32Exception or InvalidDataException or
-            COMException or NotSupportedException or NotImplementedException)
-        {
-            ShowStatus(StudioLabels.Get("StudioQcCheckFailed"), ex.Message, InfoBarSeverity.Error);
-        }
-        finally
-        {
-            Reports.CanCheckFile = true;
-        }
+            return items.OfType<StorageFile>().FirstOrDefault(item => OfflineFileQc.Identify(item.Path).HasValue);
+        });
     }
 
-    private async Task OpenFileAsync()
+    private Task OpenQcFileAsync(Func<Task<StorageFile?>> pick) => RunFileRequestAsync(async () =>
     {
-        Reports.CanCheckFile = false;
         try
         {
-            var file = await DesktopFilePicker.PickAsync(OfflineFileQc.SupportedExtensions);
-            if (file is not null)
-                await CheckFileAsync(file.Path);
+            var file = await pick();
+            if (file != null) await CheckFileAsync(file.Path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
             InvalidOperationException or ArgumentException or Win32Exception or InvalidDataException or
@@ -679,17 +686,14 @@ public sealed partial class MainPage : Page
         {
             ShowStatus(StudioLabels.Get("StudioQcCheckFailed"), ex.Message, InfoBarSeverity.Error);
         }
-        finally
-        {
-            Reports.CanCheckFile = true;
-        }
-    }
+    });
 
     private async Task CheckFileAsync(string path)
     {
+        if (!CanStartFileQc) return;
         if (OfflineFileQc.Identify(path) is null)
             throw new ArgumentException("Choose a .mov, .mp4, .mkv, .dv, .ts, .ts192, or .m2t file.");
-        if (await ShowPendingRecordingAsync(Path.GetFullPath(path)))
+        if (await ShowPendingRecordingAsync(Path.GetFullPath(path)) || !CanStartFileQc)
             return;
         var check = new OfflineFileQc(path);
         using var cancellation = new CancellationTokenSource();
@@ -778,22 +782,19 @@ public sealed partial class MainPage : Page
 
     private void ConfigureReports()
     {
-        Reports.CanCheckFile = true;
-        Reports.RecoverMkvRequested += async (_, _) => await RecoverAsync();
-        Reports.CheckFileRequested += async (_, _) => await OpenFileAsync();
+        UpdateFileQcAvailability();
+        Reports.RecoverMkvRequested += async (_, _) => await RunFileRequestAsync(RecoverAsync);
+        Reports.CheckFileRequested += async (_, _) => await OpenQcFileAsync(() => DesktopFilePicker.PickAsync(OfflineFileQc.SupportedExtensions));
         Reports.CancelQcRequested += (_, _) => CancelActiveQc();
-        Reports.FileDropped += async (_, path) =>
+        Reports.FileDropped += async (_, path) => await RunFileRequestAsync(async () =>
         {
-            if (!Reports.CanCheckFile || runningQc != null) return;
-            Reports.CanCheckFile = false;
             try { await CheckFileAsync(path); }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
                 InvalidOperationException or ArgumentException or Win32Exception)
             {
                 Reports.ShowArtifactOpenError(ex.Message);
             }
-            finally { Reports.CanCheckFile = true; }
-        };
+        });
         Reports.OpenArtifactRequested += (_, artifact) => OpenArtifact(artifact);
         Reports.SaveTsReportRequested += async (_, report) => await SaveReportAsync(QcJsonExport.From(report));
         Reports.SaveDvReportRequested += async (_, report) => await SaveReportAsync(QcJsonExport.From(report));
@@ -829,7 +830,7 @@ public sealed partial class MainPage : Page
     {
         if (savingReport) return;
         savingReport = true;
-        Reports.CanCheckFile = false;
+        UpdateFileQcAvailability();
         try
         {
             var picker = new FileSavePicker
@@ -851,22 +852,21 @@ public sealed partial class MainPage : Page
         finally
         {
             savingReport = false;
-            Reports.CanCheckFile = true;
+            UpdateFileQcAvailability();
         }
     }
 
     private async Task RecoverAsync()
     {
-        if (closing || !Reports.CanCheckFile) return;
-        Reports.CanCheckFile = false;
+        if (!CanStartFileQc) return;
         try
         {
             var source = await DesktopFilePicker.PickAsync([".mkv"]);
-            if (source is null || closing) return;
+            if (source is null || !CanStartFileQc) return;
             var picker = new FolderPicker();
             picker.FileTypeFilter.Add("*");
             var folder = await picker.PickSingleFolderAsync();
-            if (folder is null || closing) return;
+            if (folder is null || !CanStartFileQc) return;
             var stem = Path.GetFileNameWithoutExtension(source.Path);
             if (stem.EndsWith(".partial", StringComparison.OrdinalIgnoreCase)) stem = Path.GetFileNameWithoutExtension(stem);
             var target = Path.Combine(folder.Path, stem + "_recovered.mkv");
@@ -877,9 +877,13 @@ public sealed partial class MainPage : Page
                 RefreshFooterQc();
                 Reports.IsCancelVisible = true;
                 try { await Task.Run(() => CaptureRack.Recording.LiveMatroskaRecovery.RecoverAsync(source.Path, target, stop.Token)); }
-                finally { runningQc = null; }
+                finally
+                {
+                    runningQc = null;
+                    Reports.IsCancelVisible = false;
+                    RefreshFooterQc();
+                }
             }
-            runningQc = null;
             if (!closing) await CheckFileAsync(target);
         }
         catch (OperationCanceledException) { ShowStatus(StudioLabels.Get("QcCancelled"), ""); }
@@ -887,13 +891,6 @@ public sealed partial class MainPage : Page
             InvalidOperationException or NotSupportedException or COMException or Win32Exception)
         {
             ShowStatus(StudioLabels.Get("MkvRecoverFailed"), ex.Message, InfoBarSeverity.Error);
-        }
-        finally
-        {
-            runningQc = null;
-            RefreshFooterQc();
-            Reports.IsCancelVisible = false;
-            Reports.CanCheckFile = true;
         }
     }
 

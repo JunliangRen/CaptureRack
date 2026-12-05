@@ -810,6 +810,20 @@ public static partial class StartupHook
             Control<TextBox>("OutputDirectory").Text = Evidence;
             await Until(() => Control<TextBlock>("CapacityText").Text.Contains("GiB"), "recording volume capacity");
             CheckStorageMeters(outputCard, storageFooter, Evidence, true);
+            var qcPanel = (UserControl)page.FindName("Reports");
+            var checkButton = (Button)Part(qcPanel, "CheckFileButton");
+            var recoverButton = (Button)Part(qcPanel, "RecoverMkvButton");
+            var latePath = Path.Combine(Evidence, "late-picker.mov");
+            File.Copy(Path.Combine(Evidence, "fixtures", "clean.mov"), latePath);
+            var lateFile = await Windows.Storage.StorageFile.GetFileFromPathAsync(latePath);
+            var picker = new TaskCompletionSource<Windows.Storage.StorageFile?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Func<Task<Windows.Storage.StorageFile?>> delayedPick = () => picker.Task;
+            var open = page.GetType().GetMethod("OpenQcFileAsync", Members)!;
+            var delayed = (Task)open.Invoke(page, [delayedPick])!;
+            if (delayed.IsCompleted || checkButton.IsEnabled || recoverButton.IsEnabled)
+                throw new InvalidDataException("The pending file picker did not reserve manual QC.");
+            Func<Task<Windows.Storage.StorageFile?>> duplicate = () => throw new InvalidOperationException("A second picker opened.");
+            await (Task)open.Invoke(page, [duplicate])!;
             Button("PreviewButton");
             ChooseLayout(workspace, "Split");
             var record = Control<Button>("RecordButton");
@@ -904,6 +918,13 @@ public static partial class StartupHook
                         (TextBlock)Part(workspace, "FooterFinalizingText"), caption, () => Button("RecordButton"), settle);
                     await CheckTransition("Starting recording", () => Until(() => Field<TestSignalRecording>("recording")?.VideoFrames > 5, "first encoded packets"));
                     StudioWindowContract.CheckCaptureActions(workspace, true);
+                    if (index == 0)
+                    {
+                        picker.SetResult(lateFile);
+                        await delayed;
+                        if (File.Exists(Path.ChangeExtension(latePath, ".capture.json")) || checkButton.IsEnabled || recoverButton.IsEnabled)
+                            throw new InvalidDataException("A picker completed during recording and started or enabled manual QC.");
+                    }
                     if (format.IsEnabled || videoCodec.IsEnabled || audioCodec.IsEnabled ||
                         new[] { "BitratePresetAutoBtn", "BitratePreset15Btn", "BitratePreset25Btn", "BitratePreset50Btn",
                             "EnableDeinterlaceQuickButton" }.Any(name =>
@@ -924,6 +945,8 @@ public static partial class StartupHook
                         if (File.Exists(Path.ChangeExtension(files[0], ".capture.json")))
                             throw new InvalidOperationException("QC gate did not hold the first clip.");
                         Navigate(page, "QcModeButton");
+                        if (checkButton.IsEnabled || recoverButton.IsEnabled || !(Part(qcPanel, "QcHistoryList") is Control { IsEnabled: true }))
+                            throw new InvalidDataException("Recording QC commands and history availability were incorrect.");
                         var elapsed = (TextBlock)Part(Part(workspace, "ClipClock"), "RecordingElapsed");
                         var tick = elapsed.Text;
                         await Until(() => ReferenceEquals(StudioWindowContract.FindVisible(page, "RecordingElapsed"), elapsed) &&
@@ -949,25 +972,24 @@ public static partial class StartupHook
                     if (index == 0)
                     {
                         Navigate(page, "QcModeButton");
-                        await OpenQcFile(files[0]);
+                        var pendingFile = page.GetType().GetMethod("ShowPendingRecordingAsync", Members)!;
+                        Task<bool> Reserved(string path) => (Task<bool>)pendingFile.Invoke(page, [path])!;
+                        if (!await Reserved(files[0])) throw new InvalidDataException("Published clip lost its QC reservation.");
                         if (status.Title != "Recorded clip" ||
                             File.Exists(Path.ChangeExtension(files[0], ".capture.json")))
                             throw new InvalidOperationException("Opening the queued published clip started a second QC check.");
                         var alias = Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_DIRECTORY_ALIAS")!;
-                        await OpenQcFile(Path.Combine(alias, Path.GetFileName(files[0])));
-                        if (status.Title != "Recorded clip" || File.Exists(Path.ChangeExtension(files[0], ".capture.json")))
+                        if (!await Reserved(Path.Combine(alias, Path.GetFileName(files[0]))) ||
+                            status.Title != "Recorded clip" || File.Exists(Path.ChangeExtension(files[0], ".capture.json")))
                             throw new InvalidOperationException("The aliased output directory bypassed the recording QC queue.");
-                        await OpenQcFile(Path.Combine(alias, Path.GetFileName(priorMovie)));
-                        if (status.Title != "QC report names in use")
+                        if (!await Reserved(Path.Combine(alias, Path.GetFileName(priorMovie))) || status.Title != "QC report names in use")
                             throw new InvalidOperationException("The aliased older MOV could overwrite the recording report.");
-                        await OpenQcFile(priorMovie);
-                        if (status.Title != "QC report names in use" || File.Exists(Path.ChangeExtension(priorMovie, ".capture.json")))
+                        if (!await Reserved(priorMovie) || status.Title != "QC report names in use" || File.Exists(Path.ChangeExtension(priorMovie, ".capture.json")))
                             throw new InvalidOperationException("The older MOV was confused with the queued recording.");
                         var alternate = Path.Combine(Evidence, Path.GetFileNameWithoutExtension(files[0]).ToUpperInvariant() + Path.GetExtension(files[0]));
                         caseSensitive = !File.Exists(alternate);
                         if (caseSensitive) File.Copy(files[0], alternate);
-                        await OpenQcFile(alternate);
-                        if (caseSensitive ? !File.Exists(Path.ChangeExtension(alternate, ".capture.json")) : status.Title != "Recorded clip")
+                        if (await Reserved(alternate) == caseSensitive || (!caseSensitive && status.Title != "Recorded clip"))
                             throw new InvalidOperationException("The QC check did not respect the volume's filename casing.");
                         Navigate(page, "CaptureModeButton");
                     }
@@ -982,7 +1004,16 @@ public static partial class StartupHook
                     await Until(() => HasPeak(meter), "PCM level returning on 1/2 after stop");
                 }
                 await Until(() => files.All(path => File.Exists(Path.ChangeExtension(path, ".capture.json"))), "both QC reports");
+                Button("PreviewButton");
+                await Until(() => Field<TestSignalMonitorSession>("session") == null && checkButton.IsEnabled && recoverButton.IsEnabled,
+                    "manual QC available after stopping the test signal");
                 Navigate(page, "QcModeButton");
+                if (caseSensitive)
+                {
+                    var alternate = Path.Combine(Evidence, Path.GetFileNameWithoutExtension(files[0]).ToUpperInvariant() + Path.GetExtension(files[0]));
+                    await OpenQcFile(alternate);
+                    if (!File.Exists(Path.ChangeExtension(alternate, ".capture.json"))) throw new InvalidDataException("Missing independent QC report.");
+                }
                 await OpenQcFile(priorMovie);
                 var priorReport = Path.ChangeExtension(priorMovie, null) + "-qc2.capture.json";
                 using (var priorQc = JsonDocument.Parse(File.ReadAllText(priorReport)))
@@ -990,6 +1021,8 @@ public static partial class StartupHook
                         priorQc.RootElement.GetProperty("qc").GetProperty("decoded").GetProperty("videoFrames").GetInt32() != 5)
                         throw new InvalidOperationException("Retrying the older MOV did not check its own five frames.");
                 Navigate(page, "CaptureModeButton");
+                Button("PreviewButton");
+                await Until(() => record.IsEnabled, "preview resumed after manual QC");
                 Control<TextBox>("OutputDirectory").Text = Directory.CreateDirectory(Path.Combine(Evidence, "report-conflict")).FullName;
                 Button("RecordButton");
                 await Until(() => Field<TestSignalRecording>("recording")?.VideoFrames >= 3, "report conflict clip");

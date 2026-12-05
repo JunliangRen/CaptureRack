@@ -35,6 +35,9 @@ def exercise(checkout, output, background, *, rf=False, card=None, firewire=Fals
                CAPTURERACK_EXPECT_BACKGROUND="1" if background else "0",
                CAPTURERACK_STUDIO_RF="1" if rf else "0")
     if media_device:
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=s=96x64:r=25",
+                        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "0.2", "-c:v", "mpeg4",
+                        "-c:a", "pcm_s16le", output / "reference.mov"], check=True)
         env["CAPTURERACK_WINDOW_MEDIA_QC"] = media_device
         env["CAPTURERACK_MEDIA_QC_BASELINE"] = "1" if media_baseline else "0"
         env["CAPTURERACK_MEDIA_QC_RF_CLOSE"] = "1" if media_rf_close else "0"

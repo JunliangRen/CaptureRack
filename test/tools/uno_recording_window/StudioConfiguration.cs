@@ -64,7 +64,8 @@ public static partial class StartupHook
             var original = summary.Text;
             void AssertLocked()
             {
-                if (notice.Visibility != Visibility.Visible || TestSignalRow() is not { IsEnabled: false })
+                if (notice.Visibility != Visibility.Visible || TestSignalRow() is not { IsEnabled: false } ||
+                    ((Button)Part(report, "CheckFileButton")).IsEnabled || ((Button)Part(report, "RecoverMkvButton")).IsEnabled)
                     throw new InvalidDataException("Foreground QC left the open source rack selectable.");
                 selectSource.Invoke(page, [source == "TestSignal" ? "windows.audio" : "builtin.test-signal"]);
                 if (summary.Text != original)

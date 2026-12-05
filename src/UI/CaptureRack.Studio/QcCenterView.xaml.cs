@@ -543,7 +543,7 @@ public sealed partial class QcCenterView : UserControl
             var items = await e.DataView.GetStorageItemsAsync();
             var media = items.OfType<StorageFile>().FirstOrDefault(item =>
                 OfflineFileQc.Identify(item.Path).HasValue);
-            if (media is not null)
+            if (media is not null && CanCheckFile)
                 FileDropped?.Invoke(this, media.Path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
