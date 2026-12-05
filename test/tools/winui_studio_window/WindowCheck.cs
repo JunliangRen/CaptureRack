@@ -282,6 +282,10 @@ public sealed partial class MainWindow
                 AppWindow.Resize(original);
                 await Until(() => Math.Abs(RootShell.ActualWidth - originalWidth) <= 1, "restore width");
             }
+            var previousBackend = activeModule.Descriptor.BackendId;
+            SelectBackendModule("windows.audio", persist: false);
+            await StudioWindowContract.CheckUnavailableSourceAsync(RootShell, button => Press(button.Name), evidence);
+            SelectBackendModule(previousBackend, persist: false);
             Press("QcModeButton");
             await Until(() => QcCenterPage.Visibility == Visibility.Visible, "QC navigation");
             Press("OpenSettingsButton");

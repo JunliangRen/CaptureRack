@@ -592,10 +592,8 @@ public sealed partial class MainWindow : Window
         RfOptionsSlot.Content = IsRfActive ? rfInspector.PreviewOptions : null;
         MonitorBarSlot.Content = IsRfActive || HasLiveCapture ? monitorOptionsBar : null;
         MonitorBarSlot.Visibility = IsRfActive || HasLiveCapture ? Visibility.Visible : Visibility.Collapsed;
-        MonitorViewport.Visibility = HasLiveCapture || IsRfActive ? Visibility.Visible : Visibility.Collapsed;
-        StageSlot.Content = HasLiveCapture ? null : plannedStageView;
+        CapturePage.StageGrid.ShowSourceInformation(HasLiveCapture || IsRfActive ? null : plannedStageView);
         RfStage.Visibility = IsRfActive ? Visibility.Visible : Visibility.Collapsed;
-        StageSlot.Visibility = HasLiveCapture || IsRfActive ? Visibility.Collapsed : Visibility.Visible;
 
         if (IsDirectShowActive)
         {

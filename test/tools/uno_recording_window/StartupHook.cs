@@ -227,7 +227,7 @@ public static partial class StartupHook
     private static async Task<Button> ChooseSourceAsync(FrameworkElement page, string id)
     {
         var header = Header(page);
-        string module = id switch { "DeckLink" => "blackmagic.decklink", "TestSignal" => "builtin.test-signal", "DirectShow" => "windows.directshow", "FireWire" => "windows.firewire", "AvFoundation" => "macos.avfoundation", "V4L2" => "linux.v4l2", _ => "windows.signalcapture" };
+        string module = id switch { "DeckLink" => "blackmagic.decklink", "TestSignal" => "builtin.test-signal", "DirectShow" => "windows.directshow", "FireWire" => "windows.firewire", "Audio" => "windows.audio", "AvFoundation" => "macos.avfoundation", "V4L2" => "linux.v4l2", _ => "windows.signalcapture" };
         var trigger = (Button)header.FindName("QuickSourceButton");
         trigger.Flyout.ShowAt(trigger);
         var list = (ItemsControl)header.FindName("SourceRackList");
@@ -742,8 +742,7 @@ public static partial class StartupHook
                     }
                     await Until(() => StudioWindowContract.FindVisible(page, "BackendTitle") is TextBlock title &&
                         title.Text == ((TextBlock)header.FindName("ConfigurationSummary")).Text, "shared source information");
-                    if (StudioWindowContract.FindVisible(page, "RecordButton") != null)
-                        throw new InvalidDataException("Unsupported source offered recording.");
+                    await StudioWindowContract.CheckUnavailableSourceAsync(page, Press);
                     Press((Button)StudioWindowContract.FindVisible(page, "SwitchToDeckLinkButton")!);
                 }
                 return;

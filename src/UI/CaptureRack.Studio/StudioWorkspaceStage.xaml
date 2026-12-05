@@ -15,4 +15,5 @@
             <studio:StudioInstrumentDeck x:FieldModifier="internal" x:Name="Deck" />
         </studio:StudioMonitorStage.Instruments>
     </studio:StudioMonitorStage>
+    <ContentPresenter x:Name="SourceInformation" Grid.Row="1" Visibility="Collapsed" />
 </Grid>

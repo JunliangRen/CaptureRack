@@ -12,7 +12,7 @@ public static partial class StartupHook
         var page = window.Content as FrameworkElement ?? throw new InvalidOperationException("Missing window content");
         var watch = new HashSet<string>
         {
-            "CaptureModeButton", "QcModeButton", "QcHistoryList", "QuickSourceButton", "DeviceBox", "ToggleInspectorButton", "CloseInspectorButton", "InspectorPanel", "PictureSlot", "InstrumentFft", "QcCancelButton", "CheckFileButton", "QcToggleInlineLogButton", "QcInlineLogText", "SaveTsJsonButton",
+            "CaptureModeButton", "QcModeButton", "CaptureFooter", "QcHistoryList", "QuickSourceButton", "DeviceBox", "ToggleInspectorButton", "CloseInspectorButton", "InspectorPanel", "PictureSlot", "InstrumentFft", "QcCancelButton", "CheckFileButton", "QcToggleInlineLogButton", "QcInlineLogText", "SaveTsJsonButton",
             "ScenarioPicker", "FileRate", "RfOpenFile", "RfPlayPauseButton", "RfPlayPauseLabel", "RfSeek", "BrowseButton", "BackButton", "AudioOutputPicker", "StartButton", "RecordButton", "PreviewDetail", "Metrics", "SplitResizeHandle",
             "OpenSettingsButton", "StageSignalText", "LayoutEventsBtn", "LayoutFocusBtn", "LayoutSplitBtn", "LayoutScopesBtn",
             "AudioMonitorMuteButton", "AudioMonitorVolumeButton", "MonitorOptionsButton", "LayoutSpectrumBtn", "PictureLayers", "ScopeLumaBtn", "ScopeParadeBtn", "ScopeScaleIreBtn", "ScopeScaleCodeBtn", "RfScopeViewbox", "WaveformPlot", "LumaScaleDescription", "ScopeStatus", "SecondaryInstrumentSubtitle", "SecondaryInstrumentTitle", "VectorPlot", "SpectrumPlot", "MeterRailsHost"

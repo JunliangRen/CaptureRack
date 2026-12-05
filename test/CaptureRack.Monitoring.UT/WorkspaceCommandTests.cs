@@ -31,6 +31,22 @@ public sealed class WorkspaceCommandTests
         OutputDirectoryReady = true
     };
 
+    [Theory]
+    [InlineData(WorkspaceQcState.Idle, false, false, false)]
+    [InlineData(WorkspaceQcState.Idle, true, true, false)]
+    [InlineData(WorkspaceQcState.Running, true, true, true)]
+    [InlineData(WorkspaceQcState.Cancelling, false, true, false)]
+    public void UnavailableSourceStillReportsTheIndependentQcState(WorkspaceQcState qc, bool pending, bool busy, bool cancel)
+    {
+        var state = Selected(WorkspaceInputKind.Unavailable) with { ForegroundQc = qc, BackgroundQcPending = pending };
+        var commands = state.Evaluate();
+        Assert.False(commands.PreviewOrPlayback.Enabled);
+        Assert.False(commands.Recording.Enabled);
+        Assert.True(commands.ShowRecording);
+        Assert.Equal(busy, commands.ShowQcActivity);
+        Assert.Equal(cancel, commands.CanCancelQc);
+    }
+
     private static WorkspaceCommandState Running(WorkspaceInputKind input) => Selected(input) with
     {
         PreviewActive = true,

@@ -119,6 +119,7 @@ public sealed partial class MonitorWorkspace
     private RecordingCapacity EstimateCapacity(ulong available)
     {
         var (encoding, valid) = SelectedEncoding();
+        if (!sourceAvailable) return RecordingCapacity.FreeSpaceOnly(available);
         return camera switch
         {
             null => TestSignalRecording.EstimateCapacity(available, encoding, valid, SourceChannels),
@@ -130,8 +131,8 @@ public sealed partial class MonitorWorkspace
 
     private bool UpdateEncodingControls()
     {
-        OutputCard.RecordingEncodingPanel.Visibility = FireWireSelected ? Visibility.Collapsed : Visibility.Visible;
-        bool custom = !FireWireSelected && RecordingFormat.SelectedIndex == 1;
+        OutputCard.RecordingEncodingPanel.Visibility = FireWireSelected || !sourceAvailable ? Visibility.Collapsed : Visibility.Visible;
+        bool custom = !FireWireSelected && sourceAvailable && RecordingFormat.SelectedIndex == 1;
         OutputCard.VideoCodecPanel.Visibility = OutputCard.AudioCodecPanel.Visibility =
             OutputCard.RecordingEncoderParameters.Visibility = custom ? Visibility.Visible : Visibility.Collapsed;
         if (!custom) return true;

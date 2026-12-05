@@ -10,27 +10,26 @@
     <studio:StudioShellView x:Name="WorkspaceShell" SizeChanged="Shell_SizeChanged">
         <studio:StudioHeader x:Name="StudioHeader" />
 
-        <Grid Grid.Row="1">
-            <studio:StudioCaptureWorkbench x:Name="SourceInfoWorkbench" Visibility="Collapsed">
-                <studio:StudioCaptureWorkbench.Stage><views:PlannedBackendStageView x:Name="SourceInfoStage" /></studio:StudioCaptureWorkbench.Stage>
-                <studio:StudioCaptureWorkbench.Inspector>
-                    <Grid>
-                        <views:PlannedBackendInspectorView x:Name="SourceInfoInspector" />
-                        <ContentPresenter x:Name="DeckLinkCatalogInspector" />
-                    </Grid>
-                </studio:StudioCaptureWorkbench.Inspector>
-            </studio:StudioCaptureWorkbench>
-            <local:MonitorWorkspace x:Name="MonitorContent" Visibility="Collapsed" />
-            <local:RfFileWorkspace x:Name="RfContent" Visibility="Collapsed" />
-        </Grid>
-        <Grid x:Name="NavigationHost" Grid.Row="1">
-            <Grid x:Name="NavigationPages">
-                <Grid x:Name="QcContent" RowDefinitions="Auto,*">
-                    <InfoBar x:Name="Status" Grid.Row="0" IsOpen="False" IsClosable="True" />
-                    <views:QcCenterView x:Name="Reports" Grid.Row="1" />
+        <local:MonitorWorkspace x:Name="MonitorContent" Grid.Row="1">
+            <local:MonitorWorkspace.UnavailableStage>
+                <views:PlannedBackendStageView x:Name="SourceInfoStage" />
+            </local:MonitorWorkspace.UnavailableStage>
+            <local:MonitorWorkspace.UnavailableInspector>
+                <Grid>
+                    <views:PlannedBackendInspectorView x:Name="SourceInfoInspector" />
+                    <ContentPresenter x:Name="DeckLinkCatalogInspector" />
                 </Grid>
-                <views:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
-            </Grid>
-        </Grid>
+            </local:MonitorWorkspace.UnavailableInspector>
+            <local:MonitorWorkspace.Navigation>
+                <Grid x:Name="NavigationPages">
+                    <Grid x:Name="QcContent" RowDefinitions="Auto,*">
+                        <InfoBar x:Name="Status" Grid.Row="0" IsOpen="False" IsClosable="True" />
+                        <views:QcCenterView x:Name="Reports" Grid.Row="1" />
+                    </Grid>
+                    <views:SettingsView x:Name="SettingsPage" Visibility="Collapsed" />
+                </Grid>
+            </local:MonitorWorkspace.Navigation>
+        </local:MonitorWorkspace>
+        <local:RfFileWorkspace x:Name="RfContent" Grid.Row="1" Visibility="Collapsed" />
     </studio:StudioShellView>
 </Page>

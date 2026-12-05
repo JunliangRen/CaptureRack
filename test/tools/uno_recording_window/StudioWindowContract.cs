@@ -678,6 +678,48 @@ internal static class StudioWindowContract
             throw new InvalidDataException($"Unexpected capture controls during recording={recording}: {label.Text}");
     }
 
+    internal static async Task CheckUnavailableSourceAsync(FrameworkElement root, Action<Button> press, string? evidence = null)
+    {
+        async Task<FrameworkElement> Visible(string name)
+        {
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            while (true)
+            {
+                if (FindVisible(root, name) is { } element) return element;
+                if (elapsed.Elapsed.TotalSeconds > 5) throw new InvalidDataException($"Missing {name} on the unavailable source.");
+                await Task.Delay(30);
+                root.UpdateLayout();
+            }
+        }
+
+        var title = await Visible("BackendTitle");
+        var footer = await Visible("CaptureFooter");
+        var start = (Button)await Visible("StartButton");
+        var record = (Button)await Visible("RecordButton");
+        if (start.IsEnabled || record.IsEnabled) throw new InvalidDataException("An unavailable source allowed capture.");
+        if (evidence != null)
+        {
+            var bounds = new[] { title, footer, start, record }.Select(element =>
+            {
+                var point = element.TransformToVisual(root).TransformPoint(new Point());
+                return new { element.Name, point.X, point.Y, element.ActualWidth, element.ActualHeight };
+            });
+            File.WriteAllText(Path.Combine(evidence, "unavailable-source.json"), JsonSerializer.Serialize(bounds));
+        }
+        press((Button)await Visible("QcModeButton"));
+        await Visible("CheckFileButton");
+        if (!ReferenceEquals(footer, await Visible("CaptureFooter")))
+            throw new InvalidDataException("QC replaced the unavailable source footer.");
+        press((Button)await Visible("OpenSettingsButton"));
+        await Visible("BackButton");
+        if (FindVisible(root, "CaptureFooter") != null) throw new InvalidDataException("Idle settings showed capture commands.");
+        press((Button)await Visible("BackButton"));
+        await Visible("CheckFileButton");
+        press((Button)await Visible("CaptureModeButton"));
+        if (!ReferenceEquals(title, await Visible("BackendTitle")))
+            throw new InvalidDataException("Leaving QC replaced the selected source.");
+    }
+
     internal static async Task CheckSettingsAsync(Window window, FrameworkElement panel, string folder, Action<Button> press)
     {
         var root = (FrameworkElement)window.Content;

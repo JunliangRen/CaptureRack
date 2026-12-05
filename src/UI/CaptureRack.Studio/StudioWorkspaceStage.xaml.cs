@@ -8,6 +8,13 @@ public sealed partial class StudioWorkspaceStage : Grid
 {
     public StudioWorkspaceStage() => InitializeComponent();
 
+    internal void ShowSourceInformation(UIElement? information)
+    {
+        SourceInformation.Content = information;
+        SourceInformation.Visibility = information == null ? Visibility.Collapsed : Visibility.Visible;
+        Viewport.Visibility = information == null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     internal void ApplyLayout(WorkspaceLayout layout, double splitRatio)
     {
         Toolbar.LayoutSegmentTrack.SetActive(layout.Mode);

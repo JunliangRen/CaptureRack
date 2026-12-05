@@ -54,6 +54,7 @@ public sealed partial class MainPage : Page
     public MainPage()
     {
         InitializeComponent();
+        navigationOwner = MonitorContent.CapturePage;
         MonitorContent.PreferenceWriteStatus += UpdatePreferenceWriteNotice;
         var dispatcher = DispatcherQueue;
         recordingQc = new(action => dispatcher.TryEnqueue(() => { if (!closing) action(); }),
@@ -75,7 +76,7 @@ public sealed partial class MainPage : Page
             if (pageNavigation.Current != ActiveAppPage.Capture) ShowWorkspace(true);
             ChangeInspector(InspectorAction.Toggle);
         };
-        foreach (var workspace in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench, SourceInfoWorkbench })
+        foreach (var workspace in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench })
         {
             workspace.PinInspectorButton.Click += (_, _) => ChangeInspector(InspectorAction.Pin);
             workspace.CloseInspectorButton.Click += (_, _) => ChangeInspector(InspectorAction.Close);
@@ -225,8 +226,7 @@ public sealed partial class MainPage : Page
         var notice = selectedSource == StudioSourceCatalog.DeckLink && UnixDeckLinkAvailable && !scanningDeckLink
             ? DeckLinkInspector.GetNotice(MonitorContent.SpeakerPreferences.DeckLink, detail, deckLinkInput?.IsCapturing == true)
             : InspectorFeedback.Settings(detail);
-        var active = rfSelected ? RfContent.CaptureWorkbench :
-            SourceHasMonitor ? MonitorContent.CaptureWorkbench : SourceInfoWorkbench;
+        var active = rfSelected ? RfContent.CaptureWorkbench : MonitorContent.CaptureWorkbench;
         active.ShowInspectorNotice(notice);
     }
 
@@ -452,19 +452,15 @@ public sealed partial class MainPage : Page
     private void ArrangePages()
     {
         var page = pageNavigation.Current;
-        bool capture = page == ActiveAppPage.Capture;
-        var owner = SourceHasMonitor ? (rfSelected ? RfContent.CapturePage : MonitorContent.CapturePage) : null;
+        var owner = rfSelected ? RfContent.CapturePage : MonitorContent.CapturePage;
         if (owner != navigationOwner)
         {
-            if (navigationOwner == null) NavigationHost.Children.Remove(NavigationPages);
-            else navigationOwner.Navigation = null;
-            if (owner == null) NavigationHost.Children.Add(NavigationPages);
-            else owner.Navigation = NavigationPages;
+            navigationOwner?.Navigation = null;
+            owner.Navigation = NavigationPages;
             navigationOwner = owner;
         }
-        NavigationHost.Visibility = VisibleWhen(owner == null && !capture);
-        NavigationPages.Visibility = VisibleWhen(!capture);
-        Studio.StudioCapturePage.ShowPage(page, owner?.Workbench ?? SourceInfoWorkbench, QcContent, SettingsPage);
+        NavigationPages.Visibility = VisibleWhen(page != ActiveAppPage.Capture);
+        Studio.StudioCapturePage.ShowPage(page, owner.Workbench, QcContent, SettingsPage);
         RefreshCaptureFooter();
     }
 
@@ -543,20 +539,20 @@ public sealed partial class MainPage : Page
         }).ToArray();
         MonitorContent.ApplyLayoutLanguage();
         RfContent.ApplyLayoutLanguage();
-        foreach (var workbench in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench, SourceInfoWorkbench })
+        foreach (var workbench in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench })
             workbench.InputHeading.Text = Label("Capture");
     }
 
     private void UpdateMonitorPresentation()
     {
         UpdateInspectorNotice();
-        if (SourceHasMonitor) SourceInfoWorkbench.Visibility = Visibility.Collapsed;
+        MonitorContent.SetSourceAvailable(SourceHasMonitor);
         bool rf = rfSelected;
         RfContent.UseReceiver(rf && RfContent.ReceiverKind > 0, rf && RfContent.ReceiverKind == 2);
-        MonitorContent.Visibility = VisibleWhen(SourceHasMonitor && !rf);
+        MonitorContent.Visibility = VisibleWhen(!rf);
         RfContent.Visibility = VisibleWhen(SourceHasMonitor && rf);
         ArrangePages();
-        MonitorContent.SetPresented(SourceHasMonitor && !rf);
+        MonitorContent.SetPresented(!rf);
         RfContent.SetPresented(SourceHasMonitor && rf);
         UpdateSourceAvailability();
         UpdateSourceIndicator();
@@ -588,7 +584,6 @@ public sealed partial class MainPage : Page
         StudioHeader.SetInspectorOpen(layout.Open);
         MonitorContent.CaptureWorkbench.ArrangeInspector(layout);
         RfContent.CaptureWorkbench.ArrangeInspector(layout);
-        SourceInfoWorkbench.ArrangeInspector(layout);
     }
 
     private void Shell_SizeChanged(object sender, SizeChangedEventArgs e)

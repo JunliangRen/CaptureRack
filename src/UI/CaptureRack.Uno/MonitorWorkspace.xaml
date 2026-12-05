@@ -12,8 +12,11 @@
         </studio:StudioCapturePage.Options>
         <studio:StudioCapturePage.Inspector>
             <StackPanel Spacing="8">
-                <views:TestSignalInspectorView x:Name="TestInspector" />
-                <ContentPresenter x:Name="CameraInspector" Visibility="Collapsed" />
+                <StackPanel x:Name="LiveInputInspector" Spacing="8">
+                    <views:TestSignalInspectorView x:Name="TestInspector" />
+                    <ContentPresenter x:Name="CameraInspector" Visibility="Collapsed" />
+                </StackPanel>
+                <ContentPresenter x:Name="UnavailableInspectorHost" Visibility="Collapsed" />
                 <studio:StudioOutputCard x:Name="OutputCard" />
             </StackPanel>
         </studio:StudioCapturePage.Inspector>

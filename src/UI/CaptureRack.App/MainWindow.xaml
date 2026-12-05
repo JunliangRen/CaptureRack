@@ -14,9 +14,6 @@
             <studio:StudioCapturePage.LeftRail>
                 <studio:StudioRfMeterRack x:Name="RfMeterRack" Visibility="Collapsed" />
             </studio:StudioCapturePage.LeftRail>
-            <studio:StudioCapturePage.Overlay>
-                <ContentPresenter x:Name="StageSlot" Visibility="Collapsed" />
-            </studio:StudioCapturePage.Overlay>
             <studio:StudioCapturePage.Inspector>
                 <StackPanel Spacing="8">
                     <!-- Pluggable Slot: Active Backend Configuration Cards (DeckLink / DirectShow / FireWire / TestSignal / Planned) -->

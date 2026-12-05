@@ -34,7 +34,7 @@ public sealed partial class MonitorWorkspace : UserControl
     internal WorkspaceCapabilities CurrentCapabilities => camera is null ? WorkspaceCapabilities.TestSignal :
         camera is DeckLinkMonitorInput ? WorkspaceCapabilities.DeckLink :
         WorkspaceCapabilities.DecodedMedia.WithDecodedTracks(camera.HasPreview, camera.HasAudio);
-    private WorkspacePresentation Presentation => new(CurrentCapabilities, false, true);
+    private WorkspacePresentation Presentation => new(CurrentCapabilities, false, sourceAvailable);
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1d / 60) };
     private Image Picture => PictureLayers.Picture;
     private TestSignalMonitorSession? session;
@@ -102,6 +102,24 @@ public sealed partial class MonitorWorkspace : UserControl
     }
 
     internal Studio.StudioCaptureWorkbench CaptureWorkbench => Workbench;
+    public UIElement UnavailableStage { get; set; } = null!;
+    public UIElement UnavailableInspector { get => (UIElement)UnavailableInspectorHost.Content; set => UnavailableInspectorHost.Content = value; }
+    public UIElement? Navigation { get => CapturePage.Navigation; set => CapturePage.Navigation = value; }
+
+    private bool sourceAvailable = true;
+    internal void SetSourceAvailable(bool available)
+    {
+        if (available == sourceAvailable) return;
+        sourceAvailable = available;
+        StageGrid.ShowSourceInformation(available ? null : UnavailableStage);
+        LayoutStrip.Visibility = Presentation.ShowsLayoutSelector ? Visibility.Visible : Visibility.Collapsed;
+        MonitorOptions.Visibility = Toolbar.StageSignalBadge.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        LiveInputInspector.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        UnavailableInspectorHost.Visibility = available ? Visibility.Collapsed : Visibility.Visible;
+        Metrics.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        ShowClipStatus(StudioLabels.Get("Idle"));
+        UpdateCommands();
+    }
 
     private Studio.StudioPreviewHud PictureHud => MonitorViewport.MonitorPicture.PreviewHudPill;
     private Studio.StudioPreviewPlaceholder IdlePreview => MonitorViewport.MonitorPicture.PreviewPlaceholder;
@@ -226,7 +244,7 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private void Preview_Click(object sender, RoutedEventArgs e)
     {
-        if (closed || stopping)
+        if (closed || stopping || !sourceAvailable)
             return;
         if (camera is { } input)
         {
@@ -354,6 +372,7 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private async void Record_Click(object sender, RoutedEventArgs e)
     {
+        if (!sourceAvailable) return;
         if (camera is { } input)
         {
             if (!closed && !input.IsStopping && !input.IsFinalizing && (input.IsRecording || input.CanRecord))
@@ -493,7 +512,8 @@ public sealed partial class MonitorWorkspace : UserControl
         canRecord = camera?.CanRecord ?? (session?.CanStartRecording == true);
         var commands = new WorkspaceCommandState
         {
-            Input = camera is null or DeckLinkMonitorInput ? WorkspaceInputKind.Capture : WorkspaceInputKind.Media,
+            Input = !sourceAvailable ? WorkspaceInputKind.Unavailable :
+                camera is null or DeckLinkMonitorInput ? WorkspaceInputKind.Capture : WorkspaceInputKind.Media,
             Scanning = camera is DeckLinkMonitorInput { IsScanning: true },
             FinalizingRecording = transition,
             SettingsReady = true,

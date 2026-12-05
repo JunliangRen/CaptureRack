@@ -7,6 +7,8 @@ public static partial class StartupHook
 {
     private static async Task CheckStudioSettingsAndReportsAsync(Window window, FrameworkElement page)
     {
+        await ChooseSourceAsync(page, "Audio");
+        await StudioWindowContract.CheckUnavailableSourceAsync(page, Press);
         Navigate(page, "QcModeButton");
         var report = (UserControl)page.FindName("Reports");
         var check = page.GetType().GetMethod("CheckFileAsync", Members)!;
@@ -51,12 +53,18 @@ public static partial class StartupHook
             var active = (Task)check.Invoke(page, [Path.Combine(Evidence, "fixtures", "clean.mov")])!;
             if (active.IsCompleted || cancelButtons.Any(b => !b.IsEnabled))
                 throw new InvalidDataException("The foreground check should enable all cancellation controls.");
+            page.UpdateLayout();
+            var visibleCancel = StudioWindowContract.FindVisible(page, "CancelQcButton");
+            if (!ReferenceEquals(visibleCancel, cancelButtons[1]))
+                throw new InvalidDataException("The selected unavailable source did not expose foreground QC cancellation.");
             Press(button);
             if (cancelButtons.Any(b => b.IsEnabled))
                 throw new InvalidDataException("Cancelling a foreground check left another cancel action enabled.");
             await active;
             ExpectRamp(1);
         }
+        await ChooseSourceAsync(page, "TestSignal");
+        Navigate(page, "QcModeButton");
         var outcomes = new List<object>();
         foreach (var (file, title) in new[] { ("clean.mov", "QcPassed"), ("continuity.ts", "TsCheckWarnings"), ("truncated.dv", "DvCheckFailed") })
         {
