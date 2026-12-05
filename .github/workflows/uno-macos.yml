@@ -84,6 +84,7 @@ jobs:
           "$RUNNER_TEMP/uno-monitor-tools/bin/python" -m pip install Pillow
       - name: Verify native speaker loopback
         run: |
+          "$RUNNER_TEMP/uno-monitor-tools/bin/python" -m unittest discover -s test/tools/mac
           python3 -m unittest discover -s test/tools/speaker
           python3 -m unittest discover -s test/tools/uno_recording_window
           dotnet build test/tools/speaker/Loopback.csproj -c Release

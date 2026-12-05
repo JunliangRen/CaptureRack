@@ -57,7 +57,7 @@ class Desktop:
         words = self.words if words is None else words
         label = label.casefold()
         for item in words:
-            text = re.sub(r"^[^\w]+|\s+[v∨⌄]$|[\s|∨⌄]+$", "", item["text"].strip(), flags=re.I).casefold()
+            text = re.sub(r"^[\W_]+|\s+[v∨⌄]$|[\s|∨⌄]+$", "", item["text"].strip(), flags=re.I).casefold()
             if text == label:
                 return round(item["left"] + item["width"] / 2), round(item["y"])
         if exact:
@@ -92,6 +92,17 @@ class Desktop:
     def click(self, name, label, *, exact=False):
         self.wait(name, label, exact=exact)
         command(self.helper, "click", *self.locate(label, exact=exact))
+
+    def layout_option(self, label):
+        anchor = self.locate("Focus")
+        if anchor:
+            row = [word for word in self.words if abs(word["y"] - anchor[1]) < 12]
+            return self.locate(label, words=row)
+        return None
+
+    def click_layout(self, name, label):
+        self.wait(name, "Focus", ready=lambda: self.layout_option(label))
+        command(self.helper, "click", *self.layout_option(label))
 
     def source_in_header(self, label):
         anchor = self.locate("QC Center")
@@ -305,14 +316,14 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     # When returning from the system sheet, the first click can just activate
     # the window. Verify the rendered frequency scale before measuring it.
     for attempt in range(2):
-        ui.click("rf-spectrum", "Spectrum")
+        ui.click_layout("rf-spectrum", "Spectrum")
         try:
             ui.wait("rf-reading", "P-P", seconds=12, ready=frequency_axis)
             break
         except AssertionError:
             if attempt or not ui.locate("RF / Audio monitoring active"):
                 raise
-    top = ui.locate("Spectrum")[1] + 22
+    top = ui.layout_option("Spectrum")[1] + 22
     clock = next(word for word in ui.words if re.search(r"\d+:\d+:\d+.*?/", word["text"]))
     bottom = round(clock["y"]) - 15
     bounds = json.loads(command(ui.helper, "window", ui.process.pid))
@@ -341,7 +352,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.open_rf_fixture("Quadrature", "cu8")
     ui.inspector(False)
     ui.wait("rf-iq-ready", "Paused")
-    ui.click("rf-select-oscilloscope", "Scopes")
+    ui.click_layout("rf-select-oscilloscope", "Scopes")
     ui.wait("rf-iq-reading", "P-P")
     shot = ui.wait("iq-scope-axes", "Oscilloscope")
     scope_bounds = iq_canvas(shot, round(left + width * .23), round(left + width) - 24,
@@ -370,7 +381,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.open_rf_fixture("Composite", "s16")
     ui.wait("rf-composite-path", "Composite")
     ui.inspector(False)
-    ui.click("rf-focus", "Focus")
+    ui.click_layout("rf-focus", "Focus")
     ui.wait("rf-cvbs-ready", "Paused")
     ui.click("rf-decoder", "RF only")
     ui.click("rf-cvbs", "CVBS", exact=True)
@@ -440,7 +451,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
             raise AssertionError("Previous field did not return to the original sample")
     ui.click("rf-pair", "Field 1" if ui.locate("Field 1") else "Field 2")
     ui.wait("rf-weave", "Field pair")
-    ui.click("rf-split", "Studio split")
+    ui.click_layout("rf-split", "Studio split")
     ui.wait("rf-enter-full", "Live frame", ready=lambda: ui.locate("Field pair") and
             ui.locate("Live frame")[1] + 50 < ui.locate("Field pair")[1] < top + (bottom - top) * .8)
     point = round(left + width * .53), (ui.locate("Live frame")[1] + ui.locate("Field pair")[1]) // 2
@@ -590,7 +601,7 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint):
         raise AssertionError(("Navigating back changed the selected output", saved_output["DeviceName"]))
     playing = check_output(endpoint, (440, 660), (3277, 2333))
     ui.shot("speaker-playing")
-    ui.click("pcm-spectrum-view", "Spectrum")
+    ui.click_layout("pcm-spectrum-view", "Spectrum")
     ui.wait("pcm-spectrum-heading", "Stereo spectrum")
     window = json.loads(command(ui.helper, "window", ui.process.pid))
     pcm_area = (round(window["X"]) + 16, ui.locate("Stereo spectrum")[1]+14,
@@ -604,11 +615,11 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint):
         return peaks
 
     pcm_playing = spectrum("pcm-spectrum-playing")
-    ui.click("pcm-to-split", "Studio split")
+    ui.click_layout("pcm-to-split", "Studio split")
     set_output_folder(ui, clips)
     ui.click("start-first", "Start recording")
     ui.wait("first-active", "Stop recording")
-    ui.click("first-to-scopes", "Scopes")
+    ui.click_layout("first-to-scopes", "Scopes")
     # Split also has a vectorscope, below its waveform. In Scopes it sits
     # beside the waveform on the same row as the two selectors.
     ui.wait("first-vectorscope", "Vectorscope", ready=lambda: (
@@ -625,16 +636,16 @@ def record_two_clips(ui, out, overrides, receiver_pid, endpoint):
     ui.wait("second-during-qc", "Stop recording")
     assert gate.exists() and not first.with_suffix(".capture.json").exists()
     assert receiver_pid in ffmpeg_children(ui.process)
-    ui.click("second-to-split", "Studio split")
+    ui.click_layout("second-to-split", "Studio split")
     ui.wait("second-preview", "Video locked")
     ui.listening(False, "speaker-during-record")
     muted = check_output(endpoint, (0, 0), (0, 0))
     ui.shot("speaker-muted")
-    ui.click("second-to-spectrum", "Spectrum")
+    ui.click_layout("second-to-spectrum", "Spectrum")
     pcm_muted = spectrum("record-muted-spectrum")
     gate.unlink()
     ui.click("stop-second", "Stop recording")
-    ui.click("second-from-spectrum", "Studio split")
+    ui.click_layout("second-from-spectrum", "Studio split")
     ui.wait("preview-after-recording", "Video locked")
     assert receiver_pid in ffmpeg_children(ui.process)
     ui.click("show-qc", "QC Center")
@@ -706,7 +717,7 @@ def record_encoded(ui, out, overrides, endpoint):
     ui.wait("ffv1-selected", "Video codec")
     set_output_folder(ui, clips)
     ui.click("start-preview", "Start preview")
-    ui.click("split", "Studio split")
+    ui.click_layout("split", "Studio split")
     ui.wait("signal", "Video locked")
     receiver = ffmpeg_children(ui.process)
     assert len(receiver) == 1, receiver
@@ -736,7 +747,7 @@ def record_encoded(ui, out, overrides, endpoint):
                 assert entered.exists() and not clips_seen[0].with_suffix(".capture.json").exists()
                 gate.unlink()
             if index == 1:
-                ui.click("switch-scopes", "Scopes")
+                ui.click_layout("switch-scopes", "Scopes")
                 ui.wait("recording-scopes", "Vectorscope")
                 ui.listening(False, "mute-during-recording")
                 ui.audio_button("change-monitor", menu=True)
@@ -746,7 +757,7 @@ def record_encoded(ui, out, overrides, endpoint):
                 ui.wait("selected-silent-pair", "7-8")
                 ui.dismiss_flyout("silent-pair", "Local audio monitor")
             else:
-                ui.click("switch-spectrum", "Spectrum")
+                ui.click_layout("switch-spectrum", "Spectrum")
                 ui.wait("recording-spectrum", "Stereo spectrum")
             # A complete 6-second interval contains active samples on every
             # modulated carrier, even when recording begins in its quiet phase.
@@ -770,7 +781,7 @@ def record_encoded(ui, out, overrides, endpoint):
                 ui.click("choose-live-pair", "1-2")
                 ui.wait("selected-live-pair", "1-2")
                 ui.dismiss_flyout("live-pair", "Local audio monitor")
-            ui.click(f"return-split-{index}", "Studio split")
+            ui.click_layout(f"return-split-{index}", "Studio split")
             image = ui.wait(f"published-{index}", "Video locked")
             before = ui.frame_number()
             ui.wait(f"live-{index}", "Video locked")
@@ -844,7 +855,7 @@ def verify_rtl_receiver(ui, out):
         ui.click(f"record-{i}", "Record")
         ui.wait(f"recording-{i}", "Stop recording")
         label = "Scopes" if i == 1 else "Spectrum"
-        ui.click(f"instrument-list-{i}", label)
+        ui.click_layout(f"instrument-list-{i}", label)
         ui.wait(f"display-{i}", label)
         ui.click(f"stop-{i}", "Stop recording")
         report_path, report = next_saved_report(clips, "*.cu8.json", files)
@@ -925,7 +936,7 @@ def verify_domesday(ui, out):
     for index in (1, 2):
         ui.click(f"ddd-record-{index}", "Record RF")
         ui.wait(f"ddd-active-{index}", "Stop recording")
-        ui.click(f"ddd-display-{index}", "Scopes" if index == 1 else "Spectrum")
+        ui.click_layout(f"ddd-display-{index}", "Scopes" if index == 1 else "Spectrum")
         ui.click(f"ddd-stop-{index}", "Stop recording")
         ui.wait(f"ddd-live-{index}", "Receiving")
         def samples():
@@ -1110,7 +1121,7 @@ def main(endpoint):
         if mode != ["--test-signal"]:
             with ExitStack() as rf_files:
                 verify_rf_file(ui, out, profile, rf_files, endpoint)
-        ui.click("select-focus", "Focus")
+        ui.click_layout("select-focus", "Focus")
         ui.wait("stopped", "Start preview")
         # The placeholder button moves when switching layouts. The transport
         # command below the picture stays in the footer throughout.
@@ -1130,7 +1141,7 @@ def main(endpoint):
         original_workers = ffmpeg_children(process)
         assert original_workers, "No active FFmpeg filter"
         assert set(original_workers) <= set(ffmpeg_children(process, whole_group=True))
-        ui.click("layout", "Studio split")
+        ui.click_layout("layout", "Studio split")
         first = ui.wait("split", "Vectorscope")
         frame2 = ui.frame_number()
         _, wave_y = ui.locate("Code")
@@ -1151,7 +1162,7 @@ def main(endpoint):
         while not ImageChops.difference(first.crop(digits), ui.shot("next-frame").crop(digits)).getbbox():
             if time.monotonic() > deadline:
                 raise AssertionError("Decoded picture stayed frozen while running")
-        ui.click("standalone-scopes", "Scopes")
+        ui.click_layout("standalone-scopes", "Scopes")
         # In Scopes the instruments move up to occupy the picture row.
         deadline = time.monotonic() + 10
         while True:
@@ -1212,7 +1223,7 @@ def main(endpoint):
         rgb_x, rgb_y = ui.locate("RGB", exact=True)
         command(ui.helper, "click", rgb_x - 31, rgb_y)
         ui.click("select-code", "Code", exact=True)
-        ui.click("restore-split", "Studio split")
+        ui.click_layout("restore-split", "Studio split")
         recordings, speakers = record_two_clips(ui, out, overrides, original_workers[0], endpoint)
         ui.click("to-qc", "QC Center")
         ui.wait("qc-active", "Check MOV")
@@ -1258,7 +1269,7 @@ def main(endpoint):
             else:
                 raise AssertionError(f"Missing {name}")
         assert states[1] > states[0], states
-        ui.click("signal-events", "Events")
+        ui.click_layout("signal-events", "Events")
         ui.wait("signal-gap", "gap")
         ui.wait("signal-recovery", "restored")
         # Timing faults tear down the filter at each loss. OCR runs after
