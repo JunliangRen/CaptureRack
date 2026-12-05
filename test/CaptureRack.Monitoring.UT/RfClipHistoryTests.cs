@@ -13,6 +13,56 @@ public sealed class RfClipHistoryTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task PendingRampDoesNotHoldTheReceiverOrBlockAnOrdinaryClip(bool failFirst)
+    {
+        var queue = new RfRampVerificationQueue();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (_, first) = queue.Enqueue(async () =>
+        {
+            await release.Task;
+            if (failFirst) throw new InvalidDataException("first check failed");
+        });
+        var path = Path.Combine(folder.FullName, "second.s16");
+        var qc = new RfRampQc(path, false, null, new(40, 0, 1021));
+        var bytes = Enumerable.Range(0, 40).SelectMany(i => BitConverter.GetBytes((short)((i - 512) << 6))).ToArray();
+        await File.WriteAllBytesAsync(path + ".partial", bytes, Stop);
+        var clip = new RfReceiverClip(path) { OwnsMedia = true };
+        clip.Attached.SetResult();
+        var history = new RfClipHistory();
+        var queued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stages = new List<RfClipStage>();
+        history.Changed += entry =>
+        {
+            stages.Add(entry.Stage);
+            if (entry.Stage == RfClipStage.Queued) queued.TrySetResult();
+        };
+        clip.Begin(() => qc, () => clip.Detached.TrySetResult(), queue);
+        var observing = history.ObserveAsync(clip, false);
+        try
+        {
+            await queued.Task.WaitAsync(TimeSpan.FromSeconds(10), Stop);
+            await clip.StopAsync().WaitAsync(TimeSpan.FromSeconds(10), Stop);
+            Assert.False(File.Exists(path));
+            Assert.False(queue.Completion.IsCompleted);
+            var raw = new RfReceiverClip(Path.Combine(folder.FullName, "third.s16"));
+            raw.Begin(() => null, () => raw.Detached.TrySetResult(), queue);
+            await raw.Completion.WaitAsync(TimeSpan.FromSeconds(10), Stop);
+            Assert.False(await raw.WriterFinished.Task);
+        }
+        finally { release.TrySetResult(); }
+        if (failFirst) await Assert.ThrowsAsync<InvalidDataException>(() => first);
+        else await first;
+        await observing.WaitAsync(TimeSpan.FromSeconds(10), Stop);
+        await queue.Completion.WaitAsync(TimeSpan.FromSeconds(10), Stop);
+        Assert.Equal([RfClipStage.Opening, RfClipStage.Recording, RfClipStage.Finalizing,
+            RfClipStage.Queued, RfClipStage.Verifying, RfClipStage.Saved], stages);
+        Assert.Equal(40, clip.VerifiedSamples);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(path, Stop));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task LateRampResultOnlyUpdatesItsOwnClip(bool fail)
     {
         var history = new RfClipHistory();

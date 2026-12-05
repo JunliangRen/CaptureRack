@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace CaptureRack.SignalCapture;
 
-public enum RfClipStage { Opening, Recording, Finalizing, Verifying, Saved, Failed }
+public enum RfClipStage { Opening, Recording, Finalizing, Verifying, Saved, Failed, Queued }
 
 public sealed record RfClipEntry(Guid Id, string Path, RfClipStage Stage, bool IsIq, long InputSamples = 0,
     RfClipReport? Report = null, string? Error = null)
@@ -12,6 +12,7 @@ public sealed record RfClipEntry(Guid Id, string Path, RfClipStage Stage, bool I
         RfClipStage.Opening => "Opening recording",
         RfClipStage.Recording => "Recording",
         RfClipStage.Finalizing => "Finalizing recording",
+        RfClipStage.Queued => "Recorded ramp queued for verification",
         RfClipStage.Verifying => "Checking recorded ramp",
         RfClipStage.Failed => Error ?? "Recording failed",
         _ => Report?.Summary ?? "Saved"
@@ -40,7 +41,15 @@ public sealed class RfClipHistory
             await clip.Detached.Task;
             Publish(entry with { Stage = RfClipStage.Finalizing, InputSamples = clip.InputSamples });
             verifying = await clip.WriterFinished.Task;
-            if (verifying) Publish(entry with { Stage = RfClipStage.Verifying, InputSamples = clip.InputSamples });
+            if (verifying)
+            {
+                if (!clip.PreviousVerification.IsCompleted)
+                {
+                    Publish(entry with { Stage = RfClipStage.Queued, InputSamples = clip.InputSamples });
+                    await clip.PreviousVerification;
+                }
+                Publish(entry with { Stage = RfClipStage.Verifying, InputSamples = clip.InputSamples });
+            }
         }
         catch (Exception ex) { failure = ex; }
         try { await clip.Completion; }

@@ -351,7 +351,7 @@ public sealed partial class MainPage : Page
 
     private void UpdateRfClip(RfClipEntry entry)
     {
-        if (entry.Stage == RfClipStage.Verifying) pendingRampQc.Add(entry.Id);
+        if (entry.Stage is RfClipStage.Queued or RfClipStage.Verifying) pendingRampQc.Add(entry.Id);
         else pendingRampQc.Remove(entry.Id);
         UpdateQcHistory(QcSessionHistoryEntry.ForRfClip(entry));
     }

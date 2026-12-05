@@ -42,6 +42,8 @@ public sealed record QcSessionHistoryEntry(
         {
             RfClipStage.Failed => ("RecordingFailed", TelemetrySeverity.Danger),
             RfClipStage.Saved => ("ClipSaved", TelemetrySeverity.Normal),
+            RfClipStage.Opening => ("StartingRecording", TelemetrySeverity.Info),
+            RfClipStage.Queued => ("RfQcQueued", TelemetrySeverity.Info),
             RfClipStage.Verifying => ("RfVerifyRamp", TelemetrySeverity.Info),
             RfClipStage.Finalizing => ("DsRecordFinalizing", TelemetrySeverity.Info),
             _ => ("RecordingActive", TelemetrySeverity.Info)

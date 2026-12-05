@@ -31,7 +31,8 @@ public sealed class RfCaptureSession
     public bool PreviewStopping => preview?.IsStopping == true;
     public bool RecordingActive => recording is not null;
     public bool RecordingStopping => recording?.IsStopping == true;
-    public Task VerificationIdle { get; private set; } = Task.CompletedTask;
+    private readonly RfRampVerificationQueue checks = new();
+    public Task VerificationIdle => checks.Completion;
     public event Action<RfRampQc, Task, Task>? VerificationQueued;
 
     public async Task StartPreviewAsync(RfRecording? input, Func<CancellationToken, Task> present)
@@ -95,9 +96,7 @@ public sealed class RfCaptureSession
                 : live.Record(prefix, ffmpeg, operation.Token, report));
             if (qc is not null)
             {
-                var previous = VerificationIdle;
-                var result = VerifyAfterAsync(previous, qc);
-                VerificationIdle = ObserveVerificationAsync(result);
+                var (previous, result) = checks.Enqueue(() => verify(qc));
                 VerificationQueued?.Invoke(qc, previous, result);
             }
         }
@@ -106,19 +105,6 @@ public sealed class RfCaptureSession
             recording = null;
             operation.Dispose();
         }
-    }
-
-    private async Task VerifyAfterAsync(Task previous, RfRampQc qc)
-    {
-        await previous.ConfigureAwait(false);
-        await verify(qc).ConfigureAwait(false);
-    }
-
-    private static async Task ObserveVerificationAsync(Task result)
-    {
-        // The per-file result carries the failure to QC history. Later files can still run.
-        try { await result.ConfigureAwait(false); }
-        catch (Exception) { }
     }
 
     public void StopRecording() => recording?.RequestStop();

@@ -10,6 +10,7 @@ public class RfReceiverMonitor : IAsyncDisposable
     private readonly RfRecording input;
     private readonly RfPreviewSession preview;
     private readonly HashSet<Task> writers = [];
+    private readonly RfRampVerificationQueue checks = new();
     private RfReceiverClip? current;
     private Task? shutdown;
     private int vga = -1;
@@ -64,7 +65,9 @@ public class RfReceiverMonitor : IAsyncDisposable
 
     public RfReceiverClip StartClip(string prefix) => StartClip(prefix, createDirectory: false);
 
-    public RfReceiverClip StartClip(string prefix, bool createDirectory)
+    public RfReceiverClip StartClip(string prefix, bool createDirectory) => StartClip(prefix, createDirectory, checks);
+
+    public RfReceiverClip StartClip(string prefix, bool createDirectory, RfRampVerificationQueue verification)
     {
         lock (gate)
         {
@@ -78,7 +81,7 @@ public class RfReceiverMonitor : IAsyncDisposable
                 if (createDirectory) Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(prefix))!);
                 return preview.Record(prefix, ffmpeg, clip.Token, clip.Measure, () => clip.Attached.TrySetResult(), Detach,
                     mediaOpened: () => clip.OwnsMedia = true, reportOpened: () => clip.OwnsReport = true);
-            }, Detach);
+            }, Detach, verification);
 
             void Detach()
             {
@@ -135,6 +138,7 @@ public class RfReceiverClip
     internal bool OwnsMedia { get; set; }
     internal bool OwnsReport { get; set; }
     internal long? VerifiedSamples { get; set; }
+    internal Task PreviousVerification { get; private set; } = Task.CompletedTask;
     internal TaskCompletionSource<bool> WriterFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long inputSamples;
     internal void Measure(RfMeasurement reading) => Interlocked.Exchange(ref inputSamples, reading.Frames);
@@ -152,7 +156,10 @@ public class RfReceiverClip
     internal void Finish() { lock (stop) stop.Dispose(); }
 
     public static RfReceiverClip StartDirect(RfRecording request, string prefix, string? ffmpeg,
-        Func<int?> vga, RfReceiverReadings readings)
+        Func<int?> vga, RfReceiverReadings readings) => StartDirect(request, prefix, ffmpeg, vga, readings, new());
+
+    public static RfReceiverClip StartDirect(RfRecording request, string prefix, string? ffmpeg,
+        Func<int?> vga, RfReceiverReadings readings, RfRampVerificationQueue verification)
     {
         var clip = new RfReceiverClip(prefix + request.Suffix);
         clip.Begin(() =>
@@ -164,20 +171,29 @@ public class RfReceiverClip
                 readings.Report(reading);
                 clip.Attached.TrySetResult();
             }, () => clip.OwnsMedia = true, () => clip.OwnsReport = true, clip.Token);
-        }, () => clip.Detached.TrySetResult());
+        }, () => clip.Detached.TrySetResult(), verification);
         return clip;
     }
 
-    internal void Begin(Func<RfRampQc?> write, Action detach)
+    internal void Begin(Func<RfRampQc?> write, Action detach, RfRampVerificationQueue verification)
     {
-        Completion = Task.Run(() =>
+        Completion = Task.Run(async () =>
         {
             try
             {
                 var qc = write();
                 if (!Detached.Task.IsCompleted) detach();
-                WriterFinished.TrySetResult(qc != null);
-                qc?.VerifyAndPublish(count => VerifiedSamples = count);
+                if (qc != null)
+                {
+                    var (previous, result) = verification.Enqueue(() =>
+                    {
+                        qc.VerifyAndPublish(count => VerifiedSamples = count);
+                        return Task.CompletedTask;
+                    });
+                    PreviousVerification = previous;
+                    WriterFinished.TrySetResult(true);
+                    await result.ConfigureAwait(false);
+                }
             }
             catch (Exception ex) { Attached.TrySetException(ex); throw; }
             finally

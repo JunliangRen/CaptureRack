@@ -123,9 +123,10 @@ public sealed class StudioQcHistoryTests
     }
 
     [Theory]
-    [InlineData(RfClipStage.Opening, "RecordingActive", TelemetrySeverity.Info)]
+    [InlineData(RfClipStage.Opening, "StartingRecording", TelemetrySeverity.Info)]
     [InlineData(RfClipStage.Recording, "RecordingActive", TelemetrySeverity.Info)]
     [InlineData(RfClipStage.Finalizing, "DsRecordFinalizing", TelemetrySeverity.Info)]
+    [InlineData(RfClipStage.Queued, "RfQcQueued", TelemetrySeverity.Info)]
     [InlineData(RfClipStage.Verifying, "RfVerifyRamp", TelemetrySeverity.Info)]
     [InlineData(RfClipStage.Saved, "ClipSaved", TelemetrySeverity.Normal)]
     [InlineData(RfClipStage.Failed, "RecordingFailed", TelemetrySeverity.Danger)]

@@ -13,6 +13,7 @@ public sealed partial class RfFileWorkspace
     private RfReceiverMonitor? receiver;
     private RfReceiverClip? recording;
     private RfReceiverReadings? directReadings;
+    private readonly RfRampVerificationQueue rampChecks = new();
     private readonly HashSet<Task> directWriters = [];
     private RfReceiverReadings? Readings => receiver?.Readings ?? directReadings;
     private int directVga = -1;
@@ -406,14 +407,14 @@ public sealed partial class RfFileWorkspace
             rfHistory.ClearSelection();
             string directory = IqFolder.Text.Trim();
             string prefix = Path.Combine(directory, RecordingPaths.BuildPrefix(ReceiverOutput.RecordingLabelBox.Text, DateTime.Now));
-            if (receiver != null) recording = receiver.StartClip(prefix, createDirectory: true);
+            if (receiver != null) recording = receiver.StartClip(prefix, createDirectory: true, rampChecks);
             else
             {
                 ResetInstruments();
                 var levels = new RfReceiverReadings(request.HardwareRate);
                 Volatile.Write(ref directVga, supportsVga && double.IsFinite(Vga.Value) ? (int)Vga.Value : -1);
                 var ffmpeg = request.Flac ? CaptureRack.QualityControl.QcReports.FindTools().FfmpegPath : null;
-                recording = RfReceiverClip.StartDirect(request, prefix, ffmpeg, ReadDirectVga, levels);
+                recording = RfReceiverClip.StartDirect(request, prefix, ffmpeg, ReadDirectVga, levels, rampChecks);
                 directReadings = levels;
                 directWriters.Add(recording.Completion);
                 clock.Start();
