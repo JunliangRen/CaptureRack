@@ -1,4 +1,4 @@
-using CaptureRack.Recording;
+using CaptureRack.Core;
 using Xunit;
 
 namespace CaptureRack.UT;
@@ -18,7 +18,7 @@ public sealed class RecordingCheckpointTests : IDisposable
         File.WriteAllText(pending, "next");
         using var reader = File.OpenRead(journal);
         var delays = new List<int>();
-        var error = Record.Exception(() => RecordingFile.ReplaceCheckpoint(pending, journal, delay =>
+        var error = Record.Exception(() => AtomicFile.Replace(pending, journal, delay =>
         {
             // File.Move has already encountered the real sharing conflict on this thread.
             delays.Add(delay);
@@ -48,7 +48,7 @@ public sealed class RecordingCheckpointTests : IDisposable
         string pending = Path.Combine(folder.FullName, "missing.tmp");
         string journal = Path.Combine(folder.FullName, "capture.checkpoint.json");
         File.WriteAllText(journal, "previous");
-        Assert.Throws<FileNotFoundException>(() => RecordingFile.ReplaceCheckpoint(pending, journal,
+        Assert.Throws<FileNotFoundException>(() => AtomicFile.Replace(pending, journal,
             _ => Assert.Fail("A missing staging file cannot be recovered by waiting.")));
         Assert.Equal("previous", File.ReadAllText(journal));
     }

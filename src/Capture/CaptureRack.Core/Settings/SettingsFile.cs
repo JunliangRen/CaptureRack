@@ -12,10 +12,11 @@ public sealed class SettingsFile<TSettings>(string path, Func<JsonElement, TSett
 
     public TSettings Load()
     {
-        FileStream stream;
+        JsonDocument document;
         try
         {
-            stream = File.OpenRead(filePath);
+            using var stream = File.OpenRead(filePath);
+            document = JsonDocument.Parse(stream);
         }
         catch (FileNotFoundException)
         {
@@ -25,8 +26,8 @@ public sealed class SettingsFile<TSettings>(string path, Func<JsonElement, TSett
         {
             return new();
         }
-        using (stream)
-            return Read(stream);
+        using (document)
+            return readProfile(document.RootElement);
     }
 
     public TSettings Read(Stream stream)
@@ -46,7 +47,7 @@ public sealed class SettingsFile<TSettings>(string path, Func<JsonElement, TSett
         try
         {
             File.WriteAllText(temporary, Serialize(settings));
-            File.Move(temporary, filePath, overwrite: true);
+            AtomicFile.Replace(temporary, filePath);
         }
         finally
         {

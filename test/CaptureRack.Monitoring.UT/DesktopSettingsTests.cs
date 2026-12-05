@@ -79,6 +79,49 @@ public sealed class DesktopSettingsTests : IDisposable
     }
 
     [Fact]
+    public void LoadingReturnsItsSnapshotWhileAnotherHostPublishesNewSettings()
+    {
+        var writer = FileStore();
+        writer.Save(new TestProfile { Theme = "Dark" });
+        var reader = new SettingsFile<TestProfile>(FilePath, original =>
+        {
+            writer.Save(new TestProfile { Theme = "Light" });
+            return original.Deserialize<TestProfile>()!;
+        });
+
+        Assert.Equal("Dark", reader.Load().Theme);
+        Assert.Equal("Light", writer.Load().Theme);
+        Assert.Equal([FilePath], Directory.GetFiles(Path.GetDirectoryName(FilePath)!));
+    }
+
+    [Fact]
+    public void ExternalReaderKeepsItsSnapshotAndAFailedSaveLeavesNoTemporaryFiles()
+    {
+        var store = FileStore();
+        var dark = new TestProfile { Theme = "Dark" };
+        var light = new TestProfile { Theme = "Light" };
+        store.Save(dark);
+        using (var reader = File.OpenRead(FilePath))
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var error = Record.Exception(() => store.Save(light));
+                Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString());
+                Assert.Equal(store.Serialize(dark), File.ReadAllText(FilePath));
+            }
+            else
+            {
+                store.Save(light);
+                Assert.Equal(store.Serialize(light), File.ReadAllText(FilePath));
+            }
+            Assert.Equal("Dark", store.Read(reader).Theme);
+            Assert.Equal([FilePath], Directory.GetFiles(Path.GetDirectoryName(FilePath)!));
+        }
+        store.Save(light);
+        Assert.Equal(store.Serialize(light), File.ReadAllText(FilePath));
+    }
+
+    [Fact]
     public void FailedSaveKeepsPreviousDocumentAndLeavesNoPartialFile()
     {
         var store = FileStore();
