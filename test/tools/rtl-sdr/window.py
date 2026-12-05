@@ -62,6 +62,12 @@ def main():
         if args.fixture:
             tone = bytes((192, 128, 128, 192, 64, 128, 128, 64))
             assert data == tone * (len(data) // len(tone))
+    direct = Path(result["direct"])
+    standalone = json.loads(Path(str(direct) + ".json").read_bytes())
+    assert direct not in paths and direct.stat().st_size == standalone["WrittenIqPairs"] * 2
+    assert standalone["WrittenIqPairs"] == standalone["ReceivedIqPairs"] > 0 and standalone["Error"] is None
+    if args.fixture:
+        assert direct.read_bytes() == tone * (direct.stat().st_size // len(tone))
     assert all(result["hifi"][key] for key in ("overlap", "stereo", "loss", "relock"))
     assert [Path(p).suffix for p in result["hifi"]["files"]] == [".flac", ".flac", ".s16"]
     print(result)

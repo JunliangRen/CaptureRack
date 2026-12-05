@@ -273,6 +273,30 @@ public static partial class StartupHook
         button.GetType().GetMethod("OnClick", Members, Type.EmptyTypes)!.Invoke(button, null);
     }
 
+    private static async Task<string> CheckDirectRfRecordingAsync(FrameworkElement page, FrameworkElement workspace, Button preview,
+        Button record, long minimumSamples)
+    {
+        var type = workspace.GetType();
+        object? Receiver() => type.GetField("receiver", Members)!.GetValue(workspace);
+        await Until(() => preview.IsEnabled && record.IsEnabled, "idle RF receiver ready to record");
+        if (Receiver() != null) throw new InvalidOperationException("Idle receiver was already open.");
+        Press(record);
+        var clip = (CaptureRack.SignalCapture.RfReceiverClip)type.GetField("recording", Members)!.GetValue(workspace)!;
+        await clip.Ready;
+        await Until(() => clip.InputSamples >= minimumSamples, "standalone receiver samples");
+        var levels = (CaptureRack.SignalCapture.RfReceiverReadings)type.GetField("directReadings", Members)!.GetValue(workspace)!;
+        if (levels.Latest is not { } measured || measured.Frames < minimumSamples || Receiver() != null || preview.IsEnabled)
+            throw new InvalidDataException("The direct capture started a preview or lost the live measurement.");
+        Press(record);
+        await Until(() => preview.IsEnabled && record.IsEnabled && Receiver() == null &&
+            type.GetField("directReadings", Members)!.GetValue(workspace) == null, "return to idle after direct recording");
+        await clip.Completion;
+        await Until(() => ClipEntries(page).Any(row => row.GetType().GetProperty("RfReport")?.GetValue(row)
+            is CaptureRack.SignalCapture.RfClipReport report && report.MediaPath == clip.Path &&
+            report.InputSamples == clip.InputSamples && report.WrittenSamples == clip.InputSamples), "standalone QC history");
+        return clip.Path;
+    }
+
     private static async Task ExerciseReceiverAsync(FrameworkElement page)
     {
         await ChooseSourceAsync(page, "RtlSdr");
@@ -292,6 +316,7 @@ public static partial class StartupHook
         if (!vga.IsEnabled || vga.Value != 8) throw new InvalidOperationException("Blog V4 VGA default unavailable.");
         var paths = new List<string>();
         var afterStop = new List<long>();
+        var direct = await CheckDirectRfRecordingAsync(page, workspace, preview, record, 1_024_000);
         Press(preview);
         await Until(() => record.IsEnabled, "first I/Q samples: " + state.Text);
         var live = Receiver()!;
@@ -341,7 +366,7 @@ public static partial class StartupHook
             return r;
         }).ToArray();
         var hifi = await ExerciseRtlHifiAsync(workspace, page);
-        File.WriteAllText(Path.Combine(Evidence, "rtl-window.json"), JsonSerializer.Serialize(new { paths, reports, afterStop, hifi }));
+        File.WriteAllText(Path.Combine(Evidence, "rtl-window.json"), JsonSerializer.Serialize(new { paths, reports, afterStop, hifi, direct }));
     }
 
     private static async Task ExerciseDomesdayAsync(FrameworkElement page)
@@ -361,6 +386,7 @@ public static partial class StartupHook
         ((TextBox)Part(output, "RecordingLabelBox")).Text = "Side:03";
         await Until(() => ((TextBlock)Part(output, "RecordingFilenamePreview")).Text ==
             "Side_03_CaptureRack_YYYYMMDD_HHmmss_fff_TestData_DdD_40.000msps.flac", "labeled RF filename preview");
+        var direct = await CheckDirectRfRecordingAsync(page, workspace, preview, record, 40_000_000);
         Press(preview);
         await Until(() =>
         {
@@ -422,7 +448,7 @@ public static partial class StartupHook
         Control<ComboBox>("DddSwitches").SelectedIndex = 1;
         File.WriteAllText(Path.Combine(Evidence, "ddd-window.json"), JsonSerializer.Serialize(new
         {
-            paths = clips.Select(c => c.Path), afterStop, overlap
+            paths = clips.Select(c => c.Path), afterStop, overlap, direct
         }));
     }
 

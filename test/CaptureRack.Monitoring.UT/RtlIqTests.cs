@@ -133,6 +133,82 @@ public sealed class RtlIqTests : IDisposable
         Assert.Equal(original, File.ReadAllText(path + ".json"));
     }
 
+    [Theory]
+    [InlineData(".json")]
+    [InlineData(".partial")]
+    [InlineData("")]
+    public async Task DirectCaptureDoesNotClaimExistingOutputs(string suffix)
+    {
+        string prefix = Path.Combine(output.FullName, "existing");
+        string path = prefix + Input.Suffix + suffix;
+        await File.WriteAllTextAsync(path, "preserve", Stop);
+        var clip = RfReceiverClip.StartDirect(Input, prefix, null, () => null, new(Input.HardwareRate));
+        var history = new RfClipHistory();
+        await history.ObserveAsync(clip, iq: true).WaitAsync(Timeout, Stop);
+        Assert.Equal(RfClipStage.Failed, history.Latest?.Stage);
+        Assert.Null(history.Latest?.Report);
+        Assert.False(clip.OwnsMedia);
+        Assert.Equal("preserve", await File.ReadAllTextAsync(path, Stop));
+        await clip.StopAsync().WaitAsync(Timeout, Stop);
+    }
+
+    [Fact(Skip = "Requires the native RTL-SDR ABI fixture.", SkipUnless = nameof(HasFixture))]
+    public async Task SilentReceiverCanStopWithoutEverReportingRecording()
+    {
+        using var driver = new DriverFixture();
+        driver.Mode(3);
+        var input = Input with { Rtl = Assert.Single(RtlSdrProbe.List()) };
+        var clip = RfReceiverClip.StartDirect(input, Path.Combine(output.FullName, "silent"), null, () => null, new(input.HardwareRate));
+        var history = new RfClipHistory();
+        var stages = new List<RfClipStage>();
+        history.Changed += row => stages.Add(row.Stage);
+        var observed = history.ObserveAsync(clip, iq: true);
+        try
+        {
+            await Until(() => driver.Value(3) == 1);
+            Assert.False(clip.Ready.IsCompleted);
+        }
+        finally { await clip.StopAsync().WaitAsync(Timeout, Stop); }
+        await observed.WaitAsync(Timeout, Stop);
+        Assert.Equal([RfClipStage.Opening, RfClipStage.Failed], stages);
+        Assert.Equal(0, clip.InputSamples);
+        Assert.False(File.Exists(clip.Path));
+        Assert.Equal(driver.Value(0), driver.Value(1));
+    }
+
+    [Fact(Skip = "Requires the native RTL-SDR ABI fixture.", SkipUnless = nameof(HasFixture))]
+    public async Task IdleRecordingsReleaseTheDeviceAndReportOnlyTheirOwnIqPairs()
+    {
+        using var driver = new DriverFixture();
+        driver.Mode(0);
+        var input = Input with { Rtl = Assert.Single(RtlSdrProbe.List()) };
+        int opens = driver.Value(0);
+        var history = new RfClipHistory();
+        for (int i = 0; i < 2; i++)
+        {
+            var levels = new RfReceiverReadings(Input.HardwareRate);
+            var clip = RfReceiverClip.StartDirect(input, Path.Combine(output.FullName, $"{i}", "direct"), null, () => 4, levels);
+            var observed = history.ObserveAsync(clip, iq: true);
+            try
+            {
+                await clip.Ready.WaitAsync(Timeout, Stop);
+                await Until(() => clip.Completion.IsCompleted || levels.Latest?.Frames >= 65536);
+                if (clip.Completion.IsCompleted) await clip.Completion;
+                Assert.Equal(4, driver.Value(4));
+            }
+            finally { await clip.StopAsync().WaitAsync(Timeout, Stop); }
+            await observed.WaitAsync(Timeout, Stop);
+            Assert.Equal(opens + i + 1, driver.Value(0));
+            Assert.Equal(driver.Value(0), driver.Value(1));
+            Assert.Equal(RfClipStage.Saved, history.Latest?.Stage);
+            var report = Report(clip.Path);
+            Assert.Equal(report.ReceivedIqPairs, clip.InputSamples);
+            Assert.Equal(clip.InputSamples, levels.Latest!.Frames);
+            Assert.Equal(report.ReceivedIqPairs, report.WrittenIqPairs);
+            Assert.Equal(clip.InputSamples * 2, new FileInfo(clip.Path).Length);
+        }
+    }
+
     [Fact]
     public void RelativeDriverOverrideHasAnActionableError()
     {

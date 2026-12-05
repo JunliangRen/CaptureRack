@@ -9,10 +9,8 @@ public class RfReceiverMonitor : IAsyncDisposable
     private readonly CancellationTokenSource stop = new();
     private readonly RfRecording input;
     private readonly RfPreviewSession preview;
-    private readonly RfFftAnalyzer fft = new();
     private readonly HashSet<Task> writers = [];
     private RfReceiverClip? current;
-    private RfMeasurement? pending, latest;
     private Task? shutdown;
     private int vga = -1;
 
@@ -29,11 +27,12 @@ public class RfReceiverMonitor : IAsyncDisposable
         }
         this.ffmpeg = ffmpeg;
         input = request;
+        Readings = new(input.HardwareRate);
         preview = new(input);
         Completion = Task.Run(() =>
         {
-            if (read == null) preview.Run(ReadVga, Report, stop.Token, OfferPreview);
-            else preview.Run(read, Report, stop.Token, OfferPreview);
+            if (read == null) preview.Run(ReadVga, Readings.Report, stop.Token, OfferPreview);
+            else preview.Run(read, Readings.Report, stop.Token, OfferPreview);
         });
     }
 
@@ -49,45 +48,17 @@ public class RfReceiverMonitor : IAsyncDisposable
     public event Action<byte[], int, long>? PreviewSamples;
     private void OfferPreview(byte[] bytes, int size, long first) => PreviewSamples?.Invoke(bytes, size, first);
 
-
     public void SetVga(int value)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)value, 8u);
         Volatile.Write(ref vga, value);
     }
 
-    private void Report(RfMeasurement reading)
-    {
-        lock (gate)
-        {
-            latest = reading;
-            pending = reading.IncludePeaksSince(pending);
-        }
-    }
-
-    public RfMeasurement? Latest { get { lock (gate) return latest; } }
-
-    public RfMeasurement? TakeMeasurement()
-    {
-        lock (gate)
-        {
-            var result = pending;
-            pending = null;
-            return result;
-        }
-    }
-
-    public RfFftFrame? ReadSpectrum(RfMeasurement? fresh)
-    {
-        if (fresh != null) fft.Request(fresh.A.Trace, fresh.B?.Trace, fresh.FullScale, input.HardwareRate);
-        return fft.PeekLatest();
-    }
-
-    public RfFftFrame? ReadDisplaySpectrum()
-    {
-        if (Latest is { } m) fft.TryRequestLatest(m.A.Trace, m.B?.Trace, m.FullScale, input.HardwareRate, RfFftAnalyzer.DisplayInterval);
-        return fft.PeekLatest();
-    }
+    public RfReceiverReadings Readings { get; }
+    public RfMeasurement? Latest => Readings.Latest;
+    public RfMeasurement? TakeMeasurement() => Readings.TakeMeasurement();
+    public RfFftFrame? ReadSpectrum(RfMeasurement? fresh) => Readings.ReadSpectrum(fresh);
+    public RfFftFrame? ReadDisplaySpectrum() => Readings.ReadDisplaySpectrum();
 
     internal virtual RfReceiverClip CreateClip(string path) => new(path);
 
@@ -98,36 +69,25 @@ public class RfReceiverMonitor : IAsyncDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(shutdown != null, this);
-            if (current != null || latest == null || Completion.IsCompleted) throw new InvalidOperationException("Receiver is not ready to record.");
+            if (current != null || Latest == null || Completion.IsCompleted) throw new InvalidOperationException("Receiver is not ready to record.");
             if (input.Flac && string.IsNullOrWhiteSpace(ffmpeg)) throw new IOException("Install FFmpeg to record RF FLAC.");
             var clip = CreateClip(prefix + input.Suffix);
             current = clip;
-            clip.Completion = Task.Run(() =>
+            clip.Begin(() =>
             {
-                try
+                if (createDirectory) Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(prefix))!);
+                return preview.Record(prefix, ffmpeg, clip.Token, clip.Measure, () => clip.Attached.TrySetResult(), Detach,
+                    mediaOpened: () => clip.OwnsMedia = true, reportOpened: () => clip.OwnsReport = true);
+            }, Detach);
+
+            void Detach()
+            {
+                lock (gate)
                 {
-                    if (createDirectory) Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(prefix))!);
-                    var qc = preview.Record(prefix, ffmpeg, clip.Token, clip.Measure, () => clip.Attached.TrySetResult(), Detach,
-                        mediaOpened: () => clip.OwnsMedia = true, reportOpened: () => clip.OwnsReport = true);
-                    clip.WriterFinished.TrySetResult(qc is not null);
-                    qc?.VerifyAndPublish(count => clip.VerifiedSamples = count);
+                    if (current == clip) current = null;
+                    clip.Detached.TrySetResult();
                 }
-                catch (Exception ex) { clip.Attached.TrySetException(ex); throw; }
-                finally
-                {
-                    Detach();
-                    clip.WriterFinished.TrySetResult(false);
-                    clip.Finish();
-                }
-                void Detach()
-                {
-                    lock (gate)
-                    {
-                        if (current == clip) current = null;
-                        clip.Detached.TrySetResult();
-                    }
-                }
-            });
+            }
             writers.Add(clip.Completion);
             _ = clip.Completion.ContinueWith(task =>
             {
@@ -190,4 +150,42 @@ public class RfReceiverClip
         return Detached.Task;
     }
     internal void Finish() { lock (stop) stop.Dispose(); }
+
+    public static RfReceiverClip StartDirect(RfRecording request, string prefix, string? ffmpeg,
+        Func<int?> vga, RfReceiverReadings readings)
+    {
+        var clip = new RfReceiverClip(prefix + request.Suffix);
+        clip.Begin(() =>
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(prefix))!);
+            return request.Capture(prefix, ffmpeg, vga, reading =>
+            {
+                clip.Measure(reading);
+                readings.Report(reading);
+                clip.Attached.TrySetResult();
+            }, () => clip.OwnsMedia = true, () => clip.OwnsReport = true, clip.Token);
+        }, () => clip.Detached.TrySetResult());
+        return clip;
+    }
+
+    internal void Begin(Func<RfRampQc?> write, Action detach)
+    {
+        Completion = Task.Run(() =>
+        {
+            try
+            {
+                var qc = write();
+                if (!Detached.Task.IsCompleted) detach();
+                WriterFinished.TrySetResult(qc != null);
+                qc?.VerifyAndPublish(count => VerifiedSamples = count);
+            }
+            catch (Exception ex) { Attached.TrySetException(ex); throw; }
+            finally
+            {
+                if (!Detached.Task.IsCompleted) detach();
+                WriterFinished.TrySetResult(false);
+                Finish();
+            }
+        });
+    }
 }

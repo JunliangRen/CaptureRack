@@ -780,7 +780,7 @@ public sealed partial class RfFileWorkspace : UserControl
             nextTextUpdate = Environment.TickCount64 + 150;
             if (receiverMode)
             {
-                if (receiver?.TakeMeasurement() is { } footerReading) ShowRfMetrics(footerReading);
+                if (Readings?.TakeMeasurement() is { } footerReading) ShowRfMetrics(footerReading);
                 UpdateReceiverCommands();
             }
             else if (session?.Snapshot is { } snapshot)
@@ -840,7 +840,7 @@ public sealed partial class RfFileWorkspace : UserControl
         RfMeasurements.RfPeakSpan.Text = reading == null ? "—" : reading.B is { } q
             ? $"{reading.A.Max - reading.A.Min} / {q.Max - q.Min}" : $"{reading.A.Max - reading.A.Min}";
         long? clips = reading == null ? null : reading.A.Clips + (reading.B?.Clips ?? 0);
-        int? rate = receiverMode ? receiver?.SampleRate : file?.Rate;
+        int? rate = receiverMode ? Readings?.SampleRate : file?.Rate;
         bool newClips = clips > (previousClipCount ?? 0);
         if (observe && recentlyClipped != newClips)
         {
@@ -864,7 +864,7 @@ public sealed partial class RfFileWorkspace : UserControl
     {
         RfMeasurements.RfFile.Text = receiverMode ? recording?.Path ?? "" : file?.Path ?? "";
         RfMeasurements.SetDetails(latestMetrics, receiverMode ? !domesdayMode : file?.IsIq == true,
-            receiverMode ? receiver?.SampleRate : file?.Rate, StudioLabels.Get, StudioLabels.Culture);
+            receiverMode ? Readings?.SampleRate : file?.Rate, StudioLabels.Get, StudioLabels.Culture);
     }
 
     private void ShowPosition(long position)

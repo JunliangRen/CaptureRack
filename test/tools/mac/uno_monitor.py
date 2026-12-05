@@ -838,8 +838,6 @@ def verify_rtl_receiver(ui, out):
     clips = out / "home" / "clips"
     clips.mkdir()
     set_output_folder(ui, clips)
-    ui.click("receiver-start", "Start preview")
-    ui.wait("receiver-live", "Receiving")
 
     def received(name):
         ui.wait(name, "Receiving")
@@ -851,21 +849,30 @@ def verify_rtl_receiver(ui, out):
 
     results = []
     files = set()
-    for i in (1, 2):
+    for i in (0, 1, 2):
+        if i == 1:
+            ui.click("receiver-start", "Start preview")
+            ui.wait("receiver-live", "Receiving")
         ui.click(f"record-{i}", "Record")
         ui.wait(f"recording-{i}", "Stop recording")
-        label = "Scopes" if i == 1 else "Spectrum"
-        ui.click_layout(f"instrument-list-{i}", label)
-        ui.wait(f"display-{i}", label)
+        if i:
+            label = "Scopes" if i == 1 else "Spectrum"
+            ui.click_layout(f"instrument-list-{i}", label)
+            ui.wait(f"display-{i}", label)
+        else:
+            received("direct-rtl-samples")
         ui.click(f"stop-{i}", "Stop recording")
         report_path, report = next_saved_report(clips, "*.cu8.json", files)
-        stopped = received(f"still-live-{i}")
-        after = stopped
-        for attempt in range(8):
-            after = received(f"after-stop-{i}")
-            if after > stopped:
-                break
-        assert after > stopped
+        growth = 0
+        if i:
+            stopped = received(f"still-live-{i}")
+            for attempt in range(8):
+                growth = received(f"after-stop-{i}") - stopped
+                if growth > 0:
+                    break
+            assert growth > 0
+        else:
+            ui.wait("direct-rtl-stopped", "Stopped")
         files.add(report_path)
         media = report_path.with_suffix("")
         count = report["WrittenIqPairs"]
@@ -876,7 +883,7 @@ def verify_rtl_receiver(ui, out):
         with media.open("rb") as f:
             while block := f.read(1024 * 1024):
                 assert block == tone * (len(block) // len(tone))
-        results.append(dict(file=media.name, report=report, after_stop=after-stopped))
+        results.append(dict(file=media.name, report=report, after_stop=growth))
     ui.click("receiver-stop", "Stop preview")
     ui.wait("receiver-stopped", "Stopped")
     ui.click("receiver-reopen", "Start preview")
@@ -931,6 +938,15 @@ def verify_domesday(ui, out):
             round(win["Y"] + win["Height"] * .65), -1200)
     ui.wait("ddd-capacity", "GiB")
     ui.inspector(False)
+    ui.click("ddd-direct-record", "Record RF")
+    ui.wait("ddd-direct-live", "Receiving")
+    ui.click("ddd-direct-stop", "Stop recording")
+    ui.wait("ddd-direct-stopped", "Stopped")
+    deadline = time.monotonic() + 60
+    while not list(clips.glob("*.flac")) and time.monotonic() < deadline:
+        time.sleep(.1)
+    direct, = clips.glob("*.flac")
+    check_files([direct], direct=True)
     ui.click("ddd-preview", "Start preview")
     after = []
     for index in (1, 2):
@@ -948,9 +964,9 @@ def verify_domesday(ui, out):
         ui.wait(f"ddd-after-{index}", "Receiving")
         after.append(samples() - before)
     deadline = time.monotonic() + 60
-    while len(list(clips.glob("*.flac.ramp.json"))) < 2 and time.monotonic() < deadline:
+    while len(list(clips.glob("*.flac"))) < 3 and time.monotonic() < deadline:
         time.sleep(.1)
-    paths = list(clips.glob("*.flac"))
+    paths = [path for path in clips.glob("*.flac") if path != direct]
     check_files(paths)
     assert min(after) > 0
     ui.click("ddd-release", "Stop preview")
@@ -960,11 +976,11 @@ def verify_domesday(ui, out):
         header = ui.locate("Session QC history")
         return [word for word in ui.words if word["text"].strip().upper() == "FLAC"
                 and header and word["left"] > header[0] and word["y"] > header[1]]
-    ui.wait("ddd-history-report", "Session QC history", ready=lambda: len(history_tags()) == 2)
+    ui.wait("ddd-history-report", "Session QC history", ready=lambda: len(history_tags()) == 3)
     row = min(history_tags(), key=lambda word: word["y"])
     command(ui.helper, "click", round(row["left"] + row["width"] / 2), round(row["y"]))
     ui.wait("ddd-file-check", "ramp verified")
-    (out / "ddd-window.json").write_text(json.dumps(dict(paths=[p.name for p in paths], afterStop=after)))
+    (out / "ddd-window.json").write_text(json.dumps(dict(direct=direct.name, paths=[p.name for p in paths], afterStop=after)))
 
 
 def check_configuration(ui, profile, preferences):

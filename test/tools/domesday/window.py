@@ -18,7 +18,7 @@ def build_fixture(directory):
     return library
 
 
-def check_files(paths):
+def check_files(paths, direct=False):
     session = None
     for path in paths:
         read = lambda suffix: json.loads(Path(str(path) + suffix).read_bytes())
@@ -29,10 +29,10 @@ def check_files(paths):
         assert fifo["ValidIntervals"] > 0 and not any(fifo[key] for key in
             ("DroppedSamples", "OverflowEvents", "PollingDisabled", "MissedIntervals", "CounterSaturated"))
         assert fifo["Source"]["SampleRateHz"] == 40_000_000 and fifo["Source"]["FirmwareRelease"] == "3.2.0"
-        assert fifo["Source"]["TestMode"] and fifo["PreviewSessionId"]
+        assert fifo["Source"]["TestMode"] and (bool(fifo["PreviewSessionId"]) != direct)
         assert session is None or session == fifo["PreviewSessionId"]
         session = fifo["PreviewSessionId"]
-    assert len(set(paths)) == 2
+    assert len(set(paths)) == (1 if direct else 2)
 
 
 def main():
@@ -79,6 +79,7 @@ def exercise_receiver(app, out, scratch, base_env, fixture):
     if (out / "error.txt").exists():
         raise AssertionError((out / "error.txt").read_text(encoding="utf-8-sig"))
     result = json.loads((out / "ddd-window.json").read_bytes())
+    check_files([Path(result["direct"])], direct=True)
     assert result["overlap"] and min(result["afterStop"]) > 0
     check_files([Path(p) for p in result["paths"]])
 

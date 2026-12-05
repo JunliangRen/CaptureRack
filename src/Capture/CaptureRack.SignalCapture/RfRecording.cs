@@ -54,7 +54,11 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         qc.VerifyAndPublish();
     }
 
-    public RfRampQc? Capture(string prefix, string? ffmpeg, Func<int?> vga, Action<RfMeasurement> report, CancellationToken stop)
+    public RfRampQc? Capture(string prefix, string? ffmpeg, Func<int?> vga, Action<RfMeasurement> report, CancellationToken stop) =>
+        Capture(prefix, ffmpeg, vga, report, null, null, stop);
+
+    internal RfRampQc? Capture(string prefix, string? ffmpeg, Func<int?> vga, Action<RfMeasurement> report,
+        Action? mediaOpened, Action? reportOpened, CancellationToken stop)
     {
         if ((Ddd is null) == (Rtl is null)) throw new ArgumentException("Select one RF source.");
         if (TestRamp && Ddd is null) throw new ArgumentException("FPGA test mode requires a DdD.");
@@ -62,19 +66,28 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         var diagnostics = Ddd is null ? null : new DomesdayDiagnostics();
         if (Ddd is null)
             RecordSamples(prefix, ffmpeg, report, stop, (enqueue, token) =>
-                RtlSdrProbe.Stream(Rtl!, new(Frequency, (uint)RtlSampleRate, 0, VgaIndex: vga()), vga, enqueue, token));
+            {
+                mediaOpened?.Invoke();
+                RtlSdrProbe.Stream(Rtl!, new(Frequency, (uint)RtlSampleRate, 0, VgaIndex: vga()), vga, enqueue, token);
+            });
         else diagnostics!.WithReport(prefix + Suffix + ".fifo.json", () =>
+        {
+            reportOpened?.Invoke();
             DomesdayStream.WithDevice(Ddd, (usb, probe, session) =>
             {
                 diagnostics.Source = new(Ddd.UsbId, Ddd.InstanceId, probe.Firmware.ToString(), probe.FirmwareRelease,
                     probe.Fx3Commit, probe.GatewareCommit, Rate, HalfRate ? 2 : 1, TestRamp, Sw401, FormatName, SoftwareDecimation);
                 RecordSamples(prefix, ffmpeg, report, stop, (enqueue, token) =>
-                    ramp = DomesdayStream.Read(usb, probe, session, HalfRate, TestRamp, diagnostics, enqueue, token),
+                {
+                    mediaOpened?.Invoke();
+                    ramp = DomesdayStream.Read(usb, probe, session, HalfRate, TestRamp, diagnostics, enqueue, token);
+                },
                     inspect: TestRamp ? (_, frames) =>
                     {
                         if (ramp is null || ramp.Samples != frames) throw new InvalidDataException("Live ramp and writer counts differ.");
                     } : null, deferPublish: TestRamp, diagnostics: diagnostics);
-            }));
+            });
+        });
         return TestRamp ? new RfRampQc(prefix + Suffix, Flac, ffmpeg, ramp!, SoftwareDecimation) : null;
     }
 

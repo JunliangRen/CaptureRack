@@ -12,7 +12,12 @@ public sealed partial class RfFileWorkspace
 {
     private RfReceiverMonitor? receiver;
     private RfReceiverClip? recording;
-    internal bool WritingClip => recording != null && !transitioning;
+    private RfReceiverReadings? directReadings;
+    private readonly HashSet<Task> directWriters = [];
+    private RfReceiverReadings? Readings => receiver?.Readings ?? directReadings;
+    private int directVga = -1;
+    private bool stoppingDirect;
+    internal bool WritingClip => recording?.Ready.IsCompletedSuccessfully == true && !transitioning;
     private bool receiverMode, discovering, transitioning, pickingFolder, supportsVga;
 
 
@@ -231,6 +236,7 @@ public sealed partial class RfFileWorkspace
         {
             int value = Math.Clamp((int)Math.Round(args.NewValue), 0, 8);
             if (args.NewValue != value) Vga.Value = value;
+            Volatile.Write(ref directVga, value);
             receiver?.SetVga(value);
         }
     }
@@ -272,6 +278,13 @@ public sealed partial class RfFileWorkspace
     private RfRecording RtlRequest(RtlSdrDevice rtl) => RtlTuning.Recording(rtl, RtlFrequency, RtlRate,
         HifiRecording, HifiRecording && HifiFormat.SelectedIndex == 0 ? RfFileFormat.Flac : RfFileFormat.Raw);
 
+    private RfRecording? SelectedRecording => ((object?)SelectedDevice?.Ddd ?? SelectedDevice?.Rtl) switch
+    {
+        RfUsbDevice usb when domesdayMode && domesdayProbe != null => DomesdayRequest(usb, domesdayProbe),
+        RtlSdrDevice rtl when !domesdayMode && TuningError == null => RtlRequest(rtl),
+        _ => null
+    };
+
     private void RtlTuningChanged()
     {
         FrequencyHz.Visibility = FrequencyPreset.SelectedItem is RtlPreset { Hertz: 0 } ? Visibility.Visible : Visibility.Collapsed;
@@ -311,12 +324,7 @@ public sealed partial class RfFileWorkspace
     private void ShowCapacity()
     {
         if (!receiverMode || closed) return;
-        RfRecording? request = ((object?)SelectedDevice?.Ddd ?? SelectedDevice?.Rtl) switch
-        {
-            RfUsbDevice usb when domesdayMode && domesdayProbe != null => DomesdayRequest(usb, domesdayProbe),
-            RtlSdrDevice rtl when !domesdayMode && TuningError == null => RtlRequest(rtl),
-            _ => null
-        };
+        var request = SelectedRecording;
         ReceiverOutput.RecordingFilenamePreview.Text = request == null ? "" :
             RecordingPaths.BuildPrefix(ReceiverOutput.RecordingLabelBox.Text, null) + request.Suffix;
         var folder = IqFolder.Text.Trim();
@@ -337,26 +345,15 @@ public sealed partial class RfFileWorkspace
             finally { transitioning = false; if (!closed) UpdateReceiverCommands(); }
             return;
         }
-        if (((object?)SelectedDevice?.Ddd ?? SelectedDevice?.Rtl) is not { } device) return;
+        if (SelectedRecording is not { } request) return;
         try
         {
             ResetInstruments();
             int? selectedVga = supportsVga && double.IsFinite(Vga.Value) ? checked((int)Vga.Value) : null;
-            RfReceiverMonitor active;
-            if (device is RfUsbDevice usb && domesdayProbe is { } probe)
-            {
-                var request = DomesdayRequest(usb, probe);
-                var ffmpeg = request.Flac ? CaptureRack.QualityControl.QcReports.FindTools().FfmpegPath : null;
-                active = new RfReceiverMonitor(request, ffmpeg);
-            }
-            else if (device is RtlSdrDevice rtl)
-            {
-                if (TuningError != null) return;
-                var request = RtlRequest(rtl);
-                active = request.RealRf ? new RfReceiverMonitor(request, request.Flac ? CaptureRack.QualityControl.QcReports.FindTools().FfmpegPath : null)
-                    : new RtlIqMonitor(rtl, request.Frequency, request.RtlSampleRate);
-            }
-            else throw new IOException("Refresh the receiver list before starting preview.");
+            var ffmpeg = request.Flac ? CaptureRack.QualityControl.QcReports.FindTools().FfmpegPath : null;
+            var active = request.Rtl is { } rtl && !request.RealRf
+                ? new RtlIqMonitor(rtl, request.Frequency, request.RtlSampleRate)
+                : new RfReceiverMonitor(request, ffmpeg);
             receiver = active;
             try
             {
@@ -391,22 +388,59 @@ public sealed partial class RfFileWorkspace
         if (!ReceiverCommands.RecordButtonPart.IsEnabled) return;
         if (recording is { } existing)
         {
+            stoppingDirect = directReadings != null;
+            if (stoppingDirect) UpdateReceiverCommands();
             await existing.StopAsync();
-            if (recording == existing) recording = null;
+            stoppingDirect = false;
+            if (recording == existing)
+            {
+                FinishDirectMeter();
+                recording = null;
+            }
             if (!closed) UpdateReceiverCommands();
             return;
         }
-        if (receiver == null || !Path.IsPathFullyQualified(IqFolder.Text.Trim())) return;
+        if (!Path.IsPathFullyQualified(IqFolder.Text.Trim()) || SelectedRecording is not { } request) return;
         try
         {
             rfHistory.ClearSelection();
             string directory = IqFolder.Text.Trim();
             string prefix = Path.Combine(directory, RecordingPaths.BuildPrefix(ReceiverOutput.RecordingLabelBox.Text, DateTime.Now));
-            recording = receiver.StartClip(prefix, createDirectory: true);
+            if (receiver != null) recording = receiver.StartClip(prefix, createDirectory: true);
+            else
+            {
+                ResetInstruments();
+                var levels = new RfReceiverReadings(request.HardwareRate);
+                Volatile.Write(ref directVga, supportsVga && double.IsFinite(Vga.Value) ? (int)Vga.Value : -1);
+                var ffmpeg = request.Flac ? CaptureRack.QualityControl.QcReports.FindTools().FfmpegPath : null;
+                recording = RfReceiverClip.StartDirect(request, prefix, ffmpeg, ReadDirectVga, levels);
+                directReadings = levels;
+                directWriters.Add(recording.Completion);
+                clock.Start();
+            }
             UpdateReceiverCommands();
-            await rfHistory.ObserveAsync(recording, !domesdayMode);
+            var clip = recording;
+            try { await rfHistory.ObserveAsync(clip, !domesdayMode); }
+            finally { directWriters.Remove(clip.Completion); }
         }
         catch (Exception ex) { if (!closed) ClipStatus.Text = ex.GetBaseException().Message; }
+    }
+
+    private int? ReadDirectVga()
+    {
+        int value = Volatile.Read(ref directVga);
+        return value < 0 ? null : value;
+    }
+
+    private void FinishDirectMeter()
+    {
+        if (directReadings == null) return;
+        if (!closed) PaintReceiver();
+        directReadings = null;
+        clock.Stop();
+        if (closed) return;
+        Telemetry.SetTelemetry("");
+        ShowRfStatus(StudioLabels.Get("StudioMonitorStopped"));
     }
 
     private void PresentClip(RfClipEntry entry)
@@ -415,7 +449,10 @@ public sealed partial class RfFileWorkspace
         if (rfHistory.Latest?.Id == entry.Id)
         {
             if (entry.Stage is RfClipStage.Finalizing or RfClipStage.Verifying or RfClipStage.Saved or RfClipStage.Failed)
+            {
+                FinishDirectMeter();
                 recording = null;
+            }
             var status = entry.Error ?? StudioLabels.Get(CaptureRack.App.QcSessionHistoryEntry.ForRfClip(entry).TitleKey);
             ClipStatus.Text = $"{(entry.Stage == RfClipStage.Saved ? entry.Path : Path.GetFileName(entry.Path))} · {status}";
             UpdateReceiverCommands();
@@ -425,7 +462,7 @@ public sealed partial class RfFileWorkspace
 
     private void UpdateRecordingIndicators()
     {
-        bool writing = recording != null;
+        bool writing = WritingClip;
         MonitorViewport.MonitorPicture.ShowRecording(writing, presented);
         ClipClock.AnimateRecording(writing && presented && !fullscreen);
         CapturePage.ShowRecordingSweep(receiverMode && recording != null && rfHistory.Latest?.Stage == RfClipStage.Recording,
@@ -435,7 +472,7 @@ public sealed partial class RfFileWorkspace
     private void UpdateReceiverCommands()
     {
         ShowStageBadge();
-        StatusFooter.SetRecordingState(recording != null, transitioning);
+        StatusFooter.SetRecordingState(WritingClip, transitioning);
         UpdateRecordingIndicators();
         CapturePage.ShowRecordingTransition(rfHistory.Latest?.Stage switch
         {
@@ -454,12 +491,12 @@ public sealed partial class RfFileWorkspace
             PickingOutput = pickingFolder,
             PreviewActive = receiver != null,
             RecordingActive = recording != null,
-            RecordingTransition = transitioning,
+            RecordingTransition = transitioning || stoppingDirect,
             PreviewStop = PreviewStopState.Available,
             SourceReady = ReceiverReady,
             PreviewReady = receiver?.Latest != null,
             OutputDirectoryReady = Path.IsPathFullyQualified(IqFolder.Text.Trim()),
-            FinalizingRecording = recording != null && !recording.Ready.IsCompletedSuccessfully
+            FinalizingRecording = recording != null && directReadings == null && !recording.Ready.IsCompletedSuccessfully
         }.Evaluate();
         bool idle = commands.Idle;
         SetSourceAvailability(commands, receiver != null || recording != null || transitioning);
@@ -473,15 +510,14 @@ public sealed partial class RfFileWorkspace
             recording != null ? StudioLabels.Get("StopRecording") : StudioLabels.Get(domesdayMode || HifiRecording ? "StudioRfRecord" : "StudioIqRecord"),
             receiver != null, recording != null);
         ReceiverCommands.StartButtonPart.IsEnabled = commands.PreviewOrPlayback.Enabled && !discovering && ReceiverReady;
-        ReceiverCommands.RecordButtonPart.IsEnabled = commands.Recording.Enabled && (recording != null ||
-            (!transitioning && !pickingFolder && receiver?.Latest != null));
+        ReceiverCommands.RecordButtonPart.IsEnabled = commands.Recording.Enabled && !transitioning && !stoppingDirect && !pickingFolder;
         UpdatePlaceholder();
         UpdateFullscreenControls();
     }
 
     private void PaintReceiver()
     {
-        if (receiver is not { } active) return;
+        if (Readings is not { } active) return;
         var reading = active.TakeMeasurement();
         if (reading != null)
         {
@@ -511,6 +547,9 @@ public sealed partial class RfFileWorkspace
 
     private void CloseReceiver()
     {
+        if (directReadings != null) recording?.StopAsync().GetAwaiter().GetResult();
+        try { Task.WhenAll(directWriters).GetAwaiter().GetResult(); }
+        catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex); }
         if (receiver == null) return;
         try { receiver.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         catch (Exception ex) { System.Diagnostics.Trace.WriteLine(ex); }
