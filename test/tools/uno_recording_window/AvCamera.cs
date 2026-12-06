@@ -172,6 +172,7 @@ public static partial class StartupHook
         await Until(() => source.IsCapturing && record.IsEnabled, "v210 stream opened");
         long before = Displayed();
         await Until(() => Displayed() >= before + 3, "v210 preview");
+        string folder = await CheckCameraFolderAsync(monitor, source, record);
         for (int i = 0; i < 2; ++i)
         {
             profile.SelectedIndex = i;
@@ -185,6 +186,10 @@ public static partial class StartupHook
             await Until(() => record.IsEnabled && !source.IsFinalizing && !source.IsRecording &&
                 source.SavedPath is { } path && File.Exists(path) && !clips.Contains(path), "v210 clip publication");
             CheckClipFilename(previewName, source.SavedPath!);
+            var inspector = (FrameworkElement)((ContentPresenter)Part(monitor, "CameraInspector")).Content;
+            if (Path.GetDirectoryName(source.SavedPath) != folder)
+                throw new InvalidDataException("The camera published outside the selected directory.");
+            await CheckCameraReportButtonAsync(inspector, source.RecordingReportPath!);
             clips.Add(source.SavedPath!);
         }
         long held = Displayed();
@@ -192,6 +197,7 @@ public static partial class StartupHook
         Press(preview);
         await Until(() => !source.IsCapturing && preview.IsEnabled, "v210 camera released");
         profile.SelectedIndex = 0;
+        ((TextBox)Part(monitor, "OutputDirectory")).Text = Evidence;
         await Until(() => RecordingQc(page).Completion.IsCompleted, "v210 background QC");
         File.WriteAllText(Path.Combine(Evidence, "v210-clips.json"), JsonSerializer.Serialize(clips));
     }

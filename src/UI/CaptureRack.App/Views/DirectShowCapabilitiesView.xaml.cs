@@ -15,10 +15,6 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     private StackPanel FormatPanel => SourceCard.FormatPanel;
     private Border PreviewUnavailableBanner => SourceCard.PreviewUnavailableBanner;
     private TextBlock PreviewUnavailable => SourceCard.PreviewUnavailable;
-    private Border RecordingHintBanner => SourceCard.RecordingHintBanner;
-    private TextBlock RecordingHint => SourceCard.RecordingHint;
-    private Button OpenRecordingReportButton => SourceCard.OpenRecordingReportButton;
-
     private Func<string, string> localize = key => key;
     private DirectShowDeviceCapabilities? capabilities;
     private DirectShowCaptureResult? negotiated;
@@ -60,7 +56,9 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         DevicePicker.SelectionChanged += DeviceChanged;
         SourceCard.VideoSourcePicker.SelectionChanged += VideoInputChanged;
         SourceCard.FormatChanged += VideoOptionsChanged;
-        OpenRecordingReportButton.Click += OpenRecordingReportClicked;
+        SourceCard.OpenRecordingReport = OpenReportFileAsync;
+        SourceCard.RecordingReportOpenFailed += path =>
+            ShowNotice("DsFailed", InfoBarSeverity.Error, string.Format(L("DsReportOpenFailed"), path));
         ActualThemeChanged += (_, _) => RefreshTheme();
         Loaded += (_, _) =>
         {

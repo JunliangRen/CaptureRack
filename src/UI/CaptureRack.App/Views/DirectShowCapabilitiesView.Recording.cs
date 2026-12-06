@@ -1,6 +1,5 @@
+using CaptureRack.Monitoring.Session;
 using CaptureRack.DirectShow.Windows.Capture;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;
 using Windows.Storage;
@@ -42,16 +41,9 @@ public sealed partial class DirectShowCapabilitiesView
     {
         UpdateCameraControlState();
         Details.CopyDiagnosticsButton.IsEnabled = Activity.CanReadDiagnostics;
-        OpenRecordingReportButton.Content = L("DsOpenRecordingReport");
-        OpenRecordingReportButton.Visibility = !IsRecording && savedReportPath is not null
-            ? Visibility.Visible : Visibility.Collapsed;
-        var video = VideoFormat;
-        var supported = SupportsRecording;
         var folder = outputDirectory();
-        var hasFolder = Path.IsPathFullyQualified(folder) && Directory.Exists(folder);
-        RecordingHint.Text = L(!supported ? "DsRecordUnsupported" : "DsRecordChooseFolder");
-        RecordingHintBanner.Visibility = video is not null && !IsRecording && (!supported || !hasFolder)
-            ? Visibility.Visible : Visibility.Collapsed;
+        SourceCard.ShowRecordingFeedback(CameraRecordingFeedback.For(VideoFormat != null, SupportsRecording,
+            RecordingPaths.IsCameraOutputFolder(folder), IsRecording, savedReportPath));
     }
 
     private Task FinishRecording()
@@ -61,21 +53,6 @@ public sealed partial class DirectShowCapabilitiesView
         UpdateRecordingControls();
         StateChanged?.Invoke(this, EventArgs.Empty);
         return task;
-    }
-
-    private async void OpenRecordingReportClicked(object sender, RoutedEventArgs e)
-    {
-        if (savedReportPath is not { } path)
-            return;
-        try
-        {
-            if (!await OpenReportFileAsync(path))
-                ShowNotice("DsFailed", InfoBarSeverity.Error, string.Format(L("DsReportOpenFailed"), path));
-        }
-        catch (Exception)
-        {
-            ShowNotice("DsFailed", InfoBarSeverity.Error, string.Format(L("DsReportOpenFailed"), path));
-        }
     }
 
 #if WINDOWS_CAPTURE
@@ -104,14 +81,13 @@ public sealed partial class DirectShowCapabilitiesView
         var audio = ActiveAudio;
         try
         {
-            var folder = outputDirectory();
-            if (!Path.IsPathFullyQualified(folder) || !Directory.Exists(folder))
+            var folder = RecordingPaths.PrepareCameraOutputFolder(outputDirectory());
+            if (folder == null)
             {
                 recordingDetail = L("DsRecordChooseFolder");
                 RenderEvidence();
                 return;
             }
-            folder = Path.GetFullPath(folder);
             var prefix = RecordingPaths.BuildPrefix(recordingLabel(), DateTime.Now);
             var videoTag = video.IsMpeg2Video ? "MPEG2" : DirectShowPreviewVideo.Encoding(video) ?? "Video";
             var audioTag = audio is null ? "" : $"_{audio.BitsPerSample}bit-PCM";

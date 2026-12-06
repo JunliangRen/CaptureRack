@@ -7,6 +7,45 @@ using Microsoft.UI.Xaml.Controls;
 
 public static partial class StartupHook
 {
+    private static async Task<string> CheckCameraFolderAsync(FrameworkElement monitor, ILiveMediaSource source, Button record)
+    {
+        var output = (TextBox)Part(monitor, "OutputDirectory");
+        string occupied = Path.Combine(Evidence, "occupied.txt");
+        File.WriteAllText(occupied, "retain");
+        output.Text = occupied;
+        Press(record);
+        await Until(() => !source.IsRecording && source.RecordingDetail != null, "occupied camera output");
+        if (!source.IsCapturing || File.ReadAllText(occupied) != "retain")
+            throw new InvalidDataException("A failed recording disturbed preview or the existing file.");
+        string folder = Path.Combine(Evidence, "new camera folder", "clips");
+        output.Text = folder;
+        if (Directory.Exists(folder)) throw new InvalidDataException("Editing the camera path created it.");
+        return folder;
+    }
+
+    private static async Task CheckCameraReportButtonAsync(FrameworkElement card, string path)
+    {
+        var button = (Button)Part(card, "OpenRecordingReportButton");
+        await Until(() => button.Visibility == Visibility.Visible && button.IsEnabled, "open published camera report");
+        var launcher = card.GetType().GetProperty("OpenRecordingReport", Members)!;
+        var original = launcher.GetValue(card);
+        var opened = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            Func<string, Task<bool>> inspect = file =>
+            {
+                using var json = JsonDocument.Parse(File.ReadAllBytes(file));
+                opened.SetResult(file);
+                return Task.FromResult(true);
+            };
+            launcher.SetValue(card, inspect);
+            Press(button);
+            if (await opened.Task.WaitAsync(TimeSpan.FromSeconds(5)) != path)
+                throw new InvalidDataException("The camera report button opened a different clip.");
+        }
+        finally { launcher.SetValue(card, original); }
+    }
+
     private static async Task StartWithUnreadableCameraFramesAsync(FrameworkElement monitor, ILiveMediaSource input,
         Button preview, IntPtr fixture)
     {

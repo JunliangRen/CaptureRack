@@ -5,6 +5,7 @@ using CaptureRack.Audio;
 using CaptureRack.Camera;
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.Monitoring.Video;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;
@@ -61,7 +62,17 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     }
 
     public void Bind(Func<string, string> translate) => Localize();
-    public void NotifyOutputFolderChanged() { }
+    public void NotifyOutputFolderChanged() => UpdateRecordingFeedback();
+
+    private void UpdateRecordingFeedback()
+    {
+        var folder = directory();
+        // Only the negotiated stride and interval establish that raw packets can be recorded.
+        bool? supported = actual?.CanRecord;
+        if (supported == null && !HasPreview) supported = false;
+        Card.ShowRecordingFeedback(CameraRecordingFeedback.For(selected != null, supported,
+            RecordingPaths.IsCameraOutputFolder(folder), IsRecording, RecordingReportPath));
+    }
     public double? EstimateSoftwareRate(RecordingEncoding profile)
     {
         var format = actual;
@@ -71,7 +82,11 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             (format?.Interval ?? selected?.Interval)?.FramesPerSecond, RecordingAudioRate);
     }
     public void SetRecordingTarget(Func<string> directory, Func<string> label, Func<RecordingEncoding> encoding,
-        Func<RecordingEncoding> output) => (this.directory, this.label, this.encoding) = (directory, label, encoding);
+        Func<RecordingEncoding> output)
+    {
+        (this.directory, this.label, this.encoding) = (directory, label, encoding);
+        UpdateRecordingFeedback();
+    }
     public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long previewSkippedFrames, Func<string, string> localize, IFormatProvider formatProvider)
     {
         var metrics = CameraTelemetry.BuildLiveTelemetry(ReceivedUnits, DecodedFrames, Interlocked.Read(ref unreadable),
@@ -246,8 +261,13 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             return Task.CompletedTask;
         try
         {
-            string folder = directory();
-            Directory.CreateDirectory(folder);
+            var folder = RecordingPaths.PrepareCameraOutputFolder(directory());
+            if (folder == null)
+            {
+                RecordingDetail = StudioLabels.Get("DsRecordChooseFolder");
+                StateChanged?.Invoke(this, EventArgs.Empty);
+                return Task.CompletedTask;
+            }
             string backend = BackendName;
             var profile = encoding();
             string path = Path.Combine(folder, RecordingPaths.CameraClipName(label(), DateTime.Now, backend, fmt.Encoding, profile.IsSoftware));

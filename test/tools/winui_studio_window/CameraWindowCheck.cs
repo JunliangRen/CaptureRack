@@ -228,6 +228,24 @@ public sealed partial class DirectShowCapabilitiesView
         var frameRatePicker = Picker("FrameRatePicker");
         var colorSpacePicker = Picker("ColorSpacePicker");
         var result = new List<object>();
+        var initialFolder = outputDirectory;
+        var initialReport = savedReportPath;
+        foreach (var folder in new[] { "", "relative", Path.GetTempPath() })
+        foreach (var clipReport in new string?[] { null, "test.capture.json" })
+        {
+            outputDirectory = () => folder;
+            savedReportPath = clipReport;
+            NotifyOutputFolderChanged();
+            UpdateLayout();
+            var hint = StudioWindowContract.FindVisible(this, "RecordingHint") as TextBlock;
+            var button = StudioWindowContract.FindVisible(this, "OpenRecordingReportButton") as Button;
+            if ((clipReport != null) != (button != null))
+                throw new InvalidDataException("The recording report button disagrees with the published report.");
+            result.Add(new { hasFolder = Directory.Exists(folder), clipReport, hint = hint?.Text, button = button?.Content?.ToString() });
+        }
+        outputDirectory = initialFolder;
+        savedReportPath = initialReport;
+        NotifyOutputFolderChanged();
         var oldTheme = RequestedTheme;
         foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
         {

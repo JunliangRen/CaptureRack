@@ -33,6 +33,9 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         speakerBackend = output;
         readSpeakerDevice = outputDevice;
         Card.CameraSettings.Access = AccessCameraPropertiesAsync;
+        Card.OpenRecordingReport = path => Task.Run(() => DesktopReportFile.OpenReportAsync(path));
+        Card.RecordingReportOpenFailed += path => Card.SourceNotice.Show(StudioLabels.Get("DsOpenRecordingReport"),
+            InfoBarSeverity.Error, string.Format(StudioLabels.Get("DsReportOpenFailed"), path));
         Card.FormatDetails.NegotiateButton.Click += async (_, _) => await VerifyFormatAsync(false);
         Card.FormatDetails.SampleButton.Click += async (_, _) => await VerifyFormatAsync(true);
         Card.FormatDetails.CopyDiagnosticsButton.Click += async (_, _) => await CopyFormatDiagnosticsAsync();
@@ -40,6 +43,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         {
             UpdatePropertyAvailability();
             UpdateFormatDetails();
+            UpdateRecordingFeedback();
         };
         Localize();
         Card.VideoSourcePicker.SelectionChanged += (_, _) =>
@@ -123,6 +127,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         DisplayNotice();
         SelectFormat(null);
         UpdateFormatDetails();
+        UpdateRecordingFeedback();
     }
 
     private void DisplayNotice()

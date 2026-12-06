@@ -49,6 +49,20 @@ public sealed partial class MainWindow
             if (input.PreviewHint != "DsWaitingForFrames") throw new InvalidDataException("Unexpected DirectShow preview hint.");
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, false, false);
         }
+        string? newCameraFolder = null;
+        if (!tape && Environment.GetEnvironmentVariable("CAPTURERACK_CHECK_CAMERA_DIRECTORY") == "1")
+        {
+            string conflict = Path.Combine(evidence, "occupied.txt");
+            File.WriteAllText(conflict, "retain");
+            OutputPath.Text = conflict;
+            press("RecordButton");
+            await until(() => !input.IsRecording && input.RecordingDetail != null, "occupied camera output");
+            if (!input.IsCapturing || File.ReadAllText(conflict) != "retain")
+                throw new InvalidDataException("A failed recording disturbed preview or the existing file.");
+            newCameraFolder = Path.Combine(evidence, "new camera folder", "clips");
+            OutputPath.Text = newCameraFolder;
+            if (Directory.Exists(newCameraFolder)) throw new InvalidDataException("Editing the camera path created it.");
+        }
         var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var saved = new List<string>();
         bool foreground = Environment.GetEnvironmentVariable("CAPTURERACK_MEDIA_QC_BASELINE") == "1";
@@ -82,6 +96,8 @@ public sealed partial class MainWindow
                 await until(() => !input.IsRecording && !input.IsFinalizing && RecordButton.IsEnabled
                     && input.SavedPath is { } path && !saved.Contains(path), "clip published");
                 saved.Add(input.SavedPath!);
+                if (newCameraFolder != null && Path.GetDirectoryName(saved[^1]) != newCameraFolder)
+                    throw new InvalidDataException("The camera published outside the selected directory.");
                 if (foreground)
                 {
                     await until(() => qcStop == null && qcHistory.Entries.Any(e => e.FilePath == saved[^1]), "previous foreground QC");

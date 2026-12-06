@@ -926,10 +926,7 @@ public sealed partial class MainPage : Page
         if (path == null) return;
         try
         {
-            var start = OperatingSystem.IsMacOS()
-                ? new ProcessStartInfo("/usr/bin/open") { ArgumentList = { path } }
-                : new ProcessStartInfo(path) { UseShellExecute = true };
-            using var launched = Process.Start(start);
+            using var launched = DesktopReportFile.Start(path);
         }
         catch (Exception ex) when (ex is Win32Exception or IOException or InvalidOperationException)
         {

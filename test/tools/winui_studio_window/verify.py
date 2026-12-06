@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 
-def exercise(checkout, output, background, *, rf=False, card=None, firewire=False, media_device=None, media_baseline=False, media_rf_close=False, camera_report=False):
+def exercise(checkout, output, background, *, rf=False, card=None, firewire=False, media_device=None, media_baseline=False, media_rf_close=False, camera_report=False, create_camera_folder=False):
     output.mkdir()
     firewire = firewire or os.environ.get('CAPTURERACK_WINDOW_FIREWIRE') == '1'
     if not rf and not card and not firewire and not media_device:
@@ -54,6 +54,7 @@ def exercise(checkout, output, background, *, rf=False, card=None, firewire=Fals
         subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=s=96x64:r=25",
                         "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "0.2", "-c:v", "mpeg4",
                         "-c:a", "pcm_s16le", output / "reference.mov"], check=True)
+        env["CAPTURERACK_CHECK_CAMERA_DIRECTORY"] = "1" if create_camera_folder else "0"
         env["CAPTURERACK_WINDOW_MEDIA_QC"] = media_device
         env["CAPTURERACK_MEDIA_QC_BASELINE"] = "1" if media_baseline else "0"
         env["CAPTURERACK_MEDIA_QC_RF_CLOSE"] = "1" if media_rf_close else "0"
@@ -71,7 +72,7 @@ def exercise(checkout, output, background, *, rf=False, card=None, firewire=Fals
         assert len({row["Id"] for row in rows}) == len(rows) == (2 if media_baseline or media_rf_close else 3)
         for row in rows:
             path = Path(row["path"])
-            assert path.parent == output
+            assert path.parent == (output / "new camera folder" / "clips" if create_camera_folder else output)
             probe = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
                                "-show_entries", "stream=nb_read_frames", "-of", "json", path]))
             decoded = int(probe["streams"][0]["nb_read_frames"])
@@ -128,10 +129,13 @@ if __name__ == "__main__":
         mode = media.add_mutually_exclusive_group()
         mode.add_argument("--close-during-rf", action="store_true", help="switch to RF playback while both clip checks are pending before closing")
         mode.add_argument("--foreground-baseline", action="store_true", help="exercise two clips on the previous foreground-QC host")
+        media.add_argument("--create-camera-folder", action="store_true", help="test a conflicting file, then record into a new nested camera directory")
         media.add_argument("checkout", type=Path)
         media.add_argument("evidence", type=Path)
         args = media.parse_args()
-        print(exercise(args.checkout.resolve(), args.evidence.resolve(), True, media_device=args.media_qc,
+        if args.create_camera_folder and args.media_qc.startswith("simulate:"):
+            media.error("--create-camera-folder requires a camera")
+        print(exercise(args.checkout.resolve(), args.evidence.resolve(), True, media_device=args.media_qc, create_camera_folder=args.create_camera_folder,
                        media_baseline=args.foreground_baseline, media_rf_close=args.close_during_rf))
         sys.exit(0)
     if sys.argv[1:2] == ["--decklink-device"]:

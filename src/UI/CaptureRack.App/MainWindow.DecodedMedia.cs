@@ -148,13 +148,13 @@ public sealed partial class MainWindow
         if (!wasRecording)
         {
             var directory = OutputPath.Text.Trim();
-            if (!Path.IsPathFullyQualified(directory) || !Directory.Exists(directory))
+            if (!Path.IsPathFullyQualified(directory) || (!IsDirectShowActive && !Directory.Exists(directory)))
             {
                 if (previewFullscreen)
                     SetPreviewFullscreen(false);
                 holdRecordingStatus = true;
                 UpdateLivePreviewStatus();
-                SetStatus("ChooseOutput", "ExistingOutput", InfoBarSeverity.Warning);
+                SetStatus("ChooseOutput", IsDirectShowActive ? "DsRecordChooseFolder" : "ExistingOutput", InfoBarSeverity.Warning);
                 if (!IsInspectorOpen)
                     ToggleInspector();
                 return;

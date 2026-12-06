@@ -54,7 +54,7 @@ def verify_v210(folder):
         return b"".join(struct.pack("<H", value(row)) * samples for row in range(height))
     chroma = plane(width // 2, lambda row: 321 + row % 16) + plane(width // 2, lambda row: 683 - row % 16)
     for name, codec in zip(paths, ("v210", "ffv1")):
-        path = folder / Path(name).name
+        path = folder / "new camera folder" / "clips" / Path(name).name
         stream, = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
                               "-of", "json", path]))["streams"]
         assert (stream["codec_name"], stream["pix_fmt"]) == (codec, "yuv422p10le"), stream

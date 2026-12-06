@@ -1,4 +1,5 @@
 using CaptureRack.Monitoring.Session;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
@@ -7,11 +8,21 @@ namespace CaptureRack.Studio;
 public sealed partial class StudioCameraSourceCard : UserControl
 {
     private Func<string, string> localize = key => key;
+    private CameraRecordingFeedback recordingFeedback;
+    internal Func<string, Task<bool>>? OpenRecordingReport { get; set; }
+    internal event Action<string>? RecordingReportOpenFailed;
     internal event SelectionChangedEventHandler? FormatChanged;
 
     public StudioCameraSourceCard()
     {
         InitializeComponent();
+        OpenRecordingReportButton.Click += async (_, _) =>
+        {
+            var current = recordingFeedback;
+            if (current.ReportPath is not { } path || OpenRecordingReport == null) return;
+            if (!await current.OpenReportAsync(OpenRecordingReport) && recordingFeedback.ReportPath == path)
+                RecordingReportOpenFailed?.Invoke(path);
+        };
         foreach (var picker in new[] { ResolutionPicker, FrameRatePicker, ColorSpacePicker })
             picker.SelectionChanged += (sender, args) => FormatChanged?.Invoke(sender, args);
     }
@@ -37,12 +48,21 @@ public sealed partial class StudioCameraSourceCard : UserControl
         AutomationProperties.SetName(ColorSpacePicker, ColorSpaceLabel.Text);
     }
 
+    internal void ShowRecordingFeedback(CameraRecordingFeedback value)
+    {
+        recordingFeedback = value;
+        OpenRecordingReportButton.Content = localize("DsOpenRecordingReport");
+        OpenRecordingReportButton.Visibility = value.ReportPath == null ? Visibility.Collapsed : Visibility.Visible;
+        RecordingHint.Text = value.HintKey == null ? "" : localize(value.HintKey);
+        RecordingHintBanner.Visibility = value.HintKey == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     internal void SetVideoInputs(CaptureRack.Camera.CameraInput[] inputs, CaptureRack.Camera.CameraInput? current)
     {
         VideoSourcePicker.ItemsSource = inputs;
         VideoSourcePicker.SelectedItem = current;
         VideoSourcePanel.Visibility = inputs.Length > 1 || inputs.Length == 1 && current == null
-            ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+            ? Visibility.Visible : Visibility.Collapsed;
     }
 
     internal bool HasOpenFormatDropdown => VideoSourcePicker.IsDropDownOpen || ResolutionPicker.IsDropDownOpen || FrameRatePicker.IsDropDownOpen || ColorSpacePicker.IsDropDownOpen;
@@ -65,7 +85,7 @@ public sealed partial class StudioCameraSourceCard : UserControl
         FormatDetails.VideoStreamPicker.IsEnabled = edit && FormatDetails.VideoStreamPicker.Items.Count > 0;
         FormatDetails.VideoFormatPicker.IsEnabled = FormatDetails.AudioPicker.IsEnabled = editFormat;
         FormatDetails.SetAvailability(hasSelectedDevice, hasFormat, editFormat && canInspectFormat, activity.CanReadDiagnostics);
-        BusyBar.Visibility = activity.Querying ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+        BusyBar.Visibility = activity.Querying ? Visibility.Visible : Visibility.Collapsed;
     }
 
     internal T[] SelectFormats<T>(T[] formats, T? previous, ComboBox? changed, Func<T, CameraModeKey> key) where T : class

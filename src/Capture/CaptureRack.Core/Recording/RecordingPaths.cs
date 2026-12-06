@@ -7,6 +7,12 @@ public static class RecordingPaths
     // All three desktop hosts produce names that can also be stored on Windows.
     private const string InvalidChars = """<>:"/\|?*""";
 
+    public static bool IsCameraOutputFolder(string path) => Path.IsPathFullyQualified(path) && !path.Contains('\0');
+
+    // The inspector only checks the path. Create it when a recording actually starts.
+    public static string? PrepareCameraOutputFolder(string path) =>
+        IsCameraOutputFolder(path) ? Directory.CreateDirectory(path).FullName : null;
+
     public static string BuildDirectShowPreviewName(string? rawLabel, string? videoTag, int? audioBitsPerSample,
         IReadOnlyList<string>? outputExtensions)
     {

@@ -482,12 +482,17 @@ public static partial class StartupHook
                             external.AppWindow.Size.Width != 1400)
                             throw new InvalidDataException($"Studio at {studioPos.X}, external at {fullPos.X} width {external.AppWindow.Size.Width}");
                     }
+                    string folder = resolution == "1280 × 720" ? await CheckCameraFolderAsync(monitor, source, record) : Evidence;
+                    ((TextBox)Part(monitor, "OutputDirectory")).Text = folder;
                     for (int i = 0; i < 2; i++)
                     {
                         var previewName = ((TextBlock)Part(Part(monitor, "OutputCard"), "RecordingFilenamePreview")).Text;
                         Press(i == 1 && externalCommands != null ? (Button)Part(externalCommands, "RecordButton") : record);
                         await Until(() => source.IsRecording, "V4L2 clip start");
                         CheckCaptureActions(false, false);
+                        if (Part(card, "OpenRecordingReportButton").Visibility == Visibility.Visible ||
+                            Part(card, "RecordingHintBanner").Visibility == Visibility.Visible)
+                            throw new InvalidDataException("The active camera clip exposed a hint or a previous report.");
                         if (apply.IsEnabled || property.IsEnabled) throw new InvalidDataException("Camera controls enabled during recording.");
                         if (i == 1 && holdQc)
                         {
@@ -502,6 +507,9 @@ public static partial class StartupHook
                         await Until(() => !source.IsFinalizing && !source.IsRecording &&
                             source.SavedPath is { } saved && File.Exists(saved) && !clips.Contains(saved), "V4L2 clip publication");
                         CheckClipFilename(previewName, source.SavedPath!);
+                        if (Path.GetDirectoryName(source.SavedPath) != folder)
+                            throw new InvalidDataException("The camera published outside the selected directory.");
+                        await CheckCameraReportButtonAsync(card, source.RecordingReportPath!);
                         clips.Add(source.SavedPath!);
                         var held = Displayed();
                         await Until(() => Displayed() >= held + 3 && record.IsEnabled, "V4L2 preview after stop");

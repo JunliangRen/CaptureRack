@@ -6,6 +6,36 @@ namespace CaptureRack.Monitoring.UT;
 public sealed class RecordingPathTests
 {
     [Theory]
+    [InlineData("")]
+    [InlineData("relative")]
+    public void CameraRecordingRequiresAnAbsoluteFolder(string path)
+    {
+        Assert.False(RecordingPaths.IsCameraOutputFolder(path));
+        Assert.Null(RecordingPaths.PrepareCameraOutputFolder(path));
+    }
+
+    [Fact]
+    public void CameraFolderIsCreatedOnlyOnRecordAndCanBeReused()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            string folder = Path.Combine(root.FullName, "卷 01", "camera");
+            Assert.True(RecordingPaths.IsCameraOutputFolder(folder));
+            Assert.False(Directory.Exists(folder));
+            Assert.Equal(folder, RecordingPaths.PrepareCameraOutputFolder(folder));
+            Assert.True(Directory.Exists(folder));
+            string file = Path.Combine(folder, "clip");
+            File.WriteAllText(file, "existing");
+            Assert.Equal(folder, RecordingPaths.PrepareCameraOutputFolder(folder));
+            Assert.ThrowsAny<IOException>(() => RecordingPaths.PrepareCameraOutputFolder(file));
+            Assert.ThrowsAny<IOException>(() => RecordingPaths.PrepareCameraOutputFolder(Path.Combine(file, "child")));
+            Assert.Equal("existing", File.ReadAllText(file));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Theory]
     [InlineData("a:b", "a_b")]
     [InlineData(" Tape/04\\Side?A. ", "Tape_04_Side_A")]
     [InlineData(" ._ ", "")]
