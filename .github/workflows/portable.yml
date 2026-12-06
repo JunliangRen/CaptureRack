@@ -67,6 +67,17 @@ jobs:
       - name: Install FFmpeg on Windows
         if: runner.os == 'Windows'
         run: ./tools/install-ci-ffmpeg.ps1 -Architecture x64
+      - name: Install the native FLAC encoder for Windows monitoring tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $runtime = Join-Path $env:RUNNER_TEMP 'capturerack-flac'
+          vcpkg install libflac:x64-windows "--x-install-root=$runtime"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $target = dotnet msbuild test/CaptureRack.Monitoring.UT/CaptureRack.Monitoring.UT.csproj -nologo -getProperty:TargetDir -p:Configuration=Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path $target | Out-Null
+          Copy-Item "$runtime/x64-windows/bin/*.dll" -Destination $target
       - name: Install FFmpeg on Linux
         if: runner.os == 'Linux'
         run: |

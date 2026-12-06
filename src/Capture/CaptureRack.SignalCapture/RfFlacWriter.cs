@@ -116,7 +116,7 @@ internal sealed unsafe class RfFlacWriter : IDisposable
         private static Api? Load()
         {
             string[] names = OperatingSystem.IsWindows()
-                ? ["libFLAC.dll", "libFLAC-12.dll", "libFLAC-14.dll"]
+                ? ["libFLAC.dll", "FLAC.dll", "libFLAC-12.dll", "libFLAC-14.dll"]
                 : OperatingSystem.IsMacOS()
                     ? ["libFLAC.dylib", "/opt/homebrew/lib/libFLAC.dylib", "/usr/local/lib/libFLAC.dylib"]
                     : ["libFLAC.so.14", "libFLAC.so.12", "libFLAC.so.8"];
