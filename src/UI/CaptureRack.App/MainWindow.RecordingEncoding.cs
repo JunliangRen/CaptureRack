@@ -2,7 +2,6 @@ using System.Globalization;
 using CaptureRack.DeckLink;
 using CaptureRack.Recording;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace CaptureRack.App;
@@ -30,28 +29,13 @@ public sealed partial class MainWindow
     private void BindRecordingOutput()
     {
         updatingEncoding = true;
-        RecordingOutputPicker.ApplyLanguage(L);
+        OutputStorageCard.ApplyEncodingLanguage(L);
         var outputIdx = RecordingOutputPicker.SelectedIndex;
         if (outputIdx >= 0)
         {
             RecordingOutputPicker.SelectedIndex = -1;
             RecordingOutputPicker.SelectedIndex = outputIdx;
         }
-        VideoCodecLabel.Text = L("EncodingVideoLabel");
-        AudioCodecLabel.Text = L("EncodingAudioLabel");
-        AutomationProperties.SetName(VideoCodecPicker, VideoCodecLabel.Text);
-        AutomationProperties.SetName(AudioCodecPicker, AudioCodecLabel.Text);
-        RecordingOutputLabel.Text = L("EncodingOutputLabel");
-        RecordingBitrateLabel.Text = L("EncodingBitrateLabel");
-        RecordingLevelLabel.Text = L("EncodingLevelLabel");
-        AutomationProperties.SetName(RecordingOutputPicker, L("EncodingOutputLabel"));
-        AutomationProperties.SetName(RecordingBitrateBox, L("EncodingBitrateLabel"));
-        AutomationProperties.SetName(RecordingLevelBox, L("EncodingLevelLabel"));
-        RecordingDeinterlaceBox.Content = L("EncodingDeinterlace");
-        RecordingLevelBox.PlaceholderText = L("EncodingAuto");
-        RecordingBitrateErrorText.Text = L("EncodingBadBitrate");
-        RecordingInterlacedWarningText.Text = L("EncodingInterlacedWarning");
-        EnableDeinterlaceQuickButton.Content = L("EncodingEnableDeinterlace");
         updatingEncoding = false;
         UpdateRecordingEncodingControls();
     }
@@ -102,21 +86,6 @@ public sealed partial class MainWindow
         SettingsChanged();
     }
 
-    private void DefaultBitrate_Click(object sender, RoutedEventArgs e) => RecordingBitrateBox.Text = "";
-
-    private void BitratePreset_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: string preset } || !RecordingBitrateBox.IsEnabled)
-            return;
-        RecordingBitrateBox.Text = preset;
-    }
-
-    private void EnableDeinterlaceQuick_Click(object sender, RoutedEventArgs e)
-    {
-        if (RecordingDeinterlaceBox.IsEnabled)
-            RecordingDeinterlaceBox.IsChecked = true;
-    }
-
     private bool? CurrentSourceIsInterlaced()
     {
         if (previewFrame is { } frame)
@@ -140,86 +109,16 @@ public sealed partial class MainWindow
     {
         if (RecordingEncodingPanel is null || RecordingDeinterlaceBox is null)
             return;
-        RecordingEncodingPanel.Visibility = SupportsSoftwareOutput ? Visibility.Visible : Visibility.Collapsed;
-        var editable = !IsCaptureRecording && !recordingTransition && !(IsRfActive && rfInspector.IsPlayback);
-        RecordingOutputPicker.IsEnabled = RecordingBitrateBox.IsEnabled = RecordingLevelBox.IsEnabled =
-            RecordingDeinterlaceBox.IsEnabled = BitratePresetAutoBtn.IsEnabled =
-            BitratePreset15Btn.IsEnabled = BitratePreset25Btn.IsEnabled = BitratePreset50Btn.IsEnabled = editable;
-        var selected = SelectedRecordingOutput;
-        int channels = RecordingAudioChannels;
-        int rate = RecordingAudioSampleRate;
-        var controls = new RecordingEncodingControls(selected, preferredAudioCodec, channels, rate);
-        VideoCodecPanel.Visibility = controls.ShowsVideoCodec ? Visibility.Visible : Visibility.Collapsed;
-        AudioCodecPanel.Visibility = controls.ShowsAudioCodec ? Visibility.Visible : Visibility.Collapsed;
-
-        VideoCodecPicker.IsEnabled = AudioCodecPicker.IsEnabled = editable;
-        AudioCodecPicker.ApplyAvailability(controls, channels, rate, L);
-
+        bool editable = !IsCaptureRecording && !recordingTransition && !(IsRfActive && rfInspector.IsPlayback);
+        OutputStorageCard.SetEncodingEditable(editable);
         updatingEncoding = true;
-        AudioCodecPicker.SelectedIndex = (int)controls.SelectedAudio;
-        updatingEncoding = false;
-
-        var showFallback = controls.ShowsAudioFallback;
-        AudioCodecFallbackHint.Visibility = showFallback ? Visibility.Visible : Visibility.Collapsed;
-        if (showFallback)
-            AudioCodecFallbackHint.Text = string.Format(L("EncodingAudioFallbackPcm"), channels);
-
-        var showParams = controls.ShowsVideoParameters;
-        if (showParams)
+        try
         {
-            var kbps = RecordingEncoding.DefaultVideoKbps(selected);
-            var label = string.Format(L("EncodingPresetDefaultRate"), kbps / 1000);
-            if (!Equals(BitratePresetAutoBtn.Content, label))
-                BitratePresetAutoBtn.Content = label;
-            var placeholder = kbps.ToString(CultureInfo.InvariantCulture);
-            if (RecordingBitrateBox.PlaceholderText != placeholder)
-                RecordingBitrateBox.PlaceholderText = placeholder;
-            UpdateBitratePresetVisuals();
+            var controls = new RecordingEncodingControls(SelectedRecordingOutput, preferredAudioCodec,
+                RecordingAudioChannels, RecordingAudioSampleRate);
+            OutputStorageCard.ShowEncoding(SupportsSoftwareOutput, controls,
+                controls.ShowsVideoParameters ? CurrentSourceIsInterlaced() : null, L, CultureInfo.CurrentCulture);
         }
-        RecordingEncoderParameters.Visibility = showParams ? Visibility.Visible : Visibility.Collapsed;
-
-        // Live inline bitrate validation
-        var (bitrateValid, _) = RecordingEncodingRules.ValidateBitrateText(RecordingBitrateBox.Text);
-        var showBitrateError = showParams && !bitrateValid;
-        RecordingBitrateErrorBanner.Visibility = showBitrateError ? Visibility.Visible : Visibility.Collapsed;
-
-        // Interlaced warning + one-click software deinterlace helper for H.265 / AV1
-        var warnInterlaced = showParams && RecordingEncodingRules.RequiresProgressiveDeinterlaceWarning(
-            selected, CurrentSourceIsInterlaced(), RecordingDeinterlaceBox.IsChecked == true);
-        RecordingInterlacedBanner.Visibility = warnInterlaced ? Visibility.Visible : Visibility.Collapsed;
-        EnableDeinterlaceQuickButton.IsEnabled = editable;
-
-        RecordingEncodingHint.Text = L(selected switch
-        {
-            RecordingOutput.Native => "EncodingNativeHint",
-            RecordingOutput.Av1 or RecordingOutput.H265 => "EncodingProgressiveHint",
-            _ => "EncodingLive"
-        });
+        finally { updatingEncoding = false; }
     }
-
-    private void UpdateBitratePresetVisuals()
-    {
-        var text = RecordingBitrateBox.Text.Trim();
-        var activeBg = ThemeBrush("StudioAccentSoftBrush");
-        var activeBorder = ThemeBrush("StudioAccentBrush");
-        var activeFg = ThemeBrush("StudioAccentBrush");
-        var idleBg = StudioBrushes.Transparent;
-        var idleBorder = ThemeBrush("StudioHairlineBrush");
-        var idleFg = ThemeBrush("StudioTextSecondaryBrush");
-
-        void StylePreset(Button button, bool active)
-        {
-            button.Background = active ? activeBg : idleBg;
-            button.BorderBrush = active ? activeBorder : idleBorder;
-            button.BorderThickness = new Thickness(1);
-            button.Foreground = active ? activeFg : idleFg;
-            button.FontWeight = active ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
-        }
-
-        StylePreset(BitratePresetAutoBtn, text.Length == 0);
-        StylePreset(BitratePreset15Btn, text == "15000");
-        StylePreset(BitratePreset25Btn, text == "25000");
-        StylePreset(BitratePreset50Btn, text == "50000");
-    }
-
 }

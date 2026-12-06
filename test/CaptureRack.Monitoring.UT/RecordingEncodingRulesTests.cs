@@ -127,6 +127,18 @@ public sealed class RecordingEncodingRulesTests
     }
 
     [Theory]
+    [InlineData(RecordingOutput.Native, "EncodingNativeHint")]
+    [InlineData(RecordingOutput.Ffv1, "EncodingLive")]
+    [InlineData(RecordingOutput.ProRes422Lt, "EncodingLive")]
+    [InlineData(RecordingOutput.ProRes422, "EncodingLive")]
+    [InlineData(RecordingOutput.H264, "EncodingLive")]
+    [InlineData(RecordingOutput.H265, "EncodingProgressiveHint")]
+    [InlineData(RecordingOutput.Av1, "EncodingProgressiveHint")]
+    [InlineData(RecordingOutput.Mpeg2, "EncodingLive")]
+    public void BothDesktopsUseTheNativeEncodingHint(RecordingOutput output, string hint) =>
+        Assert.Equal(hint, new RecordingEncodingControls(output, RecordingAudioCodec.Pcm, 2, 48000).HintKey);
+
+    [Theory]
     [InlineData(RecordingOutput.Native, null, 0, 16, null, 48000, null)]
     [InlineData(RecordingOutput.Ffv1, 8000, 8, 32, RecordingAudioCodec.Flac8, 48000, null)]
     [InlineData(RecordingOutput.H264, 0, 0, 16, null, 48000, null)]

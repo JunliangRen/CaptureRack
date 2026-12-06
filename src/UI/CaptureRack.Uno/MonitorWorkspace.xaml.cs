@@ -199,11 +199,8 @@ public sealed partial class MonitorWorkspace : UserControl
         RecordingFormat.SelectionChanged += RecordingFormat_SelectionChanged;
         VideoCodec.SelectionChanged += Encoding_SelectionChanged;
         AudioCodec.SelectionChanged += Encoding_SelectionChanged;
-        Deinterlace.Click += Deinterlace_Click;
-        OutputCard.BitratePresetAutoBtn.Click += (_, _) => VideoBitrate.Text = "";
-        foreach (var button in new[] { OutputCard.BitratePreset15Btn, OutputCard.BitratePreset25Btn, OutputCard.BitratePreset50Btn })
-            button.Click += (_, _) => VideoBitrate.Text = button.Tag.ToString();
-        OutputCard.EnableDeinterlaceQuickButton.Click += (_, _) => { Deinterlace.IsChecked = true; UpdateCommands(); };
+        Deinterlace.Checked += Deinterlace_Changed;
+        Deinterlace.Unchecked += Deinterlace_Changed;
         IdlePreview.PlaceholderStartButton.Click += Preview_Click;
         TestInspector.ScenarioChanged += (_, _) => ScenarioChanged();
         LayoutStrip.Selected += SelectLayout_Click;
@@ -558,12 +555,8 @@ public sealed partial class MonitorWorkspace : UserControl
         RefreshCapacity();
         RecordButton.IsEnabled = commands.Recording.Enabled && (writing || valid);
         OutputCard.RecordingLabelBox.IsEnabled = commands.CanChooseOutput;
-        VideoCodec.IsEnabled = AudioCodec.IsEnabled = VideoBitrate.IsEnabled =
-            VideoLevel.IsEnabled = Deinterlace.IsEnabled = commands.CanChooseOutput;
-        OutputCard.BitratePresetAutoBtn.IsEnabled = OutputCard.BitratePreset15Btn.IsEnabled =
-            OutputCard.BitratePreset25Btn.IsEnabled = OutputCard.BitratePreset50Btn.IsEnabled =
-            OutputCard.EnableDeinterlaceQuickButton.IsEnabled = commands.CanChooseOutput;
-        RecordingFormat.IsEnabled = OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
+        OutputCard.SetEncodingEditable(commands.CanChooseOutput);
+        OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
         externalPreview?.SetRecordingTally(writing);
         UpdatePreviewPlaceholder();
         bool audioOn = SpeakerListening.ShowActiveIcon(SpeakerPreferences.AudioMonitorEnabled, SpeakerPreferences.AudioMonitorVolume);

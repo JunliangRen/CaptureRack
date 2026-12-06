@@ -902,6 +902,7 @@ public static partial class StartupHook
             scenario.SelectedIndex = 2;
             format.SelectedIndex = 1;
             var outputCard = Part(workspace, "OutputCard");
+            await StudioWindowContract.CheckEncodingPresetsAsync(outputCard, Press, Until);
             var storageFooter = Part(workspace, "StatusFooter");
             var capacityFolder = Control<TextBox>("OutputDirectory");
             foreach (var unusable in new[] { Path.Combine(Evidence, "volume-file"), "", "relative" })

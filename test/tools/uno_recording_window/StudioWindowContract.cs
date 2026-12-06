@@ -14,6 +14,52 @@ using Windows.Foundation;
 // Both acceptance hosts inspect the rendered control tree through this same fixture.
 internal static class StudioWindowContract
 {
+    internal static async Task CheckEncodingPresetsAsync(FrameworkElement card, Action<Button> press,
+        Func<Func<bool>, string, Task> until)
+    {
+        var format = (ComboBox)card.FindName("RecordingOutputPicker");
+        var video = (ComboBox)card.FindName("VideoCodecPicker");
+        var bitrate = (TextBox)card.FindName("RecordingBitrateBox");
+        var level = (TextBox)card.FindName("RecordingLevelBox");
+        var error = (Border)card.FindName("RecordingBitrateErrorBanner");
+        var buttons = new[] { "BitratePresetAutoBtn", "BitratePreset15Btn", "BitratePreset25Btn", "BitratePreset50Btn" }
+            .Select(name => (Button)card.FindName(name)).ToArray();
+        int initialFormat = format.SelectedIndex, initialVideo = video.SelectedIndex;
+        string initialRate = bitrate.Text, initialLevel = level.Text;
+        void Select(string tag) => video.SelectedItem = video.Items.Cast<ComboBoxItem>().Single(item => Equals(item.Tag, tag));
+        bool Highlight(int index) => buttons.Select(b => b.FontWeight.Weight).SequenceEqual(
+            buttons.Select((_, i) => i == index ? Microsoft.UI.Text.FontWeights.SemiBold.Weight : Microsoft.UI.Text.FontWeights.Normal.Weight));
+        try
+        {
+            format.SelectedIndex = 1;
+            Select("Mpeg2");
+            await until(() => bitrate.PlaceholderText == "12000" && buttons[0].Content?.ToString()?.Contains("12") == true, "MPEG-2 default rate");
+            level.Text = "4.1";
+            Select("H264");
+            await until(() => level.Text == "" && bitrate.PlaceholderText == "8000" && buttons[0].Content?.ToString()?.Contains('8') == true, "H.264 default and codec level");
+            string[] values = ["", "15000", "25000", "50000"];
+            for (int i = 1; i <= values.Length; i++)
+            {
+                int index = i % values.Length;
+                press(buttons[index]);
+                await until(() => bitrate.Text == values[index] && Highlight(index), "bitrate preset " + index);
+            }
+            bitrate.Text = "23000";
+            await until(() => Highlight(-1) && error.Visibility == Visibility.Collapsed, "custom bitrate");
+            bitrate.Text = "bad";
+            await until(() => error.Visibility == Visibility.Visible, "invalid bitrate");
+            press(buttons[0]);
+            await until(() => error.Visibility == Visibility.Collapsed && Highlight(0), "restored default bitrate");
+        }
+        finally
+        {
+            video.SelectedIndex = initialVideo;
+            bitrate.Text = initialRate;
+            level.Text = initialLevel;
+            format.SelectedIndex = initialFormat;
+        }
+    }
+
     internal static void CheckRfDeviceScan(FrameworkElement card, bool scanning, string caption, string device, string copy)
     {
         var button = (Button)card.FindName("CopyDiagnosticsButton");

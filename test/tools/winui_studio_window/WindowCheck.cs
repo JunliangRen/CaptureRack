@@ -227,6 +227,7 @@ public sealed partial class MainWindow
             ResetMonitoring();
             var profiles = new List<object>();
             var initialProfile = ReadRecordingEncoding(savePreference: true);
+            await StudioWindowContract.CheckEncodingPresetsAsync(OutputStorageCard, button => Press(button.Name), Until);
             foreach (var video in Enum.GetValues<CaptureRack.Recording.RecordingOutput>())
             foreach (var audio in Enum.GetValues<CaptureRack.Recording.RecordingAudioCodec>())
             {

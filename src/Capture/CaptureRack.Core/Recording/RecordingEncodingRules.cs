@@ -7,6 +7,12 @@ public enum RecordingAudioSupport { Supported, UnsupportedChannels, UnsupportedS
 public readonly record struct RecordingEncodingControls(RecordingOutput Output, RecordingAudioCodec PreferredAudio,
     int Channels, int SampleRateHz)
 {
+    public string HintKey => Output switch
+    {
+        RecordingOutput.Native => "EncodingNativeHint",
+        RecordingOutput.Av1 or RecordingOutput.H265 => "EncodingProgressiveHint",
+        _ => "EncodingLive"
+    };
     public bool ShowsVideoCodec => Output != RecordingOutput.Native;
     public bool ShowsAudioCodec => ShowsVideoCodec && Channels > 0;
     public bool ShowsVideoParameters => RecordingEncoding.HasVideoBitrate(Output);
