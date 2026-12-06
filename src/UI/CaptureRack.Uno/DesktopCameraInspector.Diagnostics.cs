@@ -15,7 +15,8 @@ internal sealed partial class DesktopCameraInspector
     private readonly CameraFormatChecks<CameraFormatCheck> formatChecks = new();
     private bool showPreviewEvidence;
     private string? previewState;
-    private volatile CaptureAudioInfo? observedAudio;
+    private sealed record PreviewPcm(CaptureAudioInfo Format, CameraPcmSampleEvidence FirstSample);
+    private volatile PreviewPcm? observedPcm;
     private volatile CameraVideoFormat? observedFormat;
     private volatile CameraSampleEvidence? observedSample;
 
@@ -24,7 +25,7 @@ internal sealed partial class DesktopCameraInspector
         formatChecks.Clear();
         showPreviewEvidence = false;
         previewState = null;
-        observedAudio = null;
+        observedPcm = null;
         observedFormat = null;
         observedSample = null;
     }
@@ -57,16 +58,18 @@ internal sealed partial class DesktopCameraInspector
             view.DescribeVideo(fmt.Encoding, (int)fmt.Size.Width, (int)fmt.Size.Height, fmt.Interval?.FramesPerSecond, ScanKey(fmt.Scan));
         var received = first == null ? (showPreviewEvidence ? PreviewFailure : sampled?.Failure) :
             $"{first.Bytes:N0} B · {StudioLabels.Get(ScanKey(first.Scan))}" + (first.Complete ? "" : " · " + StudioLabels.Get("CameraInspectionFailed"));
-        var pcmFormat = DescribePcm(showPreviewEvidence ? observedAudio : latest?.NegotiatedAudio);
-        var pcmSample = sampled?.AudioSample is { } block ? $"{StudioLabels.Get("DsAudio")} · {block.Bytes:N0} B" : null;
+        var livePcm = observedPcm;
+        var pcmFormat = DescribePcm(showPreviewEvidence ? livePcm?.Format : latest?.NegotiatedAudio);
+        var audioSample = showPreviewEvidence ? livePcm?.FirstSample : sampled?.AudioSample;
+        var pcmSample = audioSample is { } block ? $"{StudioLabels.Get("DsAudio")} · {block.Bytes:N0} B" : null;
         view.ShowEvidence(StudioCameraFormatDetails.JoinStreams(advertised, DescribePcm(pcmInput?.Format)),
-            StudioCameraFormatDetails.JoinStreams(negotiated, showPreviewEvidence ? pcmFormat : pcmFormat ?? AudioProblem(latest)),
-            StudioCameraFormatDetails.JoinStreams(received, showPreviewEvidence ? null :
-                StudioCameraFormatDetails.JoinStreams(pcmSample, AudioProblem(sampled))));
+            StudioCameraFormatDetails.JoinStreams(negotiated, showPreviewEvidence ? pcmFormat : pcmFormat ?? AudioProblem(latest?.AudioFailure)),
+            StudioCameraFormatDetails.JoinStreams(received, StudioCameraFormatDetails.JoinStreams(pcmSample,
+                AudioProblem(showPreviewEvidence ? pcmFailure?.Message : sampled?.AudioFailure))));
     }
 
-    private static string? AudioProblem(CameraFormatCheck? check) =>
-        check?.AudioFailure is { } error ? $"{StudioLabels.Get("DsAudio")} · {error}" : null;
+    private static string? AudioProblem(string? error) =>
+        error != null ? $"{StudioLabels.Get("DsAudio")} · {error}" : null;
 
     private async Task VerifyFormatAsync(bool sample)
     {
@@ -88,7 +91,7 @@ internal sealed partial class DesktopCameraInspector
             token.ThrowIfCancellationRequested();
             if (mode != selected || audio?.Id != pcmInput?.Id || !Equals(device, Card.DevicePicker.SelectedItem)) return;
             formatChecks.SetResult(sample, result);
-            propertyError = result.Failure ?? AudioProblem(result);
+            propertyError = result.Failure ?? AudioProblem(result.AudioFailure);
             DisplayNotice();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -126,8 +129,10 @@ internal sealed partial class DesktopCameraInspector
             var capturedAt = DateTimeOffset.Now;
             var mode = selected;
             var audio = pcmInput;
-            var preview = previewState == null ? null : new CameraReport(previewState, observedFormat, observedAudio, ReceivedUnits,
-                DecodedFrames, Interlocked.Read(ref unreadable), Redact(PreviewFailure), observedSample, inputSequence.Snapshot());
+            var livePcm = observedPcm;
+            var preview = previewState == null ? null : new CameraReport(previewState, observedFormat, livePcm?.Format, ReceivedUnits,
+                DecodedFrames, Interlocked.Read(ref unreadable), Redact(PreviewFailure), observedSample, inputSequence.Snapshot())
+            { FirstAudioSample = livePcm?.FirstSample, AudioFailure = Redact(pcmFailure?.Message) };
             var token = pending.Token;
             var live = liveProperties;
             CameraProperty[]? controls = null;
@@ -188,6 +193,11 @@ internal sealed partial class DesktopCameraInspector
         VideoSequenceStats? InputVideoSequence) : CameraPreviewDiagnostic<CameraVideoFormat, CaptureAudioInfo, string>(
             State, NegotiatedVideo, NegotiatedAudio, ReceivedFrames, DecodedFrames, UnreadableFrames, Failure)
     {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public CameraPcmSampleEvidence? FirstAudioSample { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? AudioFailure { get; init; }
+
         // Keep the original Unix report keys available alongside the shared fields.
         public CameraVideoFormat? Format => NegotiatedVideo;
         public long Received => ReceivedFrames;

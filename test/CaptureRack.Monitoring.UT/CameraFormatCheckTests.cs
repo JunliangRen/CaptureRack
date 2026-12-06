@@ -12,6 +12,19 @@ public sealed class CameraFormatCheckTests
     private static readonly PcmInputDevice Microphone = new("input", "Stereo", 48000, 2, 24);
 
     [Theory]
+    [InlineData(16, 1, 8, 4)]
+    [InlineData(24, 2, 12, 2)]
+    [InlineData(32, 8, 32, 1)]
+    [InlineData(32, 8, 31, null)]
+    [InlineData(16, 2, 0, null)]
+    public void PcmEvidenceCountsCompleteInterleavedFramesAndRetainsMissingTimes(int bits, int channels, int size, int? frames)
+    {
+        var evidence = CameraPcmSampleEvidence.From(new("mic", "Microphone", 48000, channels, bits),
+            new(new byte[size], true, null, TimeSpan.FromMilliseconds(40)));
+        Assert.Equal(new CameraPcmSampleEvidence(size, frames, null, TimeSpan.FromMilliseconds(40), true), evidence);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

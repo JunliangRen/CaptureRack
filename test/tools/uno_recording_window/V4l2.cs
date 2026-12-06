@@ -157,10 +157,15 @@ public static partial class StartupHook
             throw new InvalidDataException("Active camera diagnostics lost the actual stream.");
     }
 
-    private static void CheckCameraReport(JsonElement preview, string state, bool unreadable, bool audio)
+    private static void CheckCameraReport(JsonElement preview, string state, bool unreadable, bool audio, bool audioFailed = false)
     {
         var pcm = preview.GetProperty("NegotiatedAudio");
-        if (preview.GetProperty("State").GetString() != state ||
+        if (preview.TryGetProperty("FirstAudioSample", out var first) != audio ||
+            (audio && (first.GetProperty("Frames").GetInt32() <= 0 || first.GetProperty("Bytes").GetInt32() !=
+                first.GetProperty("Frames").GetInt32() * pcm.GetProperty("Channels").GetInt32() * (pcm.GetProperty("BitDepth").GetInt32() / 8))) ||
+            preview.TryGetProperty("AudioFailure", out var error) != audioFailed ||
+            (audioFailed && string.IsNullOrWhiteSpace(error.GetString())) ||
+            preview.GetProperty("State").GetString() != state ||
             !JsonElement.DeepEquals(preview.GetProperty("NegotiatedVideo"), preview.GetProperty("Format")) ||
             preview.GetProperty("Format").ValueKind != JsonValueKind.Object ||
             preview.GetProperty("ReceivedFrames").GetInt64() != preview.GetProperty("Received").GetInt64() ||
@@ -185,10 +190,10 @@ public static partial class StartupHook
             throw new InvalidDataException("The new audio selection retained evidence from the previous input.");
     }
 
-    private static async Task CheckStoppedCameraReportAsync(FrameworkElement details, bool unreadable, bool audio)
+    private static async Task CheckStoppedCameraReportAsync(FrameworkElement details, bool unreadable, bool audio, bool audioFailed = false)
     {
         using var report = await CopyCameraDiagnosticsAsync((Button)Part(details, "CopyDiagnosticsButton"));
-        CheckCameraReport(report.RootElement.GetProperty("Preview"), "cancelled", unreadable, audio);
+        CheckCameraReport(report.RootElement.GetProperty("Preview"), "cancelled", unreadable, audio, audioFailed);
     }
 
     private static async Task CheckCameraListeningAsync(FrameworkElement monitor)
@@ -517,9 +522,11 @@ public static partial class StartupHook
                 throw new InvalidDataException($"Input removal: canRecord={source.CanRecord}, button={record.IsEnabled}, audio={source.AudioInfo}, published={source.SavedPath}, report={source.RecordingReportPath}");
             long afterDisconnect = source.DecodedFrames;
             await Until(() => source.DecodedFrames >= afterDisconnect + 3, "video continues after PCM input removal");
+            using (var liveReport = await CopyCameraDiagnosticsAsync((Button)Part(details, "CopyDiagnosticsButton")))
+                CheckCameraReport(liveReport.RootElement.GetProperty("Preview"), "active", unreadable: false, audio: true, audioFailed: true);
             Press(preview);
             await Until(() => !source.IsCapturing && preview.IsEnabled, "release preview after input removal");
-            await CheckStoppedCameraReportAsync(details, unreadable: false, audio: true);
+            await CheckStoppedCameraReportAsync(details, unreadable: false, audio: true, audioFailed: true);
             await CheckPcmInspectionAsync(details, sample: true, expectAudio: false);
             output.SelectedIndex = 1;
             SelectInput("CaptureRackB.monitor");
@@ -531,6 +538,8 @@ public static partial class StartupHook
             audioCodecs.SelectedItem = audioCodecs.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Pcm"));
             Press(preview);
             await Until(() => source.DecodedFrames >= 3 && record.IsEnabled && source.AudioInfo?.Channels == 2, "reopened V4L2 camera with stereo input");
+            using (var healthy = await CopyCameraDiagnosticsAsync((Button)Part(details, "CopyDiagnosticsButton")))
+                CheckCameraReport(healthy.RootElement.GetProperty("Preview"), "active", unreadable: false, audio: true);
             output.SelectedIndex = 0;
             var pcmClips = new List<string>();
             release = HoldQc(checks);

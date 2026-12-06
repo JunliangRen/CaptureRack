@@ -286,11 +286,13 @@ public static partial class StartupHook
                     ((TextBlock)Part(spectrum, "SpectrumMaxFrequency")).Text == "—", "disconnected microphone cleared the spectrum");
                 long held = Displayed();
                 await Until(() => Displayed() >= held + 3 && !input.CanRecord, "video continues after microphone disconnect");
+                using var report = await CopyCameraDiagnosticsAsync((Button)Part(Part(card, "FormatDetails"), "CopyDiagnosticsButton"));
+                CheckCameraReport(report.RootElement.GetProperty("Preview"), "active", unreadable: false, audio: true, audioFailed: true);
             }
             Press(preview);
             await Until(() => !input.IsCapturing && preview.IsEnabled, "AVFoundation session closed");
             StudioWindowContract.CheckDeinterlace(filter, settingsFilter, false, "BobWeave2x");
-            await CheckStoppedCameraReportAsync(Part(card, "FormatDetails"), unreadable: false, audio: withAudio);
+            await CheckStoppedCameraReportAsync(Part(card, "FormatDetails"), unreadable: false, audio: withAudio, audioFailed: withAudio);
             if (opens() != before + 1) throw new InvalidDataException("Camera reopened between recordings.");
         }
         finally { release.TrySetResult(); }

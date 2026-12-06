@@ -83,7 +83,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = false;
         showPreviewEvidence = true;
         previewState = "active";
-        observedAudio = null;
+        observedPcm = null;
         observedFormat = null;
         observedSample = null;
         inputSequence = new();

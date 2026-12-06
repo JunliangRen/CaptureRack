@@ -13,7 +13,16 @@ public sealed record CameraSampleEvidence(int Bytes, CameraScan Scan, TimeSpan? 
             !corrupt && format.IsComplete(sample.Bytes.Length));
 }
 
-public sealed record CameraPcmSampleEvidence(int Bytes, int? Frames, TimeSpan? Start, TimeSpan? End, bool Discontinuity);
+public sealed record CameraPcmSampleEvidence(int Bytes, int? Frames, TimeSpan? Start, TimeSpan? End, bool Discontinuity)
+{
+    public static CameraPcmSampleEvidence From(PcmInputDevice input, CaptureSample sample)
+    {
+        int align = input.Channels * (input.Bits / 8);
+        int bytes = sample.Bytes.Length;
+        int? frames = align > 0 && bytes > 0 && bytes % align == 0 ? bytes / align : null;
+        return new(bytes, frames, sample.StartTime, sample.EndTime, sample.Discontinuity);
+    }
+}
 
 public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSampleEvidence? Sample, string? Failure)
 {
@@ -102,11 +111,9 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
             }, packet =>
             {
                 if (audio == null || audioDone != 0 || stop.IsCancellationRequested) return;
-                int align = audio.Channels * (audio.Bits / 8);
-                int bytes = packet.Bytes.Length;
-                int? frames = align > 0 && bytes > 0 && bytes % align == 0 ? bytes / align : null;
-                if (sample) firstPcm = new(bytes, frames, packet.StartTime, packet.EndTime, packet.Discontinuity);
-                if (frames.HasValue) negotiatedAudio = audio.Format;
+                var evidence = CameraPcmSampleEvidence.From(audio, packet);
+                if (sample) firstPcm = evidence;
+                if (evidence.Frames.HasValue) negotiatedAudio = audio.Format;
                 else audioFailure = "Incomplete camera PCM sample.";
                 Complete(ref audioDone);
             }, error =>

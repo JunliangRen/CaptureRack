@@ -1,5 +1,6 @@
 using CaptureRack.Audio;
 using CaptureRack.Core;
+using CaptureRack.Camera;
 using CaptureRack.Camera.MacOS;
 using CaptureRack.Studio;
 using Microsoft.UI.Xaml;
@@ -15,7 +16,7 @@ internal sealed partial class DesktopCameraInspector
     private string? audioCameraId;
     private CameraAccess? microphoneAccess;
     private volatile bool pcmReady;
-    private Exception? pcmFailure;
+    private volatile Exception? pcmFailure;
     private readonly Lock audioGate = new();
     private StereoMonitor? meter;
     private SpeakerMonitor? pcmSpeaker;
@@ -105,7 +106,7 @@ internal sealed partial class DesktopCameraInspector
             PackedPcm.Monitor(input.Channels, input.Bits, align, sample.Bytes, meter, pcmSpeaker, sample.EndTime);
         }
         if (pcmReady) return;
-        observedAudio = input.Format;
+        observedPcm ??= new(input.Format, CameraPcmSampleEvidence.From(input, sample));
         pcmReady = true;
         Card.DispatcherQueue.TryEnqueue(() => { if (capture == run) StateChanged?.Invoke(this, EventArgs.Empty); });
     }
