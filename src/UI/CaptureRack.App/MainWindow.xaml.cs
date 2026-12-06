@@ -409,6 +409,7 @@ public sealed partial class MainWindow : Window
         deckLinkInspector.SelectionChanged += (_, _) =>
         {
             deckLinkInspector.ShowVancScanStatus("", scanning: false);
+            RequestDeckLinkPreviewRestart();
             UpdateControls();
             UpdateRecordingFilenamePreview();
             SettingsChanged();
@@ -418,18 +419,18 @@ public sealed partial class MainWindow : Window
         deckLinkInspector.VideoFormatChanged += (_, _) =>
         {
             deckLinkInspector.ShowVancScanStatus("", scanning: false);
-            if (IsDeckLinkActive && captureStop is { IsCancellationRequested: false } stop)
-            {
-                restartPreviewRequested = true;
-                SetStatus("StoppingPreview", "ReleasingInput");
-                stop.Cancel();
-            }
+            RequestDeckLinkPreviewRestart();
             UpdateRecordingFormat();
         };
         deckLinkInspector.AudioFormatChanged += (_, _) => UpdateRecordingFormat();
         deckLinkInspector.AudioChannelsChanged += (_, _) => UpdateRecordingFormat();
-        deckLinkInspector.AnalogSettingsChanged += (_, _) => SettingsChanged();
-        deckLinkInspector.VancSettingsChanged += (_, _) => SettingsChanged();
+        void InputSettingsChanged(object? sender, EventArgs args)
+        {
+            RequestDeckLinkPreviewRestart();
+            SettingsChanged();
+        }
+        deckLinkInspector.AnalogSettingsChanged += InputSettingsChanged;
+        deckLinkInspector.VancSettingsChanged += InputSettingsChanged;
 
         monitorOptionsBar.Scan.Changed += ApplyPreviewOptionsToUi;
         monitorOptionsBar.DeinterlaceChanged += (_, tag) => SetPreviewDeinterlace(tag);
@@ -1403,12 +1404,28 @@ public sealed partial class MainWindow : Window
     [LibraryImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
     private static partial int PostCloseMessage(nint window, uint message, nuint wParam, nint lParam);
 
+    private bool CanReopenDeckLinkPreview => IsDeckLinkActive && previewReady && !closing && !loading &&
+        !pickingOutput && !recordingSession && !recordingTransition && qcStop is null &&
+        captureStop is { IsCancellationRequested: false };
+
+    private void RequestDeckLinkPreviewRestart()
+    {
+        if (!CanReopenDeckLinkPreview) return;
+        restartPreviewRequested = true;
+        SetStatus("StoppingPreview", "ReleasingInput");
+        captureStop!.Cancel();
+        UpdateControls();
+    }
+
     private async Task RunPreviewAsync()
     {
         do
         {
             restartPreviewRequested = false;
             await RunPreviewSessionAsync();
+            if (scanBeforePreviewRestart && restartPreviewRequested && !closing)
+                await deckLinkInspector.RunVancScanAsync(DeckLinkCapture.ScanVanc, () => closing, UpdateControls);
+            scanBeforePreviewRestart = false;
         }
         while (restartPreviewRequested && !closing);
     }
@@ -2203,9 +2220,7 @@ public sealed partial class MainWindow : Window
         workspaceCommands = state.Evaluate();
         var active = state.PreviewActive;
         var idle = workspaceCommands.Idle;
-        var canChangePreviewFormat = IsDeckLinkActive && active && previewReady && !closing && !loading &&
-            !pickingOutput && !recordingSession && !recordingTransition && qcStop is null &&
-            captureStop is { IsCancellationRequested: false };
+        var canChangePreviewFormat = CanReopenDeckLinkPreview;
         QcCenterPage.CanCheckFile = workspaceCommands.CanCheckFile;
         deckLinkInspector.UpdateEnabledState(idle && IsDeckLinkActive, canChangePreviewFormat,
             canChangePreviewFormat ? displayedStats?.InputAudioFormat : null);

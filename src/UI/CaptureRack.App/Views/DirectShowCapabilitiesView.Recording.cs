@@ -95,7 +95,7 @@ public sealed partial class DirectShowCapabilitiesView
             var filename = encoding.IsSoftware
                 ? $"{prefix}_DirectShow_{encoding.FileTagForAudioChannels(audio?.Channels ?? 0)}"
                 : $"{prefix}_DirectShow_{videoTag}{audioTag}";
-            var extensions = encoding.IsSoftware ? RecordingEncoding.ContainerExtensions : DirectShowRecording.OutputExtensions(video);
+            var extensions = encoding.IsSoftware ? encoding.OutputExtensions : DirectShowRecording.OutputExtensions(video);
             var stem = Path.Combine(folder, filename);
             var unique = stem;
             for (var suffix = 2; extensions.Any(ext => File.Exists(unique + ext)) ||

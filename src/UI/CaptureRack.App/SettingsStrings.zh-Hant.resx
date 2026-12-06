@@ -88,7 +88,7 @@
     <value>選取裝置與輸入來源</value>
   </data>
   <data name="ChangeCapture" xml:space="preserve">
-    <value>停止預覽後可變更裝置、輸入來源或格式。</value>
+    <value>更換裝置前請停止預覽。開始錄製前可調整輸入設定。</value>
   </data>
   <data name="MissingDevice" xml:space="preserve">
     <value>找不到已儲存的裝置：{0}</value>
@@ -835,7 +835,7 @@
     <value>畫面第 {0} 行</value>
   </data>
   <data name="VancInputHint" xml:space="preserve">
-    <value>填入各畫面行對應的輸入行號。第 2、3 行填 0 可略過。啟動預覽時套用。</value>
+    <value>填入各畫面行的輸入行號，第 2、3 行填 0 可略過。預覽時修改會自動重新開啟輸入。</value>
   </data>
   <data name="AnalogSectionHeading" xml:space="preserve">
     <value>類比輸入準位（硬體擷取）</value>
@@ -880,7 +880,7 @@
     <value>專業級 (+4 dBu)</value>
   </data>
   <data name="AnalogAudioConsumer" xml:space="preserve">
-    <value>消費級 (-10 dBV)</value>
+    <value>使用 HiFi 音訊準位（消費級，−10 dBV）</value>
   </data>
   <data name="PreviewOptionsButton" xml:space="preserve">
     <value>預覽畫面</value>
@@ -1138,13 +1138,13 @@
     <value>例如 Tape04_SideA</value>
   </data>
   <data name="QcCenterSubtitleMulti" xml:space="preserve">
-    <value>完整解碼 MOV、MP4 或 MKV 並產生品質報告，或離線分析原始 DV 與 188 / 192 位元組 MPEG-TS。</value>
+    <value>完整解碼 MOV、MP4、MKV 或 MPG 並產生品質報告，或離線分析原始 DV 與 188 / 192 位元組 MPEG-TS。</value>
   </data>
   <data name="CheckMediaFile" xml:space="preserve">
-    <value>檢查 MOV / MP4 / MKV / TS 檔案</value>
+    <value>檢查 MOV / MP4 / MKV / MPG / TS 檔案</value>
   </data>
   <data name="QcDropPromptMulti" xml:space="preserve">
-    <value>將 MOV、MP4、MKV、DV 或 TS 檔案拖到此處，或選取檔案進行檢查</value>
+    <value>將 MOV、MP4、MKV、MPG、DV 或 TS 檔案拖到此處，或選取檔案進行檢查</value>
   </data>
   <data name="QcHistoryHeading" xml:space="preserve">
     <value>本次工作階段品管紀錄</value>
@@ -1811,6 +1811,7 @@
   <data name="EncodingAuto" xml:space="preserve"><value>自動</value></data>
   <data name="EncodingNative" xml:space="preserve"><value>裝置原樣 · 直接儲存</value></data>
   <data name="EncodingNativeHint" xml:space="preserve"><value>保留裝置交付的視訊格式。</value></data>
+  <data name="EncodingMpeg2Mp4" xml:space="preserve"><value>MPEG-2 使用 MP4 封裝，PCM 保留輸入位元深度。</value></data>
   <data name="EncodingLive" xml:space="preserve"><value>停止錄製後依序嘗試 MOV、MP4；皆未通過驗證時保留 MKV。</value></data>
   <data name="EncodingProgressiveHint" xml:space="preserve"><value>H.265 和 AV1 需要逐行輸入，也可啟用軟體去交錯。</value></data>
   <data name="EncodingDeinterlace" xml:space="preserve"><value>軟體去交錯</value></data>

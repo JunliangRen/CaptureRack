@@ -209,6 +209,9 @@ public sealed class LiveEncodingTests
     }
 
     [Theory]
+    [InlineData(RecordingOutput.Mpeg2, 2, 16)]
+    [InlineData(RecordingOutput.Mpeg2, 2, 24)]
+    [InlineData(RecordingOutput.Mpeg2, 2, 32)]
     [InlineData(RecordingOutput.Native, 1, 16)]
     [InlineData(RecordingOutput.Native, 2, 24)]
     [InlineData(RecordingOutput.Ffv1, 4, 32)]
@@ -243,10 +246,17 @@ public sealed class LiveEncodingTests
                     $"pcm_s{bits}le", "-f", "hash", "-hash", "sha256", "pipe:1");
                 Assert.Equal("SHA256=" + expected, hash.Trim(), ignoreCase: true);
                 using var probe = JsonDocument.Parse(await Run(tools.FfprobePath!, "-v", "error", "-show_entries",
-                    "stream=index,sample_rate,channels:packet=stream_index,pts_time", "-of", "json", file));
+                    "stream=index,codec_tag_string,bits_per_sample,sample_rate,channels:packet=stream_index,pts_time", "-of", "json", file));
                 var streams = probe.RootElement.GetProperty("streams");
                 Assert.Equal(channels, streams[1].GetProperty("channels").GetInt32());
                 Assert.Equal("48000", streams[1].GetProperty("sample_rate").GetString());
+                if (output == RecordingOutput.Mpeg2)
+                {
+                    Assert.Equal(".mp4", Path.GetExtension(file));
+                    Assert.Equal("mp4v", streams[0].GetProperty("codec_tag_string").GetString());
+                    Assert.Equal("ipcm", streams[1].GetProperty("codec_tag_string").GetString());
+                    Assert.Equal(bits, streams[1].GetProperty("bits_per_sample").GetInt32());
+                }
                 double FirstPts(int index) => double.Parse(probe.RootElement.GetProperty("packets").EnumerateArray()
                     .First(p => p.GetProperty("stream_index").GetInt32() == index).GetProperty("pts_time").GetString()!,
                     System.Globalization.CultureInfo.InvariantCulture);
@@ -271,8 +281,12 @@ public sealed class LiveEncodingTests
     [InlineData(RecordingOutput.H264, "h264", "3.0", 16, RecordingAudioCodec.Flac8)]
     [InlineData(RecordingOutput.H265, "hevc", "3.0")]
     [InlineData(RecordingOutput.Av1, "av1", "3.0")]
-    [InlineData(RecordingOutput.Mpeg2, "mpeg2video", "main")]
-    [InlineData(RecordingOutput.Mpeg2, "mpeg2video", "main", 16, RecordingAudioCodec.Mp2384)]
+    [InlineData(RecordingOutput.Mpeg2, "mpeg2video", "main", 32, RecordingAudioCodec.Pcm, ".mp4")]
+    [InlineData(RecordingOutput.Mpeg2, "mpeg2video", "main", 24, RecordingAudioCodec.Pcm, ".mp4")]
+    [InlineData(RecordingOutput.Mpeg2, "mpeg2video", "main", 16, null, ".mp4")]
+    [InlineData(RecordingOutput.Mpeg2, "mpeg2video", "main", 16, RecordingAudioCodec.Mp2384, ".mp4")]
+    [InlineData(RecordingOutput.Mpeg2, "mpeg2video", "main", 16, RecordingAudioCodec.Aac320, ".mp4")]
+    [InlineData(RecordingOutput.Mpeg2, "mpeg2video", "main", 24, RecordingAudioCodec.Flac8, ".mp4")]
     [InlineData(RecordingOutput.ProRes422Lt, "prores", null, 16, RecordingAudioCodec.Aac320)]
     [InlineData(RecordingOutput.ProRes422, "prores", null)]
     [InlineData(RecordingOutput.ProRes422, "prores", null, 16, RecordingAudioCodec.Pcm, ".mov")]
@@ -299,7 +313,7 @@ public sealed class LiveEncodingTests
             var partial = path + ".partial.mkv";
             var frame = new byte[width * height * 2];
             var audio = new byte[1920 * audioTrack.BlockAlign];
-            if (audioCodec == RecordingAudioCodec.Aac320)
+            if (audioCodec == RecordingAudioCodec.Aac320 || output == RecordingOutput.Mpeg2)
                 new Random(17).NextBytes(audio);
             // Exercise recovery on the retained Matroska when both preferred destinations already exist.
             if (expectedContainer != ".mov")
@@ -330,7 +344,10 @@ public sealed class LiveEncodingTests
             var streams = await Probe(ffprobe, path);
             Assert.Contains(expected, streams);
             bool expectFlac = audioCodec == RecordingAudioCodec.Flac8 || audioCodec == null && output == RecordingOutput.Ffv1;
-            Assert.Contains(audioCodec switch { RecordingAudioCodec.Aac320 => "aac", RecordingAudioCodec.Mp2384 => "mp2", _ => expectFlac ? "flac" : "pcm_s16le" }, streams);
+            if (audioCodec == RecordingAudioCodec.Mp2384 && expectedContainer == ".mp4")
+                Assert.Matches(@"(?m)^mp[23],", streams);
+            else
+                Assert.Contains(audioCodec switch { RecordingAudioCodec.Aac320 => "aac", RecordingAudioCodec.Mp2384 => "mp2", _ => expectFlac ? "flac" : $"pcm_s{bits}le" }, streams);
             if (expected == "prores")
             {
                 Assert.Contains("yuv422p10le", streams);
@@ -712,6 +729,30 @@ public sealed class LiveEncodingTests
                 await Task.Delay(5, deadline.Token);
             session.Emit(frame);
         }
+    }
+
+    [Theory]
+    [InlineData("mp2")]
+    [InlineData("aac")]
+    public async Task Mpeg2Mp4KeepsPlayableAudioIncludingEncoderTrim(string codec)
+    {
+        var tools = QcReports.FindTools();
+        Assert.SkipWhen(tools is not (string, string), "Requires FFmpeg and FFprobe.");
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var staging = Path.Combine(folder.FullName, "staging.mkv");
+            await Run(tools.FfmpegPath!, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=128x96:r=25",
+                "-f", "lavfi", "-i", "sine=sample_rate=48000", "-t", "1", "-c:v", "mpeg2video", "-c:a", codec, staging);
+            Task<string> PlayableAudio(string path) => Run(tools.FfmpegPath!, "-v", "error", "-c:a", codec, "-i", path,
+                "-map", "0:a", "-c:a", "pcm_s32le", "-f", "hash", "-");
+            var expected = await PlayableAudio(staging);
+            var published = await NativeRecordingContainer.FinalizeAsync(staging, Path.Combine(folder.FullName, "clip.mkv"),
+                false, tools, mpeg2: true);
+            Assert.Equal(".mp4", Path.GetExtension(published));
+            Assert.Equal(expected, await PlayableAudio(published));
+        }
+        finally { folder.Delete(true); }
     }
 
     private static async Task<string> Probe(string executable, string path)

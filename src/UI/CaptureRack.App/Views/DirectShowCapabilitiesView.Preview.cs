@@ -63,7 +63,7 @@ public sealed partial class DirectShowCapabilitiesView
         {
             var prefix = RecordingPaths.DisplayPrefix(label);
             var tag = encoding.FileTagForAudioChannels(RecordingAudioChannels);
-            return $"{prefix}_DirectShow_{tag}{RecordingPaths.PreviewExtensions(CaptureRack.Recording.RecordingEncoding.ContainerExtensions)}";
+            return $"{prefix}_DirectShow_{tag}{RecordingPaths.PreviewExtensions(encoding.OutputExtensions)}";
         }
         var videoTag = video.IsMpeg2Video ? "MPEG2" : DirectShowPreviewVideo.Encoding(video) ?? "Video";
         var extensions = DirectShowRecording.OutputExtensions(video);

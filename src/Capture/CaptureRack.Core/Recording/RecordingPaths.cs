@@ -75,16 +75,19 @@ public static class RecordingPaths
         string prefix = localTime.HasValue ? BuildPrefix(label, localTime) : DisplayPrefix(label);
         if (encoding.IsSoftware)
         {
-            string extension = localTime.HasValue ? ".mkv" : PreviewExtensions(RecordingEncoding.ContainerExtensions);
+            string extension = localTime.HasValue ? ".mkv" : PreviewExtensions(encoding.OutputExtensions);
             return $"{prefix}_{encoding.FileTagForAudioChannels(channels)}{extension}";
         }
         return MovName(prefix, videoTag, audioTag);
     }
 
-    public static string CameraClipName(string? label, DateTime? localTime, string backend, string pixelEncoding, bool software)
+    public static string CameraClipName(string? label, DateTime? localTime, string backend, string pixelEncoding, bool software) =>
+        CameraClipName(label, localTime, backend, pixelEncoding, software ? RecordingOutput.Ffv1 : RecordingOutput.Native);
+
+    public static string CameraClipName(string? label, DateTime? localTime, string backend, string pixelEncoding, RecordingOutput output)
     {
         string extension = localTime.HasValue ? ".mkv" :
-            PreviewExtensions(RecordingEncoding.ContainerExtensionsFor(!software && pixelEncoding == "MJPG"));
+            PreviewExtensions(RecordingEncoding.ContainerExtensionsFor(output == RecordingOutput.Native && pixelEncoding == "MJPG", output == RecordingOutput.Mpeg2));
         return $"{BuildPrefix(label, localTime)}_{backend}_{pixelEncoding}{extension}";
     }
 

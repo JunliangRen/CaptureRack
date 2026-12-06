@@ -17,7 +17,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
     private Func<string, string> localize = key => key;
     private CultureInfo culture = CultureInfo.InvariantCulture;
     private bool syncing;
-    private bool isIdle = true;
+    private bool canEditInput = true;
     private bool vancScanActive;
     private TelemetrySeverity vancScanSeverity = TelemetrySeverity.Normal;
     private bool showFilledVancLines;
@@ -221,7 +221,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
             syncing = false;
             UpdateVancControlsState();
         }
-        UpdateAnalogControlsState(isIdle);
+        UpdateAnalogControlsState(canEditInput);
     }
 
     public void ApplyLanguage(Func<string, string> localizer, CultureInfo currentCulture, bool preserveActiveRouting)
@@ -313,17 +313,17 @@ public sealed partial class DeckLinkInspectorView : UserControl
         }
 
         UpdateFormatSegmentVisuals();
-        UpdateAnalogControlsState(isIdle);
+        UpdateAnalogControlsState(canEditInput);
     }
 
     public void UpdateEnabledState(bool idle, bool canReopenPreview, CaptureAudioFormat? previewAudioFormat)
     {
-        isIdle = idle;
+        canEditInput = idle || canReopenPreview;
         RefreshButton.IsEnabled = idle;
         DevicePicker.IsEnabled = idle && DevicePicker.Items.Count != 0;
-        VideoInputPicker.IsEnabled = idle && VideoInputPicker.Items.Count != 0;
-        AudioInputPicker.IsEnabled = idle && AudioInputPicker.Items.Count != 0;
-        ModePicker.IsEnabled = idle && ModePicker.Items.Count != 0;
+        VideoInputPicker.IsEnabled = canEditInput && VideoInputPicker.Items.Count != 0;
+        AudioInputPicker.IsEnabled = canEditInput && AudioInputPicker.Items.Count != 0;
+        ModePicker.IsEnabled = canEditInput && ModePicker.Items.Count != 0;
         VideoFormat10Button.IsEnabled = idle || (canReopenPreview && SupportsSelectedMode(CapturePixelFormat.V210));
         VideoFormat8Button.IsEnabled = idle || (canReopenPreview && SupportsSelectedMode(CapturePixelFormat.Uyvy));
         AudioFormat16Button.IsEnabled = idle || previewAudioFormat is { } input16 && CaptureAudio.SupportsRecordingFormat(input16, CaptureAudioFormat.Pcm16);
@@ -335,7 +335,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
         if (NormalizeSelectedAudioChannels())
             UpdateFormatSegmentVisuals();
         RecordingModeHint.Visibility = SelectedMode is { Id: null } ? Visibility.Visible : Visibility.Collapsed;
-        UpdateAnalogControlsState(idle);
+        UpdateAnalogControlsState(canEditInput);
         UpdateVancControlsState();
     }
 
@@ -380,7 +380,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
     public void RefreshTheme()
     {
         UpdateFormatSegmentVisuals();
-        UpdateAnalogControlsState(isIdle);
+        UpdateAnalogControlsState(canEditInput);
         if (VancScanStatusBanner.Visibility == Visibility.Visible)
             ApplyVancScanStatusTheme();
     }
@@ -551,7 +551,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
         {
             syncing = false;
         }
-        UpdateAnalogControlsState(isIdle);
+        UpdateAnalogControlsState(canEditInput);
         UpdateVancControlsState();
         SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -571,7 +571,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
         {
             syncing = false;
         }
-        UpdateAnalogControlsState(isIdle);
+        UpdateAnalogControlsState(canEditInput);
         SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -580,7 +580,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
         if (syncing)
             return;
 
-        UpdateAnalogControlsState(isIdle);
+        UpdateAnalogControlsState(canEditInput);
         SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -598,7 +598,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
         syncing = true;
         try
         {
-            PopulateModeOptions(currentMode, selectFallback: isIdle);
+            PopulateModeOptions(currentMode, selectFallback: canEditInput);
         }
         finally
         {
@@ -677,9 +677,9 @@ public sealed partial class DeckLinkInspectorView : UserControl
         var supported = CanMapVancInput;
         VancCard.Visibility = canScanInput || supported ? Visibility.Visible : Visibility.Collapsed;
         VancScanGroup.Visibility = canScanInput ? Visibility.Visible : Visibility.Collapsed;
-        VancScanButton.IsEnabled = vancScanActive || (isIdle && canScanInput && HasCompleteSelection);
+        VancScanButton.IsEnabled = vancScanActive || (canEditInput && canScanInput && HasCompleteSelection);
         VancInputGroup.Visibility = supported ? Visibility.Visible : Visibility.Collapsed;
-        VancInputCheckBox.IsEnabled = isIdle && supported;
+        VancInputCheckBox.IsEnabled = canEditInput && supported;
         VancInputLines.Visibility = VancInput.Enabled || showFilledVancLines ? Visibility.Visible : Visibility.Collapsed;
         VancInputLine1.IsEnabled = VancInputCheckBox.IsEnabled && VancInput.Enabled;
         VancInputLine2.IsEnabled = VancInputLine1.IsEnabled;
@@ -698,7 +698,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
 
     private void VancLine_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs e)
     {
-        if (syncing || !isIdle || !VancInput.Enabled)
+        if (syncing || !canEditInput || !VancInput.Enabled)
             return;
 
         var options = VancInput;
@@ -733,7 +733,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
 
         if (AnalogAudioLevelPicker.SelectedItem is ComboBoxItem { Tag: string level })
             AnalogAudioLevel = level;
-        UpdateAnalogControlsState(isIdle);
+        UpdateAnalogControlsState(canEditInput);
         AnalogSettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -743,7 +743,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
             return;
 
         AnalogAudioGainOverride = AnalogGainOverrideCheckBox.IsChecked == true;
-        UpdateAnalogControlsState(isIdle);
+        UpdateAnalogControlsState(canEditInput);
         AnalogSettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -758,7 +758,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
             RenderAnalogGainLabels();
             syncing = false;
         }
-        UpdateAnalogControlsState(isIdle);
+        UpdateAnalogControlsState(canEditInput);
         AnalogSettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 

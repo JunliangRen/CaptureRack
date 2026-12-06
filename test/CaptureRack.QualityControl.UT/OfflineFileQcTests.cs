@@ -25,11 +25,12 @@ public sealed class OfflineFileQcTests : IDisposable
 
     [Fact]
     public void FilePickerRetainsOriginalExtensionOrder() =>
-        Assert.Equal([".mov", ".mp4", ".mkv", ".ts", ".ts192", ".m2t", ".dv"], OfflineFileQc.SupportedExtensions);
+        Assert.Equal([".mov", ".mp4", ".mkv", ".mpg", ".ts", ".ts192", ".m2t", ".dv"], OfflineFileQc.SupportedExtensions);
 
     [Theory]
     [InlineData(".MOV", OfflineFileKind.Media)]
     [InlineData(".mP4", OfflineFileKind.Media)]
+    [InlineData(".MpG", OfflineFileKind.Media)]
     [InlineData(".MKV", OfflineFileKind.Media)]
     [InlineData(".ts", OfflineFileKind.TransportStream)]
     [InlineData(".TS192", OfflineFileKind.TransportStream)]

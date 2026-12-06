@@ -10,6 +10,7 @@ public readonly record struct RecordingEncodingControls(RecordingOutput Output, 
     public string HintKey => Output switch
     {
         RecordingOutput.Native => "EncodingNativeHint",
+        RecordingOutput.Mpeg2 => "EncodingMpeg2Mp4",
         RecordingOutput.Av1 or RecordingOutput.H265 => "EncodingProgressiveHint",
         _ => "EncodingLive"
     };

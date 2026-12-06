@@ -1,5 +1,6 @@
 using CaptureRack.DeckLink;
 using System.Diagnostics;
+using Microsoft.UI.Xaml.Controls;
 using System.IO;
 using System.Text.Json;
 
@@ -45,14 +46,54 @@ public sealed partial class MainWindow
                 Save("recording-unavailable", []);
                 return false;
             }
+            var modes = (ComboBox)deckLinkInspector.FindName("ModePicker");
+            var levels = (ComboBox)deckLinkInspector.FindName("AnalogAudioLevelPicker");
+            var sourcePicker = (ComboBox)deckLinkInspector.FindName("VideoInputPicker");
+            var audioPicker = (ComboBox)deckLinkInspector.FindName("AudioInputPicker");
+            if (!modes.IsEnabled || !sourcePicker.IsEnabled || !audioPicker.IsEnabled)
+                throw new InvalidDataException("Preview locked input routing.");
+            async Task ChangeDuringPreview(ComboBox picker, int index)
+            {
+                var previous = captureTask;
+                picker.SelectedIndex = index;
+                await until(() => captureTask != null && captureTask != previous && RecordButton.IsEnabled,
+                    "preview reopened after changing " + picker.Name);
+            }
+            var originalMode = modes.SelectedIndex;
+            if (modes.Items.Count > 1)
+            {
+                await ChangeDuringPreview(modes, originalMode == 0 ? 1 : 0);
+                await ChangeDuringPreview(modes, originalMode);
+            }
+            if (CaptureRouting.UsesAnalogAudio(audio.Id) && device.AnalogCapabilities.SupportsConsumerAudioLevels)
+            {
+                var originalLevel = levels.SelectedIndex;
+                await ChangeDuringPreview(levels, originalLevel == 2 ? 1 : 2);
+                await ChangeDuringPreview(levels, originalLevel);
+            }
+            if (deckLinkInspector.CanMapVancInput)
+            {
+                var before = captureTask;
+                await ScanVancAsync();
+                await until(() => !restartPreviewRequested && captureTask != before && captureTask != null &&
+                    RecordButton.IsEnabled, "preview resumed after VANC scan");
+            }
             var receiver = captureTask ?? throw new InvalidOperationException("No running capture.");
             var paths = new List<string>();
             QcSessionHistoryEntry? queuedFirst = null;
             _ = clipChecks.Enqueue(Path.Combine(evidence, "held-qc.mov"), () => release.Task);
             for (int i = 0; i < 2; i++)
             {
+                if (i == 1)
+                {
+                    RecordingOutputPicker.SelectedIndex = 1;
+                    VideoCodecPicker.SelectedItem = VideoCodecPicker.Items.OfType<ComboBoxItem>().Single(x => Equals(x.Tag, "Mpeg2"));
+                    AudioCodecPicker.SelectedIndex = 0;
+                }
                 press("RecordButton");
                 await until(() => recordingSession && !recordingTransition, "open physical clip");
+                if (modes.IsEnabled || sourcePicker.IsEnabled || audioPicker.IsEnabled)
+                    throw new InvalidDataException("Recording permitted changes to the active inputs.");
                 if (i == 1)
                 {
                     if (clipChecks.Count < 2 || File.Exists(Path.ChangeExtension(paths[0], ".capture.json")))
@@ -68,6 +109,8 @@ public sealed partial class MainWindow
                 if (!ReferenceEquals(captureTask, receiver) || statusTitle != "RecordingSaved" || !File.Exists(statusFilePath))
                     throw new InvalidDataException("Physical preview or published clip was lost.");
                 paths.Add(statusFilePath!);
+                if (i == 1 && Path.GetExtension(statusFilePath) != ".mp4")
+                    throw new InvalidDataException("The MPEG-2 clip did not publish an MP4.");
                 long Deliveries() => displayedStats is { } s ? s.VideoFrames + s.NoInputFrames : 0;
                 var stoppedAt = Deliveries();
                 await until(() => Deliveries() > stoppedAt, "input callbacks continue after stop");
@@ -94,6 +137,7 @@ public sealed partial class MainWindow
             if (failed.TitleKey != "QcFailed" || failed.Severity != TelemetrySeverity.Danger ||
                 !RecordButton.IsEnabled || !File.Exists(paths[0]) || !File.Exists(paths[1]))
                 throw new InvalidDataException("A QC read failure disabled recording or lost a saved clip.");
+            RecordingOutputPicker.SelectedIndex = 0;
             press("StartButton");
             await until(() => captureTask == null, "stop physical preview");
             press("StartButton");

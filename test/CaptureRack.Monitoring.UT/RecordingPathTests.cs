@@ -62,7 +62,13 @@ public sealed class RecordingPathTests
         var date = new DateTime(2026, 12, 1, 12, 34, 56, 789);
         var audioTag = channels == 8 ? "16bit-8ch-PCM" : "16bit-PCM";
         string Name(DateTime? time) => RecordingPaths.VideoClipName("A/B", time, profile, channels, "10bit-Uncompressed", audioTag);
-        Assert.Equal($"A_B_CaptureRack_YYYYMMDD_HHmmss_{tag}" + (profile.IsSoftware ? ".mov (.mov / .mp4 / .mkv)" : ".mov"), Name(null));
+        var extensions = output switch
+        {
+            RecordingOutput.Native => ".mov",
+            RecordingOutput.Mpeg2 => ".mp4 (.mp4 / .mkv)",
+            _ => ".mov (.mov / .mp4 / .mkv)"
+        };
+        Assert.Equal($"A_B_CaptureRack_YYYYMMDD_HHmmss_{tag}{extensions}", Name(null));
         Assert.Equal($"A_B_CaptureRack_20261201_123456_789_{tag}" + (profile.IsSoftware ? ".mkv" : ".mov"), Name(date));
     }
 

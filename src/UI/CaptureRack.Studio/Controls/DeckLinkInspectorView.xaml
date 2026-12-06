@@ -134,7 +134,7 @@
                               SelectionChanged="AnalogAudioLevelPicker_SelectionChanged">
                         <ComboBoxItem x:Name="AnalogAudioDriverItem" Tag="Driver" Content="Driver default" />
                         <ComboBoxItem x:Name="AnalogAudioProItem" Tag="Pro" Content="Pro (+4 dBu)" />
-                        <ComboBoxItem x:Name="AnalogAudioConsumerItem" Tag="Consumer" Content="Consumer (-10 dBV)" />
+                        <ComboBoxItem x:Name="AnalogAudioConsumerItem" Tag="Consumer" Content="Use HiFi audio levels (consumer, −10 dBV)" />
                     </ComboBox>
                 </StackPanel>
 

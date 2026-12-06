@@ -88,7 +88,7 @@
     <value>デバイスと入力を選択</value>
   </data>
   <data name="ChangeCapture" xml:space="preserve">
-    <value>デバイス、入力、または形式を変更するにはプレビューを停止してください。</value>
+    <value>デバイスを変更するにはプレビューを停止してください。入力設定は収録開始まで変更できます。</value>
   </data>
   <data name="MissingDevice" xml:space="preserve">
     <value>保存済みのデバイスを利用できません: {0}</value>
@@ -835,7 +835,7 @@
     <value>映像の {0} 行目</value>
   </data>
   <data name="VancInputHint" xml:space="preserve">
-    <value>各映像行に対応する入力ライン番号を指定します。2、3 行目は 0 で無効になります。プレビュー開始時に適用されます。</value>
+    <value>各映像行の入力ライン番号を指定します。2、3 行目は 0 で無効になります。プレビュー中に変更すると入力が再開します。</value>
   </data>
   <data name="AnalogSectionHeading" xml:space="preserve">
     <value>アナログ入力レベル（ハードウェア）</value>
@@ -880,7 +880,7 @@
     <value>業務用 (+4 dBu)</value>
   </data>
   <data name="AnalogAudioConsumer" xml:space="preserve">
-    <value>民生用 (-10 dBV)</value>
+    <value>HiFi オーディオレベルを使用（民生用、−10 dBV）</value>
   </data>
   <data name="PreviewOptionsButton" xml:space="preserve">
     <value>プレビュー</value>
@@ -1138,13 +1138,13 @@
     <value>例: Tape04_SideA</value>
   </data>
   <data name="QcCenterSubtitleMulti" xml:space="preserve">
-    <value>MOV、MP4、MKV をデコードして品質レポートを作成するか、DV の生データや 188 / 192 バイト MPEG-TS をオフラインで解析します。</value>
+    <value>MOV、MP4、MKV、MPG をデコードして品質レポートを作成するか、DV の生データや 188 / 192 バイト MPEG-TS をオフラインで解析します。</value>
   </data>
   <data name="CheckMediaFile" xml:space="preserve">
-    <value>MOV / MP4 / MKV / TS を検査</value>
+    <value>MOV / MP4 / MKV / MPG / TS を検査</value>
   </data>
   <data name="QcDropPromptMulti" xml:space="preserve">
-    <value>MOV、MP4、MKV、DV、TS ファイルをドロップするか、検査するファイルを選択</value>
+    <value>MOV、MP4、MKV、MPG、DV、TS ファイルをドロップするか、検査するファイルを選択</value>
   </data>
   <data name="QcHistoryHeading" xml:space="preserve">
     <value>セッション検査履歴</value>
@@ -1811,6 +1811,7 @@
   <data name="EncodingAuto" xml:space="preserve"><value>自動</value></data>
   <data name="EncodingNative" xml:space="preserve"><value>デバイス出力 · 直接保存</value></data>
   <data name="EncodingNativeHint" xml:space="preserve"><value>デバイスが出力する映像形式を保持します。</value></data>
+  <data name="EncodingMpeg2Mp4" xml:space="preserve"><value>MPEG-2 は MP4 に保存します。PCM は入力のビット深度を保持します。</value></data>
   <data name="EncodingLive" xml:space="preserve"><value>収録後に MOV、MP4 の順に試し、どちらも検証を通らなければ MKV を保存します。</value></data>
   <data name="EncodingProgressiveHint" xml:space="preserve"><value>H.265 と AV1 にはプログレッシブ入力またはソフトウェアでのインターレース解除が必要です。</value></data>
   <data name="EncodingDeinterlace" xml:space="preserve"><value>ソフトウェアでインターレース解除</value></data>

@@ -77,12 +77,17 @@ public static class QcReports
         background |= capture != null;
         var path = Path.GetFullPath(inputPath);
         if (!SupportsFile(path))
-            throw new ArgumentException("Select a MOV, MP4 or MKV file.", nameof(inputPath));
+            throw new ArgumentException("Select a MOV, MP4, MKV or MPG file.", nameof(inputPath));
         if (!File.Exists(path))
             throw new FileNotFoundException("The recording could not be found.", path);
 
         var isMov = Path.GetExtension(path).Equals(".mov", StringComparison.OrdinalIgnoreCase);
-        var isIsoContainer = isMov || Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase);
+        var container = Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".mov" or ".mp4" => "mov",
+            ".mpg" => "mpeg",
+            _ => "matroska"
+        };
         var encoded = File.Exists(path + ".encoding.json");
         var fileBytes = new FileInfo(path).Length;
 
@@ -132,7 +137,9 @@ public static class QcReports
                 }
 
                 var metadata = await InspectAsync(ffprobe, path, cancellation);
-                media = ReadMediaFacts(metadata, isIsoContainer, capture is not null);
+                var audioStream = metadata.Element("streams")?.Elements("stream").FirstOrDefault(s => Text(s, "codec_type") == "audio");
+                var audioCodec = await ResolveAudioCodecAsync(ffprobe, path, Text(audioStream, "codec_name"), Text(audioStream, "codec_tag_string"), cancellation);
+                media = ReadMediaFacts(metadata, container, capture is not null, audioCodec);
                 CheckMedia(media, capture?.Expected, isMov && !encoded, problems);
                 if (native is not null)
                     CheckNativeMedia(media, native, problems);
@@ -290,11 +297,29 @@ public static class QcReports
                 return await XElement.LoadAsync(xml, LoadOptions.None, cancellation);
             }, cancellation);
 
-    private static MediaFacts ReadMediaFacts(XElement metadata, bool isMov, bool deckLink)
+    internal static async Task<string> ResolveAudioCodecAsync(string ffprobe, string path, string codec, string tag, CancellationToken cancellation)
+    {
+        // The MP4 MPEG audio descriptor identifies MPEG-1 audio without specifying the layer.
+        // FFprobe may report MP3 for Layer II packets. Read the sync, version and layer bits.
+        if (codec != "mp3" || tag != "mp4a") return codec;
+        var fullPath = Path.GetFullPath(path);
+        var position = await RunProcessAsync(ffprobe, Path.GetDirectoryName(fullPath)!,
+            ["-v", "error", "-select_streams", "a:0", "-read_intervals", "%+#1", "-show_entries", "packet=pos:packet_side_data=",
+                "-of", "default=nw=1:nk=1", fullPath], reader => reader.ReadToEndAsync(cancellation), cancellation);
+        if (!long.TryParse(position.Trim(), out var offset) || offset < 0) return codec;
+
+        using var file = File.OpenRead(fullPath);
+        if (offset > file.Length - 2) return codec;
+        file.Position = offset;
+        int sync = file.ReadByte(), flags = file.ReadByte();
+        bool layerTwo = sync == 0xff && (flags & 0xe6) == 0xe4 && (flags & 0x18) != 0x08;
+        return layerTwo ? "mp2" : codec;
+    }
+
+    private static MediaFacts ReadMediaFacts(XElement metadata, string container, bool deckLink, string audioCodec)
     {
         var format = metadata.Element("format");
         var streams = metadata.Element("streams")?.Elements("stream").ToArray() ?? [];
-        var container = isMov ? "mov" : "matroska";
         if (!Text(format, "format_name").Split(',').Contains(container, StringComparer.Ordinal))
             throw new InvalidOperationException($"The input was not recognized as {container}.");
         var video = streams.Where(stream => Text(stream, "codec_type") == "video").ToArray();
@@ -304,12 +329,11 @@ public static class QcReports
 
         var v = video.SingleOrDefault();
         var a = audio.SingleOrDefault();
-        var audioCodec = a is null ? "" : Text(a, "codec_name");
-        var audioBits = (int)(a is null ? 0 : Number(a, audioCodec == "flac" ? "bits_per_raw_sample" : "bits_per_sample") ?? 0);
+        var audioBits = (int)(a is null ? 0 : Number(a, audioCodec is "flac" or "pcm_dvd" ? "bits_per_raw_sample" : "bits_per_sample") ?? 0);
         var sampleRate = (int)(Number(a, "sample_rate") ?? 0);
         var channels = (int)(Number(a, "channels") ?? 0);
         if (a is not null && ((audioCodec, audioBits) is not
-            (("pcm_u8", 8) or ("pcm_s16le", 16) or ("pcm_s24le", 24) or ("pcm_s32le", 32))
+            (("pcm_u8", 8) or ("pcm_s16le", 16) or ("pcm_s24le", 24) or ("pcm_dvd", 16 or 24) or ("pcm_s32le", 32))
             && audioCodec is not ("aac" or "mp2")
             && (audioCodec != "flac" || audioBits is not (8 or 16 or 24 or 32))
             || sampleRate <= 0 || channels <= 0))
@@ -436,14 +460,15 @@ public static class QcReports
         Stream target, CancellationToken cancellation, bool useDemuxTimeBase, bool background)
     {
         string[] decoderThreads = background && media.HasVideo ? ["-threads:v", "1"] : [];
+        string[] audioDecoder = media.AudioCodec == "mp2" ? ["-c:a", "mp2"] : [];
         string[] timeBase = useDemuxTimeBase ? ["-enc_time_base:v", "demux"] : [];
         string[] videoArgs = media.HasVideo
             ? ["-map", "0:v:0", "-c:v", "rawvideo", "-threads:v", "1", "-fps_mode", "passthrough", .. timeBase] : [];
-        var pcmCodec = media.IsLossyAudio ? "pcm_s32le" : media.AudioCodec == "flac" ? media.AudioBits == 8 ? "pcm_u8" : $"pcm_s{media.AudioBits}le" : media.AudioCodec;
+        var pcmCodec = media.IsLossyAudio ? "pcm_s32le" : media.AudioCodec is "flac" or "pcm_dvd" ? media.AudioBits == 8 ? "pcm_u8" : $"pcm_s{media.AudioBits}le" : media.AudioCodec;
         string[] audioArgs = media.HasAudio ? ["-map", "0:a:0", "-c:a", pcmCodec] : [];
         var audioStream = media.HasVideo ? "1" : "0";
         return RunProcessAsync(executable, Path.GetDirectoryName(path)!,
-            ["-v", "error", "-nostdin", "-xerror", "-err_detect", "explode", "-apply_cropping", "0", .. decoderThreads, "-i", path,
+            ["-v", "error", "-nostdin", "-xerror", "-err_detect", "explode", "-apply_cropping", "0", .. decoderThreads, .. audioDecoder, "-i", path,
                 .. videoArgs, .. audioArgs, "-abort_on", "empty_output_stream", "-f", "framemd5", "-"],
             async reader =>
             {

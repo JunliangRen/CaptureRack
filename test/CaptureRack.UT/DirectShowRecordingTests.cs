@@ -204,12 +204,57 @@ public sealed class DirectShowRecordingTests
     }
 
     [Fact]
-    public void CompressedFormatsTryTransportStreamFirst()
+    public void ContainerPreferenceFollowsNativeVideoCodec()
     {
         Assert.Equal(new[] { ".mov", ".mp4", ".mkv" }, DirectShowRecording.OutputExtensions(Video()));
-        var compressed = new[] { Video() with { FourCc = "MJPG" }, Video() with { Subtype = DirectShowFormat.Mpeg2Video } };
-        foreach (var video in compressed)
-            Assert.Equal(new[] { ".ts", ".mov", ".mp4", ".mkv" }, DirectShowRecording.OutputExtensions(video));
+        Assert.Equal(new[] { ".ts", ".mov", ".mp4", ".mkv" }, DirectShowRecording.OutputExtensions(Video() with { FourCc = "MJPG" }));
+        Assert.Equal(new[] { ".mp4", ".mkv" }, DirectShowRecording.OutputExtensions(Video() with { Subtype = DirectShowFormat.Mpeg2Video }));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(".encoding.json")]
+    [InlineData(".recording.json")]
+    public async Task NativeMpeg2PacketsAndStereoPcmUseAvailableContainer(string? existingReportSuffix)
+    {
+        var tools = QcReports.FindTools();
+        if (tools.FfmpegPath == null || tools.FfprobePath == null) return;
+        var folder = Directory.CreateTempSubdirectory();
+        var cancellation = TestContext.Current.CancellationToken;
+        try
+        {
+            var framePath = Path.Combine(folder.FullName, "picture.m2v");
+            var start = new System.Diagnostics.ProcessStartInfo(tools.FfmpegPath) { UseShellExecute = false, CreateNoWindow = true };
+            foreach (var arg in new[] { "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=128x96:r=25", "-frames:v", "1",
+                "-c:v", "mpeg2video", "-f", "mpeg2video", framePath })
+                start.ArgumentList.Add(arg);
+            using var ffmpeg = System.Diagnostics.Process.Start(start)!;
+            await ffmpeg.WaitForExitAsync(cancellation);
+            Assert.Equal(0, ffmpeg.ExitCode);
+            var picture = await File.ReadAllBytesAsync(framePath, cancellation);
+            var video = Video(128, 96) with { FourCc = "MPG2", Subtype = DirectShowFormat.Mpeg2Video, FrameInterval100ns = 400000 };
+            var reportPath = Path.Combine(folder.FullName, "capture.mp4") + existingReportSuffix;
+            if (existingReportSuffix != null) await File.WriteAllTextAsync(reportPath, "previous clip", cancellation);
+            var writer = DirectShowRecording.Start(Path.Combine(folder.FullName, "capture.mkv"), video, Audio(), tools);
+            byte[] pcm = new byte[1920 * 6];
+            new Random(42).NextBytes(pcm);
+            for (int i = 0; i < 10; i++)
+            {
+                var time = TimeSpan.FromMilliseconds(i * 40);
+                var end = time + TimeSpan.FromMilliseconds(40);
+                writer.Accept(true, new(picture, false, time, end));
+                writer.Accept(false, new(pcm, false, time, end));
+            }
+            writer.Complete();
+            var path = await writer.Completion;
+            Assert.Equal(existingReportSuffix == null ? ".mp4" : ".mkv", Path.GetExtension(path));
+            if (existingReportSuffix != null) Assert.Equal("previous clip", await File.ReadAllTextAsync(reportPath, cancellation));
+            var qc = await QcReports.RunAsync(path, cancellation: cancellation);
+            Assert.True(qc.Status == QcStatus.Passed, qc.Summary);
+            Assert.Equal(10, qc.DecodedVideoFrames);
+            Assert.Equal(19200, qc.DecodedAudioSampleFrames);
+        }
+        finally { folder.Delete(recursive: true); }
     }
 
     [Fact]

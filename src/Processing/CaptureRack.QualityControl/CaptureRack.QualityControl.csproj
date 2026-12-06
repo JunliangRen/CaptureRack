@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="CaptureRack.QualityControl.UT" />
+    <InternalsVisibleTo Include="CaptureRack.Recording" />
     <ProjectReference Include="../../Capture/CaptureRack.Core/CaptureRack.Core.csproj" />
   </ItemGroup>
 </Project>

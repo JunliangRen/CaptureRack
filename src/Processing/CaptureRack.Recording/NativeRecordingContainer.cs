@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using CaptureRack.QualityControl;
@@ -8,21 +9,21 @@ namespace CaptureRack.Recording;
 
 internal static class NativeRecordingContainer
 {
-    internal static string[] Extensions(bool preferTransportStream) =>
-        RecordingEncoding.ContainerExtensionsFor(preferTransportStream);
+    internal static string[] Extensions(bool preferTransportStream, bool mpeg2 = false) =>
+        RecordingEncoding.ContainerExtensionsFor(preferTransportStream, mpeg2);
 
     internal static async Task<string> FinalizeAsync(string stagingPath, string mkvPath, bool preferTransportStream,
-        (string? FfmpegPath, string? FfprobePath) tools, Action<NativeContainerAttempt>? progress = null, bool protectEncodingReport = false)
+        (string? FfmpegPath, string? FfprobePath) tools, Action<NativeContainerAttempt>? progress = null, bool mpeg2 = false)
     {
         void Report(string container, NativeContainerStatus status, string? detail = null) =>
             progress?.Invoke(new(container.TrimStart('.').ToUpperInvariant(), status, detail));
         if (tools is { FfmpegPath: { } ffmpeg, FfprobePath: { } ffprobe })
         {
             MediaSignature? source = null;
-            foreach (var extension in Extensions(preferTransportStream)[..^1])
+            foreach (var extension in Extensions(preferTransportStream, mpeg2)[..^1])
             {
                 var target = Path.ChangeExtension(mkvPath, extension);
-                if (Path.Exists(target) || protectEncodingReport && Path.Exists(target + ".encoding.json"))
+                if (Path.Exists(target) || HasRecordingReport(target))
                 {
                     Report(extension, NativeContainerStatus.PathExists);
                     continue;
@@ -32,7 +33,7 @@ internal static class NativeRecordingContainer
                 var candidate = target + "." + Guid.NewGuid().ToString("N") + ".partial";
                 try
                 {
-                    source ??= await InspectAsync(ffmpeg, ffprobe, stagingPath).ConfigureAwait(false);
+                    source ??= await InspectAsync(ffmpeg, ffprobe, stagingPath, mpeg2).ConfigureAwait(false);
                     if (source is null)
                     {
                         Report(extension, NativeContainerStatus.SourceUnverifiable);
@@ -40,9 +41,11 @@ internal static class NativeRecordingContainer
                     }
                     string[] colorOptions = extension is ".mov" or ".mp4" && source.HasExplicitRange
                         ? ["-movflags", "+write_colr"] : [];
+                    string[] audioTiming = mpeg2 && source.AudioCodec is "aac" or "mp2"
+                        ? await Mp4AudioTimingAsync(ffprobe, stagingPath, source.AudioCodec).ConfigureAwait(false) : [];
                     var muxer = extension == ".ts" ? "mpegts" : extension[1..];
                     var result = await RunToolAsync(ffmpeg, ["-nostdin", "-v", "error", "-xerror", "-n",
-                        "-copyts", "-i", stagingPath, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", .. colorOptions,
+                        "-copyts", "-i", stagingPath, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", .. colorOptions, .. audioTiming,
                         "-fflags", "-autobsf", "-avoid_negative_ts", "disabled", "-f", muxer, candidate], captureDiagnostics: true)
                         .ConfigureAwait(false);
                     if (!result.Success)
@@ -52,7 +55,7 @@ internal static class NativeRecordingContainer
                     }
 
                     Report(extension, NativeContainerStatus.Verifying);
-                    var actual = await InspectAsync(ffmpeg, ffprobe, candidate).ConfigureAwait(false);
+                    var actual = await InspectAsync(ffmpeg, ffprobe, candidate, mpeg2).ConfigureAwait(false);
                     if (actual is null || source != actual)
                     {
                         Report(extension, actual is null ? NativeContainerStatus.CandidateUnverifiable : NativeContainerStatus.SignatureMismatch);
@@ -61,6 +64,11 @@ internal static class NativeRecordingContainer
 
                     using (var output = new FileStream(candidate, FileMode.Open, FileAccess.Write))
                         output.Flush(flushToDisk: true);
+                    if (HasRecordingReport(target))
+                    {
+                        Report(extension, NativeContainerStatus.PathExists);
+                        continue;
+                    }
                     RecordingFile.Publish(candidate, target);
                     TryDelete(stagingPath);
                     Report(extension, NativeContainerStatus.Selected);
@@ -77,23 +85,60 @@ internal static class NativeRecordingContainer
         else
             Report(".mkv", NativeContainerStatus.ToolsUnavailable);
 
-        if (protectEncodingReport && Path.Exists(mkvPath + ".encoding.json"))
-            throw new IOException($"The encoding report already exists for {mkvPath}.");
+        if (HasRecordingReport(mkvPath))
+            throw new IOException($"A recording report already exists for {mkvPath}.");
         RecordingFile.Publish(stagingPath, mkvPath);
         Report(".mkv", NativeContainerStatus.Selected);
         return mkvPath;
     }
 
-    private static async Task<MediaSignature?> InspectAsync(string ffmpeg, string ffprobe, string path)
+    private static bool HasRecordingReport(string path) =>
+        Path.Exists(NativeCaptureReport.PathFor(path)) || Path.Exists(path + ".encoding.json");
+
+    private static async Task<string[]> Mp4AudioTimingAsync(string ffprobe, string path, string codec)
+    {
+        // Matroska timestamps are rounded to milliseconds, but encoder delay is measured in samples.
+        // Preserve an explicitly trimmed start at zero without moving a deliberately offset track.
+        var json = await RunAsync(ffprobe, "-v", "error", "-select_streams", "a:0", "-read_intervals", "%+#1",
+            "-show_entries", "stream=sample_rate:packet=pts_time:packet_side_data=skip_samples", "-of", "json", path).ConfigureAwait(false);
+        if (json is null) return [];
+        using var info = JsonDocument.Parse(json);
+        if (!info.RootElement.TryGetProperty("packets", out var packets) || !info.RootElement.TryGetProperty("streams", out var tracks))
+            return [];
+        var packet = packets.EnumerateArray().FirstOrDefault();
+        var stream = tracks.EnumerateArray().FirstOrDefault();
+        if (packet.ValueKind != JsonValueKind.Object || !packet.TryGetProperty("pts_time", out var pts) ||
+            !decimal.TryParse(pts.GetString(), CultureInfo.InvariantCulture, out var seconds) ||
+            stream.ValueKind != JsonValueKind.Object || !stream.TryGetProperty("sample_rate", out var rate) ||
+            !int.TryParse(rate.GetString(), out int hz) || hz <= 0) return [];
+
+        int delay = 0;
+        if (packet.TryGetProperty("side_data_list", out var sideData))
+            foreach (var side in sideData.EnumerateArray())
+                if (side.TryGetProperty("skip_samples", out var skip) && skip.TryGetInt32(out delay)) break;
+        if (delay == 0)
+        {
+            // Without a declared trim the negative audio prefix is playable. Shift both tracks
+            // equally so that an MP4 edit list does not discard those samples at time zero.
+            return seconds < 0 ? ["-output_ts_offset", (-seconds).ToString(CultureInfo.InvariantCulture)] : [];
+        }
+        if (Math.Abs(seconds * hz + delay) > hz / 2000m) return [];
+        int samplesPerPacket = codec == "aac" ? 1024 : 1152;
+        var timing = FormattableString.Invariant($"setts=time_base=1/{hz}:prescale=1:ts=TS-STARTPTS-{delay}:duration={samplesPerPacket}");
+        return ["-bsf:a", timing, "-movie_timescale", hz.ToString(CultureInfo.InvariantCulture)];
+    }
+
+    private static async Task<MediaSignature?> InspectAsync(string ffmpeg, string ffprobe, string path, bool mpeg2)
     {
         var json = await RunAsync(ffprobe, "-v", "error", "-show_entries",
-            "stream=codec_type,codec_name,pix_fmt,width,height,sample_rate,channels,bits_per_sample,field_order,sample_aspect_ratio,color_range,color_space,color_transfer,color_primaries,chroma_location",
+            "stream=codec_type,codec_name,codec_tag_string,pix_fmt,width,height,sample_rate,channels,bits_per_sample,field_order,sample_aspect_ratio,color_range,color_space,color_transfer,color_primaries,chroma_location",
             "-of", "json", path).ConfigureAwait(false);
         if (json is null)
             return null;
 
         using var document = JsonDocument.Parse(json);
-        var streams = document.RootElement.GetProperty("streams").EnumerateArray()
+        if (!document.RootElement.TryGetProperty("streams", out var tracks)) return null;
+        var streams = tracks.EnumerateArray()
             .Select(stream => stream.EnumerateObject().ToDictionary(entry => entry.Name, entry => entry.Value.ToString()))
             .ToArray();
         if (streams.Length is < 1 or > 2 || !streams.Any(s => s.GetValueOrDefault("codec_type") == "video") ||
@@ -101,9 +146,36 @@ internal static class NativeRecordingContainer
                 || !s.ContainsKey("codec_name")))
             return null;
 
-        // Compare stream payloads independently of container-specific packet boundaries (notably PCM).
-        var hash = await RunAsync(ffmpeg, "-nostdin", "-v", "error", "-xerror", "-i", path, "-map", "0:v:0",
-            "-map", "0:a:0?", "-c", "copy", "-f", "streamhash", "-hash", "sha256", "-").ConfigureAwait(false);
+        var video = streams.First(stream => stream["codec_type"] == "video");
+        if (mpeg2 && video.GetValueOrDefault("field_order") is "bt" or "bb" or "tb" or "tt")
+        {
+            // Matroska and MP4 can report different coded/display order for the same MPEG-2
+            // payload. Compare the decoded field flags as well as the full compressed video hash.
+            var frames = await RunAsync(ffprobe, "-v", "error", "-select_streams", "v:0", "-read_intervals", "%+#16",
+                "-show_frames", "-show_entries", "frame=interlaced_frame,top_field_first", "-of", "json", path).ConfigureAwait(false);
+            if (frames == null) return null;
+            using var sample = JsonDocument.Parse(frames);
+            if (!sample.RootElement.TryGetProperty("frames", out var decodedFrames)) return null;
+            var first = decodedFrames.EnumerateArray().FirstOrDefault();
+            if (first.ValueKind != JsonValueKind.Object || !first.TryGetProperty("interlaced_frame", out var interlaced) ||
+                !first.TryGetProperty("top_field_first", out var topFirst)) return null;
+            video["field_order"] = $"{interlaced}:{topFirst}";
+        }
+
+        var audio = streams.FirstOrDefault(s => s["codec_type"] == "audio");
+        if (audio is not null)
+        {
+            try
+            {
+                audio["codec_name"] = await QcReports.ResolveAudioCodecAsync(ffprobe, path, audio["codec_name"],
+                    audio.GetValueOrDefault("codec_tag_string") ?? "", CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException) { return null; } // FFprobe could not identify the audio packet.
+        }
+        foreach (var stream in streams) stream.Remove("codec_tag_string");
+        // Hash the full encoded payload of each stream, independently of packet boundaries.
+        var hash = await RunAsync(ffmpeg, ["-nostdin", "-v", "error", "-xerror", "-i", path, "-map", "0:v:0",
+            "-map", "0:a:0?", "-c", "copy", "-f", "streamhash", "-hash", "sha256", "-"]).ConfigureAwait(false);
         var payloadHashes = ParseStreamHashes(hash, streams.Length);
         if (payloadHashes is null)
             return null;
@@ -119,13 +191,15 @@ internal static class NativeRecordingContainer
         string? decodedAudio = null;
         if (streams.Any(s => s.GetValueOrDefault("codec_name") is "aac" or "mp2"))
         {
-            decodedAudio = await RunAsync(ffmpeg, "-nostdin", "-v", "error", "-xerror", "-i", path,
-                "-map", "0:a:0", "-c:a", "pcm_s32le", "-f", "hash", "-hash", "sha256", "-").ConfigureAwait(false);
+            // Use the same Layer II decoder even when the MP4 descriptor is reported as MP3.
+            string[] decoderOptions = audio?["codec_name"] == "mp2" ? ["-c:a", "mp2"] : [];
+            decodedAudio = await RunAsync(ffmpeg, ["-nostdin", "-v", "error", "-xerror", .. decoderOptions, "-i", path,
+                "-map", "0:a:0", "-c:a", "pcm_s32le", "-f", "hash", "-hash", "sha256", "-"]).ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(decodedAudio))
                 return null;
         }
         return frame is null ? null : new MediaSignature(layout, payloadHashes, frame[(frame.LastIndexOf(',') + 1)..].Trim(), decodedAudio,
-            streams.Any(s => s.GetValueOrDefault("color_range") is "tv" or "pc"));
+            streams.Any(s => s.GetValueOrDefault("color_range") is "tv" or "pc"), audio?.GetValueOrDefault("codec_name"));
     }
 
     internal static string? ParseStreamHashes(string? output, int streamCount)
@@ -210,5 +284,5 @@ internal static class NativeRecordingContainer
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
-    private sealed record MediaSignature(string Layout, string Hash, string FirstFrameHash, string? DecodedAudioHash, bool HasExplicitRange);
+    private sealed record MediaSignature(string Layout, string Hash, string FirstFrameHash, string? DecodedAudioHash, bool HasExplicitRange, string? AudioCodec);
 }

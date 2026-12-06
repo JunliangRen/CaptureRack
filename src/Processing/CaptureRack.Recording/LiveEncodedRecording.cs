@@ -218,7 +218,7 @@ internal sealed class LiveEncodedRecording : IDisposable
             {
                 containerAttempts.Add(attempt);
                 progress?.Invoke(attempt);
-            }, protectEncodingReport: true).GetAwaiter().GetResult();
+            }, mpeg2: options.Output == RecordingOutput.Mpeg2).GetAwaiter().GetResult();
             published = true;
             WriteCheckpoint(durablePosition);
             RecordingFile.Publish(checkpoint, PublishedPath + ".encoding.json");

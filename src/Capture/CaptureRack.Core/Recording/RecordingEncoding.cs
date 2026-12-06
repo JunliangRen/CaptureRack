@@ -13,7 +13,12 @@ public sealed record RecordingEncoding(RecordingOutput Output = RecordingOutput.
 {
     public static IReadOnlyList<string> ContainerExtensions => ContainerExtensionsFor(false);
 
-    internal static string[] ContainerExtensionsFor(bool preferTransportStream) => preferTransportStream
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> OutputExtensions => ContainerExtensionsFor(false, Output == RecordingOutput.Mpeg2);
+
+    internal static string[] ContainerExtensionsFor(bool preferTransportStream, bool mpeg2 = false) => mpeg2
+        ? [".mp4", ".mkv"]
+        : preferTransportStream
         ? [".ts", ".mov", ".mp4", ".mkv"]
         : [".mov", ".mp4", ".mkv"];
 

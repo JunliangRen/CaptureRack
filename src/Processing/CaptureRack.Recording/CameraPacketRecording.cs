@@ -301,7 +301,7 @@ public sealed class CameraPacketRecording
             {
                 attempts.Add(attempt);
                 reportProgress?.Invoke(attempt);
-            }).ConfigureAwait(false);
+            }, mpeg2: video.Mpeg2).ConfigureAwait(false);
             return savedPath;
         }
         catch (Exception ex)

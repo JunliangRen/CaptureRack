@@ -31,7 +31,7 @@ public sealed class DirectShowRecording
             && audio.BlockAlign == audio.Channels * (audio.BitsPerSample / 8));
 
     public static string[] OutputExtensions(DirectShowFormat video) =>
-        NativeRecordingContainer.Extensions(IsCompressed(video));
+        NativeRecordingContainer.Extensions(IsCompressed(video), video.IsMpeg2Video);
 
     private static bool IsCompressed(DirectShowFormat video) =>
         video.IsMpeg2Video || DirectShowPreviewVideo.Encoding(video) is { } encoding && DirectShowPreviewVideo.IsJpeg(encoding);

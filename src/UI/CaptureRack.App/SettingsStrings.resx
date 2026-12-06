@@ -88,7 +88,7 @@
     <value>Choose a device and inputs</value>
   </data>
   <data name="ChangeCapture" xml:space="preserve">
-    <value>Stop preview to change the device, inputs or formats.</value>
+    <value>Stop preview to change the device. Input settings can be changed before recording.</value>
   </data>
   <data name="MissingDevice" xml:space="preserve">
     <value>The saved device is unavailable: {0}</value>
@@ -835,7 +835,7 @@
     <value>Picture line {0}</value>
   </data>
   <data name="VancInputHint" xml:space="preserve">
-    <value>Enter the source line for each picture line. Use 0 to skip lines 2 or 3. Changes apply when preview starts.</value>
+    <value>Use 0 to skip lines 2 or 3. Input line changes take effect when preview opens or reopens.</value>
   </data>
   <data name="AnalogSectionHeading" xml:space="preserve">
     <value>ANALOG INPUT LEVELS</value>
@@ -880,7 +880,7 @@
     <value>Pro (+4 dBu)</value>
   </data>
   <data name="AnalogAudioConsumer" xml:space="preserve">
-    <value>Consumer (-10 dBV)</value>
+    <value>Use HiFi audio levels (consumer, −10 dBV)</value>
   </data>
   <data name="PreviewOptionsButton" xml:space="preserve">
     <value>Preview</value>
@@ -1138,13 +1138,13 @@
     <value>e.g. Tape04_SideA</value>
   </data>
   <data name="QcCenterSubtitleMulti" xml:space="preserve">
-    <value>Decode MOV, MP4 or MKV and generate QC reports, or analyze raw DV and 188 / 192-byte MPEG-TS offline.</value>
+    <value>Decode MOV, MP4, MKV or MPG and generate QC reports, or analyze raw DV and 188 / 192-byte MPEG-TS offline.</value>
   </data>
   <data name="CheckMediaFile" xml:space="preserve">
-    <value>Check MOV / MP4 / MKV / TS file</value>
+    <value>Check MOV / MP4 / MKV / MPG / TS file</value>
   </data>
   <data name="QcDropPromptMulti" xml:space="preserve">
-    <value>Drop a MOV, MP4, MKV, DV or TS file here, or select one to verify</value>
+    <value>Drop a MOV, MP4, MKV, MPG, DV or TS file here, or select one to verify</value>
   </data>
   <data name="QcHistoryHeading" xml:space="preserve">
     <value>SESSION QC HISTORY</value>
@@ -1811,6 +1811,7 @@
   <data name="EncodingAuto" xml:space="preserve"><value>Automatic</value></data>
   <data name="EncodingNative" xml:space="preserve"><value>Device original · direct copy</value></data>
   <data name="EncodingNativeHint" xml:space="preserve"><value>Keeps the video format delivered by the device.</value></data>
+  <data name="EncodingMpeg2Mp4" xml:space="preserve"><value>MPEG-2 records to MP4. PCM retains its original bit depth.</value></data>
   <data name="EncodingLive" xml:space="preserve"><value>On stop, try MOV, then MP4. Keep MKV if neither verifies.</value></data>
   <data name="EncodingProgressiveHint" xml:space="preserve"><value>H.265 and AV1 require progressive input or software deinterlacing.</value></data>
   <data name="EncodingDeinterlace" xml:space="preserve"><value>Software deinterlacing</value></data>

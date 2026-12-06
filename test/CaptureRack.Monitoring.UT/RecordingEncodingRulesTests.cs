@@ -134,7 +134,7 @@ public sealed class RecordingEncodingRulesTests
     [InlineData(RecordingOutput.H264, "EncodingLive")]
     [InlineData(RecordingOutput.H265, "EncodingProgressiveHint")]
     [InlineData(RecordingOutput.Av1, "EncodingProgressiveHint")]
-    [InlineData(RecordingOutput.Mpeg2, "EncodingLive")]
+    [InlineData(RecordingOutput.Mpeg2, "EncodingMpeg2Mp4")]
     public void BothDesktopsUseTheNativeEncodingHint(RecordingOutput output, string hint) =>
         Assert.Equal(hint, new RecordingEncodingControls(output, RecordingAudioCodec.Pcm, 2, 48000).HintKey);
 

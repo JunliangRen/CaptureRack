@@ -388,8 +388,13 @@ public sealed class TestSignalEncodedSessionTests : IDisposable
         await probe.WaitForExitAsync(Cancellation);
         Assert.Equal(0, probe.ExitCode);
         var tracks = media.RootElement.GetProperty("streams");
+        if (output == RecordingOutput.Mpeg2) Assert.Equal(".mp4", Path.GetExtension(clip.Path));
         Assert.Equal(videoName, tracks[0].GetProperty("codec_name").GetString());
-        Assert.Equal(audioName, tracks[1].GetProperty("codec_name").GetString());
+        var audioCodecName = tracks[1].GetProperty("codec_name").GetString();
+        if (output == RecordingOutput.Mpeg2 && audio == RecordingAudioCodec.Mp2384)
+            Assert.Contains(audioCodecName, new[] { "mp2", "mp3" }); // FFprobe labels either layer as MPEG audio in MP4.
+        else
+            Assert.Equal(audioName, audioCodecName);
         Assert.Equal(2, tracks[1].GetProperty("channels").GetInt32());
         if (output == RecordingOutput.H264) Assert.Equal("yuv422p", tracks[0].GetProperty("pix_fmt").GetString());
         if (audio == RecordingAudioCodec.Mp2384)

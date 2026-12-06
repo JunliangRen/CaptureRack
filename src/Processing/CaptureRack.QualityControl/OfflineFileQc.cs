@@ -33,7 +33,7 @@ public sealed class OfflineFileQc(string path)
 {
     private static readonly (string Extension, OfflineFileKind Kind)[] Formats =
     [
-        (".mov", OfflineFileKind.Media), (".mp4", OfflineFileKind.Media), (".mkv", OfflineFileKind.Media),
+        (".mov", OfflineFileKind.Media), (".mp4", OfflineFileKind.Media), (".mkv", OfflineFileKind.Media), (".mpg", OfflineFileKind.Media),
         (".ts", OfflineFileKind.TransportStream), (".ts192", OfflineFileKind.TransportStream),
         (".m2t", OfflineFileKind.TransportStream), (".dv", OfflineFileKind.Dv)
     ];
@@ -51,7 +51,7 @@ public sealed class OfflineFileQc(string path)
     }
 
     public OfflineFileKind Kind { get; } = Identify(path) ??
-        throw new ArgumentException("Select a MOV, MP4, MKV, TS, TS192, M2T or DV file.", nameof(path));
+        throw new ArgumentException("Select a MOV, MP4, MKV, MPG, TS, TS192, M2T or DV file.", nameof(path));
 
     private readonly (string? Ffmpeg, string? Ffprobe)? mediaTools;
     internal OfflineFileQc(string path, (string? Ffmpeg, string? Ffprobe) mediaTools) : this(path) =>

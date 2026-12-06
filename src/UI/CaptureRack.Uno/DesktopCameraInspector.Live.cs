@@ -58,7 +58,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     {
         var tag = actual?.Encoding ?? (OperatingSystem.IsMacOS()
             ? CameraVideoStream.AppleEncoding(selected?.PixelCode) : CameraVideoStream.LinuxEncoding(selected?.PixelCode));
-        return tag == null ? null : RecordingPaths.CameraClipName(label, null, BackendName, tag, encoding().IsSoftware);
+        return tag == null ? null : RecordingPaths.CameraClipName(label, null, BackendName, tag, encoding().Output);
     }
 
     public void Bind(Func<string, string> translate) => Localize();
@@ -270,7 +270,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             }
             string backend = BackendName;
             var profile = encoding();
-            string path = Path.Combine(folder, RecordingPaths.CameraClipName(label(), DateTime.Now, backend, fmt.Encoding, profile.IsSoftware));
+            string path = Path.Combine(folder, RecordingPaths.CameraClipName(label(), DateTime.Now, backend, fmt.Encoding, profile.Output));
             var target = CameraPacketRecording.StartPackedVideo(path, backend, node.Name, fmt.Encoding,
                 checked((int)fmt.Size.Width), checked((int)fmt.Size.Height),
                 (long)Math.Round(TimeSpan.TicksPerSecond * ((double)rate.Numerator / rate.Denominator)),

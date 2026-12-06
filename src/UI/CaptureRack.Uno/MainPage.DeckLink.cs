@@ -34,9 +34,12 @@ public sealed partial class MainPage
         };
         DeckLinkInspector.VancScanRequested += async (_, _) =>
         {
-            if (DeckLinkInspector.ActiveVancScan != null ||
+            Task Scan() => DeckLinkInspector.RunVancScanAsync(UnixDeckLinkCapture.ScanVanc, () => closing, RenderDeckLinkCatalog);
+            if (!closing && runningQc == null && deckLinkInput.CanChangeFormat)
+                deckLinkInput.RequestPreviewRestart(Scan);
+            else if (DeckLinkInspector.ActiveVancScan != null ||
                 (DeckLinkReady && !closing && runningQc == null && MonitorContent.CanSwitchSource))
-                await DeckLinkInspector.RunVancScanAsync(UnixDeckLinkCapture.ScanVanc, () => closing, RenderDeckLinkCatalog);
+                await Scan();
         };
         DeckLinkInspector.RefreshDevicesRequested += (_, _) => _ = RefreshDeckLinkCatalog();
         void SaveSelection(object? sender, EventArgs args)
@@ -49,16 +52,17 @@ public sealed partial class MainPage
                 MonitorContent.SetDisplayPreferences(preferences with { DeckLink = settings });
             UpdateInspectorNotice();
         }
-        DeckLinkInspector.SelectionChanged += SaveSelection;
+        void ReopenAndSave(object? sender, EventArgs args)
+        {
+            deckLinkInput.RequestPreviewRestart();
+            SaveSelection(sender, args);
+        }
+        DeckLinkInspector.SelectionChanged += ReopenAndSave;
         DeckLinkInspector.AudioChannelsChanged += SaveSelection;
         DeckLinkInspector.AudioFormatChanged += SaveSelection;
-        DeckLinkInspector.VideoFormatChanged += (sender, args) =>
-        {
-            deckLinkInput.VideoFormatChanged();
-            SaveSelection(sender, args);
-        };
-        DeckLinkInspector.AnalogSettingsChanged += SaveSelection;
-        DeckLinkInspector.VancSettingsChanged += SaveSelection;
+        DeckLinkInspector.VideoFormatChanged += ReopenAndSave;
+        DeckLinkInspector.AnalogSettingsChanged += ReopenAndSave;
+        DeckLinkInspector.VancSettingsChanged += ReopenAndSave;
     }
 
     private string DeckLinkVersion() => deckLinkCatalog?.ApiVersion is { } v

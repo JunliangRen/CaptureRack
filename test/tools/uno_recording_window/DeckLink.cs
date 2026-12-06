@@ -154,7 +154,7 @@ public static partial class StartupHook
         await Until(() => StudioWindowContract.FindVisible(monitor, "DevicePicker") != null, "open DeckLink inspector");
         Console.WriteLine($"DeckLink inspector notice: {((TextBlock)Part(monitor, "InspectorNoticeText")).Text}");
         await Until(() => StudioWindowContract.FindVisible(monitor, "InspectorNoticeText") is TextBlock text &&
-            text.Text == "Stop preview to change the device, inputs or formats." &&
+            text.Text == "Stop preview to change the device. Input settings can be changed before recording." &&
             StudioWindowContract.FindVisible(monitor, "InspectorNoticeIcon") is FontIcon icon && icon.Glyph == "\uE946",
             "DeckLink inspector explains active capture");
         if (devices.IsEnabled || route() != 2) throw new InvalidDataException("Active DeckLink routing was not applied and locked.");
@@ -296,6 +296,21 @@ public static partial class StartupHook
         var setMode = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_idle_mode"));
         var setRoute = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_external_route"));
         var bitrateBadge = Part(card, "BitrateBadge");
+        scenario(1);
+        Press(video10); // The NTSC fixture supplies v210 ancillary lines.
+        Press(preview);
+        await Until(() => input.CanRecord && scan.IsEnabled, "scan available during preview");
+        var beforeScan = sessions();
+        Press(scan);
+        var scanTimer = Stopwatch.StartNew();
+        await Until(() => scanTimer.Elapsed > TimeSpan.FromSeconds(15)
+            ? throw new InvalidDataException($"Scan and resume: {status.Text}, sessions {beforeScan}/{sessions()}, " +
+                $"capturing {input.IsCapturing}, recordable {input.CanRecord}, error {input.PreviewFailure}")
+            : sessions() > beforeScan && input.CanRecord && scan.IsEnabled && status.Text.Contains("VANC packets"),
+            "scan results and resumed preview");
+        Press(preview);
+        await Until(() => !input.IsCapturing && devices.IsEnabled, "released preview after scanning");
+        Press(video8);
         var snapshotSessions = sessions();
         var surface = Part(monitor, "PreviewSurface");
         double PictureAspect() => surface.Width / surface.Height;
@@ -359,9 +374,15 @@ public static partial class StartupHook
         if (original != (2, 1, 8, 1, 2.5, -1.5)) throw new InvalidDataException("Editing idle settings changed the driver.");
         Press(preview);
         await Until(() => input.CanRecord && record.IsEnabled, "analog preview started");
-        if (DriverSettings() != (16, 16, 9, 0, 4.5, -3.5) || ire.IsEnabled || left.IsEnabled)
-            throw new InvalidDataException("Analog preview did not apply or lock the selected controls.");
+        if (DriverSettings() != (16, 16, 9, 0, 4.5, -3.5) || !ire.IsEnabled || !left.IsEnabled)
+            throw new InvalidDataException("Analog preview did not apply the editable input settings.");
+        level.SelectedIndex = 2;
+        await Until(() => input.CanRecord && DriverSettings().Consumer == 1 && !left.IsEnabled, "live HiFi level");
+        level.SelectedIndex = 1;
+        await Until(() => input.CanRecord && DriverSettings() == (16, 16, 9, 0, 4.5, -3.5), "live professional level");
         await StartClip();
+        if (ire.IsEnabled || level.IsEnabled || left.IsEnabled || video.IsEnabled || audio.IsEnabled || modes.IsEnabled)
+            throw new InvalidDataException("Recording left DeckLink input controls editable.");
         Press(record);
         await Until(() => !input.IsRecording && !input.IsFinalizing && File.Exists(input.SavedPath), "published analog clip");
         string analogPath = input.SavedPath!;

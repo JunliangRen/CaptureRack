@@ -15,11 +15,13 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
     private CaptureOperation? operation;
     private bool stopRequested;
     private bool restartRequested;
-    private bool CanChangeFormat => IsCapturing && stats != null && !IsStopping && !IsRecording && !IsFinalizing;
+    private Func<Task>? scanBeforeRestart;
+    internal bool CanChangeFormat => IsCapturing && stats != null && !IsStopping && !IsRecording && !IsFinalizing;
 
-    internal void VideoFormatChanged()
+    internal void RequestPreviewRestart(Func<Task>? scan = null)
     {
         if (!CanChangeFormat) return;
+        scanBeforeRestart = scan;
         restartRequested = true;
         operation!.RequestStop();
         Changed();
@@ -142,6 +144,11 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
             inspector.UpdateBitrateBadge(Mode);
             Changed();
         }
+
+        var scan = scanBeforeRestart;
+        scanBeforeRestart = null;
+        if (restartRequested && PreviewFailure == null && scan != null)
+            await scan();
     }
 
     public Task ToggleRecordingAsync()
