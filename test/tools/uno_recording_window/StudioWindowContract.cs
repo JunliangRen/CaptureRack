@@ -101,6 +101,25 @@ internal static class StudioWindowContract
             throw new InvalidDataException($"Unexpected placeholder '{Text("PreviewPlaceholderText")}' / '{Text("PreviewPlaceholderHint")}' / '{Text("PlaceholderStartLabel")}' ({button.Visibility}, {button.IsEnabled}).");
     }
 
+    internal static string[] RfChipValues(FrameworkElement root) =>
+        FindVisible(root, "Chips") is ItemsControl chips
+            ? chips.Items.Cast<object>().Select(item => (string)item.GetType().GetProperty("Value")!.GetValue(item)!).ToArray()
+            : [];
+
+    internal static async Task CheckRfInputRateAsync(FrameworkElement root, string rate, Func<Func<bool>, string, Task> until)
+    {
+        var view = (UserControl)FindVisible(root, "RfMeasurements")!;
+        var button = (Button)view.Content;
+        var flyout = (Flyout)button.Flyout;
+        flyout.ShowAt(button);
+        try
+        {
+            await until(() => ((TextBlock)view.FindName("RfReading")).Text.EndsWith($"Input {rate} MSPS"),
+                "input sample rate in open RF measurement details: " + rate);
+        }
+        finally { flyout.Hide(); }
+    }
+
     internal static async Task CheckRfMeterFilesAsync(FrameworkElement root, string folder, Func<string, Task> open,
         Action<Button> press, Func<Func<bool>, string, Task> until)
     {
@@ -135,9 +154,14 @@ internal static class StudioWindowContract
                 Math.Abs(Canvas.GetTop(heldLow) + heldLow.Height - (100 + low)) < .02 &&
                 Badge("High", highClip, "Positive CLIP") && Badge("Low", lowClip, "Negative CLIP");
         }
+        bool Summary(string span, string rate, string clips) =>
+            FindVisible(root, "RfPeakSpan") is TextBlock text && text.Text == span &&
+            RfChipValues(root).Take(2).SequenceEqual(new[] { rate + " MSPS", clips });
+
         async Task CheckIqAsync()
         {
             await open(iqPath);
+            await until(() => Summary("159 / 144", "1.024", "4,096"), "I/Q footer span, rate and combined rail count");
             await until(() => Matches("RfMeterA", "I", 100, 25, true, false) &&
                 Matches("RfMeterB", "Q", 1600d / 127, 100, false, true), "independent I/Q fills, peak holds and clip badges");
         }
@@ -147,6 +171,8 @@ internal static class StudioWindowContract
         await until(() => Matches("RfMeterA", "I", 100, 25, false, false) &&
             Matches("RfMeterB", "Q", 1600d / 127, 100, false, true), "clearing the I clip preserves the Q clip and levels");
         await open(adcPath);
+        await until(() => Summary("384", "20", "0"), "ADC footer span, rate and reset rail count");
+        await CheckRfInputRateAsync(root, "20", until);
         await until(() => FindVisible(root, "RfMeterB") == null &&
             Matches("RfMeterA", "ADC", 12800d / 511, 50, false, false), "mono rail after resetting I/Q peaks and clips");
         await CheckIqAsync();

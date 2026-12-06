@@ -195,7 +195,7 @@ public sealed partial class RfFileWorkspace : UserControl
         SwitchPlane = CaptureRack.Studio.StudioRfScopeChoices.Populate(SignalPlane, StudioLabels.Get);
         InstrumentDeck.RfSpectrumRfBtn.Click += SpectrumSourceChanged;
         InstrumentDeck.RfSpectrumPcmBtn.Click += SpectrumSourceChanged;
-        RfMeasurements.RfMeasureFlyout.Opened += (_, _) => UpdateMeasurementDetails();
+        RfMeasurements.RfMeasureFlyout.Opened += (_, _) => UpdateMeasurementDetails(MeasurementSource(receiverMode ? SelectedRecording : null));
         ShowRfMetrics(null);
         FullCommands.AudioMuteButton.Click += (_, _) => ToggleSpeaker?.Invoke();
         FullCommands.ExitButton.Click += (_, _) => ToggleFullscreen?.Invoke();
@@ -283,7 +283,11 @@ public sealed partial class RfFileWorkspace : UserControl
             menu.SelectionChanged += (_, _) => RtlTuningChanged();
         FrequencyHz.ValueChanged += (_, _) => RtlTuningChanged();
         InputRate.ValueChanged += (_, _) => RtlTuningChanged();
-        DddRate.SelectionChanged += (_, _) => ShowCapacity();
+        DddRate.SelectionChanged += (_, _) =>
+        {
+            ShowCapacity();
+            RefreshReceiverReadout();
+        };
         DddFormat.SelectionChanged += (_, _) => ShowCapacity();
         clock.Tick += Paint;
         seekDebounce.Tick += CommitSeek;
@@ -824,38 +828,47 @@ public sealed partial class RfFileWorkspace : UserControl
     private long? previousClipCount;
     private bool recentlyClipped;
 
+    private RfRecording? measuredReceiver;
+
+    private Studio.RfReadoutSource MeasurementSource(RfRecording? selection) => receiverMode
+        ? Studio.RfReadoutSource.FromReceiver(selection)
+        : Studio.RfReadoutSource.FromFile(file);
+
+    private void RefreshReceiverReadout()
+    {
+        if (!receiverMode || bindingTuning) return;
+        if (measuredReceiver is { } previous && !Studio.RfReadoutSource.SameInput(previous, SelectedRecording))
+            ResetInstruments();
+        else
+            ShowRfMetrics(latestMetrics, observe: false);
+    }
+
     private void ShowRfMetrics(RfMeasurement? reading, bool observe = true)
     {
         latestMetrics = reading;
-        RfMeasurements.RfMeasureLabel.Text = StudioLabels.Get("RfPeakSpan");
-        RfMeasurements.RfPeakSpan.Text = reading == null ? "—" : reading.B is { } q
-            ? $"{reading.A.Max - reading.A.Min} / {q.Max - q.Min}" : $"{reading.A.Max - reading.A.Min}";
-        long? clips = reading == null ? null : reading.A.Clips + (reading.B?.Clips ?? 0);
-        int? rate = receiverMode ? Readings?.SampleRate : file?.Rate;
-        bool newClips = clips > (previousClipCount ?? 0);
-        if (observe && recentlyClipped != newClips)
+        var selection = receiverMode ? SelectedRecording : null;
+        if (observe) measuredReceiver = reading == null ? null : selection;
+        RfMeasurements.SetSummary(reading, StudioLabels.Get);
+        if (observe)
         {
-            recentlyClipped = newClips;
-            SourceSignalChanged?.Invoke();
+            long? clips = reading?.CountClips();
+            bool newClips = clips > (previousClipCount ?? 0);
+            previousClipCount = clips;
+            if (recentlyClipped != newClips)
+            {
+                recentlyClipped = newClips;
+                SourceSignalChanged?.Invoke();
+            }
         }
-        var metrics = global::CaptureRack.App.RfMeterMetrics.Format(rate, clips, recentlyClipped,
-            StudioLabels.Get, StudioLabels.Culture);
-        if (observe) previousClipCount = clips;
-        if (receiverMode && domesdayMode && SelectedDevice?.Ddd?.VendorId == 0x1209)
-            metrics.Add(global::CaptureRack.App.RfFifoMetrics.DroppedSamples(reading?.Fifo?.ObservedDroppedSamples,
-                reading?.FifoDisabled == true || reading?.Fifo?.CoverageLimited == true, StudioLabels.Get("RfFifoLost"), StudioLabels.Culture));
-        if (decoder?.Locks is { } locks)
-            metrics.Add(global::CaptureRack.App.RfMeterMetrics.DecoderLock(locks.HorizontalLocked, locks.VerticalLocked,
-                locks.ColorLocked, locks.AudioLocked, StudioLabels.Get));
-        Metrics.Show(metrics);
-        if (RfMeasurements.RfMeasureFlyout.IsOpen) UpdateMeasurementDetails();
+        var source = MeasurementSource(selection);
+        Metrics.Show(source.Metrics(reading, recentlyClipped, decoder?.Locks, StudioLabels.Get, StudioLabels.Culture));
+        if (RfMeasurements.RfMeasureFlyout.IsOpen) UpdateMeasurementDetails(source);
     }
 
-    private void UpdateMeasurementDetails()
+    private void UpdateMeasurementDetails(Studio.RfReadoutSource source)
     {
         RfMeasurements.RfFile.Text = receiverMode ? recording?.Path ?? "" : file?.Path ?? "";
-        RfMeasurements.SetDetails(latestMetrics, receiverMode ? !domesdayMode : file?.IsIq == true,
-            receiverMode ? Readings?.SampleRate : file?.Rate, StudioLabels.Get, StudioLabels.Culture);
+        RfMeasurements.SetDetails(latestMetrics, source, StudioLabels.Get, StudioLabels.Culture);
     }
 
     private void ShowPosition(long position)

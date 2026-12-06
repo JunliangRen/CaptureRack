@@ -408,6 +408,12 @@ public static partial class StartupHook
         }
         Control<TextBox>("IqFolder").Text = Evidence;
         await Until(() => Control<TextBlock>("CapacityStatus").Text.Contains("GiB"), "recording capacity");
+        var rate = Control<ComboBox>("DddRate");
+        rate.SelectedIndex = 2;
+        await Until(() => StudioWindowContract.RfChipValues(workspace).FirstOrDefault() == "10 MSPS", "configured 10 MSPS output before preview");
+        await StudioWindowContract.CheckRfInputRateAsync(workspace, "20", Until);
+        rate.SelectedIndex = 0;
+        await Until(() => StudioWindowContract.RfChipValues(workspace).FirstOrDefault() == "40 MSPS", "restored 40 MSPS output");
         Control<CheckBox>("DddRamp").IsChecked = true;
         var output = Part(workspace, "ReceiverOutput");
         CheckStorageMeters(output, Part(workspace, "StatusFooter"), Evidence, true);

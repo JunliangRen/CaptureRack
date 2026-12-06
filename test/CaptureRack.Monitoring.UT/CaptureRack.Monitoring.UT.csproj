@@ -33,6 +33,7 @@
     <Compile Include="../CaptureRack.UT/RfUsbTests.cs" Link="RfUsbTests.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/DeckLinkModeDetection.cs" Link="DeckLinkModeDetection.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/DeckLinkSettings.cs" Link="DeckLinkSettings.cs" />
+    <Compile Include="../../src/UI/CaptureRack.Studio/RfReadoutSource.cs" Link="RfReadoutSource.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/RfSettings.cs" Link="RfSettings.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/DirectShowInspectorSettings.cs" Link="DirectShowInspectorSettings.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/FireWireSettings.cs" Link="FireWireSettings.cs" />

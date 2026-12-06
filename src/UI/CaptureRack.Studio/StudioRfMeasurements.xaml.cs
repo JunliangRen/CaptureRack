@@ -9,8 +9,16 @@ public sealed partial class StudioRfMeasurements : UserControl
 {
     public StudioRfMeasurements() => InitializeComponent();
 
-    internal void SetDetails(RfMeasurement? m, bool iq, int? rate, Func<string,string> localize, CultureInfo settingsCulture)
+    internal void SetSummary(RfMeasurement? reading, Func<string, string> localize)
     {
+        RfMeasureLabel.Text = localize("RfPeakSpan");
+        RfPeakSpan.Text = reading == null ? "—" : reading.B is { } q
+            ? $"{reading.A.Max - reading.A.Min} / {q.Max - q.Min}" : $"{reading.A.Max - reading.A.Min}";
+    }
+
+    internal void SetDetails(RfMeasurement? m, RfReadoutSource source, Func<string, string> localize, CultureInfo settingsCulture)
+    {
+        bool iq = m == null ? source.IsIq : m.B != null;
         RfMeasureHeading.Text = localize("RfMeasureHeading");
         RfChannelA.Text = iq ? "I" : "ADC";
         RfChannelB.Text = iq ? "Q" : "";
@@ -25,7 +33,7 @@ public sealed partial class StudioRfMeasurements : UserControl
         Column(m?.A, RfMinA, RfMaxA, RfPpA, RfRmsA, RfClipsA, "—");
         Column(m?.B, RfMinB, RfMaxB, RfPpB, RfRmsB, RfClipsB, iq ? "—" : "");
         RfReading.Text = string.Format(settingsCulture, localize("RfInputSamples"), m?.Frames.ToString("N0", settingsCulture) ?? "—",
-            (rate / 1e6)?.ToString("G", settingsCulture) ?? "—");
+            (source.InputRate / 1e6)?.ToString("G", settingsCulture) ?? "—");
         RfFile.Visibility = string.IsNullOrEmpty(RfFile.Text) ? Visibility.Collapsed : Visibility.Visible;
     }
 }

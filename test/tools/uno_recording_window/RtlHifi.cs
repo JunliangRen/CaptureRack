@@ -24,6 +24,8 @@ public static partial class StartupHook
         var record = Control<Button>("RecordIq");
         var (ffmpeg, ffprobe) = QcReports.FindTools();
         Control<ComboBox>("RtlMode").SelectedIndex = 0;
+        await Until(() => StudioWindowContract.RfChipValues(workspace).FirstOrDefault() == "8 MSPS", "Hi-Fi output rate before preview");
+        await StudioWindowContract.CheckRfInputRateAsync(workspace, "1.024", Until);
         var formats = Control<ComboBox>("HifiFormat");
         var files = new List<string>();
         bool overlap = false;
@@ -42,6 +44,7 @@ public static partial class StartupHook
                     Press(record);
                     var clip = Field<RfReceiverClip>("recording")!;
                     await clip.Ready;
+                    await Until(() => StudioWindowContract.RfChipValues(workspace).FirstOrDefault() == "8 MSPS", "Hi-Fi output rate while recording");
                     long first = live.Latest!.Frames;
                     if (verification != null)
                     {

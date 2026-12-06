@@ -1074,30 +1074,27 @@ public sealed partial class MainWindow
         return inspectSeek && rfInspector.PreviewOptions.PreviewType == RfPreviewType.RfOnly;
     }
 
+    private Studio.RfReadoutSource RfReadout(RfRecording? selection) => rfInspector.IsPlayback
+        ? Studio.RfReadoutSource.FromFile(rfInspector.PlaybackFile)
+        : Studio.RfReadoutSource.FromReceiver(selection);
+
     private TelemetryMetric[] RfTelemetry()
     {
         var selection = rfInspector.Selection;
-        if (measuredSource is { } source && (source.Ddd != selection?.Ddd || source.Rtl != selection?.Rtl ||
-            source.HardwareRate != selection?.HardwareRate || source.Rtl is not null && source.Frequency != selection?.Frequency))
+        if (measuredSource is { } source && !Studio.RfReadoutSource.SameInput(source, selection))
         {
             measuredSource = null;
             ResetRfMonitor();
         }
-        var m = displayedRfMeasurement;
-        RfMeasureLabel.Text = L("RfPeakSpan");
-        RfPeakSpan.Text = m is null ? "—" : m.B is null ? $"{m.A.Max - m.A.Min}" : $"{m.A.Max - m.A.Min} / {m.B.Max - m.B.Min}";
-        if (RfMeasureFlyout.IsOpen) RenderRfDetails();
-        long clips = (m?.A.Clips ?? 0) + (m?.B?.Clips ?? 0);
-        var metrics = RfMeterMetrics.Format(rfInspector.IsPlayback ? rfInspector.PlaybackFile?.Rate : selection?.Rate,
-            m == null ? null : clips, recentRfClip, L, settingsCulture);
-        if (selection?.Ddd is { VendorId: 0x1209, ProductId: 0x2347 } && !rfInspector.IsPlayback)
-            metrics.Add(RfFifoMetrics.DroppedSamples(m?.Fifo?.ObservedDroppedSamples,
-                m?.FifoDisabled == true || m?.Fifo?.CoverageLimited == true, L("RfFifoLost"), settingsCulture));
+        var readout = RfReadout(selection);
+        RfMeasureButton.SetSummary(displayedRfMeasurement, L);
+        if (RfMeasureFlyout.IsOpen) RfMeasureButton.SetDetails(displayedRfMeasurement, readout, L, settingsCulture);
 #if REALTIME_RF
-        if (rfLocks is { } locks)
-            metrics.Add(RfMeterMetrics.DecoderLock(locks.HorizontalLocked, locks.VerticalLocked, locks.ColorLocked, locks.AudioLocked, L));
+        var locks = rfLocks;
+#else
+        VHSDecode.Preview.PreviewLockStatus? locks = null;
 #endif
-        return metrics.ToArray();
+        return readout.Metrics(displayedRfMeasurement, recentRfClip, locks, L, settingsCulture).ToArray();
     }
 
     private async Task RecordRfAsync(RfRecording request)
@@ -1199,20 +1196,12 @@ public sealed partial class MainWindow
         }
     }
 
-    private void RfMeasureFlyout_Opened(object? sender, object args) => RenderRfDetails();
+    private void RfMeasureFlyout_Opened(object? sender, object args) =>
+        RfMeasureButton.SetDetails(displayedRfMeasurement, RfReadout(rfInspector.Selection), L, settingsCulture);
 
-    private TextBlock RfMeasureLabel => RfMeasureButton.RfMeasureLabel;
-    private TextBlock RfPeakSpan => RfMeasureButton.RfPeakSpan;
     private Flyout RfMeasureFlyout => RfMeasureButton.RfMeasureFlyout;
     private TextBlock RfReading => RfMeasureButton.RfReading;
     private TextBlock RfFile => RfMeasureButton.RfFile;
-
-    private void RenderRfDetails()
-    {
-        var m = displayedRfMeasurement;
-        bool iq = m == null ? (rfInspector.IsPlayback ? rfInspector.PlaybackFile?.IsIq == true : rfInspector.Selection?.Rtl != null) : m.B != null;
-        RfMeasureButton.SetDetails(m, iq, rfInspector.IsPlayback ? rfInspector.PlaybackFile?.Rate : rfInspector.Selection?.HardwareRate, L, settingsCulture);
-    }
 
     private bool ShowRfPcmSpectrum => rfAudio is not null && rfSpectrumPcm;
 
@@ -1314,7 +1303,7 @@ public sealed partial class MainWindow
         long now = Environment.TickCount64;
         if (!final && now - lastRfStatusPaint < 100) return;
         lastRfStatusPaint = now;
-        long clips = m.A.Clips + (m.B?.Clips ?? 0);
+        long clips = m.CountClips();
         bool hasNewClips = clips > lastRfStatusClips;
         if (recentRfClip != hasNewClips)
         {

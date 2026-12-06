@@ -199,6 +199,7 @@ public sealed partial class RfFileWorkspace
     {
         ReceiverKindChanged?.Invoke();
         BindCapabilities();
+        RefreshReceiverReadout();
         RefreshCatalogCommands();
         UpdateCatalogLanguage();
     }
@@ -292,6 +293,7 @@ public sealed partial class RfFileWorkspace
         TuningWarning.Visibility = error != null ? Visibility.Visible : Visibility.Collapsed;
         IqFolder.Header = StudioLabels.Get(domesdayMode || HifiRecording ? "StudioRfOutputFolder" : "StudioIqOutputFolder");
         ShowCapacity();
+        RefreshReceiverReadout();
         UpdateReceiverCommands();
     }
 

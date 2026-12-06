@@ -9,6 +9,8 @@ public sealed record RfLevels(int Min, int Max, double Rms, long Clips, int[] Tr
 }
 public sealed record RfMeasurement(long Frames, int FullScale, RfLevels A, RfLevels? B, FifoReading? Fifo = null, bool FifoDisabled = false, string? LegacyMarkerState = null)
 {
+    public long CountClips() => A.Clips + (B?.Clips ?? 0);
+
     // Keep the latest short-window fill, FFT trace and cumulative rail counts, but hold every
     // true peak reported since the UI last painted the meter.
     public RfMeasurement IncludePeaksSince(RfMeasurement? previous)
