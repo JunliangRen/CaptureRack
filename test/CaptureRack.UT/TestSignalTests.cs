@@ -177,6 +177,8 @@ public sealed class TestSignalTests
         var directory = Directory.CreateTempSubdirectory();
         var connected = new TaskCompletionSource<SpeakerPlaybackSession>(TaskCreationOptions.RunContinuationsAsynchronously);
         var reopening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var delivery = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        delivery.CancelAfter(TimeSpan.FromSeconds(45));
         using var disconnect = new ManualResetEventSlim();
         using var stop = new ManualResetEventSlim();
         using var monitor = new LocalAudioMonitor(new WasapiPlayback(48000, new TestSpeakerBackend((session, _) =>
@@ -187,7 +189,7 @@ public sealed class TestSignalTests
                 throw new IOException("Simulated endpoint disconnect");
             }
             reopening.TrySetResult();
-            stop.Wait(TimeSpan.FromSeconds(10));
+            stop.Wait(delivery.Token);
         }))) { Enabled = true };
         try
         {
@@ -205,8 +207,10 @@ public sealed class TestSignalTests
             // Keep rendering blocked across more packets than fit in the speaker queue.
             for (int frame = 2; frame <= 15; frame++)
             {
+                while (recorder.PendingPackets > 4)
+                    await Task.Delay(5, delivery.Token);
                 source.Emit(frame);
-                await Task.Delay(33, TestContext.Current.CancellationToken);
+                await Task.Delay(33, delivery.Token);
             }
             var log = CaptureQcLog.Create(recorder.Finish(), started, DateTimeOffset.UtcNow,
                 "Test signal", "Built-in", "Normal", "Stereo");
@@ -227,9 +231,9 @@ public sealed class TestSignalTests
         }
         finally
         {
-            monitor.Enabled = false;
             disconnect.Set();
             stop.Set();
+            monitor.Enabled = false;
             directory.Delete(recursive: true);
         }
     }
