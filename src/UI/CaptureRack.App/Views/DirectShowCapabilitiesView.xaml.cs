@@ -269,7 +269,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     {
         if (format.Kind == "audio" && format.SampleRate is { } sampleRate)
         {
-            return string.Format(L("DsAudioDescription"), format.IsPcm ? "PCM" : format.Subtype.ToString(),
+            return Details.DescribeAudio(format.IsPcm ? "PCM" : format.Subtype.ToString(),
                 sampleRate, format.Channels, format.BitsPerSample);
         }
         return Details.DescribeVideo(Encoding(format), format.Width, format.Height, format.FramesPerSecond, ScanOrder(format));
@@ -397,7 +397,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     }
 
     private string DescribeSelection(DirectShowFormat video, DirectShowFormat? audio) =>
-        audio is null ? Describe(video) : Describe(video) + "\n" + Describe(audio);
+        Studio.StudioCameraFormatDetails.JoinStreams(Describe(video), audio is null ? null : Describe(audio));
 
     private async Task RunAsync(Func<CancellationToken, Task> action, bool allowPreview = false)
     {

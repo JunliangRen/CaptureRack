@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CaptureRack.Audio;
 using CaptureRack.Camera;
 using CaptureRack.Core;
 using CaptureRack.Monitoring.Session;
+using CaptureRack.Studio;
 using Microsoft.UI.Xaml;
 
 namespace CaptureRack.Uno;
@@ -43,15 +45,28 @@ internal sealed partial class DesktopCameraInspector
         view.SetAvailability(Card.DevicePicker.SelectedItem is CameraInspectorDevice, selected != null, idle && HasPreview,
             !disposed && operation == null && !IsRecording && !IsStopping);
         if (selected == null) return;
-        var fmt = showPreviewEvidence ? observedFormat : formatChecks.Latest?.Negotiated;
-        var first = showPreviewEvidence ? observedSample : formatChecks.Sample?.Sample;
-        view.ShowEvidence(view.DescribeVideo(selected.Encoding, (int?)selected.Size?.Width, (int?)selected.Size?.Height,
-                selected.Interval?.FramesPerSecond, "DsFieldUnknown"),
-            fmt == null ? (showPreviewEvidence ? PreviewFailure : formatChecks.Latest?.Failure) : view.DescribeVideo(fmt.Encoding, (int)fmt.Size.Width, (int)fmt.Size.Height,
-                fmt.Interval?.FramesPerSecond, ScanKey(fmt.Scan)),
-            first == null ? (showPreviewEvidence ? PreviewFailure : formatChecks.Sample?.Failure) : $"{first.Bytes:N0} B · {StudioLabels.Get(ScanKey(first.Scan))}" +
-                (first.Complete ? "" : " · " + StudioLabels.Get("CameraInspectionFailed")));
+        var latest = formatChecks.Latest;
+        var sampled = formatChecks.Sample;
+        var fmt = showPreviewEvidence ? observedFormat : latest?.Negotiated;
+        var first = showPreviewEvidence ? observedSample : sampled?.Sample;
+        string? DescribePcm(CaptureAudioInfo? info) => info == null ? null :
+            view.DescribeAudio(info.Codec, info.SampleRateHz, info.Channels, info.BitDepth);
+        var advertised = view.DescribeVideo(selected.Encoding, (int?)selected.Size?.Width, (int?)selected.Size?.Height,
+            selected.Interval?.FramesPerSecond, "DsFieldUnknown");
+        var negotiated = fmt == null ? (showPreviewEvidence ? PreviewFailure : latest?.Failure) :
+            view.DescribeVideo(fmt.Encoding, (int)fmt.Size.Width, (int)fmt.Size.Height, fmt.Interval?.FramesPerSecond, ScanKey(fmt.Scan));
+        var received = first == null ? (showPreviewEvidence ? PreviewFailure : sampled?.Failure) :
+            $"{first.Bytes:N0} B · {StudioLabels.Get(ScanKey(first.Scan))}" + (first.Complete ? "" : " · " + StudioLabels.Get("CameraInspectionFailed"));
+        var pcmFormat = DescribePcm(showPreviewEvidence ? observedAudio : latest?.NegotiatedAudio);
+        var pcmSample = sampled?.AudioSample is { } block ? $"{StudioLabels.Get("DsAudio")} · {block.Bytes:N0} B" : null;
+        view.ShowEvidence(StudioCameraFormatDetails.JoinStreams(advertised, DescribePcm(pcmInput?.Format)),
+            StudioCameraFormatDetails.JoinStreams(negotiated, showPreviewEvidence ? pcmFormat : pcmFormat ?? AudioProblem(latest)),
+            StudioCameraFormatDetails.JoinStreams(received, showPreviewEvidence ? null :
+                StudioCameraFormatDetails.JoinStreams(pcmSample, AudioProblem(sampled))));
     }
+
+    private static string? AudioProblem(CameraFormatCheck? check) =>
+        check?.AudioFailure is { } error ? $"{StudioLabels.Get("DsAudio")} · {error}" : null;
 
     private async Task VerifyFormatAsync(bool sample)
     {
@@ -60,6 +75,7 @@ internal sealed partial class DesktopCameraInspector
         using var pending = new CancellationTokenSource();
         operation = pending;
         var token = pending.Token;
+        var audio = pcmInput;
         showPreviewEvidence = false;
         formatChecks.SetResult(sample, null);
         Card.BusyBar.Visibility = Visibility.Visible;
@@ -67,11 +83,12 @@ internal sealed partial class DesktopCameraInspector
         StateChanged?.Invoke(this, EventArgs.Empty);
         try
         {
-            var result = await Task.Run(() => CameraFormatCheck.Run(device.Id, mode, sample, token), token);
+            var result = await Task.Run(() => audio == null ? CameraFormatCheck.Run(device.Id, mode, sample, token) :
+                CameraFormatCheck.Run(device.Id, mode, sample, audio, OperatingSystem.IsLinux() ? PulseAudioCapture.Run : null, token), token);
             token.ThrowIfCancellationRequested();
-            if (mode != selected || !Equals(device, Card.DevicePicker.SelectedItem)) return;
+            if (mode != selected || audio?.Id != pcmInput?.Id || !Equals(device, Card.DevicePicker.SelectedItem)) return;
             formatChecks.SetResult(sample, result);
-            propertyError = result.Failure;
+            propertyError = result.Failure ?? AudioProblem(result);
             DisplayNotice();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -99,8 +116,13 @@ internal sealed partial class DesktopCameraInspector
         StateChanged?.Invoke(this, EventArgs.Empty);
         try
         {
-            string? Redact(string? text) => CameraDiagnosticReport.RedactDevice(text, device.Id, StringComparison.Ordinal);
-            CameraFormatCheck? Check(CameraFormatCheck? check) => check == null ? null : check with { Failure = Redact(check.Failure) };
+            string? Redact(string? text) => CameraDiagnosticReport.RedactDevice(
+                CameraDiagnosticReport.RedactDevice(text, device.Id, StringComparison.Ordinal), pcmInput?.Id ?? "", StringComparison.Ordinal);
+            CameraFormatCheck? Check(CameraFormatCheck? check) => check == null ? null : check with
+            {
+                Failure = Redact(check.Failure),
+                AudioFailure = Redact(check.AudioFailure)
+            };
             var capturedAt = DateTimeOffset.Now;
             var mode = selected;
             var audio = pcmInput;

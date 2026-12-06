@@ -66,6 +66,29 @@ public static partial class StartupHook
             throw new InvalidDataException("A failed control read obscured the successful format and sample checks.");
     }
 
+    private static async Task CheckPcmInspectionAsync(FrameworkElement details, bool sample, bool expectAudio)
+    {
+        var button = (Button)Part(details, sample ? "SampleButton" : "NegotiateButton");
+        Press(button);
+        await Until(() => button.IsEnabled && ((TextBlock)Part(details, "NegotiatedText")).Text.Contains(
+            expectAudio ? "PCM" : "Audio", StringComparison.Ordinal), "video and microphone inspection");
+        using var doc = await CopyCameraDiagnosticsAsync((Button)Part(details, "CopyDiagnosticsButton"));
+        var check = doc.RootElement.GetProperty(sample ? "Sample" : "Negotiation");
+        if (check.GetProperty("Failure").ValueKind != JsonValueKind.Null ||
+            check.GetProperty("Negotiated").ValueKind != JsonValueKind.Object ||
+            (check.GetProperty("Sample").ValueKind == JsonValueKind.Object) != sample ||
+            check.TryGetProperty("AudioFailure", out _) == expectAudio ||
+            check.TryGetProperty("NegotiatedAudio", out var format) != expectAudio ||
+            check.TryGetProperty("AudioSample", out var pcm) != (expectAudio && sample))
+            throw new InvalidDataException("Independent video and PCM evidence disagreed with the requested inspection: " + check);
+        if (expectAudio && (format.GetProperty("Channels").GetInt32() != 2 || format.GetProperty("SampleRateHz").GetInt32() != 48000))
+            throw new InvalidDataException("The selected microphone did not negotiate stereo 48 kHz.");
+        if (sample && expectAudio &&
+            (pcm.GetProperty("Frames").GetInt32() <= 0 || pcm.GetProperty("Bytes").GetInt32() !=
+                pcm.GetProperty("Frames").GetInt32() * 2 * (format.GetProperty("BitDepth").GetInt32() / 8)))
+            throw new InvalidDataException("The PCM packet size disagreed with its negotiated format.");
+    }
+
     private static async Task CheckIdleCameraDetailsAsync(FrameworkElement details, string size)
     {
         var negotiate = (Button)Part(details, "NegotiateButton");
@@ -497,9 +520,12 @@ public static partial class StartupHook
             Press(preview);
             await Until(() => !source.IsCapturing && preview.IsEnabled, "release preview after input removal");
             await CheckStoppedCameraReportAsync(details, unreadable: false, audio: true);
+            await CheckPcmInspectionAsync(details, sample: true, expectAudio: false);
             output.SelectedIndex = 1;
             SelectInput("CaptureRackB.monitor");
             await CheckChangedCameraAudioAsync(details, Label(audioPicker.SelectedItem!));
+            await CheckPcmInspectionAsync(details, sample: false, expectAudio: true);
+            await CheckPcmInspectionAsync(details, sample: true, expectAudio: true);
             await Until(() => Part(outputCard, "AudioCodecPanel").Visibility == Visibility.Visible, "selected PCM input offers audio codecs");
             var audioCodecs = (ComboBox)Part(outputCard, "AudioCodecPicker");
             audioCodecs.SelectedItem = audioCodecs.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Pcm"));

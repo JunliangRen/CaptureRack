@@ -128,6 +128,12 @@ public static partial class StartupHook
         await Until(() => busy.Visibility == Visibility.Collapsed && audio.Items.Count == 2, "available microphone after refresh");
         if (audio.SelectedIndex != 0 || audioRequests() != 1) throw new InvalidDataException("Unexpected automatic microphone selection.");
         audio.SelectedIndex = 1;
+        await CheckPcmInspectionAsync(details, sample: false, expectAudio: true);
+        var pausePcm = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_audio_pause"));
+        pausePcm(1);
+        try { await CheckPcmInspectionAsync(details, sample: true, expectAudio: false); }
+        finally { pausePcm(0); }
+        await CheckPcmInspectionAsync(details, sample: true, expectAudio: true);
         await CheckAvRecordingAsync(page, monitor, handle, true);
         audio.SelectedIndex = 0;
         await CheckChangedCameraAudioAsync(details, null);

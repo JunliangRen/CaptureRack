@@ -15,6 +15,39 @@ public sealed class AvCameraAbiTests
 
     private delegate void DropFrame();
 
+    [Fact(Skip = "Requires the isolated Linux camera ABI fixture.", SkipUnless = nameof(Simulated))]
+    public void PairedInspectionRetainsVideoWhenPcmIsMissingAndRecoversOnTheNextSession()
+    {
+        var mode = new CameraInspectorMode(0, 1, 0x32767579, "2vuy", new CameraSize(1280, 720), new FrameInterval(1, 25));
+        var mic = new CaptureRack.Audio.PcmInputDevice("mic-B", "Microphone", 48000, 2, 16);
+        var bridge = NativeLibrary.Load("libCaptureRackAvCamera.so");
+        try
+        {
+            var pause = Marshal.GetDelegateForFunctionPointer<PauseAudio>(NativeLibrary.GetExport(bridge, "fixture_audio_pause"));
+#pragma warning disable CA1416 // This isolated fixture exports the macOS bridge ABI.
+            CameraFormatCheck Inspect() => CameraFormatCheck.Inspect((fmt, video, pcm, error, stop) =>
+                AvCameraStream.Run("B", mode, fmt, video, () => { }, stop, mic, pcm, error),
+                mic, true, TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+#pragma warning restore CA1416
+            pause(1);
+            CameraFormatCheck missing;
+            try { missing = Inspect(); }
+            finally { pause(0); }
+            Assert.Null(missing.Failure);
+            Assert.True(missing.Sample?.Complete);
+            Assert.Equal("Camera inspection timed out.", missing.AudioFailure);
+            Assert.Null(missing.NegotiatedAudio);
+            var restored = Inspect();
+            Assert.Null(restored.Failure);
+            Assert.Null(restored.AudioFailure);
+            Assert.True(restored.Sample?.Complete);
+            Assert.Equal(mic.Format, restored.NegotiatedAudio);
+            Assert.Equal(1920, restored.AudioSample?.Frames);
+            Assert.Equal(7680, restored.AudioSample?.Bytes);
+        }
+        finally { NativeLibrary.Free(bridge); }
+    }
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void PauseAudio(int paused);
 

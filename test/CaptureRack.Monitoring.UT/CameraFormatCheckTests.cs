@@ -1,3 +1,4 @@
+using CaptureRack.Audio;
 using CaptureRack.Camera;
 using Xunit;
 
@@ -7,6 +8,120 @@ public sealed class CameraFormatCheckTests
 {
     private static readonly CameraVideoFormat Returned = new(new(2, 1), "YUY2", new(1, 25), 4, CameraScan.Unknown);
     private static TimeSpan Timeout => TimeSpan.FromSeconds(3);
+
+    private static readonly PcmInputDevice Microphone = new("input", "Stereo", 48000, 2, 24);
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void SelectedInputsMustBothDeliverBeforeTheCheckCompletes(bool sample, bool audioFirst)
+    {
+        var check = CameraFormatCheck.Inspect((format, video, pcm, _, stop) =>
+        {
+            void Audio() => pcm(new(new byte[12], true, TimeSpan.Zero, TimeSpan.FromTicks(417)));
+            void Video()
+            {
+                format(Returned);
+                video(new(new byte[4], false), CameraScan.TopFirst, false);
+            }
+            if (audioFirst) Audio(); else Video();
+            Assert.False(stop.IsCancellationRequested);
+            if (audioFirst) Video(); else Audio();
+            Assert.True(stop.IsCancellationRequested);
+            pcm(new([], false));
+        }, Microphone, sample, Timeout, TestContext.Current.CancellationToken);
+        Assert.Null(check.Failure);
+        Assert.Null(check.AudioFailure);
+        Assert.Equal(Returned, check.Negotiated);
+        Assert.Equal(Microphone.Format, check.NegotiatedAudio);
+        Assert.Equal(sample, check.Sample != null);
+        Assert.Equal(sample ? new CameraPcmSampleEvidence(12, 2, TimeSpan.Zero, TimeSpan.FromTicks(417), true) : null, check.AudioSample);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    [InlineData(7)]
+    public void IncompletePcmDoesNotHideTheVideoOrClaimAConfirmedAudioFormat(int count)
+    {
+        var check = CameraFormatCheck.Inspect((format, video, pcm, _, _) =>
+        {
+            pcm(new(new byte[count], false));
+            format(Returned);
+            video(new(new byte[4], false), CameraScan.TopFirst, false);
+        }, Microphone, true, Timeout, TestContext.Current.CancellationToken);
+        Assert.Null(check.Failure);
+        Assert.True(check.Sample?.Complete);
+        Assert.Null(check.NegotiatedAudio);
+        Assert.Equal(new CameraPcmSampleEvidence(count, null, null, null, false), check.AudioSample);
+        Assert.NotNull(check.AudioFailure);
+    }
+
+    [Fact]
+    public void MicrophoneFailureBeforeVideoPreservesTheFirstErrorAndFinishesOnVideo()
+    {
+        var check = CameraFormatCheck.Inspect((format, _, _, fail, stop) =>
+        {
+            fail(new IOException("unplugged"));
+            fail(new IOException("cleanup"));
+            Assert.False(stop.IsCancellationRequested);
+            format(Returned);
+            Assert.True(stop.IsCancellationRequested);
+        }, Microphone, false, Timeout, TestContext.Current.CancellationToken);
+        Assert.Equal("unplugged", check.AudioFailure);
+        Assert.Null(check.Failure);
+        Assert.Equal(Returned, check.Negotiated);
+    }
+
+    [Fact]
+    public void MissingPcmTimesOutWithoutErasingVideoOrAcceptingALatePacket()
+    {
+        var check = CameraFormatCheck.Inspect((format, video, pcm, fail, stop) =>
+        {
+            format(Returned);
+            video(new(new byte[4], false), CameraScan.TopFirst, false);
+            stop.WaitHandle.WaitOne();
+            pcm(new(new byte[12], false));
+            fail(new IOException("microphone closed during timeout cleanup"));
+        }, Microphone, true, TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+        Assert.Equal("Camera inspection timed out.", check.AudioFailure);
+        Assert.Null(check.Failure);
+        Assert.Null(check.NegotiatedAudio);
+        Assert.True(check.Sample?.Complete);
+    }
+
+    [Fact]
+    public void FailedVideoStillReportsDeliveredStereo()
+    {
+        var check = CameraFormatCheck.Inspect((_, _, pcm, _, _) =>
+        {
+            pcm(new(new byte[18], false));
+            throw new IOException("camera disconnected");
+        }, Microphone, true, Timeout, TestContext.Current.CancellationToken);
+        Assert.Equal("camera disconnected", check.Failure);
+        Assert.Null(check.AudioFailure);
+        Assert.Equal(3, check.AudioSample?.Frames);
+    }
+
+    [Fact]
+    public void LinuxInspectionJoinsThePcmReaderOnVideoFailure()
+    {
+        using var opened = new ManualResetEventSlim();
+        bool released = false;
+        Assert.Throws<IOException>(() => CameraFormatCheck.RunLinuxInputs(stop =>
+        {
+            Assert.True(opened.Wait(Timeout, stop));
+            throw new IOException("read");
+        }, token =>
+        {
+            opened.Set();
+            token.WaitHandle.WaitOne();
+            released = true;
+        }, error => throw error, TestContext.Current.CancellationToken));
+        Assert.True(released);
+    }
 
     [Theory]
     [InlineData(false)]

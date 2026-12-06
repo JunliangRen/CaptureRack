@@ -47,6 +47,13 @@ public sealed partial class StudioCameraFormatDetails : UserControl
         SampleText.Text = sample ?? localize("DsNotTested");
     }
 
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(video))]
+    internal static string? JoinStreams(string? video, string? audio) =>
+        video == null ? audio : audio == null ? video : video + "\n" + audio;
+
+    internal string DescribeAudio(string codec, int? rate, int? channels, int? bits) =>
+        string.Format(localize("DsAudioDescription"), codec, rate, channels, bits);
+
     internal string DescribeVideo(string encoding, int? width, int? height, double? fps, string scanKey) =>
         width == null ? encoding : $"{encoding} · {width} × {height} · {fps:0.###} fps · {localize(scanKey)}";
 
