@@ -1,5 +1,6 @@
 using CaptureRack.App;
 using CaptureRack.Audio;
+using CaptureRack.Recording;
 using CaptureRack.Uno;
 using Xunit;
 
@@ -20,7 +21,26 @@ public sealed class UnoSpeakerPreferencesTests
         Assert.Null(saved.Camera);
         Assert.Null(saved.FireWire);
         Assert.Null(saved.DeckLink);
-        Assert.Equal(CaptureRack.Recording.RecordingOutput.Ffv1, saved.CustomEncoding.Output);
+        Assert.Equal(RecordingOutput.Ffv1, saved.CustomEncoding.Output);
+        Assert.Equal(RecordingAudioCodec.Flac8, saved.CustomEncoding.AudioCodec);
+    }
+
+    [Theory]
+    [InlineData(RecordingAudioCodec.Pcm)]
+    [InlineData(RecordingAudioCodec.Flac8)]
+    [InlineData(RecordingAudioCodec.Aac320)]
+    [InlineData(RecordingAudioCodec.Mp2384)]
+    public void StoredAudioChoiceSurvivesNativeOutputAndChannelFallback(RecordingAudioCodec audio)
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(new { SoftwareEncoding = false, CustomEncoding = new { Output = 1, AudioCodec = (int)audio } });
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
+        var saved = UnoSpeakerPreferences.Store("unused.json").Read(stream);
+        Assert.False(saved.SoftwareEncoding);
+        Assert.Equal(audio, saved.CustomEncoding.AudioCodec);
+        var preference = RecordingEncodingRules.RestoreAudioPreference(saved.CustomEncoding.Output, saved.CustomEncoding.AudioCodec);
+        Assert.Equal(audio == RecordingAudioCodec.Mp2384 ? RecordingAudioCodec.Pcm : audio,
+            RecordingEncodingRules.ReadSelection(RecordingOutput.Ffv1, preference, 8, 48000, "", "", false).Encoding.AudioCodec);
+        Assert.Equal(audio, RecordingEncodingRules.ReadSelection(RecordingOutput.Ffv1, preference, 2, 48000, "", "", false).Encoding.AudioCodec);
     }
 
     [Theory]

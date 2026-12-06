@@ -126,7 +126,7 @@ def check_clip(movie, *, prores=False):
         assert video["codec_name"] == "prores" and video["profile"] == "LT"
         assert audio["codec_name"] == "aac" and audio["profile"] == "LC" and encoding["audioTargetKbps"] == 320
     else:
-        assert video["codec_name"] == "ffv1" and audio["codec_name"] == "pcm_s16le"
+        assert video["codec_name"] == "ffv1" and audio["codec_name"] == "flac"
     if not prores:
         assert all(abs(float(stream["start_time"])) <= .001 for stream in (video, audio))
     frames = int(video["nb_read_frames"])

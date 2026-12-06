@@ -88,7 +88,6 @@ public sealed partial class MainWindow : Window
     private Studio.StudioAudioPicker AudioCodecPicker => OutputStorageCard.AudioCodecPicker;
     private StackPanel RecordingEncoderParameters => OutputStorageCard.RecordingEncoderParameters;
     private TextBox RecordingBitrateBox => OutputStorageCard.RecordingBitrateBox;
-    private TextBox RecordingLevelBox => OutputStorageCard.RecordingLevelBox;
     private CheckBox RecordingDeinterlaceBox => OutputStorageCard.RecordingDeinterlaceBox;
     private TextBlock RecordingLabelHeading => OutputStorageCard.RecordingLabelHeading;
     private TextBox RecordingLabelBox => OutputStorageCard.RecordingLabelBox;
@@ -257,13 +256,7 @@ public sealed partial class MainWindow : Window
         PlaceholderStartButton.Click += PlaceholderStartButton_Click;
         BrowseButton.Click += BrowseButton_Click;
         OutputPath.TextChanged += OutputPath_TextChanged;
-        RecordingOutputPicker.SelectionChanged += RecordingOutputChanged;
-        VideoCodecPicker.SelectionChanged += RecordingOutputChanged;
-        AudioCodecPicker.SelectionChanged += RecordingOutputChanged;
-        RecordingBitrateBox.TextChanged += RecordingOutputChanged;
-        RecordingLevelBox.TextChanged += RecordingOutputChanged;
-        RecordingDeinterlaceBox.Checked += RecordingOutputChanged;
-        RecordingDeinterlaceBox.Unchecked += RecordingOutputChanged;
+        OutputStorageCard.EncodingChanged += RecordingOutputChanged;
         RecordingLabelBox.TextChanged += RecordingLabelBox_TextChanged;
         LayoutSegmentTrack.Selected += LayoutModeButton_Click;
         TitleBarGrid.SourceSelected += SelectSourceFromRack;

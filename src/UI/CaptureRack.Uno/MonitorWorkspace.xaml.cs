@@ -194,13 +194,7 @@ public sealed partial class MonitorWorkspace : UserControl
 
         ChooseDirectory.Click += ChooseDirectory_Click;
         OutputDirectory.TextChanged += Directory_TextChanged;
-        VideoBitrate.TextChanged += Directory_TextChanged;
-        VideoLevel.TextChanged += Directory_TextChanged;
-        RecordingFormat.SelectionChanged += RecordingFormat_SelectionChanged;
-        VideoCodec.SelectionChanged += Encoding_SelectionChanged;
-        AudioCodec.SelectionChanged += Encoding_SelectionChanged;
-        Deinterlace.Checked += Deinterlace_Changed;
-        Deinterlace.Unchecked += Deinterlace_Changed;
+        OutputCard.EncodingChanged += UpdateCommands;
         IdlePreview.PlaceholderStartButton.Click += Preview_Click;
         TestInspector.ScenarioChanged += (_, _) => ScenarioChanged();
         LayoutStrip.Selected += SelectLayout_Click;
@@ -223,7 +217,7 @@ public sealed partial class MonitorWorkspace : UserControl
         Waveform.SizeChanged += Scope_SizeChanged;
         VectorPlot.SizeChanged += Scope_SizeChanged;
         scopeControlsReady = true;
-        RestoreEncoding();
+        OutputCard.RestoreEncoding(SpeakerPreferences.SoftwareEncoding, SpeakerPreferences.CustomEncoding);
         spaceTimer.Tick += (_, _) => RefreshCapacity(true);
         encodingControlsReady = true;
         UpdateCommands();
@@ -349,8 +343,6 @@ public sealed partial class MonitorWorkspace : UserControl
         camera?.NotifyOutputFolderChanged();
         UpdateCommands();
     }
-
-    private void RecordingFormat_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateCommands();
 
     private async void ChooseDirectory_Click(object sender, RoutedEventArgs e)
     {

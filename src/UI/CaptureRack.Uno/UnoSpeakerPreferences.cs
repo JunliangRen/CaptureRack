@@ -16,7 +16,7 @@ internal sealed record UnoSpeakerPreferences : DesktopPreferences
     public string OutputFolder { get; init; } = "";
     public string RecordingLabel { get; init; } = "";
     public bool SoftwareEncoding { get; init; }
-    public RecordingEncoding CustomEncoding { get; init; } = new(RecordingOutput.Ffv1, AudioCodec: RecordingAudioCodec.Pcm);
+    public RecordingEncoding CustomEncoding { get; init; } = new(RecordingOutput.Ffv1, AudioCodec: RecordingAudioCodec.Flac8);
     public string DeviceId { get; init; } = "";
     public string DeviceName { get; init; } = "";
     public AudioMonitorRoute Route { get; init; } = AudioMonitorRoute.Default;

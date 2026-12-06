@@ -890,6 +890,9 @@ public static partial class StartupHook
             if (format.SelectedIndex != 0) throw new InvalidOperationException("Raw MOV must be the startup format.");
             format.SelectedIndex = 1;
             var track = FlyoutControl<ComboBox>("AudioCodec");
+            int defaultTrack = track.SelectedIndex;
+            if (track.SelectedItem is not ComboBoxItem { Tag: "Flac8" })
+                throw new InvalidDataException("The fresh software profile did not select FLAC 8.");
             track.SelectedIndex = 3;
             var scenario = Control<ComboBox>("Scenario");
             scenario.SelectedIndex = 2;
@@ -898,7 +901,7 @@ public static partial class StartupHook
             scenario.SelectedIndex = 0;
             if (track.SelectedIndex != 3 || !((ComboBoxItem)track.Items[3]).IsEnabled)
                 throw new InvalidOperationException("Stereo MP2 preference did not return.");
-            track.SelectedIndex = 0;
+            track.SelectedIndex = defaultTrack;
             scenario.SelectedIndex = 2;
             format.SelectedIndex = 1;
             var outputCard = Part(workspace, "OutputCard");

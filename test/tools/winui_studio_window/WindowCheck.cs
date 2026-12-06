@@ -59,7 +59,8 @@ public sealed partial class MainWindow
         {
             if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_BAD_SETTINGS") == "1")
             {
-                await Until(() => settingsReady && RootShell.ActualWidth > 0, "fallback from malformed profile");
+                await Until(() => settingsReady && !loading && RecordingLabelBox.IsEnabled && RootShell.ActualWidth > 0,
+                    "fallback from malformed profile with editable recording label");
                 var warning = (InfoBar)SettingsPage.FindName("SettingsNotice");
                 if (!warning.IsOpen || warning.Title != L("ReadError") || string.IsNullOrWhiteSpace(warning.Message) ||
                     !IsDeckLinkActive || OutputPath.Text != "" || RecordingLabelBox.Text != "")
@@ -228,6 +229,16 @@ public sealed partial class MainWindow
             var profiles = new List<object>();
             var initialProfile = ReadRecordingEncoding(savePreference: true);
             await StudioWindowContract.CheckEncodingPresetsAsync(OutputStorageCard, button => Press(button.Name), Until);
+            foreach (var legacy in new CaptureRack.Recording.RecordingEncoding?[] { null,
+                new(CaptureRack.Recording.RecordingOutput.Ffv1), new(CaptureRack.Recording.RecordingOutput.H264),
+                new(CaptureRack.Recording.RecordingOutput.Native, AudioCodec: CaptureRack.Recording.RecordingAudioCodec.Pcm) })
+            {
+                RestoreRecordingEncoding(legacy);
+                profiles.Add(new { legacy, saved = ReadRecordingEncoding(savePreference: true), active = ReadRecordingEncoding() });
+            }
+            RecordingOutputPicker.SelectedIndex = 1;
+            VideoCodecPicker.SelectedIndex = -1;
+            profiles.Add(new { emptySelection = ReadRecordingEncoding() });
             foreach (var video in Enum.GetValues<CaptureRack.Recording.RecordingOutput>())
             foreach (var audio in Enum.GetValues<CaptureRack.Recording.RecordingAudioCodec>())
             {
