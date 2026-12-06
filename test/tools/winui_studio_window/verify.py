@@ -133,6 +133,7 @@ if __name__ == "__main__":
     parser.add_argument("evidence", type=Path)
     parser.add_argument("--rf", action="store_true", help="compare the RF controls and calibrated waveforms")
     parser.add_argument("--rtl-iq-fixture", type=Path, help="also record I/Q FLAC with the Windows RTL fixture and validate the candidate sidecar")
+    parser.add_argument("--compare-rf-report-action", action="store_true", help="compare ordinary RTL report actions in two revisions with shared history")
     parser.add_argument("--compare-rf-history", action="store_true", help="check the native change from no ordinary RF history to one entry per clip")
     parser.add_argument("--firewire", action="store_true", help="compare native DV, TS188 and TS192 recording and preview")
     parser.add_argument("--baseline-background-qc", action="store_true", help="baseline already finalizes QC in the background")
@@ -157,13 +158,17 @@ if __name__ == "__main__":
         if args.rtl_iq_fixture:
             os.environ["CAPTURERACK_RTLSDR_LIBRARY"] = str(args.rtl_iq_fixture.resolve(strict=True))
             os.environ["CAPTURERACK_STUDIO_IQ_FIXTURE"] = "1"
-        if args.compare_rf_history:
+        if args.compare_rf_history or args.compare_rf_report_action:
             if not args.rtl_iq_fixture:
                 parser.error("--compare-rf-history needs --rtl-iq-fixture")
-            os.environ["CAPTURERACK_STUDIO_RF_HISTORY"] = "0"
+            os.environ["CAPTURERACK_STUDIO_RF_HISTORY"] = "1" if args.compare_rf_report_action else "0"
+            if args.compare_rf_report_action:
+                os.environ["CAPTURERACK_RF_REPORT_ACTION"] = "0"
         before = exercise(baseline, evidence / "before", True, rf=True)
         if args.compare_rf_history:
             os.environ["CAPTURERACK_STUDIO_RF_HISTORY"] = "1"
+        if args.compare_rf_report_action:
+            os.environ["CAPTURERACK_RF_REPORT_ACTION"] = "1"
         after = exercise(candidate, evidence / "after", True, rf=True)
         assert before == after, "Native RF geometry, playhead, ADC trace or FFT changed"
         if args.rtl_iq_fixture:
@@ -172,7 +177,7 @@ if __name__ == "__main__":
             for revision in ("before", "after"):
                 [clip] = (evidence / revision).glob("native_*_IQ_1.024msps.flac")
                 verify_iq_flac(clip, fixture=True, require_report=revision == "after")
-                if args.compare_rf_history:
+                if args.compare_rf_history or args.compare_rf_report_action:
                     clips = list((evidence / revision / "receiver").glob("*_IQ_*.flac"))
                     assert len(clips) == 2
                     for clip in clips:

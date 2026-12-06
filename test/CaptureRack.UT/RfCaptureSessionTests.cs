@@ -176,6 +176,7 @@ public sealed class RfCaptureSessionTests
                 var entry = segment.Last();
                 Assert.Equal(iq, entry.IsIq);
                 Assert.Equal(entry.Path, entry.Report?.MediaPath);
+                Assert.Equal(entry.Path + (iq ? ".json" : ".fifo.json"), entry.Report!.SourceReportPath);
                 Assert.True(entry.InputSamples > 0);
                 Assert.Equal(new FileInfo(entry.Path).Length / 2, entry.Report!.WrittenSamples);
                 Assert.Equal(entry.InputSamples, entry.Report.WrittenSamples);

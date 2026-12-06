@@ -130,6 +130,15 @@ public sealed partial class MainWindow
                 await until(() => QcCenterPage.DisplayedEntry is { RfReport: not null } selected &&
                     details.Visibility == Visibility.Visible && details.Text.Contains(selected.FilePath + ".json") &&
                     selected.Id == qcHistory.Entries[index].Id, "selected RF sidecar in QC detail view");
+                if (Environment.GetEnvironmentVariable("CAPTURERACK_RF_REPORT_ACTION") is { } expected)
+                {
+                    var button = (Button)QcCenterPage.FindName("RfRampFifoReportButton");
+                    var row = QcCenterPage.DisplayedEntry!;
+                    if ((button.Visibility == Visibility.Visible) != (expected == "1") ||
+                        expected == "1" && (row.ReportFiles.ResolveArtifact((string)button.Tag) != row.FilePath + ".json" ||
+                            !Equals(button.Content, L("DsOpenRecordingReport"))))
+                        throw new InvalidDataException("RTL report action did not follow the selected row.");
+                }
                 inspected.Add(QcCenterPage.DisplayedEntry!.FilePath);
             }
             if (!inspected.SetEquals(paths)) throw new InvalidDataException("QC details did not follow the selected clip.");

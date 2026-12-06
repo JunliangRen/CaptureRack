@@ -69,7 +69,7 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
             {
                 mediaOpened?.Invoke();
                 RtlSdrProbe.Stream(Rtl!, new(Frequency, (uint)RtlSampleRate, 0, VgaIndex: vga()), vga, enqueue, token);
-            });
+            }, reportOpened: reportOpened);
         else diagnostics!.WithReport(prefix + Suffix + ".fifo.json", () =>
         {
             reportOpened?.Invoke();
@@ -92,18 +92,18 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
     }
 
     internal void RecordSamples(string prefix, string? ffmpeg, Action<RfMeasurement> report, CancellationToken stop,
-        Action<Action<byte[], int>, CancellationToken> acquire, Action<string, long>? inspect = null, bool deferPublish = false, DomesdayDiagnostics? diagnostics = null)
+        Action<Action<byte[], int>, CancellationToken> acquire, Action<string, long>? inspect = null, bool deferPublish = false, DomesdayDiagnostics? diagnostics = null, Action? reportOpened = null)
     {
         if (Rtl is not null)
         {
-            RecordRtlSamples(prefix, ffmpeg, report, stop, acquire, inspect, deferPublish);
+            RecordRtlSamples(prefix, ffmpeg, report, stop, acquire, inspect, deferPublish, reportOpened);
             return;
         }
         WriteSamplesFile(prefix, ffmpeg, report, stop, acquire, inspect, deferPublish, diagnostics);
     }
 
     private void RecordRtlSamples(string prefix, string? ffmpeg, Action<RfMeasurement> report, CancellationToken stop,
-        Action<Action<byte[], int>, CancellationToken> acquire, Action<string, long>? inspect, bool deferPublish)
+        Action<Action<byte[], int>, CancellationToken> acquire, Action<string, long>? inspect, bool deferPublish, Action? reportOpened)
     {
         string final = prefix + Suffix;
         long received = 0, accepted = 0, converted = 0;
@@ -157,6 +157,7 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
                     Error = failure?.Message
                 };
             using var stream = new FileStream(final + ".json", FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            reportOpened?.Invoke();
             System.Text.Json.JsonSerializer.Serialize(stream, result);
         }
         catch (Exception reportError) when (failure is not null && reportError is IOException or UnauthorizedAccessException)

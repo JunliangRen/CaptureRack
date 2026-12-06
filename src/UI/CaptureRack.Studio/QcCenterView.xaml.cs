@@ -69,7 +69,6 @@ public sealed partial class QcCenterView : UserControl
         QcFolderButton.Content = localize("QcFolder");
         TsFolderButton.Content = localize("QcFolder");
         RfRampFolderButton.Content = localize("QcFolder");
-        RfRampFifoReportButton.Content = localize("RfOpenFifoReport");
         QcVideoButton.Content = localize(QcPresentationHelper.OpenMediaLabelKey(displayedEntry?.FilePath));
         TsOpenMediaButton.Content = localize(QcPresentationHelper.OpenMediaLabelKey(displayedEntry?.FilePath));
         QcLogButton.Content = localize("QcLog");
@@ -280,7 +279,12 @@ public sealed partial class QcCenterView : UserControl
             RfRampFormatText.Text = string.IsNullOrEmpty(ext) ? "RF" : $"{ext} · {entry.Summary}";
             RfRecordingDetails.Text = entry.RfReport?.Details ?? "";
             RfRecordingDetails.Visibility = entry.RfReport is null ? Visibility.Collapsed : Visibility.Visible;
-            RfRampFifoReportButton.Visibility = files.HasRfFifoReport ? Visibility.Visible : Visibility.Collapsed;
+            var tag = entry.Kind == QcEntryKind.RfRamp ? "rf-fifo" : "rf-source";
+            var sourceReport = files.ResolveArtifact(tag);
+            RfRampFifoReportButton.Tag = tag;
+            RfRampFifoReportButton.Content = localize(sourceReport?.EndsWith(".fifo.json", StringComparison.OrdinalIgnoreCase) == true
+                ? "RfOpenFifoReport" : "DsOpenRecordingReport");
+            RfRampFifoReportButton.Visibility = File.Exists(sourceReport) ? Visibility.Visible : Visibility.Collapsed;
         }
         else
         {

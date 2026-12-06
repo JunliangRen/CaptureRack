@@ -131,7 +131,7 @@ public sealed record QcSessionHistoryEntry(
             ? this with { Warnings = QcWarningFormatter.BuildMovWarnings(CaptureLog, null, localize, culture) } : this;
     }
 
-    internal QcReportFiles ReportFiles => new(FilePath, MovResult);
+    internal QcReportFiles ReportFiles => new(FilePath, MovResult) { RfSourceReport = RfReport?.SourceReportPath };
 }
 
 // Run inside the host's recorded-clip queue. A closing desktop may stop presenting

@@ -148,7 +148,7 @@ public sealed class RfPreviewSession(RfRecording request)
         }, inspect: ramp is null ? null : (_, count) =>
         {
             if (count != ramp.Result.Samples) throw new InvalidDataException("Live ramp and writer counts differ.");
-        }, deferPublish: ramp is not null, diagnostics: diagnostics);
+        }, deferPublish: ramp is not null, diagnostics: diagnostics, reportOpened: reportOpened);
         if (diagnostics is null) RecordClip();
         else diagnostics.WithReport(prefix + request.Suffix + ".fifo.json", () =>
         {

@@ -307,6 +307,16 @@ public static partial class StartupHook
         await Until(() => ClipEntries(page).Any(row => row.GetType().GetProperty("RfReport")?.GetValue(row)
             is CaptureRack.SignalCapture.RfClipReport report && report.MediaPath == clip.Path &&
             report.InputSamples == clip.InputSamples && report.WrittenSamples == clip.InputSamples), "standalone QC history");
+        Navigate(page, "QcModeButton");
+        var qcPanel = (UserControl)page.FindName("Reports");
+        var list = (ListView)Part(qcPanel, "QcHistoryList");
+        list.SelectedItem = list.Items.Cast<object>().Single(row =>
+            (string?)row.GetType().GetProperty("FileName")!.GetValue(row) == Path.GetFileName(clip.Path));
+        var action = (Button)Part(qcPanel, "RfRampFifoReportButton");
+        var details = (TextBlock)Part(qcPanel, "RfRecordingDetails");
+        await Until(() => action.Visibility == Visibility.Visible && Equals(action.Tag, "rf-source") &&
+            details.Text.Contains(clip.Path, StringComparison.Ordinal), "selected receiver source report action");
+        Navigate(page, "CaptureModeButton");
         return clip.Path;
     }
 

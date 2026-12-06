@@ -57,7 +57,7 @@ public sealed class RfClipHistory
         catch (Exception ex) { failure = ex; }
 
         var report = clip.OwnsMedia || clip.OwnsReport
-            ? await Task.Run(() => RfClipReport.Read(clip.Path, iq, verifying, clip.VerifiedSamples, failure, clip.OwnsMedia))
+            ? await Task.Run(() => RfClipReport.Read(clip.Path, iq, verifying, clip.VerifiedSamples, failure, clip.OwnsMedia, clip.OwnsReport))
             : null;
         string failureStage = !verifying ? "Recording failed" :
             clip.VerifiedSamples.HasValue ? "Publication failed" : "Ramp verification failed";
@@ -80,9 +80,11 @@ public sealed class RfClipHistory
 
 public sealed record RfClipReport(string? MediaPath, long? InputSamples, long? WrittenSamples, string Summary, string Details)
 {
+    public string? SourceReportPath { get; init; }
+
     private static readonly JsonSerializerOptions ReportJson = new() { WriteIndented = true };
 
-    internal static RfClipReport Read(string path, bool iq, bool verifying, long? verifiedSamples, Exception? error, bool ownsMedia = true)
+    internal static RfClipReport Read(string path, bool iq, bool verifying, long? verifiedSamples, Exception? error, bool ownsMedia = true, bool ownsReport = true)
     {
         string? media = null;
         if (ownsMedia)
@@ -91,9 +93,8 @@ public sealed record RfClipReport(string? MediaPath, long? InputSamples, long? W
             else if (File.Exists(path)) media = path;
         }
         var details = new List<string> { media ?? "No media file found" };
-        JsonElement? ReadSidecar(string suffix)
+        JsonElement? ReadSidecar(string file)
         {
-            string file = path + suffix;
             try
             {
                 using var stream = File.OpenRead(file);
@@ -108,7 +109,8 @@ public sealed record RfClipReport(string? MediaPath, long? InputSamples, long? W
             }
         }
 
-        var data = ReadSidecar(iq ? ".json" : ".fifo.json");
+        string? sourceReport = ownsReport ? path + (iq ? ".json" : ".fifo.json") : null;
+        var data = sourceReport is null ? null : ReadSidecar(sourceReport);
         long? input = Number(data, iq ? "ReceivedIqPairs" : "InputSamples");
         bool hifi = iq && Number(data, "OutputRateHz").HasValue;
         long? written = Number(data, hifi ? "WrittenRfSamples" : iq ? "WrittenIqPairs" : "WrittenSamples");
@@ -118,12 +120,15 @@ public sealed record RfClipReport(string? MediaPath, long? InputSamples, long? W
             $"Input {Format(input)} · written {Format(written)} {unit} · {loss}";
         if (verifying)
         {
-            if (error is null) ReadSidecar(".ramp.json");
+            if (error is null) ReadSidecar(path + ".ramp.json");
             summary += verifiedSamples.HasValue ? $" · ramp verified {Format(verifiedSamples)} samples" :
                 error != null ? " · ramp verification failed" : " · ramp report unavailable";
         }
         if (error != null) details.Insert(0, error.Message);
-        return new(media, input, written, summary, summary + Environment.NewLine + string.Join(Environment.NewLine + Environment.NewLine, details));
+        return new(media, input, written, summary, summary + Environment.NewLine + string.Join(Environment.NewLine + Environment.NewLine, details))
+        {
+            SourceReportPath = sourceReport
+        };
     }
 
     private static string Format(long? value) => value?.ToString("N0") ?? "—";

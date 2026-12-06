@@ -133,7 +133,7 @@ public sealed class StudioQcHistoryTests
     public void RfHistoryRetainsClipIdentityStatusAndReport(RfClipStage stage, string key, TelemetrySeverity severity)
     {
         var report = stage is RfClipStage.Saved or RfClipStage.Failed
-            ? new RfClipReport("clip.flac", 123, 123, "verified", "FIFO details") : null;
+            ? new RfClipReport("clip.flac", 123, 123, "verified", "FIFO details") { SourceReportPath = "clip.flac.fifo.json" } : null;
         var clip = new RfClipEntry(Guid.NewGuid(), "clip.flac", stage, false, 123, report, "writer failed");
         var row = QcSessionHistoryEntry.ForRfClip(clip);
         Assert.Equal(clip.Id, row.Id);
@@ -141,6 +141,7 @@ public sealed class StudioQcHistoryTests
         Assert.Equal(row.CheckedAt, QcSessionHistoryEntry.ForRfClip(clip with { Stage = RfClipStage.Finalizing }).CheckedAt);
         Assert.Equal(clip.Path, row.FilePath);
         Assert.Equal(clip.Status, row.Summary);
+        Assert.Equal(report?.SourceReportPath, row.ReportFiles.ResolveArtifact("rf-source"));
         Assert.Equal(key, row.TitleKey);
         Assert.Equal(severity, row.Severity);
         Assert.Equal(report is null ? QcEntryKind.Recording : QcEntryKind.RfRecording, row.Kind);

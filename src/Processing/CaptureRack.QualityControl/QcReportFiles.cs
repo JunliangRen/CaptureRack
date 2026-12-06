@@ -6,6 +6,7 @@ public sealed class QcReportFiles(string mediaPath, QcResult? mediaReport)
     public string? CaptureLog => mediaReport?.CaptureLog;
     public string? FrameMd5 => mediaReport?.FrameMd5;
     public string? QcToolsReport => mediaReport?.QcToolsReport;
+    public string? RfSourceReport { get; init; }
     public string RecordingReport => NativeCaptureReport.PathFor(MediaPath);
 
     public string RfFifoReport
@@ -24,6 +25,7 @@ public sealed class QcReportFiles(string mediaPath, QcResult? mediaReport)
         "log" => CaptureLog,
         "recording-report" => RecordingReport,
         "rf-fifo" => RfFifoReport,
+        "rf-source" => RfSourceReport,
         "hash" => FrameMd5,
         "report" => QcToolsReport,
         "folder" => Path.GetDirectoryName(MediaPath),

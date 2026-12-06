@@ -86,6 +86,7 @@ public sealed class RfClipHistoryTests : IDisposable
         if (fail) bytes[74] ^= 1;
         File.WriteAllBytes(first.Path + ".partial", bytes);
         File.WriteAllText(first.Path + ".fifo.json", """{"InputSamples":40,"WrittenSamples":40,"ValidIntervals":2,"DroppedSamples":0}""");
+        first.OwnsReport = true;
         var qc = new RfRampQc(first.Path, false, null, new(40, 0, 1021));
         try
         {
@@ -101,6 +102,7 @@ public sealed class RfClipHistoryTests : IDisposable
         Assert.Contains(fail ? "verification failed" : "verified 40", result.Report.Details);
         if (fail) Assert.Contains("Ramp verification failed", result.Status);
         File.WriteAllText(second.Path + ".json", """{"ReceivedIqPairs":12,"AcceptedIqPairs":12,"WrittenIqPairs":12}""");
+        second.OwnsReport = true;
         File.WriteAllBytes(second.Path, new byte[24]);
         second.Detached.SetResult();
         second.WriterFinished.SetResult(false);
@@ -133,6 +135,55 @@ public sealed class RfClipHistoryTests : IDisposable
         Assert.Contains(expected, result.Summary);
         Assert.Equal((40L, 10L), (result.InputSamples, result.WrittenSamples));
         Assert.Null(result.MediaPath);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task RtlHistoryReadsOnlyTheSidecarCreatedByThisCapture(bool collide, bool disconnect)
+    {
+        var request = new RfRecording(null, new(0, "test", null, null, null), false, 1_500_000, false, RfFileFormat.Raw);
+        string prefix = Path.Combine(folder.FullName, "segment");
+        string path = prefix + request.Suffix;
+        var clip = new RfReceiverClip(path);
+        var history = new RfClipHistory();
+        const string foreign = """{"ReceivedIqPairs":99999,"WrittenIqPairs":99999,"Owner":"another recording"}""";
+        clip.Begin(() =>
+        {
+            request.RecordSamples(prefix, null, clip.Measure, clip.Token, (enqueue, _) =>
+            {
+                clip.OwnsMedia = true;
+                clip.Attached.TrySetResult();
+                enqueue(new byte[128], 128);
+                if (collide) File.WriteAllText(path + ".json", foreign);
+                if (disconnect) throw new IOException("simulated receiver disconnect");
+            }, reportOpened: () => clip.OwnsReport = true);
+            return null;
+        }, () => clip.Detached.TrySetResult(), new());
+        await history.ObserveAsync(clip, true).WaitAsync(TimeSpan.FromSeconds(10), Stop);
+        var entry = Assert.IsType<RfClipEntry>(history.Latest);
+        var report = Assert.IsType<RfClipReport>(entry.Report);
+        Assert.Equal(disconnect ? path + ".partial" : path, report.MediaPath);
+        Assert.Equal(128, new FileInfo(report.MediaPath!).Length);
+        Assert.Equal(collide || disconnect ? RfClipStage.Failed : RfClipStage.Saved, entry.Stage);
+        if (disconnect) Assert.Contains("simulated receiver disconnect", entry.Error);
+        if (collide)
+        {
+            Assert.Null(report.SourceReportPath);
+            Assert.Null(report.InputSamples);
+            Assert.Null(report.WrittenSamples);
+            Assert.DoesNotContain("another recording", report.Details);
+            Assert.Equal(foreign, await File.ReadAllTextAsync(path + ".json", Stop));
+        }
+        else
+        {
+            Assert.Equal(64, entry.InputSamples);
+            Assert.Equal(path + ".json", report.SourceReportPath);
+            Assert.Equal(64, report.InputSamples);
+            Assert.Equal(64, report.WrittenSamples);
+        }
     }
 
     [Fact]
