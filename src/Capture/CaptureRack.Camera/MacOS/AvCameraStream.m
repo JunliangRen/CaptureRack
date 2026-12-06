@@ -35,6 +35,7 @@ static size_t packedRowBytes(OSType subtype, size_t width)
         case kCVPixelFormatType_24RGB: case kCVPixelFormatType_24BGR: return width * 3;
         case kCVPixelFormatType_32BGRA: case kCVPixelFormatType_32RGBA:
         case kCVPixelFormatType_32ARGB: case kCVPixelFormatType_32ABGR: return width * 4;
+        case kCVPixelFormatType_422YpCbCr10: return width % 2 ? 0 : ((width + 47) / 48) * 128;
         case 'yuvs': case '2vuy': return ((width + 1) / 2) * 4;
         default: return 0;
     }

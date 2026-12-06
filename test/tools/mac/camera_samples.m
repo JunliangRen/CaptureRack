@@ -32,12 +32,21 @@ static void exercise(OSType subtype, size_t bytesPerPixel)
 {
     BOOL mono = subtype == kCVPixelFormatType_OneComponent8 || subtype == kCVPixelFormatType_OneComponent16 ||
                 subtype == kCVPixelFormatType_16Gray;
-    const size_t width = mono || bytesPerPixel > 2 ? 14 : 16, height = 8;
+    BOOL v210 = subtype == kCVPixelFormatType_422YpCbCr10;
+    const size_t width = v210 ? 50 : mono || bytesPerPixel > 2 ? 14 : 16, height = 8;
     fprintf(stderr, "Checking Core Video subtype 0x%08x\n", (unsigned)subtype);
     CVPixelBufferRef pixels = NULL;
     NSDictionary *attributes = @{(__bridge NSString *)kCVPixelBufferBytesPerRowAlignmentKey: @64};
     CVReturn result;
-    if (mono || bytesPerPixel > 2) {
+    if (v210) {
+        // 50 pixels require a 256-byte v210 row. Deliberately supply a larger Core Video pitch.
+        const size_t pitch = 384;
+        void *rows = calloc(height, pitch);
+        assert(rows);
+        result = CVPixelBufferCreateWithBytes(NULL, width, height, subtype, rows, pitch,
+                                             releaseRows, NULL, NULL, &pixels);
+        if (result != kCVReturnSuccess) free(rows);
+    } else if (mono || bytesPerPixel > 2) {
         CFDictionaryRef description = CVPixelFormatDescriptionCreateWithPixelFormatType(NULL, subtype);
         if (description) CFRelease(description);
         else {
@@ -71,7 +80,7 @@ static void exercise(OSType subtype, size_t bytesPerPixel)
         uint8_t *data = planes ? CVPixelBufferGetBaseAddressOfPlane(pixels, plane) : CVPixelBufferGetBaseAddress(pixels);
         size_t stride = planes ? CVPixelBufferGetBytesPerRowOfPlane(pixels, plane) : CVPixelBufferGetBytesPerRow(pixels);
         size_t rows = plane == 0 ? height : height / 2;
-        size_t columns = planes == 3 && plane ? width / 2 : planes ? width : width * bytesPerPixel;
+        size_t columns = planes == 3 && plane ? width / 2 : planes ? width : v210 ? 256 : width * bytesPerPixel;
         assert(stride >= columns);
         for (size_t row = 0; row < rows; row++) {
             memset(data + row * stride, 0xed, stride);
@@ -190,6 +199,7 @@ static void exercisePcm(int bits, int channels)
 int main(void)
 {
     @autoreleasepool {
+        exercise(kCVPixelFormatType_422YpCbCr10, 0);
         exercise('2vuy', 2);
         exercise('yuvs', 2);
         exercise('420v', 1);

@@ -110,7 +110,8 @@ internal static unsafe partial class AvCameraStream
                 "MJPG" => 0u,
                 _ when yuv420 => size.Width,
                 _ when PackedRgbLayout.FromEncoding(encoding) is { } rgb => size.Width * (uint)rgb.BytesPerPixel,
-                _ => (size.Width + 1) / 2 * 4
+                _ => checked((uint)(CameraPacked422.RowBytes(encoding, size.Width) ??
+                    throw new NotSupportedException("Unsupported packed camera dimensions.")))
             };
             return new(size, encoding, mode.Interval, (int)stride, CameraScan.Unknown);
         }

@@ -14,6 +14,7 @@ public sealed class AvCameraStreamTests
     [InlineData(0x4c303038u, "gray", 4, true)]
     [InlineData(0x4c303136u, "gray16le", 8, true)]
     [InlineData(0x62313667u, "gray16be", 8, true)]
+    [InlineData(0x76323130u, "v210", 256, true)]
     [InlineData(0x32767579u, "UYVY", 8, true)]
     [InlineData(0x79757673u, "YUY2", 8, true)]
     [InlineData(0x34323076u, "NV12", 6, true)]
@@ -99,6 +100,7 @@ public sealed class AvCameraStreamTests
     [InlineData(0u, 2u, 2u)]
     [InlineData(0x34323066u, 3u, 2u)]
     [InlineData(0x34323076u, 2u, 3u)]
+    [InlineData(0x76323130u, 3u, 2u)]
     [InlineData(0x32767579u, 0u, 2u)]
     [InlineData(0x32767579u, 8193u, 2u)]
     public void RejectsInvalidLayoutBeforeOpeningCamera(uint code, uint width, uint height) =>

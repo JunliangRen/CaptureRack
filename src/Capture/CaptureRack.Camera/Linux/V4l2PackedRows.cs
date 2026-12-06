@@ -11,7 +11,7 @@ internal sealed class V4l2PackedRows
     {
         if (size.Width is 0 or > 8192 || size.Height is 0 or > 8192)
             throw new NotSupportedException("Unsupported V4L2 packed dimensions.");
-        RowBytes = encoding is "YUY2" or "UYVY" ? ((int)size.Width + 1) / 2 * 4 :
+        RowBytes = CameraPacked422.RowBytes(encoding, size.Width) is { } row ? checked((int)row) :
             PackedRgbLayout.FromEncoding(encoding) is { } rgb ? (int)size.Width * rgb.BytesPerPixel :
             throw new NotSupportedException("Unsupported packed camera format.");
         if (pitch < RowBytes || pitch > int.MaxValue)

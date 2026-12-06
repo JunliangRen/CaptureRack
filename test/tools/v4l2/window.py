@@ -37,14 +37,15 @@ def verify_clips(case):
 
 def verify_raw_formats(case):
     paths = json.loads((case / "format-clips.json").read_bytes())
-    assert len(set(paths)) == len(paths) == 14
+    assert len(set(paths)) == len(paths) == 16
     width, height = 720, 480
     chroma = b"".join(bytes(v for x in range(0, width, 2) for v in (80 + y % 16, 170 + x % 16))
                       for y in range(height // 2))
     formats = (("nv12", "tv", 3), ("nv12", "tv", 0), ("nv12", "pc", 0),
                ("nv12", "pc", 2), ("uyvy422", None, 0), ("uyvy422", None, 0),
                ("yuv420p", "tv", 0), ("yuv420p", "tv", 0), ("yuv420p", "pc", 0), ("yuv420p", "pc", 0),
-               ("gray", None, 0), ("gray", None, 0), ("gray16be", None, 0), ("gray16be", None, 0))
+               ("gray", None, 0), ("gray", None, 0), ("gray16be", None, 0), ("gray16be", None, 0),
+               ("uyvy422", None, 0), ("uyvy422", None, 0))
     for i, (path, (pixels, expected_range, gaps)) in enumerate(zip(map(Path, paths), formats, strict=True)):
         stream, = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
                               "-of", "json", path]))["streams"]

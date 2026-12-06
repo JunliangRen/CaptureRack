@@ -239,7 +239,7 @@ int ioctl(int fd, unsigned long request, void *value)
                 if (width != 3 || height != 2 || pixel_format != V4L2_PIX_FMT_RGB24) return fail(EINVAL);
                 fmt->fmt.pix.bytesperline = 12;
             }
-            if (window_source && (pixel_format == V4L2_PIX_FMT_YUYV || pixel_format == V4L2_PIX_FMT_UYVY))
+            if (window_source && (pixel_format == V4L2_PIX_FMT_YUYV || pixel_format == V4L2_PIX_FMT_UYVY || pixel_format == V4L2_PIX_FMT_YVYU))
                 fmt->fmt.pix.bytesperline += 16;
             if (pixel_format == V4L2_PIX_FMT_NV12 || pixel_format == V4L2_PIX_FMT_YUV420) {
                 if (!strcmp(scenario, "legacy-range")) {
@@ -344,6 +344,9 @@ int ioctl(int fd, unsigned long request, void *value)
                         if (pixel_format == V4L2_PIX_FMT_UYVY) {
                             row[0] = 80 + y % 16; row[1] = luma;
                             row[2] = 160 + x % 16; row[3] = 220 - y % 32;
+                        } else if (pixel_format == V4L2_PIX_FMT_YVYU) {
+                            row[0] = luma; row[1] = 160 + x % 16;
+                            row[2] = 220 - y % 32; row[3] = 80 + y % 16;
                         } else {
                             row[0] = row[2] = luma;
                             row[1] = row[3] = 128;

@@ -10,7 +10,7 @@ public enum CameraScan { Unknown, Progressive, TopFirst, BottomFirst }
 public sealed record CameraVideoFormat(CameraSize Size, string Encoding, FrameInterval? Interval, int Stride, CameraScan Scan)
 {
     public bool CanRecord => Interval.HasValue && (Encoding == "MJPG" ||
-        Encoding is "YUY2" or "UYVY" && Stride == ((long)Size.Width + 1) / 2 * 4 ||
+        CameraPacked422.RowBytes(Encoding, Size.Width) is { } row && Stride == row ||
         CameraYuv420.FromEncoding(Encoding).HasValue && Stride == Size.Width ||
         PackedRgbLayout.FromEncoding(Encoding) is { } rgb && Stride == (long)Size.Width * rgb.BytesPerPixel);
 
@@ -41,6 +41,7 @@ public static class CameraVideoStream
         V4l2Yuv420.Yu12 or V4l2Yuv420.Ym12 => "I420",
         V4l2Yuv420.Yv12 or V4l2Yuv420.Ym21 => "YV12",
         0x56595559 => "YUY2",
+        0x55595659 => "YVYU",
         0x59565955 => "UYVY",
         0x47504a4d => "MJPG",
         _ => null
@@ -61,6 +62,7 @@ public static class CameraVideoStream
         0x41424752 => "abgr", // ABGR
         0x34323076 => "NV12", // 420v (video range)
         0x34323066 => "420f", // full-range bi-planar YCbCr
+        0x76323130 => "v210",
         0x79757673 => "YUY2", // yuvs
         0x32767579 => "UYVY", // 2vuy
         0x6a706567 or 0x646d6231 => "MJPG", // jpeg and dmb1 (OpenDML Motion JPEG)

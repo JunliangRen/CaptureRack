@@ -108,7 +108,8 @@ public sealed class CameraPacketRecording
         bool jpeg = encodingTag == "MJPG";
         var yuv = CameraYuv420.FromEncoding(encodingTag);
         var rgb = PackedRgbLayout.FromEncoding(encodingTag);
-        if (!(jpeg || yuv.HasValue || rgb.HasValue || encodingTag is "YUY2" or "UYVY") || width <= 0 || height <= 0 || frameTicks <= 0 ||
+        var packedRow = CameraPacked422.RowBytes(encodingTag, (uint)width);
+        if (!(jpeg || yuv.HasValue || rgb.HasValue || packedRow.HasValue) || width <= 0 || height <= 0 || frameTicks <= 0 ||
             yuv.HasValue && ((width | height) & 1) != 0)
             throw new NotSupportedException("Unsupported camera recording format.");
         var bitmap = new byte[40];
@@ -116,13 +117,13 @@ public sealed class CameraPacketRecording
         BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(4), width);
         BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(8), height);
         BinaryPrimitives.WriteUInt16LittleEndian(bitmap.AsSpan(12), 1);
-        BinaryPrimitives.WriteUInt16LittleEndian(bitmap.AsSpan(14), (ushort)(jpeg ? 24 : yuv.HasValue ? 12 : (rgb?.BytesPerPixel * 8 ?? 16)));
+        BinaryPrimitives.WriteUInt16LittleEndian(bitmap.AsSpan(14), (ushort)(jpeg ? 24 : yuv.HasValue ? 12 : encodingTag == "v210" ? 20 : (rgb?.BytesPerPixel * 8 ?? 16)));
         var pixelTag = rgb.HasValue ? System.Text.Encoding.ASCII.GetBytes(rgb.Value.MatroskaTag) : null;
         if (pixelTag is null)
             System.Text.Encoding.ASCII.GetBytes(yuv?.FourCc ?? encodingTag, bitmap.AsSpan(16, 4));
         if (!jpeg)
         {
-            int frameBytes = checked(yuv.HasValue ? width * (height + height / 2) : rgb is { } layout ? width * layout.BytesPerPixel * height : ((width + 1) / 2) * 4 * height);
+            int frameBytes = checked(yuv.HasValue ? width * (height + height / 2) : rgb is { } layout ? width * layout.BytesPerPixel * height : (int)packedRow!.Value * height);
             BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(20), frameBytes);
         }
         var track = new NativeVideoTrack(bitmap, width, height, frameTicks, fieldOrder, pixelTag)
