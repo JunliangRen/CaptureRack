@@ -23,6 +23,8 @@ public static partial class StartupHook
             for (int i = 0; i < 2; i++)
             {
                 configure(i);
+                var card = Part(Part(page, "MonitorContent"), "OutputCard");
+                var previewName = ((TextBlock)Part(card, "RecordingFilenamePreview")).Text;
                 Press(record);
                 await Until(() => input.IsRecording, "DeckLink recording attached");
                 if (i == 1)
@@ -35,6 +37,7 @@ public static partial class StartupHook
                 Press(record);
                 await Until(() => !input.IsRecording && !input.IsFinalizing && input.SavedPath is { } path &&
                     !paths.Contains(path) && File.Exists(path), "published DeckLink clip");
+                CheckClipFilename(previewName, input.SavedPath!);
                 paths.Add(input.SavedPath!);
                 long stopped = deliveries();
                 await Until(() => deliveries() >= stopped + 3 && record.IsEnabled, "continued DeckLink preview");

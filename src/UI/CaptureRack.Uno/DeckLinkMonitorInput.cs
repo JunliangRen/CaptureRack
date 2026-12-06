@@ -41,6 +41,9 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
     private Func<RecordingEncoding> recordingEncoding = () => new();
     public event Action<string, QcCaptureLog?>? RecordingPublished;
     public event EventHandler? StateChanged;
+    public string BuildFilenamePreview(string label) => DeckLinkClip.PreviewName(label, inspector.SelectedVideoFormat,
+        inspector.SelectedAudioFormat, (uint)RecordingAudioChannels, recordingEncoding());
+
     internal bool IsScanning => inspector.ActiveVancScan != null;
     public bool CanStart => !IsCapturing && !IsScanning && inspector.HasCompleteSelection;
     public bool IsCapturing => operation != null;

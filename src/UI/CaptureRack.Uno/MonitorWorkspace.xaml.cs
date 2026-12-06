@@ -397,13 +397,11 @@ public sealed partial class MonitorWorkspace : UserControl
                 var channels = SourceChannels;
                 var encoding = SelectedEncoding().Encoding;
                 var localTime = DateTime.Now;
-                string label = string.IsNullOrWhiteSpace(OutputCard.RecordingLabelBox.Text) ? "TestSignal" : OutputCard.RecordingLabelBox.Text;
+                string label = RecordingPaths.TestSignalLabel(OutputCard.RecordingLabelBox.Text);
                 var start = Task.Run(() =>
                 {
-                    var path = encoding.IsSoftware
-                        ? Path.Combine(directory, $"{RecordingPaths.BuildPrefix(label, localTime)}_{encoding.FileTagForAudioChannels(channels)}.mkv")
-                        : RecordingPaths.BuildMovPath(directory, label, localTime, "10bit-Uncompressed",
-                            channels == 8 ? "16bit-8ch-PCM" : "16bit-PCM");
+                    var path = DeckLinkClip.BuildPath(directory, label, localTime, CapturePixelFormat.V210,
+                        CaptureAudioFormat.Pcm16, (uint)channels, encoding);
                     return active.StartRecording(path, encoding);
                 });
                 RecordingStarted?.Invoke(start);
@@ -543,6 +541,7 @@ public sealed partial class MonitorWorkspace : UserControl
             SourceAvailabilityChanged?.Invoke();
         }
         var valid = UpdateEncodingControls();
+        RefreshInputFilename();
         RememberEncoding();
         RefreshCapacity();
         RecordButton.IsEnabled = commands.Recording.Enabled && (writing || valid);

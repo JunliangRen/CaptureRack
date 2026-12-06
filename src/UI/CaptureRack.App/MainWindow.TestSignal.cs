@@ -11,11 +11,9 @@ public sealed partial class MainWindow
         ? (SelectedTestScenario == TestSignalScenario.MultiChannel ? 8u : CaptureAudio.Channels)
         : deckLinkInspector.SelectedAudioChannels;
 
-    private string GetRecordingLabel()
-    {
-        var label = RecordingFileNaming.SanitizeLabel(RecordingLabelBox.Text);
-        return !IsTestSignalActive ? label : label.Length == 0 ? "TestSignal" : $"TestSignal_{label}";
-    }
+    private string GetRecordingLabel() => IsTestSignalActive
+        ? Recording.RecordingPaths.TestSignalLabel(RecordingLabelBox.Text)
+        : RecordingFileNaming.SanitizeLabel(RecordingLabelBox.Text);
 
     private void ApplyTestSignalLanguage() =>
         testSignalInspector.ApplyLanguage(L);

@@ -631,6 +631,17 @@ public static partial class StartupHook
         File.WriteAllText(Path.Combine(Evidence, "read.json"), JsonSerializer.Serialize(new { title, detail, label = label.Text }));
     }
 
+    private static void CheckClipFilename(string preview, string path)
+    {
+        var name = System.Text.RegularExpressions.Regex.Replace(Path.GetFileName(path),
+            @"^(.*CaptureRack_)\d{8}_\d{6}_\d{3}_", "$1" +
+            (preview.Contains("YYYYMMDD_HHmmss_fff", StringComparison.Ordinal) ? "YYYYMMDD_HHmmss_fff_" : "YYYYMMDD_HHmmss_"));
+        var parts = preview.Split(" (", 2, StringSplitOptions.None);
+        var extensions = parts.Length == 2 ? parts[1].TrimEnd(')').Split(" / ") : [Path.GetExtension(parts[0])];
+        if (!extensions.Any(extension => Path.ChangeExtension(parts[0], extension) == name))
+            throw new InvalidDataException($"Filename preview '{preview}' does not match '{path}'.");
+    }
+
     private static void CheckStorageMeters(FrameworkElement output, FrameworkElement footer, string folder, bool measured)
     {
         var inspector = (ProgressBar)Part(output, "InspectorStorageBar");
@@ -1025,6 +1036,7 @@ public static partial class StartupHook
                     Task CheckTransition(string caption, Func<Task> settle) => StudioWindowContract.CheckRecordingTransitionAsync(
                         (Border)Part(workspace, "FooterFinalizingPill"), (ProgressRing)Part(workspace, "FooterFinalizingSpinner"),
                         (TextBlock)Part(workspace, "FooterFinalizingText"), caption, () => Button("RecordButton"), settle);
+                    var previewName = ((TextBlock)Part(outputCard, "RecordingFilenamePreview")).Text;
                     await CheckTransition("Starting recording", () => Until(() => Field<TestSignalRecording>("recording")?.VideoFrames > 5, "first encoded packets"));
                     StudioWindowContract.CheckCaptureActions(workspace, true);
                     if (index == 0)
@@ -1040,6 +1052,7 @@ public static partial class StartupHook
                                 ((Button)Control<UserControl>("OutputCard").FindName(name)).IsEnabled))
                         throw new InvalidOperationException("Recording settings still accept keyboard input during recording.");
                     var clip = Field<TestSignalRecording>("recording")!;
+                    CheckClipFilename(previewName, clip.Path);
                     if (index == 0)
                     {
                         priorMovie = Path.ChangeExtension(clip.Path, ".mov");

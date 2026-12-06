@@ -1055,34 +1055,25 @@ public sealed partial class MainWindow : Window
         if (LiveMediaInspector is { } inspector)
         {
             RecordingFilenamePreview.Text = inspector.BuildFilenamePreview(label)
-                ?? (RecordingFileNaming.SanitizeLabel(label) is { Length: > 0 } sanitizedLabel
-                    ? $"{sanitizedLabel}_CaptureRack_YYYYMMDD_HHmmss"
-                    : "CaptureRack_YYYYMMDD_HHmmss");
+                ?? RecordingPaths.DisplayPrefix(label);
             return;
         }
 
-        var sanitized = RecordingFileNaming.SanitizeLabel(label);
-        var samplePrefix = sanitized.Length == 0 ? "CaptureRack_YYYYMMDD_HHmmss" : $"{sanitized}_CaptureRack_YYYYMMDD_HHmmss";
+        var samplePrefix = RecordingPaths.DisplayPrefix(label);
         if (IsRfActive)
         {
             RecordingFilenamePreview.Text = rfInspector.IsPlayback ? "" : samplePrefix + rfInspector.Selection?.Suffix;
             return;
         }
-        if (SupportsSoftwareOutput && SelectedRecordingOutput != RecordingOutput.Native)
-        {
-            var tag = ReadRecordingEncoding(validate: false).FileTagForAudioChannels(RecordingAudioChannels);
-            RecordingFilenamePreview.Text = $"{samplePrefix}_{tag}{RecordingFileNaming.PreviewExtensions(RecordingEncoding.ContainerExtensions)}";
-            return;
-        }
-        if (!HasLiveCapture)
+        bool software = SupportsSoftwareOutput && SelectedRecordingOutput != RecordingOutput.Native;
+        if (!software && !HasLiveCapture)
         {
             RecordingFilenamePreview.Text = samplePrefix;
             return;
         }
-        var videoTag = DeckLinkClip.VideoTag(RecordingVideoFormat);
-        var channels = ActiveDeckLinkAudioChannels;
-        var audioTag = DeckLinkClip.AudioTag(RecordingAudioFormat, channels);
-        RecordingFilenamePreview.Text = $"{samplePrefix}_{videoTag}_{audioTag}.mov";
+        RecordingFilenamePreview.Text = DeckLinkClip.PreviewName(label, RecordingVideoFormat, RecordingAudioFormat,
+            software ? (uint)RecordingAudioChannels : ActiveDeckLinkAudioChannels,
+            software ? ReadRecordingEncoding(validate: false) : new RecordingEncoding());
     }
 
     private async void BrowseButton_Click(object sender, RoutedEventArgs e) => await BrowseOutputFolderAsync();

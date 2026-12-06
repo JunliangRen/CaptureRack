@@ -1,8 +1,6 @@
 namespace CaptureRack.App;
 
-internal interface ILiveMediaInspector
+internal interface ILiveMediaInspector : Studio.IStudioMediaInput
 {
     bool HasOpenDropdown { get; }
-    string? BuildFilenamePreview(string label);
-    void NotifyOutputFolderChanged();
 }

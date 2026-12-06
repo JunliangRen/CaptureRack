@@ -243,7 +243,8 @@ public sealed partial class MainWindow
             foreach (var audio in Enum.GetValues<CaptureRack.Recording.RecordingAudioCodec>())
             {
                 RestoreRecordingEncoding(new(video, 15000, "4.1", true, audio));
-                profiles.Add(new { video, audio, saved = ReadRecordingEncoding(savePreference: true),
+                UpdateRecordingFilenamePreview();
+                profiles.Add(new { video, audio, filename = RecordingFilenamePreview.Text, saved = ReadRecordingEncoding(savePreference: true),
                     active = ReadRecordingEncoding(), videoVisible = VideoCodecPanel.Visibility.ToString(),
                     audioVisible = AudioCodecPanel.Visibility.ToString(), parameters = RecordingEncoderParameters.Visibility.ToString(),
                     options = AudioCodecPicker.Items.Cast<ComboBoxItem>().Select(x => new { x.Content, x.IsEnabled }).ToArray() });

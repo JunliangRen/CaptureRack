@@ -4,6 +4,7 @@ using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.Monitoring.Video;
 using CaptureRack.QualityControl;
+using CaptureRack.Recording;
 using CaptureRack.Studio;
 using Microsoft.UI.Xaml;
 
@@ -111,8 +112,11 @@ public sealed partial class MonitorWorkspace
 
     private void RefreshInputFilename()
     {
-        OutputCard.RecordingFilenamePreview.Text = (camera as ILiveMediaInspector)?.BuildFilenamePreview(
-            OutputCard.RecordingLabelBox.Text) ?? "";
+        var label = OutputCard.RecordingLabelBox.Text;
+        OutputCard.RecordingFilenamePreview.Text = sourceAvailable && camera == null
+            ? DeckLinkClip.PreviewName(RecordingPaths.TestSignalLabel(label), CapturePixelFormat.V210,
+                CaptureAudioFormat.Pcm16, (uint)SourceChannels, SelectedEncoding().Encoding)
+            : camera?.BuildFilenamePreview(label) ?? RecordingPaths.DisplayPrefix(label);
     }
 
     private bool ShowNtscGuide => camera is null || camera is DeckLinkMonitorInput { HasNtscGuide: true };
@@ -126,7 +130,6 @@ public sealed partial class MonitorWorkspace
 
     private void SetCameraControls()
     {
-        RefreshInputFilename();
         var caps = CurrentCapabilities;
         MonitorOptions.ApplyCapabilities(caps, camera?.HasDeinterlace ?? true, ShowNtscGuide, false);
         MonitorOptions.SetNtscGuideAvailable(ShowNtscGuide);

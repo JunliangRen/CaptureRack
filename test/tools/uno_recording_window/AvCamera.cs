@@ -176,6 +176,7 @@ public static partial class StartupHook
         {
             profile.SelectedIndex = i;
             if (i == 1) codecs.SelectedItem = codecs.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Ffv1"));
+            var previewName = ((TextBlock)Part(output, "RecordingFilenamePreview")).Text;
             Press(record);
             await Until(() => source.IsRecording, "v210 recording");
             long first = Displayed();
@@ -183,6 +184,7 @@ public static partial class StartupHook
             Press(record);
             await Until(() => record.IsEnabled && !source.IsFinalizing && !source.IsRecording &&
                 source.SavedPath is { } path && File.Exists(path) && !clips.Contains(path), "v210 clip publication");
+            CheckClipFilename(previewName, source.SavedPath!);
             clips.Add(source.SavedPath!);
         }
         long held = Displayed();

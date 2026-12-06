@@ -479,6 +479,7 @@ public static partial class StartupHook
                     }
                     for (int i = 0; i < 2; i++)
                     {
+                        var previewName = ((TextBlock)Part(Part(monitor, "OutputCard"), "RecordingFilenamePreview")).Text;
                         Press(i == 1 && externalCommands != null ? (Button)Part(externalCommands, "RecordButton") : record);
                         await Until(() => source.IsRecording, "V4L2 clip start");
                         CheckCaptureActions(false, false);
@@ -495,6 +496,7 @@ public static partial class StartupHook
                         Press(i == 0 && externalCommands != null ? (Button)Part(externalCommands, "RecordButton") : record);
                         await Until(() => !source.IsFinalizing && !source.IsRecording &&
                             source.SavedPath is { } saved && File.Exists(saved) && !clips.Contains(saved), "V4L2 clip publication");
+                        CheckClipFilename(previewName, source.SavedPath!);
                         clips.Add(source.SavedPath!);
                         var held = Displayed();
                         await Until(() => Displayed() >= held + 3 && record.IsEnabled, "V4L2 preview after stop");

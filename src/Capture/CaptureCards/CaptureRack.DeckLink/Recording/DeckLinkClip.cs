@@ -27,13 +27,21 @@ public sealed class DeckLinkClip
         return channels > 2 ? $"{bits}-{channels}ch-PCM" : $"{bits}-PCM";
     }
 
+    public static string PreviewName(string label, CapturePixelFormat pixel, CaptureAudioFormat audio,
+        uint channels, RecordingEncoding encoding) =>
+        RecordingPaths.VideoClipName(label, null, encoding, (int)channels, VideoTag(pixel), AudioTag(audio, channels));
+
+    public static string BuildPath(string directory, string label, DateTime localTime, CapturePixelFormat pixel,
+        CaptureAudioFormat audio, uint channels, RecordingEncoding encoding) =>
+        encoding.IsSoftware
+            ? Path.Combine(directory, RecordingPaths.VideoClipName(label, localTime, encoding, (int)channels, VideoTag(pixel), AudioTag(audio, channels)))
+            : RecordingPaths.BuildMovPath(directory, label, localTime, VideoTag(pixel), AudioTag(audio, channels));
+
     public static DeckLinkClip Start(PreviewRecorder recorder, string directory, string label, DateTime localTime,
         CapturePixelFormat pixel, CaptureAudioFormat audio, uint channels, RecordingEncoding encoding,
         (string Device, string Driver, string Video, string Audio) source)
     {
-        var path = encoding.IsSoftware
-            ? Path.Combine(directory, $"{RecordingPaths.BuildPrefix(label, localTime)}_{encoding.FileTagForAudioChannels((int)channels)}.mkv")
-            : RecordingPaths.BuildMovPath(directory, label, localTime, VideoTag(pixel), AudioTag(audio, channels));
+        var path = BuildPath(directory, label, localTime, pixel, audio, channels, encoding);
         return new(recorder, path, recorder.Start(path, audio, encoding), source);
     }
 

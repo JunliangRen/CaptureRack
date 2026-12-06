@@ -62,10 +62,9 @@ public sealed partial class DirectShowCapabilitiesView
             return null;
         if (previewEncoding() is { IsSoftware: true } encoding)
         {
-            var sanitized = RecordingPaths.SanitizeLabel(label);
-            var prefix = sanitized.Length == 0 ? "CaptureRack" : sanitized + "_CaptureRack";
+            var prefix = RecordingPaths.DisplayPrefix(label);
             var tag = encoding.FileTagForAudioChannels(RecordingAudioChannels);
-            return $"{prefix}_YYYYMMDD_HHmmss_DirectShow_{tag}{RecordingPaths.PreviewExtensions(CaptureRack.Recording.RecordingEncoding.ContainerExtensions)}";
+            return $"{prefix}_DirectShow_{tag}{RecordingPaths.PreviewExtensions(CaptureRack.Recording.RecordingEncoding.ContainerExtensions)}";
         }
         var videoTag = video.IsMpeg2Video ? "MPEG2" : DirectShowPreviewVideo.Encoding(video) ?? "Video";
         var extensions = DirectShowRecording.OutputExtensions(video);

@@ -13,6 +13,44 @@ public sealed class RecordingPathTests
         Assert.Equal(expected, RecordingPaths.SanitizeLabel(label));
 
     [Theory]
+    [InlineData(null, "TestSignal")]
+    [InlineData("._?", "TestSignal")]
+    [InlineData("  卷/01  ", "TestSignal_卷_01")]
+    public void BothTestSignalHostsUseTheNativeReelPrefix(string? input, string expected) =>
+        Assert.Equal(expected, RecordingPaths.TestSignalLabel(input));
+
+    [Theory]
+    [InlineData(RecordingOutput.Native, null, 2, "10bit-Uncompressed_16bit-PCM")]
+    [InlineData(RecordingOutput.Native, null, 8, "10bit-Uncompressed_16bit-8ch-PCM")]
+    [InlineData(RecordingOutput.Ffv1, RecordingAudioCodec.Flac8, 8, "Encoded_FFV1_FLAC8")]
+    [InlineData(RecordingOutput.Ffv1, RecordingAudioCodec.Pcm, 8, "Encoded_FFV1_PCM")]
+    [InlineData(RecordingOutput.H264, RecordingAudioCodec.Aac320, 0, "Encoded_H264")]
+    [InlineData(RecordingOutput.Mpeg2, RecordingAudioCodec.Mp2384, 2, "Encoded_MPEG2_MP2_384")]
+    public void VideoNameDisplaysTheTagThatIsRecorded(RecordingOutput output, RecordingAudioCodec? audio, int channels, string tag)
+    {
+        var profile = new RecordingEncoding(output, AudioCodec: audio);
+        var date = new DateTime(2026, 12, 1, 12, 34, 56, 789);
+        var audioTag = channels == 8 ? "16bit-8ch-PCM" : "16bit-PCM";
+        string Name(DateTime? time) => RecordingPaths.VideoClipName("A/B", time, profile, channels, "10bit-Uncompressed", audioTag);
+        Assert.Equal($"A_B_CaptureRack_YYYYMMDD_HHmmss_{tag}" + (profile.IsSoftware ? ".mov (.mov / .mp4 / .mkv)" : ".mov"), Name(null));
+        Assert.Equal($"A_B_CaptureRack_20261201_123456_789_{tag}" + (profile.IsSoftware ? ".mkv" : ".mov"), Name(date));
+    }
+
+    [Theory]
+    [InlineData("V4L2", "YUY2", false, ".mov (.mov / .mp4 / .mkv)")]
+    [InlineData("AVFoundation", "v210", true, ".mov (.mov / .mp4 / .mkv)")]
+    [InlineData("AVFoundation", "MJPG", false, ".ts (.ts / .mov / .mp4 / .mkv)")]
+    [InlineData("V4L2", "MJPG", true, ".mov (.mov / .mp4 / .mkv)")]
+    public void CameraPreviewUsesTheNegotiatedFormatAndWriterContainerOrder(string backend, string tag, bool software, string extensions)
+    {
+        var date = new DateTime(2026, 12, 1, 12, 34, 56, 789);
+        Assert.Equal($"A_B_CaptureRack_YYYYMMDD_HHmmss_fff_{backend}_{tag}{extensions}",
+            RecordingPaths.CameraClipName("A/B", null, backend, tag, software));
+        Assert.Equal($"A_B_CaptureRack_20261201_123456_789_{backend}_{tag}.mkv",
+            RecordingPaths.CameraClipName("A/B", date, backend, tag, software));
+    }
+
+    [Theory]
     [InlineData("16bit-PCM")]
     [InlineData("16bit-8ch-PCM")]
     public void TestSignalMovUsesNativeFormatAndCollisionSequence(string audioTag)

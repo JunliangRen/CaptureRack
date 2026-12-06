@@ -51,6 +51,15 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     public string? SavedPath { get; private set; }
     public string? RecordingReportPath { get; private set; }
     public string? RecordingDetail { get; private set; }
+    private static string BackendName => OperatingSystem.IsMacOS() ? "AVFoundation" : "V4L2";
+
+    public string? BuildFilenamePreview(string label)
+    {
+        var tag = actual?.Encoding ?? (OperatingSystem.IsMacOS()
+            ? CameraVideoStream.AppleEncoding(selected?.PixelCode) : CameraVideoStream.LinuxEncoding(selected?.PixelCode));
+        return tag == null ? null : RecordingPaths.CameraClipName(label, null, BackendName, tag, encoding().IsSoftware);
+    }
+
     public void Bind(Func<string, string> translate) => Localize();
     public void NotifyOutputFolderChanged() { }
     public double? EstimateSoftwareRate(RecordingEncoding profile)
@@ -239,9 +248,9 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         {
             string folder = directory();
             Directory.CreateDirectory(folder);
-            string backend = OperatingSystem.IsMacOS() ? "AVFoundation" : "V4L2";
-            string path = Path.Combine(folder, RecordingPaths.BuildPrefix(label(), DateTime.Now) + "_" + backend + "_" + fmt.Encoding + ".mkv");
+            string backend = BackendName;
             var profile = encoding();
+            string path = Path.Combine(folder, RecordingPaths.CameraClipName(label(), DateTime.Now, backend, fmt.Encoding, profile.IsSoftware));
             var target = CameraPacketRecording.StartPackedVideo(path, backend, node.Name, fmt.Encoding,
                 checked((int)fmt.Size.Width), checked((int)fmt.Size.Height),
                 (long)Math.Round(TimeSpan.TicksPerSecond * ((double)rate.Numerator / rate.Denominator)),

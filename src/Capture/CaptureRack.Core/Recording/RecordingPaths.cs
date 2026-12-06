@@ -48,19 +48,50 @@ public static class RecordingPaths
     {
         var timestamp = localTime?.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture)
             ?? "YYYYMMDD_HHmmss_fff";
+        return WithTimestamp(rawLabel, capturePrefix, timestamp);
+    }
+
+    public static string DisplayPrefix(string? rawLabel) => WithTimestamp(rawLabel, "CaptureRack", "YYYYMMDD_HHmmss");
+
+    public static string TestSignalLabel(string? rawLabel) =>
+        SanitizeLabel(rawLabel) is { Length: > 0 } reel ? $"TestSignal_{reel}" : "TestSignal";
+
+    private static string WithTimestamp(string? rawLabel, string capturePrefix, string timestamp)
+    {
         var label = SanitizeLabel(rawLabel);
         return label.Length == 0 ? $"{capturePrefix}_{timestamp}" : $"{label}_{capturePrefix}_{timestamp}";
     }
+
+    // The software encoder stages MKV, then publishes the first verified container.
+    public static string VideoClipName(string? label, DateTime? localTime, RecordingEncoding encoding,
+        int channels, string videoTag, string audioTag)
+    {
+        string prefix = localTime.HasValue ? BuildPrefix(label, localTime) : DisplayPrefix(label);
+        if (encoding.IsSoftware)
+        {
+            string extension = localTime.HasValue ? ".mkv" : PreviewExtensions(RecordingEncoding.ContainerExtensions);
+            return $"{prefix}_{encoding.FileTagForAudioChannels(channels)}{extension}";
+        }
+        return MovName(prefix, videoTag, audioTag);
+    }
+
+    public static string CameraClipName(string? label, DateTime? localTime, string backend, string pixelEncoding, bool software)
+    {
+        string extension = localTime.HasValue ? ".mkv" :
+            PreviewExtensions(RecordingEncoding.ContainerExtensionsFor(!software && pixelEncoding == "MJPG"));
+        return $"{BuildPrefix(label, localTime)}_{backend}_{pixelEncoding}{extension}";
+    }
+
+    private static string MovName(string prefix, string videoTag, string audioTag) => $"{prefix}_{videoTag}_{audioTag}.mov";
 
     public static string BuildMovPath(string directory, string? rawLabel, DateTime localTime,
         string videoTag, string audioTag, Func<string, bool>? fileExists = null)
     {
         var exists = fileExists ?? File.Exists;
         var prefix = BuildPrefix(rawLabel, localTime);
-        var formats = $"{videoTag}_{audioTag}";
-        var path = Path.Combine(directory, $"{prefix}_{formats}.mov");
+        var path = Path.Combine(directory, MovName(prefix, videoTag, audioTag));
         for (var suffix = 2; exists(path); suffix++)
-            path = Path.Combine(directory, $"{prefix}_{suffix}_{formats}.mov");
+            path = Path.Combine(directory, MovName($"{prefix}_{suffix}", videoTag, audioTag));
         return path;
     }
 }
