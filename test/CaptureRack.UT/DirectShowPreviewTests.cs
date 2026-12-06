@@ -81,6 +81,46 @@ public sealed class DirectShowPreviewTests
         Assert.False(DirectShowPreviewVideo.TryConvert(format, encoding, source.AsSpan(0, 4 + bytesPerPixel - 1), output, 1, 2));
     }
 
+    [Theory]
+    [InlineData("YUY2", 3, 2, 0, 16)]
+    [InlineData("UYVY", 4, 2, 24, 20)]
+    [InlineData("HDYC", 4, 3, 25, 24)]
+    [InlineData("v210", 7, 2, 0, 64)]
+    [InlineData("r210", 3, 2, 0, 24)]
+    [InlineData("NV12", 4, 4, 48, 44)]
+    [InlineData("I420", 4, 4, 48, 46)]
+    [InlineData("YV12", 4, 4, 0, 24)]
+    [InlineData("Y800", 3, 2, 0, 6)]
+    public void RawFirstSampleNeedsAllVisibleRows(string tag, int width, int height, int declared, int required)
+    {
+        var format = Video(tag) with { Width = width, Height = height, ImageBytes = (uint)declared };
+        Assert.False(DirectShowPreviewVideo.HasVideoSample(format, 1));
+        Assert.False(DirectShowPreviewVideo.HasVideoSample(format, required - 1));
+        Assert.True(DirectShowPreviewVideo.HasVideoSample(format, required));
+        Assert.True(DirectShowPreviewVideo.HasVideoSample(format, required + 1));
+    }
+
+    [Fact]
+    public void SampleCheckUsesRgbSubtypeAndRejectsInvalidPlanarGeometry()
+    {
+        var dib = Video("") with { Subtype = new Guid("e436eb7d-524f-11ce-9f53-0020af0ba770"), Width = 3 };
+        Assert.False(DirectShowPreviewVideo.HasVideoSample(dib, 23));
+        Assert.True(DirectShowPreviewVideo.HasVideoSample(dib, 24));
+        Assert.False(DirectShowPreviewVideo.HasVideoSample(Video("NV12") with { Width = 3 }, 1024));
+        Assert.False(DirectShowPreviewVideo.HasVideoSample(Video("I420") with { Height = 3 }, 1024));
+        Assert.False(DirectShowPreviewVideo.HasVideoSample(Video("YUY2") with { ImageBytes = 4000000000u }, 8));
+    }
+
+    [Theory]
+    [InlineData("MJPG")]
+    [InlineData("MPG2")]
+    public void EncodedPacketsOnlyReportDelivery(string tag)
+    {
+        var format = Video(tag) with { ImageBytes = 1000000 };
+        Assert.False(DirectShowPreviewVideo.HasVideoSample(format, 0));
+        Assert.True(DirectShowPreviewVideo.HasVideoSample(format, 1));
+    }
+
     [Fact]
     public void Pcm24AudioPreservesSignAndTheFirstTwoChannels()
     {

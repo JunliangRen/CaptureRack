@@ -81,6 +81,15 @@ public sealed partial class DirectShowCapabilitiesView
             Row("stopped", negotiatedText, VideoCount(2) + "\n" + string.Format(L("DsSamples"), L("DsAudio"), 2));
             RenderEvidence();
             Row("redrawn", negotiatedText, both);
+            evidenceGraph = (_, formats, onVideo, _, _, _, _) =>
+            {
+                formats(video, null);
+                onVideo(new(new byte[1], false));
+                onVideo(new(new byte[frameBytes], false));
+                return new(device, video, null, stats, null, null, "complete", null);
+            };
+            await RunPreviewAsync(feed, device, video, null);
+            Row("shortThenValid", Describe(video), $"1 B · {L(ScanOrder(video))} · {L("CameraInvalidVideoSample")}");
             evidenceGraph = (_, formats, _, _, _, _, _) =>
             {
                 formats(video, null);

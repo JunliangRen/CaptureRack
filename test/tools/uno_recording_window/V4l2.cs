@@ -183,7 +183,8 @@ public static partial class StartupHook
         CheckCameraConfiguration(report.RootElement);
         var preview = report.RootElement.GetProperty("Preview");
         CheckCameraReport(preview, "active", unreadable: !firstComplete, audio: false);
-        if (preview.GetProperty("FirstSample").GetProperty("Complete").GetBoolean() != firstComplete ||
+        if (((TextBlock)Part(details, "SampleText")).Text.Contains("Incomplete or invalid video sample") == firstComplete ||
+            preview.GetProperty("FirstSample").GetProperty("Complete").GetBoolean() != firstComplete ||
             preview.GetProperty("Received").GetInt64() < 2 || preview.GetProperty("Decoded").GetInt64() < 1)
             throw new InvalidDataException("Active camera diagnostics lost the actual stream.");
     }
@@ -232,6 +233,7 @@ public static partial class StartupHook
         var samples = ((TextBlock)Part(details, "SampleText")).Text;
         if (!negotiated.StartsWith(format + " · ", StringComparison.Ordinal) ||
             !samples.StartsWith($"{bytes:N0} B · ", StringComparison.Ordinal) ||
+            samples.Contains("Incomplete or invalid video sample") == preview.GetProperty("FirstSample").GetProperty("Complete").GetBoolean() ||
             (audio && !samples.Contains($"Audio · {preview.GetProperty("FirstAudioSample").GetProperty("Bytes").GetInt32():N0} B")))
             throw new InvalidDataException($"Stopped camera details disagree with the last preview: {negotiated}, {samples}");
     }

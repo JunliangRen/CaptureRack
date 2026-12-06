@@ -24,6 +24,14 @@ public static class DirectShowPreviewVideo
 
     public static bool IsJpeg(string encoding) => encoding is "MJPG" or "MJPG_IR";
 
+    internal static bool HasVideoSample(DirectShowFormat format, int count)
+    {
+        if (format.IsMpeg2Video) return count > 0;
+        var encoding = Encoding(format);
+        return encoding != null && (IsJpeg(encoding) ? count > 0 :
+            CameraPreviewPixels.HasCompleteRawFrame(format.Width!.Value, format.Height!.Value, encoding, format.ImageBytes, count));
+    }
+
     public static (int Width, int Height) DisplaySize(int width, int height) =>
         CameraPreviewPixels.DisplaySize(width, height);
 

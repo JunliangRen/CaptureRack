@@ -63,7 +63,7 @@ public sealed partial class StudioCameraFormatDetails : UserControl
         video == null ? audio : audio == null ? video : video + "\n" + audio;
 
     internal string DescribeVideoSample(int bytes, string scanKey, bool complete) =>
-        $"{bytes:N0} B · {localize(scanKey)}" + (complete ? "" : " · " + localize("CameraInspectionFailed"));
+        $"{bytes:N0} B · {localize(scanKey)}" + (complete ? "" : " · " + localize("CameraInvalidVideoSample"));
 
     internal string DescribeAudioSample(int bytes) => $"{localize("DsAudio")} · {bytes:N0} B";
 

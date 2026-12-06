@@ -11,6 +11,29 @@ public static class CameraPreviewPixels
         return (Math.Max(1, (int)Math.Round(width * scale)), Math.Max(1, (int)Math.Round(height * scale)));
     }
 
+    // A negotiated image size can include row padding. A final row needs only its image data.
+    public static bool HasCompleteRawFrame(int width, int height, string encoding, uint? imageBytes, int count)
+    {
+        if (width is not (> 0 and <= 8192) || height is not (> 0 and <= 8192) || count <= 0)
+            return false;
+        var yuv = CameraYuv420.FromEncoding(encoding);
+        if (yuv.HasValue && ((width | height) & 1) != 0)
+            return false;
+        int minimum = MinimumStride(width, encoding, RgbLayout(encoding));
+        int rows = height + (yuv.HasValue ? height / 2 : 0);
+        long pitch = minimum;
+        if (imageBytes is > 0 && imageBytes.Value % rows == 0)
+        {
+            long inferred = imageBytes.Value / rows;
+            if (inferred >= minimum && (!yuv.HasValue || (inferred & 1) == 0))
+                pitch = inferred;
+        }
+        // For three-plane YUV the final chroma row has half the luma pitch and width.
+        long finalPadding = pitch - minimum;
+        if (yuv is { BiPlanar: false }) finalPadding /= 2;
+        return count >= pitch * rows - finalPadding;
+    }
+
     public static bool TryConvert(int width, int height, uint? imageBytes, bool bitmapBottomUp, bool interlaced,
         string encoding, ReadOnlySpan<byte> source, Span<byte> bgra, int outputWidth, int outputHeight, int? bytesPerLine = null)
     {
@@ -22,22 +45,8 @@ public static class CameraPreviewPixels
         bool fullRange = yuv?.FullRange == true, vFirst = yuv?.VFirst == true;
         if (planar && ((width | height) & 1) != 0)
             return false;
-        var rgb = PackedRgbLayout.FromEncoding(encoding switch
-        {
-            "RGB24" => "bgr24",
-            "RGB32" => "bgr0",
-            "L16_IR" => "gray16le",
-            "L8_IR" or "GREY" or "Y800" => "gray",
-            _ => encoding
-        });
-        var minimumStride = encoding switch
-        {
-            "RGB24" => (width * 3 + 3) & ~3,
-            "RGB32" or "r210" => width * 4,
-            "v210" => ((width + 5) / 6) * 16,
-            "YUY2" or "UYVY" or "HDYC" or "YVYU" => ((width + 1) / 2) * 4,
-            _ => width * (rgb?.BytesPerPixel ?? 1)
-        };
+        var rgb = RgbLayout(encoding);
+        int minimumStride = MinimumStride(width, encoding, rgb);
         int stride = minimumStride;
         int chromaStride = biPlanar ? stride : stride / 2;
         int chromaRows = height / 2;
@@ -116,6 +125,26 @@ public static class CameraPreviewPixels
         }
         return true;
     }
+
+    private static PackedRgbLayout? RgbLayout(string encoding) =>
+        PackedRgbLayout.FromEncoding(encoding switch
+        {
+            "RGB24" => "bgr24",
+            "RGB32" => "bgr0",
+            "L16_IR" => "gray16le",
+            "L8_IR" or "GREY" or "Y800" => "gray",
+            _ => encoding
+        });
+
+    private static int MinimumStride(int width, string encoding, PackedRgbLayout? rgb) =>
+        encoding switch
+        {
+            "RGB24" => (width * 3 + 3) & ~3,
+            "RGB32" or "r210" => width * 4,
+            "v210" => ((width + 5) / 6) * 16,
+            "YUY2" or "UYVY" or "HDYC" or "YVYU" => ((width + 1) / 2) * 4,
+            _ => width * (rgb?.BytesPerPixel ?? 1)
+        };
 
     private static void WritePacked(Span<byte> pixel, ReadOnlySpan<byte> row, int x, string encoding, bool hd)
     {

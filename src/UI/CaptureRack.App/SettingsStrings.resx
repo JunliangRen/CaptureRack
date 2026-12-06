@@ -2007,6 +2007,9 @@
   <data name="V4l2NoDevices" xml:space="preserve">
     <value>No V4L2 video capture devices found.</value>
   </data>
+  <data name="CameraInvalidVideoSample" xml:space="preserve">
+    <value>Incomplete or invalid video sample</value>
+  </data>
   <data name="CameraInspectionFailed" xml:space="preserve">
     <value>Could not inspect one or more video devices.</value>
   </data>

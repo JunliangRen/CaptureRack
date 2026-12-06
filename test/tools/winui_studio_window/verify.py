@@ -228,7 +228,7 @@ if __name__ == "__main__":
             stopped = live["stopped"]["actual"]
             if side == "after":
                 assert stopped == live["later"]["expected"], (side, stopped)
-                for key in ("redrawn", "empty", "manualAgain", "reset"):
+                for key in ("redrawn", "shortThenValid", "empty", "manualAgain", "reset"):
                     assert live[key]["actual"] == live[key]["expected"], (side, key, live[key])
             else:
                 assert stopped in (live["stopped"]["expected"], live["later"]["expected"]), (side, stopped)

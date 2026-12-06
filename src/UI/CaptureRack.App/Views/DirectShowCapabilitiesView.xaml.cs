@@ -397,7 +397,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     {
         var evidence = liveSession.Preview?.ReadPreviewEvidence() ?? stoppedEvidence;
         var videoSample = evidence.Video is { } format && evidence.VideoBytes is { } bytes
-            ? Details.DescribeVideoSample(bytes, ScanOrder(format), bytes > 0) : null;
+            ? Details.DescribeVideoSample(bytes, ScanOrder(format), DirectShowPreviewVideo.HasVideoSample(format, bytes)) : null;
         var audioSample = evidence.Pcm is { } pcm ? Details.DescribeAudioSample(pcm.Bytes) : null;
         Details.ShowEvidence(DescribeSelection(selected, AudioFormat),
             evidence.Video is { } video ? DescribeSelection(video, evidence.Audio) : PreviewFailure,
