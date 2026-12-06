@@ -163,7 +163,9 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         var decimator = SoftwareDecimation > 1 ? new DomesdayDecimator(SoftwareDecimation) : null;
         var converter = Rtl is not null && RealRf ? new RtlHifiConverter(Frequency, RtlSampleRate) : null;
         using var output = new SampleWriter(partial, Flac, ffmpeg, this, diagnostics?.Source);
-        var queue = System.Threading.Channels.Channel.CreateBounded<(byte[] Data, int Length)>(Ddd is null ? 128 : DddWriteQueueBlocks);
+        int capacity = Ddd is null ? 128 : DddWriteQueueBlocks;
+        var queue = new Queue<(byte[] Data, int Length)>(capacity);
+        bool finishedAdding = false;
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stop);
         RfMeasurement? lastReading = null;
         long frames = 0;
@@ -173,12 +175,14 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         bool iq = Rtl is not null;
         void WriteSamples(byte[] data, int length, short[] converted)
         {
+            long started = diagnostics == null ? 0 : Stopwatch.GetTimestamp();
             if (iq)
             {
                 adcA.AddIq(data.AsSpan(0, length), 0);
                 adcB.AddIq(data.AsSpan(0, length), 1);
             }
             else adcA.AddDdd(MemoryMarshal.Cast<byte, short>(data.AsSpan(0, length)));
+            long measured = diagnostics == null ? 0 : Stopwatch.GetTimestamp();
             if (decimator is not null)
             {
                 int count = decimator.Process(MemoryMarshal.Cast<byte, short>(data.AsSpan(0, length)), converted);
@@ -192,6 +196,7 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
                 output.Write(MemoryMarshal.AsBytes(converted.AsSpan(0, count)));
                 convertedSamples?.Invoke(count);
             }
+            diagnostics?.ObserveWriter(started, measured, Stopwatch.GetTimestamp());
             frames += length / 2;
             if (clock.IsDue())
             {
@@ -199,16 +204,21 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
             }
         }
         Exception? firstError = null;
-        var consumer = Task.Run(async () =>
+        // Both receiver acquisition and encoder pipe writes block. The writer must be able to
+        // drain its bounded queue even when the application thread pool is occupied.
+        var consumer = Task.Factory.StartNew(() =>
         {
             short[] converted = converter is null ? [] : new short[converter.OutputCapacity(32768)];
             try
             {
-                while (await queue.Reader.WaitToReadAsync().ConfigureAwait(false))
+                while (true)
                 {
                     (byte[] Data, int Length) block;
                     lock (queue)
-                        if (!queue.Reader.TryRead(out block)) continue;
+                    {
+                        while (queue.Count == 0 && !finishedAdding) Monitor.Wait(queue);
+                        if (!queue.TryDequeue(out block)) break;
+                    }
                     try
                     {
                         if (converter is not null && converted.Length < converter.OutputCapacity(block.Length / 2))
@@ -239,11 +249,11 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
                 Interlocked.CompareExchange(ref firstError, ex, null);
                 cancel.Cancel();
             }
-        });
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         void Enqueue(byte[] buffer, int count)
         {
             diagnostics?.InputSamples += count / 2;
-            EnqueueBlock(queue, buffer, count, diagnostics, overflow);
+            EnqueueBlock(queue, capacity, buffer, count, diagnostics, overflow);
         }
         try
         {
@@ -257,9 +267,13 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         }
         finally
         {
-            queue.Writer.Complete();
+            lock (queue)
+            {
+                finishedAdding = true;
+                Monitor.Pulse(queue);
+            }
             try { consumer.GetAwaiter().GetResult(); }
-            finally { while (queue.Reader.TryRead(out var block)) ArrayPool<byte>.Shared.Return(block.Data); }
+            finally { while (queue.TryDequeue(out var block)) ArrayPool<byte>.Shared.Return(block.Data); }
         }
         if (firstError is not null)
         {
@@ -279,7 +293,7 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         if (!deferPublish) File.Move(partial, final);
     }
 
-    internal static void EnqueueBlock(System.Threading.Channels.Channel<(byte[] Data, int Length)> queue,
+    internal static void EnqueueBlock(Queue<(byte[] Data, int Length)> queue, int capacity,
         byte[] buffer, int count, DomesdayDiagnostics? diagnostics, Action? overflow = null)
     {
         var timing = diagnostics?.UsbCallbackTiming;
@@ -291,11 +305,13 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         lock (queue)
         {
             timing?.Stage(CallbackStage.Enqueue);
-            if (queue.Writer.TryWrite((copy, count)))
+            if (queue.Count < capacity)
             {
+                queue.Enqueue((copy, count));
+                if (queue.Count == 1) Monitor.Pulse(queue);
                 if (diagnostics is not null)
                 {
-                    int depth = queue.Reader.Count;
+                    int depth = queue.Count;
                     diagnostics.ObserveQueue(depth);
                     timing!.Queued(depth);
                 }
@@ -329,6 +345,11 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
                 "-i", "pipe:0", "-c:a", "flac", "-compression_level", "0", "-metadata", $"RF_SAMPLE_RATE_HZ={rate}",
                 "-metadata", $"RF_SAMPLE_RATE={rate}", "-metadata", FormattableString.Invariant($"RF_SAMPLE_RATE_KHZ={rate / 1000m:0.###}") })
                 start.ArgumentList.Add(arg);
+            if (source.Ddd != null && source.Format == RfFileFormat.Flac)
+            {
+                start.ArgumentList.Add("-frame_size");
+                start.ArgumentList.Add("4096");
+            }
             if (provenance is not null)
                 foreach (var tag in provenance.FlacTags())
                 {

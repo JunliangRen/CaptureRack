@@ -62,6 +62,8 @@ def exercise_receiver(app, out, scratch, base_env, fixture):
         env["CAPTURERACK_DOMESDAY_LIBUSB"] = str(build_fixture(scratch))
     with (out / "window.log").open("wb") as log:
         subprocess.run([app], env=env, stdout=log, stderr=log, check=True, timeout=180)
+    if (out / "error.txt").exists():
+        raise AssertionError((out / "error.txt").read_text(encoding="utf-8-sig"))
     if fixture:
         profile = json.loads(preferences.read_bytes())["Rf"]
         assert profile["DeviceKey"].startswith("ddd:") and profile["DddRateMsps"] == 10
@@ -76,8 +78,6 @@ def exercise_receiver(app, out, scratch, base_env, fixture):
             state = json.loads(preferences.read_bytes())["Rf"]
             expected = profile["DeviceKey"] if phase == "absent" else "rf:playback"
             assert state == dict(profile, DeviceKey=expected), (phase, state, profile)
-    if (out / "error.txt").exists():
-        raise AssertionError((out / "error.txt").read_text(encoding="utf-8-sig"))
     result = json.loads((out / "ddd-window.json").read_bytes())
     check_files([Path(result["direct"])], direct=True)
     assert result["overlap"] and min(result["afterStop"]) > 0

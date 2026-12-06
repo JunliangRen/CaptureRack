@@ -59,6 +59,22 @@ internal sealed class DomesdayDiagnostics : DomesdayFifoTelemetry
         longestCallbackTicks = Math.Max(longestCallbackTicks, elapsed);
     }
 
+    // The writer owns these counters until it drains. Times cover completed blocks only.
+    private long meterTicks, outputTicks, longestOutputTicks;
+    public long TimedWriteBlocks { get; private set; }
+    public double MeterTotalMs => meterTicks * 1000d / Stopwatch.Frequency;
+    public double OutputWriteTotalMs => outputTicks * 1000d / Stopwatch.Frequency;
+    public double OutputWriteMaxMs => longestOutputTicks * 1000d / Stopwatch.Frequency;
+
+    internal void ObserveWriter(long start, long measured, long writtenAt)
+    {
+        TimedWriteBlocks++;
+        meterTicks += measured - start;
+        long elapsed = writtenAt - measured;
+        outputTicks += elapsed;
+        longestOutputTicks = Math.Max(longestOutputTicks, elapsed);
+    }
+
     public void Wrote(int samples) => Interlocked.Add(ref written, samples);
     public void ObserveQueue(int blocks)
     {

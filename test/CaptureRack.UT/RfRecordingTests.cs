@@ -27,6 +27,52 @@ public class RfRecordingTests
     }
 
     [Fact]
+    public void ReceiverCanWaitForWriterProgressWithoutUsingAThreadPoolWriter()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var measured = new ManualResetEventSlim();
+            var input = new RfRecording(new("id", "DdD", 0x1209, 0x2347, "WinUSB"), null, false, 0, false, false);
+            var block = new byte[8192];
+            var diagnostics = new DomesdayDiagnostics();
+            bool? pooled = null;
+            input.RecordSamples(Path.Combine(dir.FullName, "sample"), null, _ =>
+            {
+                if (measured.IsSet) return;
+                pooled = Thread.CurrentThread.IsThreadPoolThread;
+                measured.Set();
+            }, TestContext.Current.CancellationToken, (emit, stop) =>
+            {
+                var deadline = Stopwatch.StartNew();
+                do
+                {
+                    emit(block, block.Length);
+                    if (measured.Wait(TimeSpan.FromMilliseconds(12), stop)) break;
+                } while (deadline.Elapsed < TimeSpan.FromSeconds(5));
+                Assert.True(measured.IsSet);
+            }, diagnostics: diagnostics);
+            Assert.False(pooled);
+            Assert.True(diagnostics.TimedWriteBlocks > 0);
+            Assert.Equal(diagnostics.TimedWriteBlocks * block.Length / 2, diagnostics.WrittenSamples);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void WriterDiagnosticsSeparateMeterAndOutputTimeForCompletedBlocks()
+    {
+        var diagnostics = new DomesdayDiagnostics();
+        long interval = Stopwatch.Frequency;
+        diagnostics.ObserveWriter(0, interval, 3 * interval);
+        diagnostics.ObserveWriter(9 * interval, 11 * interval, 12 * interval);
+        Assert.Equal(2, diagnostics.TimedWriteBlocks);
+        Assert.Equal(3000d, diagnostics.MeterTotalMs);
+        Assert.Equal(3000d, diagnostics.OutputWriteTotalMs);
+        Assert.Equal(2000d, diagnostics.OutputWriteMaxMs);
+    }
+
+    [Fact]
     public void LateMeterReportsKeepTheirCadenceWithoutReplayingMissedWindows()
     {
         var clock = new RfMeterClock(0);
@@ -42,18 +88,18 @@ public class RfRecordingTests
     [Fact]
     public void FullWriterQueueRejectsTheNextBlockAndRetainsTheAcceptedBlock()
     {
-        var queue = System.Threading.Channels.Channel.CreateBounded<(byte[] Data, int Length)>(1);
+        var queue = new Queue<(byte[] Data, int Length)>(1);
         var diagnostics = new DomesdayDiagnostics();
         byte[] input = [1, 2, 3, 4];
-        RfRecording.EnqueueBlock(queue, input, input.Length, diagnostics);
+        RfRecording.EnqueueBlock(queue, 1, input, input.Length, diagnostics);
         input[0] = 99; // The USB buffer can be reused immediately after the callback.
-        var failure = Assert.Throws<IOException>(() => RfRecording.EnqueueBlock(queue, input, input.Length, diagnostics));
+        var failure = Assert.Throws<IOException>(() => RfRecording.EnqueueBlock(queue, 1, input, input.Length, diagnostics));
         Assert.Contains("RF recording queue overflow", failure.Message);
-        Assert.True(queue.Reader.TryRead(out var accepted));
+        Assert.True(queue.TryDequeue(out var accepted));
         try
         {
             Assert.Equal(new byte[] { 1, 2, 3, 4 }, accepted.Data[..accepted.Length]);
-            Assert.False(queue.Reader.TryRead(out _));
+            Assert.False(queue.TryDequeue(out _));
             Assert.Equal(1, diagnostics.WriteQueuePeakBlocks);
         }
         finally { System.Buffers.ArrayPool<byte>.Shared.Return(accepted.Data); }
@@ -64,13 +110,13 @@ public class RfRecordingTests
     {
         var diagnostics = new DomesdayDiagnostics();
         var timing = diagnostics.UsbCallbackTiming;
-        var queue = System.Threading.Channels.Channel.CreateBounded<(byte[] Data, int Length)>(1);
+        var queue = new Queue<(byte[] Data, int Length)>(1);
         using var started = new ManualResetEventSlim();
         var worker = new Thread(() =>
         {
             timing.Begin(3, 0);
             started.Set();
-            RfRecording.EnqueueBlock(queue, new byte[256], 256, diagnostics);
+            RfRecording.EnqueueBlock(queue, 1, new byte[256], 256, diagnostics);
             diagnostics.Position = new(128, 0, null, null, 128);
             diagnostics.FinishUsbCallback();
         });
@@ -83,7 +129,7 @@ public class RfRecordingTests
             Thread.Sleep(102);
         }
         Assert.True(worker.Join(TimeSpan.FromSeconds(5)));
-        Assert.True(queue.Reader.TryRead(out var block));
+        Assert.True(queue.TryDequeue(out var block));
         System.Buffers.ArrayPool<byte>.Shared.Return(block.Data);
         diagnostics.UsbState = new("CheckUnderflow", 129, 2, 15, 256, 256, false, null);
         diagnostics.CaptureFault(new IOException("Simulated exhausted request ring"));
@@ -574,6 +620,14 @@ public class RfRecordingTests
             if (!hifi) Assert.Equal(block, raw);
             request = request with { Format = ldf ? RfFileFormat.Ldf : RfFileFormat.Flac };
             request.RecordSamples(prefix, ffmpeg, _ => {}, TestContext.Current.CancellationToken, Supply);
+            if (ddd && !ldf)
+            {
+                // Native FLAC starts with the STREAMINFO metadata block. Check both block sizes.
+                var header = File.ReadAllBytes(prefix + request.Suffix);
+                Assert.Equal("fLaC"u8.ToArray(), header[..4]);
+                Assert.Equal(4096, System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(8)));
+                Assert.Equal(4096, System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(10)));
+            }
             if (ldf)
             {
                 Assert.EndsWith(".ldf", request.Suffix);
