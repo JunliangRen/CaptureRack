@@ -7,6 +7,7 @@ public enum RfClipStage { Opening, Recording, Finalizing, Verifying, Saved, Fail
 public sealed record RfClipEntry(Guid Id, string Path, RfClipStage Stage, bool IsIq, long InputSamples = 0,
     RfClipReport? Report = null, string? Error = null)
 {
+    public DateTimeOffset StartedAt { get; } = DateTimeOffset.UtcNow;
     public string Status => Stage switch
     {
         RfClipStage.Opening => "Opening recording",

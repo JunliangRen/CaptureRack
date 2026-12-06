@@ -135,6 +135,88 @@ public sealed class RfCaptureSessionTests
         Assert.Equal(1, receiver.Releases);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OrdinaryClipsKeepTheirOwnReportWhileTheReceiverAndMeterContinue(bool iq)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        using var receiver = new Receiver();
+        var request = iq ? new RfRecording(null, new(0, "fixture", null, null, null), false, 1_500_000, false, RfFileFormat.Raw)
+            : Ramp with { TestRamp = false };
+        var session = new RfCaptureSession(_ => throw new InvalidOperationException("Unexpected ramp QC"),
+            (_, _, _, _, _, _) => throw new InvalidOperationException("Receiver reopened"), receiver.Read);
+        var changes = new System.Collections.Concurrent.ConcurrentQueue<RfClipEntry>();
+        session.ClipHistory.Changed += changes.Enqueue;
+        var meter = receiver.Meter.Writer;
+        var preview = session.StartPreviewAsync(request, token =>
+            session.ReadReceiverAsync(() => null, m => meter.TryWrite(m), token));
+        try
+        {
+            await receiver.NextReading();
+            foreach (var name in new[] { "first", "second" })
+            {
+                var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var clip = session.RecordAsync(false, request, Path.Combine(folder.FullName, name), null, () => null,
+                    _ => first.TrySetResult());
+                await receiver.AdvanceUntil(Task.WhenAny(first.Task, clip));
+                Assert.True(first.Task.IsCompletedSuccessfully);
+                session.StopRecording();
+                await clip.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+                Assert.True((await receiver.NextReading()).Frames > 0);
+            }
+            await session.HistoryIdle.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+            var segments = changes.GroupBy(e => e.Id).ToArray();
+            Assert.Equal(2, segments.Length);
+            foreach (var segment in segments)
+            {
+                Assert.Equal([RfClipStage.Opening, RfClipStage.Recording, RfClipStage.Finalizing, RfClipStage.Saved],
+                    segment.Select(e => e.Stage));
+                Assert.Equal(0, segment.First().InputSamples);
+                var entry = segment.Last();
+                Assert.Equal(iq, entry.IsIq);
+                Assert.Equal(entry.Path, entry.Report?.MediaPath);
+                Assert.True(entry.InputSamples > 0);
+                Assert.Equal(new FileInfo(entry.Path).Length / 2, entry.Report!.WrittenSamples);
+                Assert.Equal(entry.InputSamples, entry.Report.WrittenSamples);
+            }
+            Assert.Equal(segments[1].Key, session.ClipHistory.Latest?.Id);
+            Assert.Equal(1, receiver.Opens);
+        }
+        finally
+        {
+            session.StopRecording();
+            await session.StopForCloseAsync().WaitAsync(Timeout, CancellationToken.None);
+            await preview.WaitAsync(Timeout, CancellationToken.None);
+            folder.Delete(true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RefusedDirectRecordingCannotImportAnEarlierReport(bool iq)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var request = iq ? new RfRecording(null, new(0, "fixture", null, null, null), false, 1_500_000, false, RfFileFormat.Raw)
+                : Ramp with { TestRamp = false };
+            string prefix = Path.Combine(folder.FullName, "occupied");
+            string sidecar = prefix + request.Suffix + (iq ? ".json" : ".fifo.json");
+            await File.WriteAllTextAsync(sidecar, "prior report", TestContext.Current.CancellationToken);
+            var session = new RfCaptureSession();
+            await Assert.ThrowsAnyAsync<IOException>(() => session.RecordAsync(false, request, prefix, null, () => null, _ => { }));
+            await session.StopForCloseAsync().WaitAsync(Timeout, TestContext.Current.CancellationToken);
+            var entry = session.ClipHistory.Latest;
+            Assert.Equal(RfClipStage.Failed, entry?.Stage);
+            Assert.Null(entry!.Report);
+            Assert.Equal("prior report", await File.ReadAllTextAsync(sidecar, TestContext.Current.CancellationToken));
+            Assert.False(File.Exists(prefix + request.Suffix));
+        }
+        finally { folder.Delete(true); }
+    }
+
     [Fact]
     public async Task FileModeRejectsRecordingEvenWhenCalledOutsideTheView()
     {

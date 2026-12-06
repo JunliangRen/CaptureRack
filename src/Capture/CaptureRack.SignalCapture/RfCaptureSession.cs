@@ -11,20 +11,24 @@ public sealed class RfCaptureSession
     private Task? readerTask;
     private bool closing;
     private readonly Func<RfRampQc, Task> verify;
-    private readonly Func<RfRecording, string, string?, Func<int?>, Action<RfMeasurement>, CancellationToken, RfRampQc?> capture;
+    private delegate RfRampQc? CaptureWriter(RfRecording request, string prefix, string? ffmpeg, Func<int?> vga,
+        Action<RfMeasurement> report, Action? mediaOpened, Action? reportOpened, CancellationToken stop);
+    private readonly CaptureWriter capture;
 
     private readonly Action<Action<byte[], int>, CancellationToken>? read;
 
-    public RfCaptureSession() : this(qc => Task.Run(qc.VerifyAndPublish),
-        (request, prefix, ffmpeg, vga, report, stop) => request.Capture(prefix, ffmpeg, vga, report, stop)) { }
+    public RfCaptureSession() : this(qc => Task.Run(qc.VerifyAndPublish), null) { }
 
     internal RfCaptureSession(Func<RfRampQc, Task> verify,
-        Func<RfRecording, string, string?, Func<int?>, Action<RfMeasurement>, CancellationToken, RfRampQc?> capture,
+        Func<RfRecording, string, string?, Func<int?>, Action<RfMeasurement>, CancellationToken, RfRampQc?>? capture,
         Action<Action<byte[], int>, CancellationToken>? read = null)
     {
         this.read = read;
         this.verify = verify;
-        this.capture = capture;
+        this.capture = capture is null
+            ? static (request, prefix, ffmpeg, vga, report, media, sidecar, stop) =>
+                request.Capture(prefix, ffmpeg, vga, report, media, sidecar, stop)
+            : (request, prefix, ffmpeg, vga, report, _, _, stop) => capture(request, prefix, ffmpeg, vga, report, stop);
     }
 
     public bool PreviewActive => preview is not null;
@@ -32,6 +36,9 @@ public sealed class RfCaptureSession
     public bool RecordingActive => recording is not null;
     public bool RecordingStopping => recording?.IsStopping == true;
     private readonly RfRampVerificationQueue checks = new();
+    public RfClipHistory ClipHistory { get; } = new();
+    private Task historyIdle = Task.CompletedTask;
+    public Task HistoryIdle => historyIdle;
     public Task VerificationIdle => checks.Completion;
     public event Action<RfRampQc, Task, Task>? VerificationQueued;
 
@@ -88,12 +95,33 @@ public sealed class RfCaptureSession
         if (receiver is not null && !receiver.Matches(request))
             throw new InvalidOperationException("RF recording configuration differs from the active receiver.");
         var operation = recording = new();
+        var token = operation.Token;
         var live = receiver;
         try
         {
+            if (!request.TestRamp)
+            {
+                var clip = new RfReceiverClip(prefix + request.Suffix);
+                void Measure(RfMeasurement sample)
+                {
+                    clip.Measure(sample);
+                    clip.Attached.TrySetResult();
+                    report(sample);
+                }
+                void OwnMedia() => clip.OwnsMedia = true;
+                void OwnReport() => clip.OwnsReport = true;
+                void Detach() => clip.Detached.TrySetResult();
+                clip.Begin(() => live != null
+                    ? live.Record(prefix, ffmpeg, token, Measure, () => clip.Attached.TrySetResult(), Detach, OwnMedia, OwnReport)
+                    : capture(request, prefix, ffmpeg, vga, Measure, OwnMedia, OwnReport, token), Detach, checks);
+                var observation = ClipHistory.ObserveAsync(clip, request.Rtl != null);
+                historyIdle = historyIdle.IsCompletedSuccessfully ? observation : Task.WhenAll(historyIdle, observation);
+                await clip.Completion;
+                return;
+            }
             var qc = await Task.Run(() => live is null
-                ? capture(request, prefix, ffmpeg, vga, report, operation.Token)
-                : live.Record(prefix, ffmpeg, operation.Token, report));
+                ? capture(request, prefix, ffmpeg, vga, report, null, null, token)
+                : live.Record(prefix, ffmpeg, token, report));
             if (qc is not null)
             {
                 var (previous, result) = checks.Enqueue(() => verify(qc));
@@ -125,6 +153,6 @@ public sealed class RfCaptureSession
         {
             await source.StopAsync();
         }
-        await VerificationIdle;
+        await Task.WhenAll(VerificationIdle, HistoryIdle);
     }
 }

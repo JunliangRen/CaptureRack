@@ -50,6 +50,7 @@ public sealed record QcSessionHistoryEntry(
         };
         return ForRecording(clip.Id, clip.Path, key, clip.Status, severity) with
         {
+            CheckedAt = clip.StartedAt,
             Kind = clip.Report is null ? QcEntryKind.Recording : QcEntryKind.RfRecording,
             RfReport = clip.Report
         };

@@ -137,6 +137,8 @@ public sealed class StudioQcHistoryTests
         var clip = new RfClipEntry(Guid.NewGuid(), "clip.flac", stage, false, 123, report, "writer failed");
         var row = QcSessionHistoryEntry.ForRfClip(clip);
         Assert.Equal(clip.Id, row.Id);
+        Assert.Equal(clip.StartedAt, row.CheckedAt);
+        Assert.Equal(row.CheckedAt, QcSessionHistoryEntry.ForRfClip(clip with { Stage = RfClipStage.Finalizing }).CheckedAt);
         Assert.Equal(clip.Path, row.FilePath);
         Assert.Equal(clip.Status, row.Summary);
         Assert.Equal(key, row.TitleKey);

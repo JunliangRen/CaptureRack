@@ -421,6 +421,7 @@ public sealed partial class MainWindow : Window
         SettingsPage.PreviewDeinterlaceChanged += (_, tag) => SetPreviewDeinterlace(tag);
         SettingsPage.PreviewAspectChanged += (_, tag) => SetPreviewAspect(tag);
         SettingsPage.PreviewMatrixChanged += (_, tag) => SetPreviewMatrix(tag);
+        rfSession.ClipHistory.Changed += clip => PublishBackgroundQcEntry(QcSessionHistoryEntry.ForRfClip(clip));
         rfSession.VerificationQueued += (qc, previous, result) =>
         {
             var display = RunRfQcAsync(qc, previous, result);

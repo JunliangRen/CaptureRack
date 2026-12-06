@@ -72,6 +72,74 @@ public sealed partial class MainWindow
         }
     }
 
+    private async Task CheckOrdinaryRfHistoryAsync(string evidence, bool expectHistory,
+        Action<Button> press, Func<Func<bool>, string, Task> until)
+    {
+        var panel = (Studio.StudioRfInspector)rfInspector.FindName("RfPanel");
+        var choices = panel.SourceCard.DeviceBox;
+        var file = choices.SelectedItem;
+        var originalFolder = OutputPath.Text;
+        var folder = Directory.CreateDirectory(Path.Combine(evidence, "receiver")).FullName;
+        OutputPath.Text = folder;
+        choices.SelectedItem = choices.Items.Cast<SignalCapture.RfDeviceChoice>().Single(device => device.Rtl != null);
+        var tuning = panel.CaptureTuningCard;
+        tuning.RtlMode.SelectedIndex = 1;
+        tuning.Format.SelectedIndex = 0;
+        var paths = new List<string>();
+        for (int i = 0; i < 2; i++)
+        {
+            if (i == 1)
+            {
+                press(StartButton);
+                await until(() => rfSession.PreviewActive && displayedRfMeasurement?.Frames > 0, "RTL receiver preview");
+            }
+            await until(() => RecordButton.IsEnabled, "record command ready");
+            press(RecordButton);
+            await until(() => rfWriterActive && RecordButton.IsEnabled, "RTL writer received samples");
+            var path = RfFile.Text;
+            press(RecordButton);
+            await until(() => !rfSession.RecordingActive && !rfWriterActive && File.Exists(path + ".json"), "RTL clip saved");
+            if (expectHistory)
+            {
+                await until(() => qcHistory.Entries.Any(e => e.FilePath == path && e.RfReport?.WrittenSamples > 0), "RF report in QC history");
+                var entry = qcHistory.Entries.Single(e => e.FilePath == path);
+                using var sidecar = JsonDocument.Parse(File.ReadAllBytes(path + ".json"));
+                if (entry.RfReport!.WrittenSamples != sidecar.RootElement.GetProperty("WrittenIqPairs").GetInt64() ||
+                    entry.RfReport.InputSamples != sidecar.RootElement.GetProperty("ReceivedIqPairs").GetInt64())
+                    throw new InvalidDataException("QC history differs from the RTL recording report.");
+            }
+            else if (qcHistory.Entries.Any(e => e.FilePath == path))
+                throw new InvalidDataException("Baseline unexpectedly published regular RF history.");
+            paths.Add(path);
+        }
+        if (paths.Distinct().Count() != 2 || !rfSession.PreviewActive)
+            throw new InvalidDataException("Consecutive RTL recordings did not retain preview.");
+        press(StartButton);
+        await until(() => !rfSession.PreviewActive, "receiver released");
+        if (expectHistory)
+        {
+            press((Button)StudioWindowContract.FindVisible(RootShell, "QcModeButton")!);
+            await until(() => QcCenterPage.Visibility == Visibility.Visible, "open RF history");
+            var list = (ListView)QcCenterPage.FindName("QcHistoryList");
+            var details = (TextBlock)QcCenterPage.FindName("RfRecordingDetails");
+            if (list.Items.Count != 2) throw new InvalidDataException("Expected two RF history rows.");
+            var inspected = new HashSet<string>();
+            for (int index = 0; index < list.Items.Count; index++)
+            {
+                list.SelectedIndex = index;
+                await until(() => QcCenterPage.DisplayedEntry is { RfReport: not null } selected &&
+                    details.Visibility == Visibility.Visible && details.Text.Contains(selected.FilePath + ".json") &&
+                    selected.Id == qcHistory.Entries[index].Id, "selected RF sidecar in QC detail view");
+                inspected.Add(QcCenterPage.DisplayedEntry!.FilePath);
+            }
+            if (!inspected.SetEquals(paths)) throw new InvalidDataException("QC details did not follow the selected clip.");
+            press((Button)StudioWindowContract.FindVisible(RootShell, "CaptureModeButton")!);
+            await until(() => QcCenterPage.Visibility != Visibility.Visible, "return to RF monitor");
+        }
+        choices.SelectedItem = file;
+        OutputPath.Text = originalFolder;
+    }
+
     internal async void CheckRfWindow(string evidence)
     {
         async Task Until(Func<bool> ready, string stage)
@@ -99,6 +167,8 @@ public sealed partial class MainWindow
         {
             await Until(() => settingsReady && CanOpenRfPlayback, "RF file source");
             var panel = (CaptureRack.Studio.StudioRfInspector)rfInspector.FindName("RfPanel");
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_RF_HISTORY") is { } history)
+                await CheckOrdinaryRfHistoryAsync(evidence, history == "1", Press, Until);
             StudioWindowContract.CheckRfDeviceScan(panel.SourceCard, false, L("Refresh"), L("Device"), L("RfCopyDiagnostics"));
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
                 L("RfOpenFile"), L("RfPlaybackDropHint"), L("RfOpenFile"), openFile: true);
