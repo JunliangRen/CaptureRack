@@ -46,24 +46,7 @@
 
                 <ProgressBar x:FieldModifier="internal" x:Name="BusyBar" IsIndeterminate="True" Visibility="Collapsed" />
 
-                <Border x:FieldModifier="internal" x:Name="NoticeBanner" Visibility="Collapsed" CornerRadius="3" Padding="9,7" BorderThickness="1"
-                        Background="{ThemeResource StudioInfoSoftBrush}"
-                        BorderBrush="{ThemeResource StudioInfoBrush}">
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <FontIcon x:FieldModifier="internal" x:Name="NoticeIcon" Glyph="&#xE946;" FontSize="12" VerticalAlignment="Top" Margin="0,2,0,0"
-                                  Foreground="{ThemeResource StudioInfoBrush}" />
-                        <StackPanel Grid.Column="1" Spacing="2">
-                            <TextBlock x:FieldModifier="internal" x:Name="NoticeTitle" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"
-                                       Foreground="{ThemeResource StudioTextPrimaryBrush}" />
-                            <TextBlock x:FieldModifier="internal" x:Name="NoticeMessage" FontSize="11" TextWrapping="Wrap" Visibility="Collapsed"
-                                       Foreground="{ThemeResource StudioTextSecondaryBrush}" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
+                <studio:StudioSourceNotice x:FieldModifier="internal" x:Name="SourceNotice" Visibility="Collapsed" />
 
                 <StackPanel x:FieldModifier="internal" x:Name="FormatPanel" Visibility="Collapsed" Spacing="8">
                     <StackPanel>

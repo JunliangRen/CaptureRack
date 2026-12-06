@@ -63,19 +63,19 @@ public static partial class StartupHook
             await CheckRestoredCameraAsync(monitor, card, "1280 × 720", "25 fps", "2vuy", "mic-B");
             return;
         }
-        async Task CheckNotice(string text)
+        async Task CheckNotice(string text, string glyph = "\uE946")
         {
             await Until(() => busy.Visibility == Visibility.Collapsed && title.Text == text, text);
-            if (devices.Items.Count != 0 || devices.IsEnabled || !refresh.IsEnabled || Part(card, "FormatPanel").Visibility != Visibility.Collapsed)
+            if (((FontIcon)Part(card, "NoticeIcon")).Glyph != glyph || devices.Items.Count != 0 || devices.IsEnabled || !refresh.IsEnabled || Part(card, "FormatPanel").Visibility != Visibility.Collapsed)
                 throw new InvalidOperationException("Unavailable cameras retained a selectable format.");
         }
         await CheckNotice("Choose Refresh to allow camera access.");
         if (count() != 0) throw new InvalidOperationException("Selecting a camera source requested permission.");
         Press(refresh);
-        await CheckNotice("Allow CaptureRack in System Settings › Privacy & Security › Camera, then refresh.");
+        await CheckNotice("Allow CaptureRack in System Settings › Privacy & Security › Camera, then refresh.", "\uE7BA");
         set(1);
         Press(refresh);
-        await CheckNotice("Camera access is restricted on this Mac.");
+        await CheckNotice("Camera access is restricted on this Mac.", "\uE7BA");
         set(3);
         Press(refresh);
         await CheckNotice("No video capture devices found.");

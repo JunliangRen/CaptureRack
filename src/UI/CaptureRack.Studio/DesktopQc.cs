@@ -68,13 +68,7 @@ public sealed record QcSessionHistoryEntry(
         => new QcSessionHistoryEntry(Guid.NewGuid(), path, Path.GetFileName(path), kind, DateTimeOffset.UtcNow,
             "", "", TelemetrySeverity.Info, [], LastStage: stage, CaptureLog: capture).WithResult(kind, result, localize, culture, outcome);
 
-    internal (string Soft, string Solid, string Glyph) ResultStyle => Severity switch
-    {
-        TelemetrySeverity.Normal => ("StudioSignalLockSoftBrush", "StudioSignalLockBrush", "\uE73E"),
-        TelemetrySeverity.Info => ("StudioInfoSoftBrush", "StudioInfoBrush", "\uE946"),
-        TelemetrySeverity.Caution => ("StudioCautionSoftBrush", "StudioCautionBrush", "\uE7BA"),
-        _ => ("StudioDangerSoftBrush", "StudioDangerBrush", "\uE783")
-    };
+    internal (string Soft, string Solid, string Glyph) ResultStyle => Studio.StudioNoticeStyle.For(Severity);
 
     internal string ResultLabel(Func<string, string> localize, IFormatProvider culture) => Warnings.Count switch
     {

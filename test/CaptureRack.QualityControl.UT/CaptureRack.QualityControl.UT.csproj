@@ -16,6 +16,7 @@
     <ProjectReference Include="../../src/Processing/CaptureRack.QualityControl/CaptureRack.QualityControl.csproj" />
     <ProjectReference Include="../../src/Capture/CaptureRack.SignalCapture/CaptureRack.SignalCapture.csproj" />
     <Compile Include="../../src/UI/CaptureRack.Studio/DesktopQc.cs" Link="Studio/DesktopQc.cs" />
+    <Compile Include="../../src/UI/CaptureRack.Studio/StudioNoticeStyle.cs" Link="Studio/StudioNoticeStyle.cs" />
     <EmbeddedResource Include="../../src/UI/CaptureRack.App/SettingsStrings.resx" LogicalName="CaptureRack.Studio.Labels.resources" />
     <EmbeddedResource Include="../../src/UI/CaptureRack.App/SettingsStrings.zh-Hans.resx" LogicalName="CaptureRack.Studio.Labels.zh-Hans.resources" />
     <EmbeddedResource Include="../../src/UI/CaptureRack.App/SettingsStrings.zh-Hant.resx" LogicalName="CaptureRack.Studio.Labels.zh-Hant.resources" />

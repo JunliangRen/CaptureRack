@@ -228,6 +228,32 @@ public sealed partial class DirectShowCapabilitiesView
         var frameRatePicker = Picker("FrameRatePicker");
         var colorSpacePicker = Picker("ColorSpacePicker");
         var result = new List<object>();
+        var oldTheme = RequestedTheme;
+        foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
+        {
+            RequestedTheme = theme;
+            foreach (var severity in Enum.GetValues<InfoBarSeverity>())
+            {
+                var message = severity == InfoBarSeverity.Error ? "driver read failed" : "  ";
+                ShowNotice("DsFailed", severity, message);
+                UpdateLayout();
+                var border = (Border)StudioWindowContract.FindVisible(this, "NoticeBanner")!;
+                var icon = (FontIcon)StudioWindowContract.FindVisible(this, "NoticeIcon")!;
+                var title = (TextBlock)StudioWindowContract.FindVisible(this, "NoticeTitle")!;
+                var detail = StudioWindowContract.FindVisible(this, "NoticeMessage") as TextBlock;
+                if (title.Text != localize("DsFailed") || detail?.Text != (severity == InfoBarSeverity.Error ? message : null))
+                    throw new InvalidDataException($"Camera notice lost its title or driver detail for {severity}.");
+                string Color(Microsoft.UI.Xaml.Media.Brush brush) => ((Microsoft.UI.Xaml.Media.SolidColorBrush)brush).Color.ToString();
+                result.Add(new { theme, severity, title.Text, detail = detail?.Text, icon.Glyph,
+                    background = Color(border.Background), edge = Color(border.BorderBrush), foreground = Color(icon.Foreground),
+                    border.ActualWidth, border.ActualHeight });
+            }
+        }
+        HideNotice();
+        RequestedTheme = oldTheme;
+        UpdateLayout();
+        if (StudioWindowContract.FindVisible(this, "NoticeBanner") != null)
+            throw new InvalidDataException("A cleared camera notice is still visible.");
         void Snapshot(int expected)
         {
             UpdateLayout();

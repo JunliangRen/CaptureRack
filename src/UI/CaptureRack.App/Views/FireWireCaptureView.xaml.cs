@@ -36,7 +36,6 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
     private FireWireClipWriter? recording;
     private FireWireSettings savedSelection = new();
     private bool deviceSelectionIsFallback;
-    private InfoBarSeverity? activeNoticeSeverity;
     private bool discovering;
     private bool discovered;
     private bool updatingPicker;
@@ -114,7 +113,6 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
     public FireWireCaptureView()
     {
         InitializeComponent();
-        ActualThemeChanged += (_, _) => RefreshTheme();
         Loaded += async (_, _) =>
         {
             RefreshTheme();
@@ -129,11 +127,7 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
     internal FireWireSettings ExportSettings() =>
         FireWireSettingsResolver.Export(savedSelection, SelectedDevice?.Id, deviceSelectionIsFallback);
 
-    internal void RefreshTheme()
-    {
-        if (NoticeBanner.Visibility == Visibility.Visible && activeNoticeSeverity is { } severity)
-            ApplyNoticeTheme(severity);
-    }
+    internal void RefreshTheme() => SourceNotice.RefreshTheme();
 
     public string? BuildFilenamePreview(string label) =>
         WaitingForFormat ? null : ExpectedFormat.BuildFileName(label, localTime: null);
@@ -205,36 +199,10 @@ public sealed partial class FireWireCaptureView : UserControl, Studio.IStudioMed
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void HideNotice()
-    {
-        activeNoticeSeverity = null;
-        NoticeBanner.Visibility = Visibility.Collapsed;
-    }
+    private void HideNotice() => SourceNotice.Hide();
 
-    private void ShowNotice(string key, InfoBarSeverity severity, string detail = "")
-    {
-        activeNoticeSeverity = severity;
-        NoticeTitle.Text = L(key);
-        NoticeMessage.Text = detail;
-        NoticeMessage.Visibility = string.IsNullOrWhiteSpace(detail) ? Visibility.Collapsed : Visibility.Visible;
-        ApplyNoticeTheme(severity);
-        NoticeBanner.Visibility = Visibility.Visible;
-    }
-
-    private void ApplyNoticeTheme(InfoBarSeverity severity)
-    {
-        var (bgKey, borderKey, glyph) = severity switch
-        {
-            InfoBarSeverity.Error => ("StudioDangerSoftBrush", "StudioDangerBrush", "\uE783"),
-            InfoBarSeverity.Warning => ("StudioCautionSoftBrush", "StudioCautionBrush", "\uE7BA"),
-            InfoBarSeverity.Success => ("StudioSignalLockSoftBrush", "StudioSignalLockBrush", "\uE73E"),
-            _ => ("StudioInfoSoftBrush", "StudioInfoBrush", "\uE946")
-        };
-        NoticeBanner.Background = StudioBrushes.Resolve(this, bgKey);
-        NoticeBanner.BorderBrush = StudioBrushes.Resolve(this, borderKey);
-        NoticeIcon.Foreground = StudioBrushes.Resolve(this, borderKey);
-        NoticeIcon.Glyph = glyph;
-    }
+    private void ShowNotice(string key, InfoBarSeverity severity, string detail = "") =>
+        SourceNotice.Show(L(key), severity, detail);
 
     private async Task RefreshAsync()
     {

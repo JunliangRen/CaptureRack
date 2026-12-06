@@ -127,12 +127,12 @@ internal sealed partial class DesktopCameraInspector : IDisposable
 
     private void DisplayNotice()
     {
-        var key = propertyError == null ? noticeKey : "CameraInspectionFailed";
-        var message = propertyError ?? detail;
-        Card.NoticeBanner.Visibility = key == null ? Visibility.Collapsed : Visibility.Visible;
-        Card.NoticeTitle.Text = key == null ? "" : StudioLabels.Get(key);
-        Card.NoticeMessage.Text = message ?? "";
-        Card.NoticeMessage.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
+        if (propertyError != null)
+            Card.SourceNotice.Show(StudioLabels.Get("CameraInspectionFailed"), InfoBarSeverity.Error, propertyError);
+        else if (noticeKey != null)
+            Card.SourceNotice.Show(StudioLabels.Get(noticeKey), StudioNoticeStyle.CameraCatalogSeverity(noticeKey, selected != null), detail);
+        else
+            Card.SourceNotice.Hide();
     }
 
     private void SelectFormat(ComboBox? changed)

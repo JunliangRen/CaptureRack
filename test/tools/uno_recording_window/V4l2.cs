@@ -286,12 +286,14 @@ public static partial class StartupHook
         }
         if (mode == "empty")
         {
-            if (devices.Items.Count != 0 || status != "No V4L2 video capture devices found.")
+            if (((FontIcon)Part(card, "NoticeIcon")).Glyph != "\uE946" || devices.Items.Count != 0 || status != "No V4L2 video capture devices found.")
                 throw new InvalidOperationException("Empty video device list: " + status);
         }
         else if (mode == "fixture")
         {
             var errors = ((TextBlock)Part(card, "NoticeMessage")).Text;
+            if (((FontIcon)Part(card, "NoticeIcon")).Glyph != "\uE7BA")
+                throw new InvalidDataException("A usable camera with a discovery error did not show a warning.");
             if (devices.Items.Count != 1 || !errors.Contains("/dev/video197") || errors.Contains("/dev/video198") || errors.Contains("/dev/video199"))
                 throw new InvalidOperationException($"Node filtering and access error: {devices.Items.Count}, {errors}");
             var size = (ComboBox)Part(card, "ResolutionPicker");
@@ -382,10 +384,13 @@ public static partial class StartupHook
             value.Value = 85;
             Press(apply);
             await Until(() => apply.IsEnabled && ((TextBlock)Part(card, "NoticeMessage")).Text.Contains("V4L2 rejected"), "rejected focus write");
+            if (((FontIcon)Part(card, "NoticeIcon")).Glyph != "\uE783") throw new InvalidDataException("A rejected camera write did not show an error.");
             if (focusMode() != 1 || focusValue() != 25) throw new InvalidDataException("Manual switch was not rolled back.");
             value.Value = 55;
             Press(apply);
             await Until(() => apply.IsEnabled && focusMode() == 0 && focusValue() == 55, "idle focus readback");
+            if (((FontIcon)Part(card, "NoticeIcon")).Glyph != "\uE7BA")
+                throw new InvalidDataException("A successful focus write did not restore the discovery warning.");
             var commands = (FrameworkElement)monitor.GetType().GetProperty("CaptureCommands", Members)!.GetValue(monitor)!;
             var preview = (Button)commands.FindName("StartButton");
             var record = (Button)commands.FindName("RecordButton");

@@ -12,10 +12,6 @@ namespace CaptureRack.App.Views;
 public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.IStudioCameraInput, ILiveMediaInspector
 {
     private ComboBox DevicePicker => SourceCard.DevicePicker;
-    private Border NoticeBanner => SourceCard.NoticeBanner;
-    private FontIcon NoticeIcon => SourceCard.NoticeIcon;
-    private TextBlock NoticeTitle => SourceCard.NoticeTitle;
-    private TextBlock NoticeMessage => SourceCard.NoticeMessage;
     private StackPanel FormatPanel => SourceCard.FormatPanel;
     private Border PreviewUnavailableBanner => SourceCard.PreviewUnavailableBanner;
     private TextBlock PreviewUnavailable => SourceCard.PreviewUnavailable;
@@ -32,7 +28,6 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     private CameraInspectorActivity Activity => new(queries.IsBusy, IsCapturing, IsRecording, IsStopping);
     private DirectShowSettings savedSelection = new();
     private bool deviceSelectionIsFallback;
-    private InfoBarSeverity? activeNoticeSeverity;
     private bool populated;
     private bool updatingPickers;
     private Studio.StudioCameraFormatDetails Details => SourceCard.FormatDetails;
@@ -118,8 +113,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     internal void RefreshTheme()
     {
         UpdateCameraControlState();
-        if (NoticeBanner.Visibility == Visibility.Visible && activeNoticeSeverity is { } severity)
-            ApplyNoticeTheme(severity);
+        SourceCard.SourceNotice.RefreshTheme();
     }
 
     private string L(string key) => localize(key);
@@ -422,36 +416,10 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         }, RenderEvidence);
     }
 
-    private void HideNotice()
-    {
-        activeNoticeSeverity = null;
-        NoticeBanner.Visibility = Visibility.Collapsed;
-    }
+    private void HideNotice() => SourceCard.SourceNotice.Hide();
 
-    private void ShowNotice(string key, InfoBarSeverity severity, string? detail = null)
-    {
-        activeNoticeSeverity = severity;
-        NoticeTitle.Text = L(key);
-        NoticeMessage.Text = detail ?? "";
-        NoticeMessage.Visibility = string.IsNullOrWhiteSpace(detail) ? Visibility.Collapsed : Visibility.Visible;
-        ApplyNoticeTheme(severity);
-        NoticeBanner.Visibility = Visibility.Visible;
-    }
-
-    private void ApplyNoticeTheme(InfoBarSeverity severity)
-    {
-        var (bgKey, borderKey, glyph) = severity switch
-        {
-            InfoBarSeverity.Error => ("StudioDangerSoftBrush", "StudioDangerBrush", "\uE783"),
-            InfoBarSeverity.Warning => ("StudioCautionSoftBrush", "StudioCautionBrush", "\uE7BA"),
-            InfoBarSeverity.Success => ("StudioSignalLockSoftBrush", "StudioSignalLockBrush", "\uE73E"),
-            _ => ("StudioInfoSoftBrush", "StudioInfoBrush", "\uE946")
-        };
-        NoticeBanner.Background = StudioBrushes.Resolve(this, bgKey);
-        NoticeBanner.BorderBrush = StudioBrushes.Resolve(this, borderKey);
-        NoticeIcon.Foreground = StudioBrushes.Resolve(this, borderKey);
-        NoticeIcon.Glyph = glyph;
-    }
+    private void ShowNotice(string key, InfoBarSeverity severity, string? detail = null) =>
+        SourceCard.SourceNotice.Show(L(key), severity, detail);
 
     public sealed record FormatGroup<TKey>(TKey Key, DirectShowFormat[] Formats, string Label);
     public sealed record FormatOption(string Label, DirectShowFormat? Format);
