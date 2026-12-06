@@ -143,9 +143,7 @@ public sealed partial class RfFileWorkspace
         if (discovering || !CanSwitchSource || closed) return;
         discovering = true;
         string? previous = rfSettings.DeviceKey ?? SelectedDevice?.Key;
-        SourceCard.RefreshRing.Visibility = Visibility.Visible;
-        SourceCard.RefreshRing.IsActive = true;
-        SourceCard.RefreshIcon.Visibility = Visibility.Collapsed;
+        SourceCard.ShowScan(true, StudioLabels.Get);
         try
         {
             RefreshCatalogCommands();
@@ -166,9 +164,7 @@ public sealed partial class RfFileWorkspace
             discovering = false;
             if (!closed)
             {
-                SourceCard.RefreshRing.Visibility = Visibility.Collapsed;
-                SourceCard.RefreshRing.IsActive = false;
-                SourceCard.RefreshIcon.Visibility = Visibility.Visible;
+                SourceCard.ShowScan(false, StudioLabels.Get);
                 RefreshCatalogCommands();
             }
         }

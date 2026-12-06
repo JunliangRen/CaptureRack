@@ -46,6 +46,8 @@ public sealed partial class MainWindow
         try
         {
             await Until(() => settingsReady && CanOpenRfPlayback, "RF file source");
+            var panel = (CaptureRack.Studio.StudioRfInspector)rfInspector.FindName("RfPanel");
+            StudioWindowContract.CheckRfDeviceScan(panel.SourceCard, false, L("Refresh"), L("Device"), L("RfCopyDiagnostics"));
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
                 L("RfOpenFile"), L("RfPlaybackDropHint"), L("RfOpenFile"), openFile: true);
             AppWindow.Move(new Windows.Graphics.PointInt32(80, 80));

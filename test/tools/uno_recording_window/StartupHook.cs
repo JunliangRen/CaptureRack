@@ -378,6 +378,21 @@ public static partial class StartupHook
         var preview = Control<Button>("ReceiverPreview");
         var record = Control<Button>("RecordIq");
         await Until(() => preview.IsEnabled && Control<TextBlock>("State").Text.Contains("3.2.0"), "Domesday 3.2 probe");
+        var card = Part(workspace, "SourceCard");
+        StudioWindowContract.CheckRfDeviceScan(card, false, "Refresh devices", "Device", "Copy diagnostics");
+        Press((Button)Part(card, "RefreshButton"));
+        StudioWindowContract.CheckRfDeviceScan(card, true, "Scanning RF devices…", "Device", "Copy diagnostics");
+        await Until(() => preview.IsEnabled && !((ProgressRing)Part(card, "RefreshRing")).IsActive, "completed receiver scan");
+        StudioWindowContract.CheckRfDeviceScan(card, false, "Refresh devices", "Device", "Copy diagnostics");
+        if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("CAPTURERACK_DOMESDAY_LIBUSB") != null)
+        {
+            Press((Button)Part(card, "CopyDiagnosticsButton"));
+            var glyph = (FontIcon)Part(card, "CopyDiagnosticsIcon");
+            if (glyph.Glyph != "\uE73E") throw new InvalidDataException("Missing RF copy confirmation.");
+            var device = (CaptureRack.SignalCapture.RfDeviceChoice)((ComboBox)Part(card, "DeviceBox")).SelectedItem;
+            await ReadClipboardAsync(text => text.Split(Environment.NewLine)[0] == $"Source: {device.Label}");
+            await Until(() => glyph.Glyph == "\uE8C8", "RF copy confirmation reset");
+        }
         Control<TextBox>("IqFolder").Text = Evidence;
         await Until(() => Control<TextBlock>("CapacityStatus").Text.Contains("GiB"), "recording capacity");
         Control<CheckBox>("DddRamp").IsChecked = true;

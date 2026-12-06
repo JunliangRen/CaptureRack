@@ -14,6 +14,19 @@ using Windows.Foundation;
 // Both acceptance hosts inspect the rendered control tree through this same fixture.
 internal static class StudioWindowContract
 {
+    internal static void CheckRfDeviceScan(FrameworkElement card, bool scanning, string caption, string device, string copy)
+    {
+        var button = (Button)card.FindName("CopyDiagnosticsButton");
+        var ring = (ProgressRing)card.FindName("RefreshRing");
+        var icon = (FontIcon)card.FindName("RefreshIcon");
+        if (((TextBlock)card.FindName("RefreshLabel")).Text != caption || ring.IsActive != scanning ||
+            (ring.Visibility == Visibility.Visible) != scanning || (icon.Visibility == Visibility.Visible) == scanning ||
+            Microsoft.UI.Xaml.Automation.AutomationProperties.GetName((ComboBox)card.FindName("DeviceBox")) != device ||
+            Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(button) != copy ||
+            !Equals(ToolTipService.GetToolTip(button), copy))
+            throw new InvalidDataException($"Unexpected RF source controls for {caption}.");
+    }
+
     internal static async Task CheckQcStagesAsync(TextBlock caption, string[] expected, Func<Task> check)
     {
         var seen = new System.Collections.Generic.List<string>();

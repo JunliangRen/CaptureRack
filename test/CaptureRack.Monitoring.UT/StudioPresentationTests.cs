@@ -12,6 +12,15 @@ namespace CaptureRack.Monitoring.UT;
 public sealed class StudioPresentationTests
 {
     [Theory]
+    [InlineData(null, " ", null, "")]
+    [InlineData("RF", null, "", "Source: RF")]
+    [InlineData(null, "USB", "FIFO", "USB|FIFO")]
+    [InlineData("RF", "  ", "FIFO", "Source: RF|FIFO")]
+    [InlineData("RF", "USB\nFX3", "FIFO", "Source: RF|USB\nFX3|FIFO")]
+    public void RfDiagnosticCopyPreservesNativeText(string? source, string? discovery, string? fifo, string expected) =>
+        Assert.Equal(expected.Replace("|", Environment.NewLine), RfDeviceCatalog.DescribeDiagnostics(source, discovery, fifo));
+
+    [Theory]
     [InlineData(false, VideoSignal.Unknown, "StudioTextMutedBrush", "Idle", "StudioNeutralPillBrush")]
     [InlineData(false, VideoSignal.NoInput, "StudioTextMutedBrush", "Idle", "StudioNeutralPillBrush")]
     [InlineData(false, VideoSignal.Present, "StudioTextMutedBrush", "Idle", "StudioNeutralPillBrush")]

@@ -212,13 +212,7 @@ public sealed partial class RfFileWorkspace : UserControl
         SourceKind.SelectedIndex = 0;
         RfPanel.ShowSource(new(RfSourceKind.File, false));
         SourceCard.RefreshButton.Click += RefreshReceivers_Click;
-        SourceCard.CopyDiagnosticsButton.Click += (_, _) =>
-        {
-            var data = new DataPackage();
-            data.SetText(string.Join(Environment.NewLine, new[] { SelectedDevice?.Label, SourceCard.Diagnostics.Text, Telemetry.Reading }
-                .Where(value => !string.IsNullOrWhiteSpace(value))));
-            Clipboard.SetContent(data);
-        };
+        SourceCard.CopyDiagnosticsButton.Click += (_, _) => SourceCard.CopyDiagnostics(SelectedDevice?.Label, Telemetry.Reading);
         SampleRate.ValueChanged += SampleRate_Changed;
         SourceKind.SelectionChanged += (_, _) =>
         {
@@ -386,10 +380,7 @@ public sealed partial class RfFileWorkspace : UserControl
         MonitorViewport.Localize(StudioLabels.Get("SplitResizeTooltip"));
         Tuning.ApplyLanguage(StudioLabels.Get);
         Telemetry.ApplyLanguage(StudioLabels.Get);
-        SourceCard.SourceSectionHeading.Text = StudioLabels.Get("RfSourceHeading");
-        SourceCard.DeviceLabelText.Text = StudioLabels.Get("Device");
-        SourceCard.RefreshLabel.Text = StudioLabels.Get("Refresh");
-        SourceCard.FileRateLabel.Text = $"{StudioLabels.Get("RfMetricSampleRate")} (MSPS)";
+        SourceCard.ApplyLanguage(StudioLabels.Get, discovering);
         FilePicker.Label.Text = StudioLabels.Get("RfOpenFile");
         if (file == null) PlaybackPath.Text = StudioLabels.Get("RfPlaybackDropHint");
         UpdateCatalogLanguage();

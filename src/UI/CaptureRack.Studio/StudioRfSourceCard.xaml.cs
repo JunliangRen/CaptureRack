@@ -1,8 +1,43 @@
+using CaptureRack.App.Controls;
+using CaptureRack.SignalCapture;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace CaptureRack.Studio;
 
 public sealed partial class StudioRfSourceCard : UserControl
 {
     public StudioRfSourceCard() => InitializeComponent();
+
+    internal void ApplyLanguage(Func<string, string> label, bool scanning)
+    {
+        SourceSectionHeading.Text = label("RfSourceHeading");
+        DeviceLabelText.Text = label("Device");
+        AutomationProperties.SetName(DeviceBox, DeviceLabelText.Text);
+        var copy = label("RfCopyDiagnostics");
+        AutomationProperties.SetName(CopyDiagnosticsButton, copy);
+        ToolTipService.SetToolTip(CopyDiagnosticsButton, copy);
+        FileRateLabel.Text = $"{label("RfMetricSampleRate")} (MSPS)";
+        ShowScan(scanning, label);
+    }
+
+    internal void ShowScan(bool scanning, Func<string, string> label)
+    {
+        RefreshIcon.Visibility = scanning ? Visibility.Collapsed : Visibility.Visible;
+        RefreshRing.Visibility = scanning ? Visibility.Visible : Visibility.Collapsed;
+        RefreshRing.IsActive = scanning;
+        RefreshLabel.Text = label(scanning ? "RfScanningDevices" : "Refresh");
+    }
+
+    internal void CopyDiagnostics(string? source, string telemetry)
+    {
+        var text = RfDeviceCatalog.DescribeDiagnostics(source, Diagnostics.Text, telemetry);
+        if (text.Length == 0) return;
+        var data = new DataPackage();
+        data.SetText(text);
+        Clipboard.SetContent(data);
+        StudioFeedback.FlashCopied(CopyDiagnosticsIcon, "\uE8C8", themeRoot: this);
+    }
 }

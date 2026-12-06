@@ -3,7 +3,6 @@ using System.Runtime.InteropServices;
 using CaptureRack.App.Controls;
 using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Globalization.NumberFormatting;
@@ -16,18 +15,11 @@ public sealed partial class RfInspectorView : UserControl
     private Studio.StudioRfTuning CaptureTuningCard => RfPanel.CaptureTuningCard;
     private Studio.StudioRfTelemetry Telemetry => RfPanel.Telemetry;
 
-    private TextBlock SourceSectionHeading => SourceCard.SourceSectionHeading;
     private Button CopyDiagnosticsButton => SourceCard.CopyDiagnosticsButton;
-    private FontIcon CopyDiagnosticsIcon => SourceCard.CopyDiagnosticsIcon;
     private Button RefreshButton => SourceCard.RefreshButton;
-    private FontIcon RefreshIcon => SourceCard.RefreshIcon;
-    private ProgressRing RefreshRing => SourceCard.RefreshRing;
-    private TextBlock RefreshLabel => SourceCard.RefreshLabel;
-    private TextBlock DeviceLabelText => SourceCard.DeviceLabelText;
     private ComboBox DeviceBox => SourceCard.DeviceBox;
     private Border PlaybackFilePanel => SourceCard.PlaybackFilePanel;
     private Studio.StudioRfFilePicker FilePicker => SourceCard.FilePicker;
-    private TextBlock FileRateLabel => SourceCard.FileRateLabel;
     private NumberBox FileRate => SourceCard.FileRate;
     private Border DiagnosticsBanner => SourceCard.DiagnosticsBanner;
     private TextBlock Diagnostics => SourceCard.Diagnostics;
@@ -93,7 +85,7 @@ public sealed partial class RfInspectorView : UserControl
     {
         InitializeComponent();
         SourceCard.RefreshButton.Click += RefreshClick;
-        SourceCard.CopyDiagnosticsButton.Click += CopyDiagnosticsClick;
+        SourceCard.CopyDiagnosticsButton.Click += (_, _) => SourceCard.CopyDiagnostics(DeviceLabel, Telemetry.Reading);
         SourceCard.PlaybackFilePanel.Drop += PlaybackFilePanel_Drop;
         SourceCard.PlaybackFilePanel.DragOver += PlaybackFilePanel_DragOver;
         SourceCard.PlaybackFilePanel.DragLeave += PlaybackFilePanel_DragLeave;
@@ -248,16 +240,9 @@ public sealed partial class RfInspectorView : UserControl
         restoring = true;
         try
         {
-            SourceSectionHeading.Text = labels("RfSourceHeading");
+            SourceCard.ApplyLanguage(labels, refreshing);
             CaptureTuningCard.ApplyLanguage(labels);
             Telemetry.ApplyLanguage(labels);
-            DeviceLabelText.Text = labels("Device");
-            RefreshLabel.Text = refreshing ? labels("RfScanningDevices") : labels("Refresh");
-            ToolTipService.SetToolTip(CopyDiagnosticsButton, labels("RfCopyDiagnostics"));
-            AutomationProperties.SetName(CopyDiagnosticsButton, labels("RfCopyDiagnostics"));
-            FileRateLabel.Text = $"{labels("RfMetricSampleRate")} (MSPS)";
-            AutomationProperties.SetName(DeviceBox, labels("Device"));
-
             PreviewOptions.Bind(labels);
 
             bool protocolV1 = (DeviceBox.SelectedItem as RfDeviceChoice)?.Ddd?.VendorId == 0x1209;
@@ -343,10 +328,7 @@ public sealed partial class RfInspectorView : UserControl
 #endif
         PreviewOptions.Update(canDecode, !refreshing, hifi, playback ? PlaybackFile?.Rate ?? 0 : Selection?.HardwareRate ?? 0, openedFile);
 
-        RefreshIcon.Visibility = refreshing ? Visibility.Collapsed : Visibility.Visible;
-        RefreshRing.Visibility = refreshing ? Visibility.Visible : Visibility.Collapsed;
-        RefreshRing.IsActive = refreshing;
-        RefreshLabel.Text = localize(refreshing ? "RfScanningDevices" : "Refresh");
+        SourceCard.ShowScan(refreshing, localize);
 
         DeviceBox.IsEnabled = Format.IsEnabled = RefreshButton.IsEnabled = RtlMode.IsEnabled =
             FrequencyPreset.IsEnabled = RatePreset.IsEnabled = Frequency.IsEnabled = CustomRate.IsEnabled = edit;
@@ -414,24 +396,6 @@ public sealed partial class RfInspectorView : UserControl
         {
             PlaybackFileDropFailed?.Invoke(ex.Message);
         }
-    }
-
-    private void CopyDiagnosticsClick(object sender, RoutedEventArgs args)
-    {
-        var lines = new List<string>();
-        if (!string.IsNullOrWhiteSpace(DeviceLabel))
-            lines.Add($"Source: {DeviceLabel}");
-        if (!string.IsNullOrWhiteSpace(Diagnostics.Text))
-            lines.Add(Diagnostics.Text);
-        if (!string.IsNullOrWhiteSpace(Telemetry.Reading))
-            lines.Add(Telemetry.Reading);
-        if (lines.Count == 0)
-            return;
-
-        var package = new DataPackage();
-        package.SetText(string.Join(Environment.NewLine, lines));
-        Clipboard.SetContent(package);
-        StudioFeedback.FlashCopied(CopyDiagnosticsIcon, "\uE8C8", themeRoot: this);
     }
 
     private async void RefreshClick(object sender, RoutedEventArgs args)

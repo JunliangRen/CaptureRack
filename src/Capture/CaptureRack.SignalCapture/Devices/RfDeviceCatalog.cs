@@ -8,6 +8,15 @@ public sealed record RfDeviceChoice(string Key, string Label, RfUsbDevice? Ddd, 
 
 public static class RfDeviceCatalog
 {
+    public static string DescribeDiagnostics(string? source, string? discovery, string? telemetry)
+    {
+        var lines = new List<string>(3);
+        if (!string.IsNullOrWhiteSpace(source)) lines.Add($"Source: {source}");
+        if (!string.IsNullOrWhiteSpace(discovery)) lines.Add(discovery);
+        if (!string.IsNullOrWhiteSpace(telemetry)) lines.Add(telemetry);
+        return string.Join(Environment.NewLine, lines);
+    }
+
     public static int ResolveSelectionIndex(IReadOnlyList<string> candidateKeys, string? preferredKey, string? savedKey)
     {
         if (candidateKeys.Count == 0)
