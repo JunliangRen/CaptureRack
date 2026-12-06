@@ -1449,6 +1449,12 @@
   <data name="DsSampleResult" xml:space="preserve">
     <value>已收到的樣本</value>
   </data>
+  <data name="CameraWaitingFormat" xml:space="preserve">
+    <value>等待協商格式</value>
+  </data>
+  <data name="CameraWaitingSample" xml:space="preserve">
+    <value>等待首個樣本</value>
+  </data>
   <data name="DsNotTested" xml:space="preserve">
     <value>尚未測試</value>
   </data>

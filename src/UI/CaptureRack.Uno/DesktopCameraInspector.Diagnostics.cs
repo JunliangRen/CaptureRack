@@ -57,15 +57,15 @@ internal sealed partial class DesktopCameraInspector
         var negotiated = fmt == null ? (showPreviewEvidence ? PreviewFailure : latest?.Failure) :
             view.DescribeVideo(fmt.Encoding, (int)fmt.Size.Width, (int)fmt.Size.Height, fmt.Interval?.FramesPerSecond, ScanKey(fmt.Scan));
         var received = first == null ? (showPreviewEvidence ? PreviewFailure : sampled?.Failure) :
-            $"{first.Bytes:N0} B · {StudioLabels.Get(ScanKey(first.Scan))}" + (first.Complete ? "" : " · " + StudioLabels.Get("CameraInspectionFailed"));
+            view.DescribeVideoSample(first.Bytes, ScanKey(first.Scan), first.Complete);
         var livePcm = observedPcm;
         var pcmFormat = DescribePcm(showPreviewEvidence ? livePcm?.Format : latest?.NegotiatedAudio);
         var audioSample = showPreviewEvidence ? livePcm?.FirstSample : sampled?.AudioSample;
-        var pcmSample = audioSample is { } block ? $"{StudioLabels.Get("DsAudio")} · {block.Bytes:N0} B" : null;
+        var pcmSample = audioSample is { } block ? view.DescribeAudioSample(block.Bytes) : null;
         view.ShowEvidence(StudioCameraFormatDetails.JoinStreams(advertised, DescribePcm(pcmInput?.Format)),
             StudioCameraFormatDetails.JoinStreams(negotiated, showPreviewEvidence ? pcmFormat : pcmFormat ?? AudioProblem(latest?.AudioFailure)),
             StudioCameraFormatDetails.JoinStreams(received, StudioCameraFormatDetails.JoinStreams(pcmSample,
-                AudioProblem(showPreviewEvidence ? pcmFailure?.Message : sampled?.AudioFailure))));
+                AudioProblem(showPreviewEvidence ? pcmFailure?.Message : sampled?.AudioFailure))), live: showPreviewEvidence && previewState == "active");
     }
 
     private static string? AudioProblem(string? error) =>

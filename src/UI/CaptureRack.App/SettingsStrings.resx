@@ -1449,6 +1449,12 @@
   <data name="DsSampleResult" xml:space="preserve">
     <value>Samples received</value>
   </data>
+  <data name="CameraWaitingFormat" xml:space="preserve">
+    <value>Waiting for the negotiated format</value>
+  </data>
+  <data name="CameraWaitingSample" xml:space="preserve">
+    <value>Waiting for the first sample</value>
+  </data>
   <data name="DsNotTested" xml:space="preserve">
     <value>Not tested</value>
   </data>

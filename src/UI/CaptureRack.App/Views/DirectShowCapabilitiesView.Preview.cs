@@ -135,6 +135,13 @@ public sealed partial class DirectShowCapabilitiesView
             ExpectedAudio = audio
         }, feed, () =>
         {
+            var session = liveSession.Preview!;
+            var dispatcher = DispatcherQueue;
+            session.EvidenceChanged += () => dispatcher.TryEnqueue(() =>
+            {
+                if (liveSession.Preview == session && VideoFormat is { } selected)
+                    ShowLiveEvidence(session, selected);
+            });
             previewDiagnostic = null;
             HideNotice();
             PreviewFailure = null;

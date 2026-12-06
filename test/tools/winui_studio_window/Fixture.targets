@@ -11,6 +11,8 @@
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'CaptureRack.App'">
     <Compile Remove="App.xaml.cs" />
     <Compile Remove="Views/DirectShowCapabilitiesView.Diagnostics.cs" Condition="'$(StudioCameraReportSource)' != ''" />
+    <Compile Remove="Views/DirectShowCapabilitiesView.Preview.cs" Condition="'$(StudioCameraPreviewSource)' != ''" />
+    <Compile Include="$(StudioCameraPreviewSource)" Condition="'$(StudioCameraPreviewSource)' != ''" />
     <Compile Include="$(StudioCameraReportSource)" Condition="'$(StudioCameraReportSource)' != ''" />
     <Compile Include="$(MSBuildThisFileDirectory)MediaQcWindowCheck.cs" Condition="'$(StudioMediaQcCheck)' == 'true'" />
     <Compile Include="$(MSBuildThisFileDirectory)DeckLinkHardwareCheck.cs" Condition="'$(StudioCardCheck)' == 'true'" />

@@ -14,6 +14,13 @@ public sealed class DirectShowSampleSession
     private readonly Channel<RawFrame> frames;
     private DirectShowFormat? videoFormat, audioFormat;
     private CameraPcmSampleEvidence? firstAudioSample;
+    private int? firstVideoBytes;
+    internal event Action? EvidenceChanged;
+
+    internal (DirectShowFormat? Video, DirectShowFormat? Audio, int? VideoBytes, CameraPcmSampleEvidence? Pcm) ReadPreviewEvidence()
+    {
+        lock (recordingGate) return (videoFormat, audioFormat, firstVideoBytes, firstAudioSample);
+    }
     private readonly Lock recordingGate = new();
     private DirectShowRecording? recording;
     private bool ended;
@@ -68,11 +75,6 @@ public sealed class DirectShowSampleSession
     public DirectShowFormat? NegotiatedVideo => Volatile.Read(ref videoFormat);
     public DirectShowFormat? NegotiatedAudio => Volatile.Read(ref audioFormat);
 
-    internal (DirectShowFormat? Format, CameraPcmSampleEvidence? FirstSample) ReadAudioEvidence()
-    {
-        lock (recordingGate) return (audioFormat, firstAudioSample);
-    }
-
     public long Received => Interlocked.Read(ref received);
     public void SetFormats(DirectShowFormat video, DirectShowFormat? audio)
     {
@@ -81,17 +83,26 @@ public sealed class DirectShowSampleSession
             throw new NotSupportedException(video.Description);
         lock (recordingGate)
         {
+            if (videoFormat == video && audioFormat == audio) return;
+            if (videoFormat != video) firstVideoBytes = null;
             if (audioFormat != audio) firstAudioSample = null;
             Volatile.Write(ref audioFormat, audio);
             Volatile.Write(ref videoFormat, video);
         }
+        EvidenceChanged?.Invoke();
     }
 
     public bool ReceiveVideo(CaptureSample sample)
     {
+        bool first;
         lock (recordingGate)
+        {
             recording?.Accept(true, sample);
+            first = !ended && videoFormat != null && firstVideoBytes == null;
+            if (first) firstVideoBytes = sample.Bytes.Length;
+        }
         Interlocked.Increment(ref received);
+        if (first) EvidenceChanged?.Invoke();
         if (Encoding is null)
             return true;
         if (sample.Bytes.IsEmpty || sample.Bytes.Length > 256 * 1024 * 1024)
@@ -112,9 +123,10 @@ public sealed class DirectShowSampleSession
         lock (recordingGate)
         {
             recording?.Accept(false, sample);
-            if (!ended && firstAudioSample == null && !sample.Bytes.IsEmpty && audioFormat is { IsPcm: true, BlockAlign: int align })
-                firstAudioSample = CameraPcmSampleEvidence.FromBlockAlign(align, sample);
+            if (ended || firstAudioSample != null || sample.Bytes.IsEmpty || audioFormat is not { IsPcm: true, BlockAlign: int align }) return;
+            firstAudioSample = CameraPcmSampleEvidence.FromBlockAlign(align, sample);
         }
+        EvidenceChanged?.Invoke();
     }
 
     public sealed class RawFrame : IDisposable

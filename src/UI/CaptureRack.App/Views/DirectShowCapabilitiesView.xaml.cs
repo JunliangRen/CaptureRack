@@ -386,6 +386,11 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
 
         if (video is null)
             return;
+        if (liveSession.Preview is { } preview)
+        {
+            ShowLiveEvidence(preview, video);
+            return;
+        }
         Details.ShowEvidence(DescribeSelection(video, audio), negotiated is null ? null :
             DescribeSelection(negotiated.VideoFormat, negotiated.AudioFormat), sampled is null ? null :
             string.Join("\n", new[]
@@ -394,6 +399,17 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
                 sampled.Audio is { } stats ? string.Format(L("DsSamples"), L("DsAudio"), stats.Samples) : null,
                 sampled.DriverDroppedFrames is { } drops ? string.Format(L("DsDriverDrops"), drops) : null
             }.OfType<string>()));
+    }
+
+    private void ShowLiveEvidence(DirectShowPreviewSession session, DirectShowFormat selected)
+    {
+        var evidence = session.ReadPreviewEvidence();
+        var videoSample = evidence.Video is { } format && evidence.VideoBytes is { } bytes
+            ? Details.DescribeVideoSample(bytes, ScanOrder(format), bytes > 0) : null;
+        var audioSample = evidence.Pcm is { } pcm ? Details.DescribeAudioSample(pcm.Bytes) : null;
+        Details.ShowEvidence(DescribeSelection(selected, AudioFormat),
+            evidence.Video is { } video ? DescribeSelection(video, evidence.Audio) : null,
+            Studio.StudioCameraFormatDetails.JoinStreams(videoSample, audioSample), live: true);
     }
 
     private string DescribeSelection(DirectShowFormat video, DirectShowFormat? audio) =>

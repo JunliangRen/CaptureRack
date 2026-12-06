@@ -11,6 +11,80 @@ namespace CaptureRack.App.Views;
 public sealed partial class DirectShowCapabilitiesView
 {
 #if STUDIO_CAMERA_REPORT
+    private static DirectShowGraphRunner? evidenceGraph;
+    private static DirectShowCaptureResult RunEvidenceGraph(DirectShowCaptureRequest request,
+        Action<DirectShowFormat, DirectShowFormat?> formats, CaptureRack.Core.CaptureSampleHandler video,
+        CaptureRack.Core.CaptureSampleHandler audio, CancellationToken stop,
+        Action<Func<DirectShowControlChange?, DirectShowControl[]>> controls, Action<string> trace) =>
+        (evidenceGraph ?? throw new InvalidOperationException("Unexpected camera graph"))(request, formats, video, audio, stop, controls, trace);
+
+    private async Task CheckLiveEvidencePanel(DirectShowDevice device, DirectShowFormat video)
+    {
+        var pcm = new DirectShowFormat(8, "audio", "Audio", "audio", Guid.Empty, Guid.Empty, Guid.Empty)
+        { SampleRate = 48000, BitsPerSample = 16, Channels = 2, BlockAlign = 4, WaveFormatTag = 1 };
+        DirectShowStreamStats stats = new(2, 8, 0, 0, 0, null, null, null, 4, 4);
+        var old = new DirectShowCaptureResult(device, video, null, stats with { Samples = 37 }, null, null, "sampled", null);
+        negotiated = sampled = old;
+        RenderEvidence();
+        var rows = new Dictionary<string, object>();
+        void Row(string key, string negotiatedText, string sampleText) => rows[key] = new
+        {
+            actual = new[] { Details.NegotiatedText.Text, Details.SampleText.Text }, expected = new[] { negotiatedText, sampleText }
+        };
+        string VideoCount(long n) => string.Format(L("DsSamples"), L("DsVideo"), n);
+        Row("manual", Describe(video), VideoCount(37));
+        using var advance = new SemaphoreSlim(0);
+        using var delivered = new SemaphoreSlim(0);
+        using var feed = new PreviewFeed();
+        int frameBytes = checked(video.Width!.Value * video.Height!.Value * 2);
+        evidenceGraph = (_, formats, onVideo, onAudio, stop, _, _) =>
+        {
+            void Next()
+            {
+                delivered.Release();
+                if (!advance.Wait(TimeSpan.FromSeconds(15), stop)) throw new TimeoutException("camera panel fixture");
+            }
+            Next();
+            formats(video, pcm);
+            Next();
+            onVideo(new(new byte[frameBytes], false));
+            Next();
+            onAudio(new(new byte[16], false));
+            Next();
+            onVideo(new(new byte[frameBytes], false));
+            onAudio(new(new byte[32], false));
+            Next();
+            return new(device, video, pcm, stats, stats, null, "complete", null);
+        };
+        try
+        {
+            var running = RunPreviewAsync(feed, device, video, pcm);
+            async Task Observe(string key, string format, string samples)
+            {
+                if (!await delivered.WaitAsync(TimeSpan.FromSeconds(15))) throw new TimeoutException(key);
+                var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult());
+                await drained.Task;
+                Row(key, format, samples);
+                advance.Release();
+            }
+            var waitingSample = L("CameraWaitingSample");
+            var negotiatedText = DescribeSelection(video, pcm);
+            var first = $"{frameBytes:N0} B · {L(ScanOrder(video))}";
+            var both = first + "\n" + L("DsAudio") + " · 16 B";
+            await Observe("opening", L("CameraWaitingFormat"), waitingSample);
+            await Observe("negotiated", negotiatedText, waitingSample);
+            await Observe("firstVideo", negotiatedText, first);
+            await Observe("firstAudio", negotiatedText, both);
+            await Observe("later", negotiatedText, both);
+            await running;
+            Row("stopped", negotiatedText, VideoCount(2) + "\n" + string.Format(L("DsSamples"), L("DsAudio"), 2));
+            File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_CHECK")!, "camera-live-panel.json"),
+                JsonSerializer.Serialize(rows));
+        }
+        finally { evidenceGraph = null; }
+    }
+
     private string? comparisonReport;
     private void CaptureReportForComparison(string report) => comparisonReport = report;
 
@@ -235,6 +309,7 @@ public sealed partial class DirectShowCapabilitiesView
             throw new InvalidDataException("The copied DirectShow report lost the selected camera or measured stream.");
         report.Remove("CapturedAt");
         result.Add(new { copiedReport = report });
+        await CheckLiveEvidencePanel(device, modes[0]);
         await CheckDeliveredPcmReport(device, modes[0]);
 #endif
         ClearTests();

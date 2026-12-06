@@ -36,8 +36,15 @@ internal sealed class DirectShowPreviewSession(PreviewFeed feed, DirectShowGraph
 
     internal DirectShowFormat? NegotiatedVideo => samples.NegotiatedVideo;
     internal DirectShowFormat? NegotiatedAudio => samples.NegotiatedAudio;
-    internal (DirectShowFormat? Format, Camera.CameraPcmSampleEvidence? FirstSample) ReadAudioEvidence() =>
-        samples.ReadAudioEvidence();
+
+    internal event Action EvidenceChanged
+    {
+        add => samples.EvidenceChanged += value;
+        remove => samples.EvidenceChanged -= value;
+    }
+
+    internal (DirectShowFormat? Video, DirectShowFormat? Audio, int? VideoBytes, Camera.CameraPcmSampleEvidence? Pcm)
+        ReadPreviewEvidence() => samples.ReadPreviewEvidence();
 
     internal SpeakerPlaybackState SpeakerState => Volatile.Read(ref monitor)?.State ?? SpeakerPlaybackState.Off;
     internal long Received => samples.Received;

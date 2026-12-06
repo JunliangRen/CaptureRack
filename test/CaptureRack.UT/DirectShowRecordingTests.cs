@@ -20,24 +20,63 @@ public sealed class DirectShowRecordingTests
         var end = TimeSpan.FromTicks(608);
         session.SetFormats(video, null);
         session.ReceiveAudio(new(bytes, true, start, end));
-        Assert.Null(session.ReadAudioEvidence().FirstSample);
+        Assert.Null(session.ReadPreviewEvidence().Pcm);
         session.SetFormats(video, pcm with { WaveFormatTag = 3 });
         session.ReceiveAudio(new(bytes, false));
-        Assert.Null(session.ReadAudioEvidence().FirstSample);
+        Assert.Null(session.ReadPreviewEvidence().Pcm);
         session.SetFormats(video, pcm);
         session.ReceiveAudio(new([], false));
-        Assert.Equal(pcm, session.ReadAudioEvidence().Format);
-        Assert.Null(session.ReadAudioEvidence().FirstSample);
+        Assert.Equal(pcm, session.ReadPreviewEvidence().Audio);
+        Assert.Null(session.ReadPreviewEvidence().Pcm);
         session.ReceiveAudio(new(bytes, true, start, end));
         session.SetFormats(video, pcm);
         session.ReceiveAudio(new(new byte[24], false));
-        Assert.Equal(new CaptureRack.Camera.CameraPcmSampleEvidence(16, 2, start, end, true), session.ReadAudioEvidence().FirstSample);
+        Assert.Equal(new CaptureRack.Camera.CameraPcmSampleEvidence(16, 2, start, end, true), session.ReadPreviewEvidence().Pcm);
         session.SetFormats(video, pcm with { BlockAlign = 6 });
-        Assert.Null(session.ReadAudioEvidence().FirstSample);
+        Assert.Null(session.ReadPreviewEvidence().Pcm);
         session.ReceiveAudio(new(new byte[5], false));
         session.End(null);
         session.ReceiveAudio(new(bytes, true));
-        Assert.Equal(new CaptureRack.Camera.CameraPcmSampleEvidence(5, null, null, null, false), session.ReadAudioEvidence().FirstSample);
+        Assert.Equal(new CaptureRack.Camera.CameraPcmSampleEvidence(5, null, null, null, false), session.ReadPreviewEvidence().Pcm);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LiveInspectorNotifiesOnNegotiationAndFirstSamplesInEitherDeliveryOrder(bool pcmFirst)
+    {
+        var session = new DirectShowSampleSession();
+        var video = Video();
+        var pcm = Audio() with { BlockAlign = 4 };
+        int updates = 0;
+        session.EvidenceChanged += () => updates++;
+        Assert.Equal((null, null, null, null), session.ReadPreviewEvidence());
+        session.SetFormats(video, pcm);
+        Assert.Equal((video, pcm, null, null), session.ReadPreviewEvidence());
+        void SendVideo() => session.ReceiveVideo(new(new byte[8], false));
+        void SendAudio() => session.ReceiveAudio(new(new byte[12], false));
+        if (pcmFirst) SendAudio(); else SendVideo();
+        var first = session.ReadPreviewEvidence();
+        Assert.Equal(pcmFirst ? (int?)null : 8, first.VideoBytes);
+        Assert.Equal(pcmFirst ? 3 : (int?)null, first.Pcm?.Frames);
+        SendVideo();
+        SendAudio();
+        session.ReceiveVideo(new(new byte[10], false));
+        session.ReceiveAudio(new(new byte[16], false));
+        session.SetFormats(video, pcm);
+        Assert.Equal(3, updates);
+        Assert.Equal(8, session.ReadPreviewEvidence().VideoBytes);
+        Assert.Equal(12, session.ReadPreviewEvidence().Pcm!.Bytes);
+        session.SetFormats(video, null);
+        Assert.Null(session.ReadPreviewEvidence().Pcm);
+        Assert.Equal(8, session.ReadPreviewEvidence().VideoBytes);
+        session.SetFormats(Video(4, 2), pcm);
+        Assert.Null(session.ReadPreviewEvidence().VideoBytes);
+        session.End(null);
+        SendVideo();
+        SendAudio();
+        Assert.Equal(5, updates);
+        while (session.Frames.TryRead(out var frame)) frame.Dispose();
     }
 
     [Fact]

@@ -40,16 +40,21 @@ public sealed partial class StudioCameraFormatDetails : UserControl
         CopyDiagnosticsButton.IsEnabled = canCopy;
     }
 
-    internal void ShowEvidence(string advertised, string? negotiated, string? sample)
+    internal void ShowEvidence(string advertised, string? negotiated, string? sample, bool live = false)
     {
         AdvertisedText.Text = advertised;
-        NegotiatedText.Text = negotiated ?? localize("DsNotTested");
-        SampleText.Text = sample ?? localize("DsNotTested");
+        NegotiatedText.Text = negotiated ?? localize(live ? "CameraWaitingFormat" : "DsNotTested");
+        SampleText.Text = sample ?? localize(live ? "CameraWaitingSample" : "DsNotTested");
     }
 
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(video))]
     internal static string? JoinStreams(string? video, string? audio) =>
         video == null ? audio : audio == null ? video : video + "\n" + audio;
+
+    internal string DescribeVideoSample(int bytes, string scanKey, bool complete) =>
+        $"{bytes:N0} B · {localize(scanKey)}" + (complete ? "" : " · " + localize("CameraInspectionFailed"));
+
+    internal string DescribeAudioSample(int bytes) => $"{localize("DsAudio")} · {bytes:N0} B";
 
     internal string DescribeAudio(string codec, int? rate, int? channels, int? bits) =>
         string.Format(localize("DsAudioDescription"), codec, rate, channels, bits);

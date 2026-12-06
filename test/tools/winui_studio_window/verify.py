@@ -32,6 +32,12 @@ def exercise(checkout, output, background, *, rf=False, card=None, firewire=Fals
         source_path = output / "DirectShowCapabilitiesView.Diagnostics.cs"
         source_path.write_text(report_source.replace(sink, "CaptureReportForComparison("), encoding="utf-8")
         report_args.append(f"-p:StudioCameraReportSource={source_path}")
+        graph_source = (checkout / "src/UI/CaptureRack.App/Views/DirectShowCapabilitiesView.Preview.cs").read_text(encoding="utf-8-sig")
+        constructor = "new(DirectShowJpegDecoder.DecodeAsync)"
+        assert graph_source.count(constructor) == 1
+        graph_path = output / "DirectShowCapabilitiesView.Preview.cs"
+        graph_path.write_text(graph_source.replace(constructor, "new(DirectShowJpegDecoder.DecodeAsync, RunEvidenceGraph)"), encoding="utf-8")
+        report_args.append(f"-p:StudioCameraPreviewSource={graph_path}")
     subprocess.run(["dotnet", "publish", checkout / "src/UI/CaptureRack.App", "-c", "Release",
                     "-p:Platform=x64", "-r", "win-x64", "--self-contained", "-o", binary,
                     *report_args,
@@ -211,6 +217,15 @@ if __name__ == "__main__":
     for name in ("settings-window.json", "settings-matched.json", "settings-recovery.json", "instruments.json", "scope-labels.json", "instrument-captions.json", "interactions.json", "camera-formats.json", "decklink-routing.json", "decklink-vanc.json", "decklink-idle.json", "decklink-notices.json", "unavailable-source.json", "storage-views.json", "bad-settings/read.json"):
         assert json.loads((evidence / "before" / name).read_bytes()) == json.loads((evidence / "after" / name).read_bytes()), name
     if args.camera_report:
+        for side in ("before", "after"):
+            live = json.loads((evidence / side / "camera-live-panel.json").read_bytes())
+            old = live["manual"]["actual"]
+            assert old != live["opening"]["expected"]
+            follows_live = live["opening"]["actual"] != old
+            assert side != "after" or follows_live
+            for stage in ("opening", "negotiated", "firstVideo", "firstAudio", "later"):
+                assert live[stage]["actual"] == (live[stage]["expected"] if follows_live else old), (side, stage, live[stage])
+            assert live["stopped"]["actual"] == live["stopped"]["expected"]
         def pcm_report(side):
             return json.loads((evidence / side / "camera-pcm.json").read_bytes())
         before, after = pcm_report("before"), pcm_report("after")
