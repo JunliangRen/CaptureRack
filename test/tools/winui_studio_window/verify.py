@@ -222,6 +222,14 @@ if __name__ == "__main__":
         assert json.loads((evidence / "before" / name).read_bytes()) == json.loads((evidence / "after" / name).read_bytes()), name
     if args.camera_report:
         for side in ("before", "after"):
+            formats = json.loads((evidence / side / "camera-availability.json").read_bytes())
+            assert [f["encoding"] for f in formats] == ["YUY2", "MPG2", "ZZZZ"]
+            assert [(f["preview"], f["record"], f["start"]) for f in formats] == [(True, True, True), (False, True, True), (False, False, False)]
+            assert all(f["sample"] and f["negotiate"] for f in formats)
+            assert formats[0]["hint"] is None
+            assert formats[2]["hint"] == "Live preview is unavailable for this format. You can still test sample delivery."
+            record_only = "Recording is available. No picture preview."
+            assert formats[1]["hint"] == record_only or (side == "before" and formats[1]["hint"] is None)
             live = json.loads((evidence / side / "camera-live-panel.json").read_bytes())
             old = live["manual"]["actual"]
             assert old != live["opening"]["expected"]

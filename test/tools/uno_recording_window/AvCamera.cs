@@ -102,12 +102,13 @@ public static partial class StartupHook
             throw new InvalidDataException("Camera discovery requested microphone access or hid its permission control.");
         var details = Part(card, "FormatDetails");
         Press((Button)Part(details, "DetailsToggleButton"));
+        var source = (ILiveMediaSource)monitor.GetType().GetField("camera", Members)!.GetValue(monitor)!;
+        CheckRecordOnlyCameraHint(card, source);
         await CheckIdleCameraDetailsAsync(details, "1280 × 720");
         set(3);
         try { await CheckControlReadFailureAsync(details); }
         finally { set(4); }
         await CheckAvRecordingAsync(page, monitor, handle, false);
-        var source = (ILiveMediaSource)monitor.GetType().GetField("camera", Members)!.GetValue(monitor)!;
         var preview = (Button)Part(monitor, "PreviewButton");
         encoding.SelectedItem = encoding.Items.Cast<object>().Single(item => Value(item, "Label") == "v210");
         await CheckAvV210Async(page, monitor, source, preview);

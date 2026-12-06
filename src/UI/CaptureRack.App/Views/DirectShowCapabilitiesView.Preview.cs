@@ -3,7 +3,6 @@ using CaptureRack.Audio;
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
 using CaptureRack.DirectShow.Windows.Capture;
-using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace CaptureRack.App.Views;
@@ -110,14 +109,6 @@ public sealed partial class DirectShowCapabilitiesView
     public void SetAudioMonitorRoute(AudioMonitorRoute route) => liveSession.Preview?.SetAudioMonitorRoute(route);
 
     public StereoLevels? ReadAudioLevels() => liveSession.Preview?.ReadAudioLevels();
-
-    private void UpdatePreviewControls()
-    {
-        PreviewUnavailableBanner.Visibility = VideoFormat is not null && !HasPreview && !SupportsRecording
-            ? Visibility.Visible : Visibility.Collapsed;
-        PreviewUnavailable.Text = L("DsPreviewUnsupported");
-        UpdateRecordingControls();
-    }
 
     public Task StartAsync(PreviewFeed feed)
     {

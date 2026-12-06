@@ -7,6 +7,25 @@ using Microsoft.UI.Xaml.Controls;
 
 public static partial class StartupHook
 {
+    // Unix fixture cameras have picture decoders. Exercise the same mounted card with a record-only provider.
+    private static void CheckRecordOnlyCameraHint(FrameworkElement card, ILiveMediaSource source)
+    {
+        var apply = card.GetType().GetMethod("ApplyAvailability", Members)!;
+        var notice = Part(card, "PreviewUnavailableBanner");
+        void Show(CameraFormatAvailability format) =>
+            apply.Invoke(card, [default(CameraInspectorActivity), true, format]);
+        try
+        {
+            Show(new(true, false, true, true));
+            if (notice.Visibility != Visibility.Visible ||
+                ((TextBlock)Part(card, "PreviewUnavailable")).Text != "Recording is available. No picture preview.")
+                throw new InvalidDataException("The shared camera card did not explain record-only capture.");
+        }
+        finally { Show(new(true, source.HasPreview, source.SupportsRecording, source.HasPreview)); }
+        if (notice.Visibility != Visibility.Collapsed)
+            throw new InvalidDataException("Restoring a decodable camera mode left the record-only notice visible.");
+    }
+
     private static async Task<string> CheckCameraFolderAsync(FrameworkElement monitor, ILiveMediaSource source, Button record)
     {
         var output = (TextBox)Part(monitor, "OutputDirectory");

@@ -1527,6 +1527,12 @@
   <data name="DsPreviewUnreadable" xml:space="preserve">
     <value>设备送来的帧无法解码。</value>
   </data>
+  <data name="CameraRecordOnly" xml:space="preserve">
+    <value>可录制，无画面预览。</value>
+  </data>
+  <data name="CameraPreviewUnavailable" xml:space="preserve">
+    <value>此格式不支持画面预览。</value>
+  </data>
   <data name="DsPreviewUnsupported" xml:space="preserve">
     <value>这个格式暂时无法实时预览，仍可测试取样。</value>
   </data>

@@ -219,6 +219,22 @@ public sealed partial class DirectShowCapabilitiesView
         DevicePicker.ItemsSource = new[] { device };
         DevicePicker.SelectedIndex = 0;
         updatingPickers = false;
+#if STUDIO_CAMERA_REPORT
+        var formatAvailability = new List<object>();
+        foreach (var tag in new[] { "YUY2", "MPG2", "ZZZZ" })
+        {
+            capabilities = new(device, false, new[] { Video(1, 720, tag, 333667) });
+            PopulateFormats(null, null);
+            RenderEvidence();
+            UpdateLayout();
+            var banner = StudioWindowContract.FindVisible(this, "PreviewUnavailable") as TextBlock;
+            formatAvailability.Add(new { encoding = tag, preview = HasPreview, record = SupportsRecording,
+                start = CanStart, sample = Details.SampleButton.IsEnabled, negotiate = Details.NegotiateButton.IsEnabled,
+                hint = banner?.Text });
+        }
+        File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_CHECK")!, "camera-availability.json"),
+            JsonSerializer.Serialize(formatAvailability));
+#endif
         capabilities = new(device, false, modes);
         PopulateFormats(null, null);
         RenderEvidence();

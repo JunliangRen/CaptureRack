@@ -37,7 +37,9 @@ internal sealed partial class DesktopCameraInspector
     {
         var view = Card.FormatDetails;
         if (disposed) return;
-        Card.ApplyAvailability(Activity, Card.DevicePicker.SelectedItem is CameraInspectorDevice, selected != null, HasPreview);
+        var previewSupported = HasPreview;
+        Card.ApplyAvailability(Activity, Card.DevicePicker.SelectedItem is CameraInspectorDevice,
+            new(selected != null, previewSupported, SupportsRecording, CanInspect: previewSupported));
         if (selected == null) return;
         bool showPreviewEvidence = formatChecks.View != CameraEvidenceView.Manual;
         var latest = formatChecks.Latest;

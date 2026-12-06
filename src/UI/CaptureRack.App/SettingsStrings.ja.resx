@@ -1527,6 +1527,12 @@
   <data name="DsPreviewUnreadable" xml:space="preserve">
     <value>デバイスから届いたフレームをデコードできません。</value>
   </data>
+  <data name="CameraRecordOnly" xml:space="preserve">
+    <value>録画できます。映像プレビューは表示されません。</value>
+  </data>
+  <data name="CameraPreviewUnavailable" xml:space="preserve">
+    <value>この形式の映像はプレビューできません。</value>
+  </data>
   <data name="DsPreviewUnsupported" xml:space="preserve">
     <value>この形式はライブプレビューに未対応です。サンプル取得はテストできます。</value>
   </data>

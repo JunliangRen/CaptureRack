@@ -310,10 +310,21 @@ public static partial class StartupHook
                 throw new InvalidOperationException("Default controls did not match the driver format.");
             var details = Part(card, "FormatDetails");
             Press((Button)Part(details, "DetailsToggleButton"));
+            var previewNotice = Part(card, "PreviewUnavailableBanner");
+            var sampleCheck = (Button)Part(details, "SampleButton");
+            var formatCheck = (Button)Part(details, "NegotiateButton");
+            color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == "H264");
+            if (previewNotice.Visibility != Visibility.Visible || sampleCheck.IsEnabled || formatCheck.IsEnabled ||
+                ((TextBlock)Part(card, "PreviewUnavailable")).Text != "Live preview is unavailable for this format.")
+                throw new InvalidDataException("The H264 camera profile advertised an unavailable preview or sample test.");
+            color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == "YUYV");
+            if (previewNotice.Visibility != Visibility.Collapsed || !sampleCheck.IsEnabled || !formatCheck.IsEnabled)
+                throw new InvalidDataException("The preview warning or disabled actions survived a switch to YUYV.");
+            var source = (ILiveMediaSource)input;
+            CheckRecordOnlyCameraHint(card, source);
             await CheckIdleCameraDetailsAsync(details, "720 × 480");
             var fixture = NativeLibrary.Load(Path.Combine(Evidence, "catalog.so"));
             var denyRead = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(fixture, "fixture_deny_read"));
-            var source = (ILiveMediaSource)input;
             bool sawLockedQuery = false;
             void ObserveReportQuery(object? sender, EventArgs args)
             {

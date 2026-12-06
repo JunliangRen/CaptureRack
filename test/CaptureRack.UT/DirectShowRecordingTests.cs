@@ -184,6 +184,25 @@ public sealed class DirectShowRecordingTests
         Assert.Equal(expected.ToArray(), decoded.ToArray());
     }
 
+    [Theory]
+    [InlineData("MPG2")]
+    [InlineData("mpg2")]
+    [InlineData(null)]
+    public void Mpeg2CameraNegotiatesAndCountsPacketsWithoutProducingPreviewFrames(string? fourCc)
+    {
+        var video = Video() with { FourCc = fourCc, Subtype = fourCc == null ? DirectShowFormat.Mpeg2Video : Guid.Empty };
+        var session = new DirectShowSampleSession();
+        session.SetFormats(video, Audio());
+        Assert.True(DirectShowRecording.Supports(video, null));
+        Assert.True(DirectShowRecording.Supports(video, Audio()));
+        Assert.False(DirectShowRecording.Supports(video, Audio() with { WaveFormatTag = 3 }));
+        Assert.False(DirectShowRecording.Supports(video with { FrameInterval100ns = 0 }, null));
+        Assert.True(session.ReceiveVideo(new(new byte[17], false)));
+        Assert.Equal(1, session.Received);
+        Assert.Equal(17, session.ReadPreviewEvidence().VideoBytes);
+        Assert.False(session.Frames.TryRead(out _));
+    }
+
     [Fact]
     public void CompressedFormatsTryTransportStreamFirst()
     {

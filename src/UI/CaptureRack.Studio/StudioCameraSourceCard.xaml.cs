@@ -74,17 +74,20 @@ public sealed partial class StudioCameraSourceCard : UserControl
         ColorSpacePicker.ItemsSource = null;
     }
 
-    internal void ApplyAvailability(CameraInspectorActivity activity, bool hasSelectedDevice, bool hasFormat, bool canInspectFormat)
+    internal void ApplyAvailability(CameraInspectorActivity activity, bool hasSelectedDevice, CameraFormatAvailability format)
     {
         bool edit = activity.CanChangeSource;
-        bool editFormat = edit && hasFormat;
+        bool editFormat = edit && format.Selected;
+        var hint = format.PreviewHintKey;
+        PreviewUnavailable.Text = hint == null ? "" : localize(hint);
+        PreviewUnavailableBanner.Visibility = hint == null ? Visibility.Collapsed : Visibility.Visible;
         RefreshButton.IsEnabled = edit;
         DevicePicker.IsEnabled = edit && DevicePicker.Items.Count > 0;
         VideoSourcePicker.IsEnabled = AudioSourcePicker.IsEnabled = MicrophoneAccess.IsEnabled = edit;
         ResolutionPicker.IsEnabled = FrameRatePicker.IsEnabled = ColorSpacePicker.IsEnabled = editFormat;
         FormatDetails.VideoStreamPicker.IsEnabled = edit && FormatDetails.VideoStreamPicker.Items.Count > 0;
         FormatDetails.VideoFormatPicker.IsEnabled = FormatDetails.AudioPicker.IsEnabled = editFormat;
-        FormatDetails.SetAvailability(hasSelectedDevice, hasFormat, editFormat && canInspectFormat, activity.CanReadDiagnostics);
+        FormatDetails.SetAvailability(hasSelectedDevice, format.Selected, editFormat && format.CanInspect, activity.CanReadDiagnostics);
         BusyBar.Visibility = activity.Querying ? Visibility.Visible : Visibility.Collapsed;
     }
 

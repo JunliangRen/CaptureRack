@@ -1527,6 +1527,12 @@
   <data name="DsPreviewUnreadable" xml:space="preserve">
     <value>The device is sending frames that could not be decoded.</value>
   </data>
+  <data name="CameraRecordOnly" xml:space="preserve">
+    <value>Recording is available. No picture preview.</value>
+  </data>
+  <data name="CameraPreviewUnavailable" xml:space="preserve">
+    <value>Live preview is unavailable for this format.</value>
+  </data>
   <data name="DsPreviewUnsupported" xml:space="preserve">
     <value>Live preview is unavailable for this format. You can still test sample delivery.</value>
   </data>

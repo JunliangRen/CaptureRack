@@ -13,8 +13,6 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
 {
     private ComboBox DevicePicker => SourceCard.DevicePicker;
     private StackPanel FormatPanel => SourceCard.FormatPanel;
-    private Border PreviewUnavailableBanner => SourceCard.PreviewUnavailableBanner;
-    private TextBlock PreviewUnavailable => SourceCard.PreviewUnavailable;
     private Func<string, string> localize = key => key;
     private DirectShowDeviceCapabilities? capabilities;
     private DirectShowCaptureResult? negotiated;
@@ -364,8 +362,8 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         AudioGroup.Visibility = capabilities?.Formats.Any(format => format.Kind == "audio") == true
             ? Visibility.Visible : Visibility.Collapsed;
         SourceCard.ApplyAvailability(Activity,
-            DevicePicker.SelectedItem is DirectShowDevice, visible, canInspectFormat: visible);
-        UpdatePreviewControls();
+            DevicePicker.SelectedItem is DirectShowDevice, new(visible, HasPreview, SupportsRecording, CanInspect: visible));
+        UpdateRecordingControls();
         StateChanged?.Invoke(this, EventArgs.Empty);
 
         if (video is null)
