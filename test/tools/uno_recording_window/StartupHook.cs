@@ -287,6 +287,19 @@ public static partial class StartupHook
         var levels = (CaptureRack.SignalCapture.RfReceiverReadings)type.GetField("directReadings", Members)!.GetValue(workspace)!;
         if (levels.Latest is not { } measured || measured.Frames < minimumSamples || Receiver() != null || preview.IsEnabled)
             throw new InvalidDataException("The direct capture started a preview or lost the live measurement.");
+        var clock = (DispatcherTimer)type.GetField("clock", Members)!.GetValue(workspace)!;
+        long DisplayedSamples() => (type.GetField("latestMetrics", Members)!.GetValue(workspace) as
+            CaptureRack.SignalCapture.RfMeasurement)?.Frames ?? 0;
+        foreach (var tab in new[] { "QcModeButton", "OpenSettingsButton", "CaptureModeButton" })
+        {
+            if (tab == "OpenSettingsButton") Press((Button)Header(page).FindName(tab));
+            else Navigate(page, tab);
+            if (!clock.IsEnabled) throw new InvalidDataException($"RF measurement clock stopped on {tab} during direct recording.");
+            long before = DisplayedSamples();
+            await Until(() => DisplayedSamples() > before, $"RF measurements advance on {tab}");
+            if (Receiver() != null || type.GetField("recording", Members)!.GetValue(workspace) != clip)
+                throw new InvalidDataException("Navigation replaced the direct RF recording.");
+        }
         Press(record);
         await Until(() => preview.IsEnabled && record.IsEnabled && Receiver() == null &&
             type.GetField("directReadings", Members)!.GetValue(workspace) == null, "return to idle after direct recording");

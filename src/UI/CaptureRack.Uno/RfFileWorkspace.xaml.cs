@@ -328,7 +328,7 @@ public sealed partial class RfFileWorkspace : UserControl
         }
         RefreshCapacity();
         session?.RenderSpectrum = !receiverMode && PictureVisible && InstrumentDeck.ShowsRfSpectrum;
-        if (visible && (receiverMode ? receiver != null : session != null))
+        if (visible && (receiverMode ? Readings != null : session != null))
         {
             displayedState = null;
             nextTextUpdate = 0;
