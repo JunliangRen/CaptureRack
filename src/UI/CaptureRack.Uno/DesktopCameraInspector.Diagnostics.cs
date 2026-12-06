@@ -39,6 +39,7 @@ internal sealed partial class DesktopCameraInspector
         bool idle = !disposed && operation == null && !IsCapturing;
         Card.VideoSourcePicker.IsEnabled = Card.AudioSourcePicker.IsEnabled = idle;
         Card.MicrophoneAccess.IsEnabled = idle;
+        Card.EnableFormats(idle && selected != null);
         view.SetAvailability(Card.DevicePicker.SelectedItem is CameraInspectorDevice, selected != null, idle && HasPreview,
             !disposed && operation == null && !IsRecording && !IsStopping);
         if (selected == null) return;
@@ -62,7 +63,6 @@ internal sealed partial class DesktopCameraInspector
         showPreviewEvidence = false;
         formatChecks.SetResult(sample, null);
         Card.BusyBar.Visibility = Visibility.Visible;
-        Card.EnableFormats(false);
         Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = false;
         StateChanged?.Invoke(this, EventArgs.Empty);
         try
@@ -81,31 +81,84 @@ internal sealed partial class DesktopCameraInspector
             {
                 operation = null;
                 Card.BusyBar.Visibility = Visibility.Collapsed;
-                Card.EnableFormats(selected != null);
                 Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = true;
                 StateChanged?.Invoke(this, EventArgs.Empty);
             }
         }
     }
 
-    private void CopyFormatDiagnostics()
+    private CameraInput? reportedInput;
+    private string? catalogFailure, formatDiscoveryFailure, routeFailure;
+
+    private async Task CopyFormatDiagnosticsAsync()
     {
-        if (!Card.FormatDetails.CopyDiagnosticsButton.IsEnabled || Card.DevicePicker.SelectedItem is not CameraInspectorDevice device) return;
+        if (!Card.FormatDetails.CopyDiagnosticsButton.IsEnabled || disposed || operation != null ||
+            Card.DevicePicker.SelectedItem is not CameraInspectorDevice device) return;
+        using var pending = new CancellationTokenSource();
+        operation = pending;
+        StateChanged?.Invoke(this, EventArgs.Empty);
         try
         {
-            string? Redact(string? text) => text?.Replace(device.Id, "[device]", StringComparison.Ordinal);
+            string? Redact(string? text) => CameraDiagnosticReport.RedactDevice(text, device.Id, StringComparison.Ordinal);
             CameraFormatCheck? Check(CameraFormatCheck? check) => check == null ? null : check with { Failure = Redact(check.Failure) };
-            Card.FormatDetails.CopyReport(JsonSerializer.Serialize(new { ReportVersion = 1, Backend = OperatingSystem.IsMacOS() ? "AVFoundation" : "V4L2",
-                CapturedAt = DateTimeOffset.Now, Device = device.Name, SelectedVideo = selected, SelectedAudio = pcmInput?.Name,
-                Negotiation = Check(formatChecks.Negotiation), Sample = Check(formatChecks.Sample),
-                Preview = previewState == null ? null : new CameraReport(previewState, observedFormat, observedAudio, ReceivedUnits,
-                    DecodedFrames, Interlocked.Read(ref unreadable), Redact(PreviewFailure), observedSample, inputSequence.Snapshot()) }, DiagnosticJson));
+            var capturedAt = DateTimeOffset.Now;
+            var mode = selected;
+            var audio = pcmInput;
+            var preview = previewState == null ? null : new CameraReport(previewState, observedFormat, observedAudio, ReceivedUnits,
+                DecodedFrames, Interlocked.Read(ref unreadable), Redact(PreviewFailure), observedSample, inputSequence.Snapshot());
+            var token = pending.Token;
+            var live = liveProperties;
+            CameraProperty[]? controls = null;
+            string? controlsFailure = null;
+            if (IsCapturing && (OperatingSystem.IsMacOS() ? actual == null : live == null))
+                controlsFailure = "Camera controls are unavailable on the active stream.";
+            else
+            {
+                try { controls = await AccessPropertiesAsync(device.Id, live, null, token); }
+                catch (Exception error) when (error is not OperationCanceledException) { controlsFailure = Redact(error.Message); }
+            }
+            token.ThrowIfCancellationRequested();
+            if (mode != selected || audio?.Id != pcmInput?.Id) return;
+            var report = new UnixCameraReport
+            {
+                Backend = OperatingSystem.IsMacOS() ? "AVFoundation" : "V4L2",
+                CapturedAt = capturedAt,
+                ApplicationVersion = typeof(DesktopCameraInspector).Assembly.GetName().Version?.ToString(),
+                Device = device.Name,
+                DeviceQueryFailure = Redact(catalogFailure),
+                FormatDiscovery = new(probe?.Choices.Length, Redact(formatDiscoveryFailure)),
+                InputRoute = reportedInput,
+                InputRouteFailure = Redact(routeFailure),
+                SelectedFormats = new(mode, audio?.Name),
+                CameraControls = controls,
+                CameraControlFailure = controlsFailure,
+                Negotiation = Check(formatChecks.Negotiation),
+                Sample = Check(formatChecks.Sample),
+                Preview = preview
+            };
+            Card.FormatDetails.CopyReport(JsonSerializer.Serialize(report, DiagnosticJson));
         }
+        catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
         catch (Exception error)
         {
             propertyError = error.Message;
             DisplayNotice();
         }
+        finally
+        {
+            if (ReferenceEquals(operation, pending))
+            {
+                operation = null;
+                StateChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+    }
+
+    private sealed class UnixCameraReport : CameraDiagnosticReport
+    {
+        public string? InputRouteFailure { get; init; }
+        public object? SelectedVideo => SelectedFormats.Video;
+        public object? SelectedAudio => SelectedFormats.Audio;
     }
 
     private sealed record CameraReport(string State, CameraVideoFormat? NegotiatedVideo, CaptureAudioInfo? NegotiatedAudio,

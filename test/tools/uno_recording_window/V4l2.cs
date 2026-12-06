@@ -37,6 +37,35 @@ public static partial class StartupHook
         throw new TimeoutException("The system clipboard did not publish the expected camera diagnostic text.");
     }
 
+    private static void CheckCameraConfiguration(JsonElement report)
+    {
+        var formats = report.GetProperty("SelectedFormats");
+        if (!JsonElement.DeepEquals(formats.GetProperty("Video"), report.GetProperty("SelectedVideo")) ||
+            !JsonElement.DeepEquals(formats.GetProperty("Audio"), report.GetProperty("SelectedAudio")) ||
+            !Version.TryParse(report.GetProperty("ApplicationVersion").GetString(), out _) ||
+            report.GetProperty("DeviceQueryFailure").ValueKind != JsonValueKind.Null ||
+            report.GetProperty("FormatDiscovery").GetProperty("Failure").ValueKind != JsonValueKind.Null ||
+            report.GetProperty("FormatDiscovery").GetProperty("AdvertisedFormatCount").GetInt32() < 2 ||
+            report.GetProperty("CameraControlFailure").ValueKind != JsonValueKind.Null ||
+            !report.GetProperty("CameraControls").EnumerateArray().Any(control => control.GetProperty("Id").GetString() == "Focus"))
+            throw new InvalidDataException("The report lost the inspected camera configuration.");
+        var route = report.GetProperty("InputRoute");
+        if (OperatingSystem.IsMacOS() ? route.ValueKind != JsonValueKind.Null :
+            route.GetProperty("index").GetUInt32() != 1 || route.GetProperty("name").GetString() != "S-Video")
+            throw new InvalidDataException("The report did not identify the routed video input.");
+    }
+
+    private static async Task CheckControlReadFailureAsync(FrameworkElement details)
+    {
+        using var doc = await CopyCameraDiagnosticsAsync((Button)Part(details, "CopyDiagnosticsButton"));
+        var root = doc.RootElement;
+        if (root.GetProperty("CameraControls").ValueKind != JsonValueKind.Null ||
+            string.IsNullOrWhiteSpace(root.GetProperty("CameraControlFailure").GetString()) ||
+            !root.GetProperty("Sample").GetProperty("Sample").GetProperty("Complete").GetBoolean() ||
+            root.GetProperty("FormatDiscovery").GetProperty("Failure").ValueKind != JsonValueKind.Null)
+            throw new InvalidDataException("A failed control read obscured the successful format and sample checks.");
+    }
+
     private static async Task CheckIdleCameraDetailsAsync(FrameworkElement details, string size)
     {
         var negotiate = (Button)Part(details, "NegotiateButton");
@@ -54,6 +83,7 @@ public static partial class StartupHook
         using var report = await CopyCameraDiagnosticsAsync((Button)Part(details, "CopyDiagnosticsButton"));
         await Until(() => ((TextBlock)Part(details, "CopyDiagnosticsLabel")).Text == "Copied", "camera diagnostic copy feedback");
         var root = report.RootElement;
+        CheckCameraConfiguration(root);
         if (root.GetProperty("Negotiation").GetProperty("Sample").ValueKind != JsonValueKind.Null ||
             root.GetProperty("Negotiation").GetProperty("Negotiated").GetProperty("Size").GetProperty("Width").GetUInt32() == 0 ||
             !root.GetProperty("Sample").GetProperty("Sample").GetProperty("Complete").GetBoolean() ||
@@ -96,6 +126,7 @@ public static partial class StartupHook
         if (sample.IsEnabled || negotiate.IsEnabled || !copy.IsEnabled)
             throw new InvalidDataException("Active camera inspection commands changed.");
         using var report = await CopyCameraDiagnosticsAsync(copy);
+        CheckCameraConfiguration(report.RootElement);
         var preview = report.RootElement.GetProperty("Preview");
         CheckCameraReport(preview, "active", unreadable: !firstComplete, audio: false);
         if (preview.GetProperty("FirstSample").GetProperty("Complete").GetBoolean() != firstComplete ||
@@ -206,6 +237,11 @@ public static partial class StartupHook
             var details = Part(card, "FormatDetails");
             Press((Button)Part(details, "DetailsToggleButton"));
             await CheckIdleCameraDetailsAsync(details, "720 × 480");
+            var fixture = NativeLibrary.Load(Path.Combine(Evidence, "catalog.so"));
+            var denyRead = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(fixture, "fixture_deny_read"));
+            denyRead(1);
+            try { await CheckControlReadFailureAsync(details); }
+            finally { denyRead(0); }
             size.SelectedItem = size.Items.Cast<object>().Single(o => Label(o) == "1280 × 720");
             if (Label(color.SelectedItem) != "MJPG" || !rate.Items.Cast<object>().Any(r => Label(r) == "24 fps")
                 || rate.Items.Cast<object>().Any(r => Label(r) == "29.97 fps"))
@@ -223,7 +259,6 @@ public static partial class StartupHook
             var value = (Slider)Part(settings, "CameraControlValue");
             var apply = (Button)Part(settings, "ApplyCameraControlButton");
             var reset = (Button)Part(settings, "ResetCameraControlButton");
-            var fixture = NativeLibrary.Load(Path.Combine(Evidence, "catalog.so"));
             var focusValue = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(fixture, "fixture_focus"));
             var focusMode = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(fixture, "fixture_auto_focus"));
             var exposureMode = Marshal.GetDelegateForFunctionPointer<RequestCount>(NativeLibrary.GetExport(fixture, "fixture_exposure_mode"));
@@ -286,7 +321,9 @@ public static partial class StartupHook
                     FrameworkElement? externalCommands = null;
                     if (resolution == "1280 × 720")
                     {
-                        await CheckLiveCameraDetailsAsync(details, firstComplete: false);
+                        denyRead(1);
+                        try { await CheckLiveCameraDetailsAsync(details, firstComplete: false); }
+                        finally { denyRead(0); }
                         long prior = source.DecodedFrames;
                         Press(reset);
                         await Until(() => apply.IsEnabled && focusValue() == 25 && value.Value == 25 && source.DecodedFrames > prior,

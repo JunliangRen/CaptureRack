@@ -53,19 +53,16 @@ public sealed partial class DirectShowCapabilitiesView
             }
 
             token.ThrowIfCancellationRequested();
-            var report = new
+            var report = new CameraDiagnosticReport
             {
-                ReportVersion = 1,
                 Backend = "DirectShow",
-                CapturedAt = DateTimeOffset.Now,
                 ApplicationVersion = typeof(DirectShowCapabilitiesView).Assembly.GetName().Version?.ToString(),
                 WindowsVersion = Environment.OSVersion.Version.ToString(),
                 Device = new { device.Name, HardwareId = details?.HardwareId, DriverVersion = details?.DriverVersion },
                 DeviceQueryFailure = Redact(detailsFailure, device.Id),
-                FormatDiscovery = new { AdvertisedFormatCount = capabilities?.Formats.Count,
-                    Failure = Redact(formatDiscoveryFailure, device.Id) },
+                FormatDiscovery = new(capabilities?.Formats.Count, Redact(formatDiscoveryFailure, device.Id)),
                 InputRoute = capabilities?.CurrentInput,
-                SelectedFormats = new { Video = VideoFormat, Audio = AudioFormat },
+                SelectedFormats = new(VideoFormat, AudioFormat),
                 CameraControls = controls,
                 CameraControlFailure = Redact(controlFailure, device.Id),
                 Negotiation = ReportCheck(formatChecks.Negotiation, device.Id),
@@ -78,7 +75,7 @@ public sealed partial class DirectShowCapabilitiesView
     }
 
     private static DirectShowDiagnosticFailure? Redact(DirectShowDiagnosticFailure? failure, string deviceId) =>
-        failure is null ? null : failure with { Message = failure.Message.Replace(deviceId, "[device]", StringComparison.OrdinalIgnoreCase) };
+        failure is null ? null : failure with { Message = CameraDiagnosticReport.RedactDevice(failure.Message, deviceId, StringComparison.OrdinalIgnoreCase) };
 
     private static object? ReportCheck(DirectShowDiagnosticCheck? check, string deviceId) => check is null ? null : new
     {

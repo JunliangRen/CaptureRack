@@ -34,7 +34,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         Card.CameraSettings.Access = AccessCameraPropertiesAsync;
         Card.FormatDetails.NegotiateButton.Click += async (_, _) => await VerifyFormatAsync(false);
         Card.FormatDetails.SampleButton.Click += async (_, _) => await VerifyFormatAsync(true);
-        Card.FormatDetails.CopyDiagnosticsButton.Click += (_, _) => CopyFormatDiagnostics();
+        Card.FormatDetails.CopyDiagnosticsButton.Click += async (_, _) => await CopyFormatDiagnosticsAsync();
         StateChanged += (_, _) =>
         {
             UpdatePropertyAvailability();
@@ -191,6 +191,9 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         var previousMode = refresh ? selected : null;
         var target = DirectShowSettingsResolver.ResolveRefreshTargetDeviceId(settings, previous?.Id, fallbackDevice);
         probe = null;
+        reportedInput = null;
+        catalogFailure = formatDiscoveryFailure = routeFailure = null;
+        bool catalogReady = !refresh;
         ClearFormatChecks();
         Card.FormatDetails.Visibility = Visibility.Collapsed;
         Card.CameraSettings.ResetControls();
@@ -271,6 +274,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
                 }
                 finally { updating = false; }
             }
+            catalogReady = true;
             if (Card.DevicePicker.SelectedItem is CameraInspectorDevice device)
             {
                 bool restore = device.Id == settings.DeviceId;
@@ -284,7 +288,9 @@ internal sealed partial class DesktopCameraInspector : IDisposable
                         ? V4l2Camera.Inspect(device.Id, requestedInput, token) : throw new PlatformNotSupportedException(), token);
                     token.ThrowIfCancellationRequested();
                     probe = CameraInspectorFormats.FromV4l2(result.Probe);
-                    Card.SetVideoInputs(result.Probe.Inputs, result.Probe.CurrentInput);
+                    reportedInput = result.Probe.CurrentInput;
+                    routeFailure = result.RoutingError;
+                    Card.SetVideoInputs(result.Probe.Inputs, reportedInput);
                     if (editedInput && !fallbackDevice && result.RoutingError == null)
                         Remember(settings with { VideoInputIndex = result.Probe.CurrentInput?.Index });
                     if (result.RoutingError != null)
@@ -329,6 +335,8 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         catch (Exception error)
         {
             if (token.IsCancellationRequested) return;
+            if (!catalogReady) catalogFailure = error.Message;
+            else if (probe == null) formatDiscoveryFailure = error.Message;
             noticeKey = "CameraInspectionFailed";
             detail = error.Message;
         }

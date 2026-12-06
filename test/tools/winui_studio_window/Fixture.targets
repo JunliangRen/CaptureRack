@@ -5,8 +5,13 @@
   <PropertyGroup Condition="'$(StudioCardCheck)' == 'true'">
     <DefineConstants>$(DefineConstants);STUDIO_CARD_CHECK</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(StudioCameraReportSource)' != ''">
+    <DefineConstants>$(DefineConstants);STUDIO_CAMERA_REPORT</DefineConstants>
+  </PropertyGroup>
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'CaptureRack.App'">
     <Compile Remove="App.xaml.cs" />
+    <Compile Remove="Views/DirectShowCapabilitiesView.Diagnostics.cs" Condition="'$(StudioCameraReportSource)' != ''" />
+    <Compile Include="$(StudioCameraReportSource)" Condition="'$(StudioCameraReportSource)' != ''" />
     <Compile Include="$(MSBuildThisFileDirectory)MediaQcWindowCheck.cs" Condition="'$(StudioMediaQcCheck)' == 'true'" />
     <Compile Include="$(MSBuildThisFileDirectory)DeckLinkHardwareCheck.cs" Condition="'$(StudioCardCheck)' == 'true'" />
     <Compile Remove="MainWindow.xaml.cs" Condition="'$(StudioWindowFixtureSource)' != ''" />

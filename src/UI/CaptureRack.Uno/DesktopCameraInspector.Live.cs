@@ -81,7 +81,6 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         if (!CanStart || selected is not { } mode || Card.DevicePicker.SelectedItem is not CameraInspectorDevice node) return;
         using var run = capture = new CaptureOperation();
         Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = false;
-        Card.EnableFormats(false);
         showPreviewEvidence = true;
         previewState = "active";
         observedAudio = null;
@@ -192,7 +191,6 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
                 capture = null;
                 actual = null;
                 Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = true;
-                Card.EnableFormats(true);
                 StateChanged?.Invoke(this, EventArgs.Empty);
             }
         }

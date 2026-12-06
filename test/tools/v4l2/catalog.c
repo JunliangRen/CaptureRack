@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <linux/videodev2.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <sys/syscall.h>
 #include <sys/stat.h>
@@ -12,6 +13,9 @@
 int input_ioctl(unsigned long request, void *value);
 int stream_open(const char *, int, ...);
 int stream_ioctl(int, unsigned long, void *);
+
+static atomic_int deny_read;
+void fixture_deny_read(int value) { atomic_store(&deny_read, value); }
 
 int open(const char *path, int flags, ...)
 {
@@ -23,6 +27,7 @@ int open(const char *path, int flags, ...)
         errno = EINVAL;
         return -1;
     }
+    if (!strcmp(name, "/video199") && atomic_load(&deny_read)) { errno = EACCES; return -1; }
     if (strcmp(name, "/video197") == 0) { errno = EACCES; return -1; }
     if (strcmp(name, "/video199") == 0) return (int)syscall(SYS_openat, AT_FDCWD, "/dev/null", flags, 0);
     if (strcmp(name, "/video198") == 0) return (int)syscall(SYS_openat, AT_FDCWD, "/dev/zero", flags, 0);

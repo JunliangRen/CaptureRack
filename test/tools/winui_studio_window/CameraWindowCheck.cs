@@ -10,6 +10,11 @@ namespace CaptureRack.App.Views;
 
 public sealed partial class DirectShowCapabilitiesView
 {
+#if STUDIO_CAMERA_REPORT
+    private string? comparisonReport;
+    private void CaptureReportForComparison(string report) => comparisonReport = report;
+#endif
+
     internal ComboBox CheckDevicePicker => DevicePicker;
 
     internal JsonElement CheckRunningPreviewDiagnostic() =>
@@ -182,6 +187,22 @@ public sealed partial class DirectShowCapabilitiesView
         RenderEvidence();
         DetailsSnapshot();
         operation = null;
+#if STUDIO_CAMERA_REPORT
+        previewDiagnostic = new("cancelled", actual, null, 3, 3, 0, null);
+        capabilities = noCrossbar with { CurrentInput = svideo };
+        RenderEvidence();
+        CopyDiagnosticsClicked(Details.CopyDiagnosticsButton, new RoutedEventArgs());
+        for (int attempt = 0; attempt < 500 && comparisonReport == null; attempt++)
+            await Task.Delay(10);
+        var report = System.Text.Json.Nodes.JsonNode.Parse(comparisonReport ?? throw new TimeoutException("DirectShow report"))!.AsObject();
+        if (report["CapturedAt"]?.GetValue<DateTimeOffset>() == null ||
+            report["FormatDiscovery"]?["AdvertisedFormatCount"]?.GetValue<int>() != modes.Length ||
+            report["Preview"]?["ReceivedFrames"]?.GetValue<long>() != 3 ||
+            report["InputRoute"] == null || report["SelectedFormats"]?["Video"] == null)
+            throw new InvalidDataException("The copied DirectShow report lost the selected camera or measured stream.");
+        report.Remove("CapturedAt");
+        result.Add(new { copiedReport = report });
+#endif
         ClearTests();
         RenderEvidence();
         DetailsSnapshot();

@@ -103,6 +103,9 @@ public static partial class StartupHook
         var details = Part(card, "FormatDetails");
         Press((Button)Part(details, "DetailsToggleButton"));
         await CheckIdleCameraDetailsAsync(details, "1280 × 720");
+        set(3);
+        try { await CheckControlReadFailureAsync(details); }
+        finally { set(4); }
         await CheckAvRecordingAsync(page, monitor, handle, false);
         var source = (ILiveMediaSource)monitor.GetType().GetField("camera", Members)!.GetValue(monitor)!;
         var preview = (Button)Part(monitor, "PreviewButton");

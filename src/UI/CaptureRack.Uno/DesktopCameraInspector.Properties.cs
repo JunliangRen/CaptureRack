@@ -16,6 +16,15 @@ internal sealed partial class DesktopCameraInspector
             (!IsCapturing || (OperatingSystem.IsMacOS() ? actual != null : liveProperties != null)));
     }
 
+    private static Task<CameraProperty[]> AccessPropertiesAsync(string deviceId, CameraPropertyAccess? live,
+        CameraPropertyChange? change, CancellationToken token) => Task.Run(() =>
+    {
+        if (live != null) return live(change, token);
+        if (OperatingSystem.IsMacOS()) return AvCamera.AccessProperties(deviceId, change, token);
+        if (OperatingSystem.IsLinux()) return V4l2Controls.Access(deviceId, change, token);
+        throw new PlatformNotSupportedException();
+    }, token);
+
     private async Task AccessCameraPropertiesAsync(CameraPropertyChange? change)
     {
         if (disposed || operation != null || IsRecording || IsStopping ||
@@ -29,13 +38,7 @@ internal sealed partial class DesktopCameraInspector
         StateChanged?.Invoke(this, EventArgs.Empty);
         try
         {
-            var properties = await Task.Run(() =>
-            {
-                if (live != null) return live(change, token);
-                if (OperatingSystem.IsMacOS()) return AvCamera.AccessProperties(device.Id, change, token);
-                if (OperatingSystem.IsLinux()) return V4l2Controls.Access(device.Id, change, token);
-                throw new PlatformNotSupportedException();
-            }, token);
+            var properties = await AccessPropertiesAsync(device.Id, live, change, token);
             token.ThrowIfCancellationRequested();
             if (live != null && !ReferenceEquals(live, liveProperties)) return;
             propertyError = null;
