@@ -18,6 +18,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
     private CameraInspectorMode? selected;
     private bool updating;
     private bool disposed;
+    private CameraInspectorActivity Activity => new(operation != null, IsCapturing, IsRecording, IsStopping);
     private string? language;
     private string? noticeKey;
     private string? detail;
@@ -43,12 +44,12 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         Localize();
         Card.VideoSourcePicker.SelectionChanged += (_, _) =>
         {
-            if (!updating && !disposed && operation == null && !IsCapturing && Card.VideoSourcePicker.SelectedItem is CameraInput input)
+            if (!updating && !disposed && Activity.CanChangeSource && Card.VideoSourcePicker.SelectedItem is CameraInput input)
                 _ = LoadAsync(false, requestedInput: input.Index);
         };
         Card.AudioSourcePicker.SelectionChanged += (_, _) =>
         {
-            if (updating || disposed) return;
+            if (updating || disposed || !Activity.CanChangeSource) return;
             var next = (Card.AudioSourcePicker.SelectedItem as StudioCameraSourceCard.Option<CaptureRack.Audio.PcmInputDevice?>)?.Value;
             if (next?.Id == pcmInput?.Id) return;
             pcmInput = next;
@@ -60,14 +61,14 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         Card.RefreshButton.Click += (_, _) => _ = LoadAsync(true, requestAccess: true);
         Card.DevicePicker.SelectionChanged += (_, _) =>
         {
-            if (updating || disposed || Card.DevicePicker.SelectedItem is not CameraInspectorDevice device) return;
+            if (updating || disposed || !Activity.CanChangeSource || Card.DevicePicker.SelectedItem is not CameraInspectorDevice device) return;
             fallbackDevice = false;
             if (device.Id != this.settings.DeviceId) Remember(new() { DeviceId = device.Id });
             _ = LoadAsync(false);
         };
         Card.FormatChanged += (sender, _) =>
         {
-            if (!updating && !disposed)
+            if (!updating && !disposed && Activity.CanChangeSource)
             {
                 var previous = selected;
                 SelectFormat((ComboBox)sender);
@@ -182,7 +183,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
 
     private async Task LoadAsync(bool refresh, bool requestAccess = false, bool requestMicrophone = false, uint? requestedInput = null)
     {
-        if (disposed) return;
+        if (disposed || IsCapturing || IsRecording || IsStopping) return;
         operation?.Cancel();
         using var pending = new CancellationTokenSource();
         operation = pending;
@@ -205,7 +206,6 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         DisplayNotice();
         SelectFormat(null);
         UpdateFormatDetails();
-        Card.BusyBar.Visibility = Visibility.Visible;
         try
         {
             if (refresh)
@@ -345,7 +345,6 @@ internal sealed partial class DesktopCameraInspector : IDisposable
             if (ReferenceEquals(operation, pending))
             {
                 operation = null;
-                Card.BusyBar.Visibility = Visibility.Collapsed;
                 DisplayNotice();
                 StateChanged?.Invoke(this, EventArgs.Empty);
             }

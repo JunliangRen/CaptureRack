@@ -232,6 +232,8 @@ public static partial class StartupHook
         var devices = (ComboBox)Part(card, "DevicePicker");
         var busy = Part(card, "BusyBar");
         await Until(() => busy.Visibility == Visibility.Collapsed, "Linux discovery");
+        if (devices.IsEnabled != (devices.Items.Count > 0) || !((Button)Part(card, "RefreshButton")).IsEnabled)
+            throw new InvalidDataException("Device selection and refresh did not recover after discovery.");
         var status = ((TextBlock)Part(card, "NoticeTitle")).Text;
         if (mode == "restore")
         {
@@ -267,9 +269,26 @@ public static partial class StartupHook
             await CheckIdleCameraDetailsAsync(details, "720 × 480");
             var fixture = NativeLibrary.Load(Path.Combine(Evidence, "catalog.so"));
             var denyRead = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(fixture, "fixture_deny_read"));
+            var source = (ILiveMediaSource)input;
+            bool sawLockedQuery = false;
+            void ObserveReportQuery(object? sender, EventArgs args)
+            {
+                if (busy.Visibility == Visibility.Visible)
+                {
+                    CheckCaptureActions(false, false);
+                    sawLockedQuery = true;
+                }
+            }
+            source.StateChanged += ObserveReportQuery;
             denyRead(1);
             try { await CheckControlReadFailureAsync(details); }
-            finally { denyRead(0); }
+            finally
+            {
+                source.StateChanged -= ObserveReportQuery;
+                denyRead(0);
+            }
+            if (!sawLockedQuery) throw new InvalidDataException("The camera report query never locked the source controls.");
+            CheckCaptureActions(true, true);
             size.SelectedItem = size.Items.Cast<object>().Single(o => Label(o) == "1280 × 720");
             if (Label(color.SelectedItem) != "MJPG" || !rate.Items.Cast<object>().Any(r => Label(r) == "24 fps")
                 || rate.Items.Cast<object>().Any(r => Label(r) == "29.97 fps"))
@@ -281,6 +300,12 @@ public static partial class StartupHook
             await Until(() => busy.Visibility == Visibility.Collapsed, "refreshed V4L2 formats");
             if (Label(size.SelectedItem) != "1280 × 720" || Label(color.SelectedItem) != "MJPG")
                 throw new InvalidOperationException("Refresh lost a supported selection.");
+            void CheckCaptureActions(bool edit, bool copy)
+            {
+                if (devices.IsEnabled != edit || ((Button)Part(card, "RefreshButton")).IsEnabled != edit ||
+                    size.IsEnabled != edit || connectors.IsEnabled != edit || ((Button)Part(details, "CopyDiagnosticsButton")).IsEnabled != copy)
+                    throw new InvalidDataException($"Unexpected camera actions, expected source edits={edit}, report={copy}.");
+            }
             var settings = Part(card, "CameraSettings");
             var property = (ComboBox)Part(settings, "CameraControlPicker");
             var automatic = (CheckBox)Part(settings, "CameraControlAuto");
@@ -319,7 +344,6 @@ public static partial class StartupHook
             value.Value = 55;
             Press(apply);
             await Until(() => apply.IsEnabled && focusMode() == 0 && focusValue() == 55, "idle focus readback");
-            var source = (ILiveMediaSource)input;
             var commands = (FrameworkElement)monitor.GetType().GetProperty("CaptureCommands", Members)!.GetValue(monitor)!;
             var preview = (Button)commands.FindName("StartButton");
             var record = (Button)commands.FindName("RecordButton");
@@ -345,6 +369,7 @@ public static partial class StartupHook
                     await Until(() => source.DecodedFrames >= 3 && Displayed() >= 2 && record.IsEnabled,
                         "live V4L2 picture and recording readiness: " + resolution);
                     StudioWindowContract.CheckPlaceholder(Part(monitor, "IdlePreview"), false, false);
+                    CheckCaptureActions(false, true);
                     Window? external = null;
                     FrameworkElement? externalCommands = null;
                     if (resolution == "1280 × 720")
@@ -414,7 +439,8 @@ public static partial class StartupHook
                     {
                         Press(i == 1 && externalCommands != null ? (Button)Part(externalCommands, "RecordButton") : record);
                         await Until(() => source.IsRecording, "V4L2 clip start");
-                        if (connectors.IsEnabled || apply.IsEnabled || property.IsEnabled || ((Button)Part(details, "CopyDiagnosticsButton")).IsEnabled) throw new InvalidDataException("Camera edits enabled during recording.");
+                        CheckCaptureActions(false, false);
+                        if (apply.IsEnabled || property.IsEnabled) throw new InvalidDataException("Camera controls enabled during recording.");
                         if (i == 1 && holdQc)
                         {
                             if (!await checks.UsesReportPathsAsync(clips[0]))
@@ -430,6 +456,7 @@ public static partial class StartupHook
                         clips.Add(source.SavedPath!);
                         var held = Displayed();
                         await Until(() => Displayed() >= held + 3 && record.IsEnabled, "V4L2 preview after stop");
+                        CheckCaptureActions(false, true);
                     }
                     if (externalCommands != null)
                     {
@@ -439,6 +466,7 @@ public static partial class StartupHook
                     }
                     Press(preview);
                     await Until(() => !source.IsCapturing && preview.IsEnabled, "release V4L2 stream");
+                    CheckCaptureActions(true, true);
                     await CheckStoppedCameraReportAsync(details, unreadable: resolution == "1280 × 720", audio: false);
                 }
             }

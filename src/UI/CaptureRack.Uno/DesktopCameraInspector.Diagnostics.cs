@@ -5,7 +5,6 @@ using CaptureRack.Camera;
 using CaptureRack.Core;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.Studio;
-using Microsoft.UI.Xaml;
 
 namespace CaptureRack.Uno;
 
@@ -39,12 +38,8 @@ internal sealed partial class DesktopCameraInspector
     private void UpdateFormatDetails()
     {
         var view = Card.FormatDetails;
-        bool idle = !disposed && operation == null && !IsCapturing;
-        Card.VideoSourcePicker.IsEnabled = Card.AudioSourcePicker.IsEnabled = idle;
-        Card.MicrophoneAccess.IsEnabled = idle;
-        Card.EnableFormats(idle && selected != null);
-        view.SetAvailability(Card.DevicePicker.SelectedItem is CameraInspectorDevice, selected != null, idle && HasPreview,
-            !disposed && operation == null && !IsRecording && !IsStopping);
+        if (disposed) return;
+        Card.ApplyAvailability(Activity, Card.DevicePicker.SelectedItem is CameraInspectorDevice, selected != null, HasPreview);
         if (selected == null) return;
         var latest = formatChecks.Latest;
         var sampled = formatChecks.Sample;
@@ -73,7 +68,7 @@ internal sealed partial class DesktopCameraInspector
 
     private async Task VerifyFormatAsync(bool sample)
     {
-        if (disposed || IsCapturing || operation != null || selected is not { } mode ||
+        if (disposed || !Activity.CanChangeSource || !HasPreview || selected is not { } mode ||
             Card.DevicePicker.SelectedItem is not CameraInspectorDevice device) return;
         using var pending = new CancellationTokenSource();
         operation = pending;
@@ -81,8 +76,6 @@ internal sealed partial class DesktopCameraInspector
         var audio = pcmInput;
         showPreviewEvidence = false;
         formatChecks.SetResult(sample, null);
-        Card.BusyBar.Visibility = Visibility.Visible;
-        Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = false;
         StateChanged?.Invoke(this, EventArgs.Empty);
         try
         {
@@ -100,8 +93,6 @@ internal sealed partial class DesktopCameraInspector
             if (ReferenceEquals(operation, pending))
             {
                 operation = null;
-                Card.BusyBar.Visibility = Visibility.Collapsed;
-                Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = true;
                 StateChanged?.Invoke(this, EventArgs.Empty);
             }
         }
@@ -112,7 +103,7 @@ internal sealed partial class DesktopCameraInspector
 
     private async Task CopyFormatDiagnosticsAsync()
     {
-        if (!Card.FormatDetails.CopyDiagnosticsButton.IsEnabled || disposed || operation != null ||
+        if (disposed || !Activity.CanReadDiagnostics ||
             Card.DevicePicker.SelectedItem is not CameraInspectorDevice device) return;
         using var pending = new CancellationTokenSource();
         operation = pending;

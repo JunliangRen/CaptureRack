@@ -54,11 +54,18 @@ public sealed partial class StudioCameraSourceCard : UserControl
         ColorSpacePicker.ItemsSource = null;
     }
 
-    internal void EnableFormats(bool enabled)
+    internal void ApplyAvailability(CameraInspectorActivity activity, bool hasSelectedDevice, bool hasFormat, bool canInspectFormat)
     {
-        ResolutionPicker.IsEnabled = enabled;
-        FrameRatePicker.IsEnabled = enabled;
-        ColorSpacePicker.IsEnabled = enabled;
+        bool edit = activity.CanChangeSource;
+        bool editFormat = edit && hasFormat;
+        RefreshButton.IsEnabled = edit;
+        DevicePicker.IsEnabled = edit && DevicePicker.Items.Count > 0;
+        VideoSourcePicker.IsEnabled = AudioSourcePicker.IsEnabled = MicrophoneAccess.IsEnabled = edit;
+        ResolutionPicker.IsEnabled = FrameRatePicker.IsEnabled = ColorSpacePicker.IsEnabled = editFormat;
+        FormatDetails.VideoStreamPicker.IsEnabled = edit && FormatDetails.VideoStreamPicker.Items.Count > 0;
+        FormatDetails.VideoFormatPicker.IsEnabled = FormatDetails.AudioPicker.IsEnabled = editFormat;
+        FormatDetails.SetAvailability(hasSelectedDevice, hasFormat, editFormat && canInspectFormat, activity.CanReadDiagnostics);
+        BusyBar.Visibility = activity.Querying ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
     }
 
     internal T[] SelectFormats<T>(T[] formats, T? previous, ComboBox? changed, Func<T, CameraModeKey> key) where T : class

@@ -279,7 +279,9 @@ public sealed partial class DirectShowCapabilitiesView
         {
             UpdateLayout();
             string Text(string name) => ((TextBlock)Visible(name)!).Text;
-            result.Add(new { advertised = Text("AdvertisedText"), negotiated = Text("NegotiatedText"),
+            result.Add(new { refresh = SourceCard.RefreshButton.IsEnabled, device = DevicePicker.IsEnabled,
+                route = SourceCard.VideoSourcePicker.IsEnabled, format = SourceCard.ResolutionPicker.IsEnabled,
+                busy = SourceCard.BusyBar.Visibility.ToString(), advertised = Text("AdvertisedText"), negotiated = Text("NegotiatedText"),
                 samples = Text("SampleText"), negotiateEnabled = ((Button)Visible("NegotiateButton")!).IsEnabled,
                 sampleEnabled = ((Button)Visible("SampleButton")!).IsEnabled, copyEnabled = ((Button)Visible("CopyDiagnosticsButton")!).IsEnabled });
         }

@@ -11,9 +11,7 @@ namespace CaptureRack.App.Views;
 #endif
 public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.IStudioCameraInput, ILiveMediaInspector
 {
-    private Button RefreshButton => SourceCard.RefreshButton;
     private ComboBox DevicePicker => SourceCard.DevicePicker;
-    private ProgressBar BusyBar => SourceCard.BusyBar;
     private Border NoticeBanner => SourceCard.NoticeBanner;
     private FontIcon NoticeIcon => SourceCard.NoticeIcon;
     private TextBlock NoticeTitle => SourceCard.NoticeTitle;
@@ -370,17 +368,8 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         Details.VideoFormatGroup.Visibility = VideoFormatPicker.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         AudioGroup.Visibility = capabilities?.Formats.Any(format => format.Kind == "audio") == true
             ? Visibility.Visible : Visibility.Collapsed;
-        var idle = operation is null && !IsCapturing && !IsRecording;
-        SourceCard.VideoSourcePicker.IsEnabled = idle;
-        RefreshButton.IsEnabled = idle;
-        DevicePicker.IsEnabled = idle && DevicePicker.Items.Count > 0;
-        VideoStreamPicker.IsEnabled = idle && VideoStreamPicker.Items.Count > 0;
-        SourceCard.EnableFormats(idle && visible);
-        VideoFormatPicker.IsEnabled = idle && visible;
-        AudioPicker.IsEnabled = idle && visible;
-        Details.SetAvailability(DevicePicker.SelectedItem is DirectShowDevice, visible, idle && visible,
-            operation is null && !IsStopping && !IsRecording);
-        BusyBar.Visibility = operation is null ? Visibility.Collapsed : Visibility.Visible;
+        SourceCard.ApplyAvailability(new(operation != null, IsCapturing, IsRecording, IsStopping),
+            DevicePicker.SelectedItem is DirectShowDevice, visible, canInspectFormat: visible);
         UpdatePreviewControls();
         StateChanged?.Invoke(this, EventArgs.Empty);
 

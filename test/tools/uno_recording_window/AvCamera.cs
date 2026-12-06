@@ -66,7 +66,7 @@ public static partial class StartupHook
         async Task CheckNotice(string text)
         {
             await Until(() => busy.Visibility == Visibility.Collapsed && title.Text == text, text);
-            if (devices.Items.Count != 0 || Part(card, "FormatPanel").Visibility != Visibility.Collapsed)
+            if (devices.Items.Count != 0 || devices.IsEnabled || !refresh.IsEnabled || Part(card, "FormatPanel").Visibility != Visibility.Collapsed)
                 throw new InvalidOperationException("Unavailable cameras retained a selectable format.");
         }
         await CheckNotice("Choose Refresh to allow camera access.");
@@ -145,6 +145,8 @@ public static partial class StartupHook
         set(5);
         Press(refresh);
         await Until(() => count() == 2 && busy.Visibility == Visibility.Visible, "outstanding OS permission request");
+        if (devices.IsEnabled || refresh.IsEnabled || access.IsEnabled)
+            throw new InvalidDataException("Source edits remained available during a permission request.");
         await ChooseSourceAsync(page, "TestSignal");
         Marshal.GetDelegateForFunctionPointer<FinishRequest>(NativeLibrary.GetExport(handle, "fixture_camera_finish"))();
         await ChooseSourceAsync(page, "AvFoundation");
