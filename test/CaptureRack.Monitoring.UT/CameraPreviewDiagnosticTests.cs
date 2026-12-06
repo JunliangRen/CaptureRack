@@ -35,6 +35,14 @@ public sealed class CameraPreviewDiagnosticTests
         Assert.Null(sample ? checks.Sample : checks.Negotiation);
     }
 
+    [Fact]
+    public void PublishedCameraEvidenceStillResolvesThroughTheOriginalAssemblyName()
+    {
+        var original = Type.GetType("CaptureRack.Camera.CameraPcmSampleEvidence, CaptureRack.Camera", throwOnError: true);
+        Assert.Same(typeof(CaptureRack.Camera.CameraPcmSampleEvidence), original);
+        Assert.Equal("CaptureRack.Core", original!.Assembly.GetName().Name);
+    }
+
     // Local copy of the DirectShow v1 payload predating the shared report.
     private sealed record DirectShowV1(string State, Format? NegotiatedVideo, Format? NegotiatedAudio,
         long ReceivedFrames, long DecodedFrames, long UnreadableFrames, CaptureFailure? Failure);

@@ -210,6 +210,18 @@ if __name__ == "__main__":
                     evidence / "after/fixtures/clean.mov", os.environ)
     for name in ("settings-window.json", "settings-matched.json", "settings-recovery.json", "instruments.json", "scope-labels.json", "instrument-captions.json", "interactions.json", "camera-formats.json", "decklink-routing.json", "decklink-vanc.json", "decklink-idle.json", "decklink-notices.json", "unavailable-source.json", "storage-views.json", "bad-settings/read.json"):
         assert json.loads((evidence / "before" / name).read_bytes()) == json.loads((evidence / "after" / name).read_bytes()), name
+    if args.camera_report:
+        def pcm_report(side):
+            return json.loads((evidence / side / "camera-pcm.json").read_bytes())
+        before, after = pcm_report("before"), pcm_report("after")
+        expected = {"Bytes": 16, "Frames": 2, "Start": "00:00:00.0060000", "End": "00:00:00.0070000", "Discontinuity": True}
+        for key in ("first", "later", "stopped"):
+            assert after[key].pop("FirstAudioSample") == expected, key
+            if "FirstAudioSample" in before[key]:
+                assert before[key].pop("FirstAudioSample") == expected, key
+        for key in ("videoOnly", "negotiated"):
+            assert "FirstAudioSample" not in after[key], key
+        assert before == after, "Existing native report fields changed"
     def profiles(folder):
         return json.loads((evidence / folder / "profiles.json").read_bytes())
     def configuration(folder):

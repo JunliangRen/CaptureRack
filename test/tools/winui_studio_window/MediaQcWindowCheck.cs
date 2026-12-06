@@ -30,7 +30,14 @@ public sealed partial class MainWindow
         {
             var diagnostic = directShowCapabilitiesView.CheckRunningPreviewDiagnostic();
             string[] keys = ["State", "NegotiatedVideo", "NegotiatedAudio", "ReceivedFrames", "DecodedFrames", "UnreadableFrames", "Failure"];
-            if (!diagnostic.EnumerateObject().Select(property => property.Name).SequenceEqual(keys) ||
+            if (diagnostic.TryGetProperty("FirstAudioSample", out var pcm))
+            {
+                var format = diagnostic.GetProperty("NegotiatedAudio");
+                if (format.ValueKind != JsonValueKind.Object || !format.GetProperty("IsPcm").GetBoolean() ||
+                    pcm.GetProperty("Bytes").GetInt32() <= 0)
+                    throw new InvalidDataException("First PCM packet without a delivered audio stream: " + diagnostic);
+            }
+            if (!diagnostic.EnumerateObject().Where(property => property.Name != "FirstAudioSample").Select(property => property.Name).SequenceEqual(keys) ||
                 diagnostic.GetProperty("State").GetString() != "active" ||
                 diagnostic.GetProperty("NegotiatedVideo").ValueKind != JsonValueKind.Object ||
                 diagnostic.GetProperty("DecodedFrames").GetInt64() < 5 ||

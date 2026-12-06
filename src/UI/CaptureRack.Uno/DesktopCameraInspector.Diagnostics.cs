@@ -194,8 +194,6 @@ internal sealed partial class DesktopCameraInspector
             State, NegotiatedVideo, NegotiatedAudio, ReceivedFrames, DecodedFrames, UnreadableFrames, Failure)
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public CameraPcmSampleEvidence? FirstAudioSample { get; init; }
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? AudioFailure { get; init; }
 
         // Keep the original Unix report keys available alongside the shared fields.

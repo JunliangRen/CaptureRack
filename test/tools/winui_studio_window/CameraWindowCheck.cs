@@ -13,6 +13,39 @@ public sealed partial class DirectShowCapabilitiesView
 #if STUDIO_CAMERA_REPORT
     private string? comparisonReport;
     private void CaptureReportForComparison(string report) => comparisonReport = report;
+
+    private async Task CheckDeliveredPcmReport(DirectShowDevice device, DirectShowFormat video)
+    {
+        var pcm = new DirectShowFormat(7, "audio", "Audio", "audio", Guid.Empty, Guid.Empty, Guid.Empty)
+        { SampleRate = 48000, BitsPerSample = 24, Channels = 2, BlockAlign = 8, WaveFormatTag = 1 };
+        var snapshots = new Dictionary<string, JsonElement>();
+        using var feed = new PreviewFeed();
+        DirectShowPreviewSession? session = null;
+        void Snapshot(string key, string state = "active") =>
+            snapshots.Add(key, JsonSerializer.SerializeToElement(SnapshotPreview(session!, state), DiagnosticJsonOptions));
+        session = new(feed, (_, formats, _, audio, _, _, _) =>
+        {
+            formats(video, null);
+            Snapshot("videoOnly");
+            formats(video, pcm);
+            Snapshot("negotiated");
+            audio(new(new byte[16], true, TimeSpan.FromMilliseconds(6), TimeSpan.FromMilliseconds(7)));
+            Snapshot("first");
+            audio(new(new byte[32], false));
+            Snapshot("later");
+            DirectShowStreamStats empty = new(0, 0, 0, 0, 0, null, null, null, null, null);
+            return new(device, video, pcm, empty, empty, null, "cancelled", null);
+        }, (_, _, _) => throw new InvalidOperationException("Unexpected JPEG"));
+        await session.RunAsync(new(device.Id, video.Index, pcm.Index, TimeSpan.Zero), CancellationToken.None);
+        previewDiagnostic = SnapshotPreview(session, "cancelled");
+        comparisonReport = null;
+        CopyDiagnosticsClicked(Details.CopyDiagnosticsButton, new RoutedEventArgs());
+        for (int i = 0; i < 500 && comparisonReport == null; i++) await Task.Delay(10);
+        using var copy = JsonDocument.Parse(comparisonReport ?? throw new TimeoutException("Copy stopped PCM report"));
+        snapshots.Add("stopped", copy.RootElement.GetProperty("Preview").Clone());
+        File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_CHECK")!, "camera-pcm.json"),
+            JsonSerializer.Serialize(snapshots));
+    }
 #endif
 
     internal ComboBox CheckDevicePicker => DevicePicker;
@@ -202,6 +235,7 @@ public sealed partial class DirectShowCapabilitiesView
             throw new InvalidDataException("The copied DirectShow report lost the selected camera or measured stream.");
         report.Remove("CapturedAt");
         result.Add(new { copiedReport = report });
+        await CheckDeliveredPcmReport(device, modes[0]);
 #endif
         ClearTests();
         RenderEvidence();

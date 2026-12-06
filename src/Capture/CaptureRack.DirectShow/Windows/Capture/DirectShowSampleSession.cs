@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Threading.Channels;
+using CaptureRack.Camera;
 using CaptureRack.Core;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;
@@ -12,6 +13,7 @@ public sealed class DirectShowSampleSession
 {
     private readonly Channel<RawFrame> frames;
     private DirectShowFormat? videoFormat, audioFormat;
+    private CameraPcmSampleEvidence? firstAudioSample;
     private readonly Lock recordingGate = new();
     private DirectShowRecording? recording;
     private bool ended;
@@ -66,6 +68,11 @@ public sealed class DirectShowSampleSession
     public DirectShowFormat? NegotiatedVideo => Volatile.Read(ref videoFormat);
     public DirectShowFormat? NegotiatedAudio => Volatile.Read(ref audioFormat);
 
+    internal (DirectShowFormat? Format, CameraPcmSampleEvidence? FirstSample) ReadAudioEvidence()
+    {
+        lock (recordingGate) return (audioFormat, firstAudioSample);
+    }
+
     public long Received => Interlocked.Read(ref received);
     public void SetFormats(DirectShowFormat video, DirectShowFormat? audio)
     {
@@ -74,6 +81,7 @@ public sealed class DirectShowSampleSession
             throw new NotSupportedException(video.Description);
         lock (recordingGate)
         {
+            if (audioFormat != audio) firstAudioSample = null;
             Volatile.Write(ref audioFormat, audio);
             Volatile.Write(ref videoFormat, video);
         }
@@ -102,7 +110,11 @@ public sealed class DirectShowSampleSession
     public void ReceiveAudio(CaptureSample sample)
     {
         lock (recordingGate)
+        {
             recording?.Accept(false, sample);
+            if (!ended && firstAudioSample == null && !sample.Bytes.IsEmpty && audioFormat is { IsPcm: true, BlockAlign: int align })
+                firstAudioSample = CameraPcmSampleEvidence.FromBlockAlign(align, sample);
+        }
     }
 
     public sealed class RawFrame : IDisposable

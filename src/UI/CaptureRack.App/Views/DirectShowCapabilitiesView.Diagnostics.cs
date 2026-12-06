@@ -17,8 +17,12 @@ public sealed partial class DirectShowCapabilitiesView
     private PreviewDiagnostic? previewDiagnostic;
 
     private static PreviewDiagnostic SnapshotPreview(DirectShowPreviewSession session, string state,
-        DirectShowDiagnosticFailure? failure = null) => new(state, session.NegotiatedVideo, session.NegotiatedAudio,
-            session.Received, session.Decoded, session.Unreadable, failure);
+        DirectShowDiagnosticFailure? failure = null)
+    {
+        var audio = session.ReadAudioEvidence();
+        return new(state, session.NegotiatedVideo, audio.Format, session.Received, session.Decoded, session.Unreadable, failure)
+        { FirstAudioSample = audio.FirstSample };
+    }
 
     private async void CopyDiagnosticsClicked(object sender, RoutedEventArgs e)
     {

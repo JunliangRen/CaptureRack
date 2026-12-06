@@ -3,6 +3,8 @@ using System.Text.Json.Serialization;
 using CaptureRack.Audio;
 using CaptureRack.Core;
 
+[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(CaptureRack.Camera.CameraPcmSampleEvidence))]
+
 namespace CaptureRack.Camera;
 
 public sealed record CameraSampleEvidence(int Bytes, CameraScan Scan, TimeSpan? Start, TimeSpan? End,
@@ -11,17 +13,6 @@ public sealed record CameraSampleEvidence(int Bytes, CameraScan Scan, TimeSpan? 
     public static CameraSampleEvidence From(CameraVideoFormat format, CaptureSample sample, CameraScan scan, bool corrupt) =>
         new(sample.Bytes.Length, scan, sample.StartTime, sample.EndTime, sample.Discontinuity,
             !corrupt && format.IsComplete(sample.Bytes.Length));
-}
-
-public sealed record CameraPcmSampleEvidence(int Bytes, int? Frames, TimeSpan? Start, TimeSpan? End, bool Discontinuity)
-{
-    public static CameraPcmSampleEvidence From(PcmInputDevice input, CaptureSample sample)
-    {
-        int align = input.Channels * (input.Bits / 8);
-        int bytes = sample.Bytes.Length;
-        int? frames = align > 0 && bytes > 0 && bytes % align == 0 ? bytes / align : null;
-        return new(bytes, frames, sample.StartTime, sample.EndTime, sample.Discontinuity);
-    }
 }
 
 public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSampleEvidence? Sample, string? Failure)

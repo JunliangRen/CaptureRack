@@ -10,6 +10,37 @@ namespace CaptureRack.UT;
 public sealed class DirectShowRecordingTests
 {
     [Fact]
+    public void PreviewReportsOnlyTheFirstDeliveredPcmPacketForTheNegotiatedAudioFormat()
+    {
+        var session = new DirectShowSampleSession();
+        var video = Video(4, 2);
+        var pcm = Audio() with { BlockAlign = 8 };
+        byte[] bytes = new byte[16];
+        var start = TimeSpan.FromTicks(192);
+        var end = TimeSpan.FromTicks(608);
+        session.SetFormats(video, null);
+        session.ReceiveAudio(new(bytes, true, start, end));
+        Assert.Null(session.ReadAudioEvidence().FirstSample);
+        session.SetFormats(video, pcm with { WaveFormatTag = 3 });
+        session.ReceiveAudio(new(bytes, false));
+        Assert.Null(session.ReadAudioEvidence().FirstSample);
+        session.SetFormats(video, pcm);
+        session.ReceiveAudio(new([], false));
+        Assert.Equal(pcm, session.ReadAudioEvidence().Format);
+        Assert.Null(session.ReadAudioEvidence().FirstSample);
+        session.ReceiveAudio(new(bytes, true, start, end));
+        session.SetFormats(video, pcm);
+        session.ReceiveAudio(new(new byte[24], false));
+        Assert.Equal(new CaptureRack.Camera.CameraPcmSampleEvidence(16, 2, start, end, true), session.ReadAudioEvidence().FirstSample);
+        session.SetFormats(video, pcm with { BlockAlign = 6 });
+        Assert.Null(session.ReadAudioEvidence().FirstSample);
+        session.ReceiveAudio(new(new byte[5], false));
+        session.End(null);
+        session.ReceiveAudio(new(bytes, true));
+        Assert.Equal(new CaptureRack.Camera.CameraPcmSampleEvidence(5, null, null, null, false), session.ReadAudioEvidence().FirstSample);
+    }
+
+    [Fact]
     public async Task StopRequestsWaitForOwnerCleanupOnlyOnce()
     {
         using var operation = new CaptureRack.Core.CaptureOperation();
