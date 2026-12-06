@@ -15,7 +15,8 @@ int fixture_camera_requests(void) { return atomic_load(&requests); }
 #define MODES "\"minDuration\":[1001,30000],\"maxDuration\":[1001,30000],\"active\":0," \
     "\"formats\":[{\"index\":0,\"subtype\":846624121,\"width\":720,\"height\":480,\"ranges\":[[[1001,30000],[1001,30000]]]}," \
     "{\"index\":1,\"subtype\":846624121,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}," \
-    "{\"index\":2,\"subtype\":1785750887,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}]"
+    "{\"index\":2,\"subtype\":1785750887,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}," \
+    "{\"index\":3,\"subtype\":1983000880,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}]"
 
 char *cr_camera_catalog(void)
 {
@@ -112,7 +113,8 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
 {
     if (atomic_load(&picture_state) == 3) return strdup("Camera disconnected.");
     int jpeg = index == 2 && subtype == 0x6a706567;
-    if (strcmp(id, "B") || (!jpeg && (index != 1 || subtype != 0x32767579)) || width != 1280 || height != 720 ||
+    int v210 = index == 3 && subtype == 0x76323130;
+    if (strcmp(id, "B") || (!jpeg && !v210 && (index != 1 || subtype != 0x32767579)) || width != 1280 || height != 720 ||
         numerator != 1 || denominator != 25) return strdup("Unexpected camera configuration.");
     if (audio_id && (strcmp(audio_id, "mic-B") || rate != 48000 || channels != 2 || bits != 16))
         return strdup("Unexpected PCM input or format.");
@@ -121,7 +123,8 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
         stereo[i * 2] = (int16_t)(i - 960);
         stereo[i * 2 + 1] = (int16_t)(8192 - i);
     }
-    size_t size = (size_t)width * height * 2;
+    size_t pitch = v210 ? ((width + 47) / 48) * 128 : width * 2;
+    size_t size = pitch * height;
     uint8_t *bytes = malloc(size);
     if (!bytes) return strdup("Camera fixture allocation failed.");
     if (jpeg) {
@@ -138,7 +141,26 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
         if (atomic_exchange(&drop_requested, 0)) {
             frame(context, NULL, 0, 0, INT64_MIN, INT64_MIN, 1);
         } else if (state != 1) {
-            if (!jpeg) {
+            if (v210) {
+                memset(bytes, 0, size);
+                for (unsigned row = 0; row < height; ++row) {
+                    uint32_t y = 65 + 4 * ((i + row) % 200);
+                    uint32_t u = 321 + row % 16, v = 683 - row % 16;
+                    uint32_t *words = (uint32_t *)(bytes + pitch * row);
+                    for (unsigned x = 0; x < width; x += 6, words += 4) {
+                        words[0] = u | (y << 10) | (v << 20);
+                        words[1] = y;
+                        if (x + 2 < width) {
+                            words[1] |= (u << 10) | (y << 20);
+                            words[2] = v | (y << 10);
+                        }
+                        if (x + 4 < width) {
+                            words[2] |= u << 20;
+                            words[3] = y | (v << 10) | (y << 20);
+                        }
+                    }
+                }
+            } else if (!jpeg) {
                 for (size_t offset = 0; offset < size; offset += 2) {
                     bytes[offset] = 128;
                     bytes[offset + 1] = (uint8_t)(16 + i % 200);

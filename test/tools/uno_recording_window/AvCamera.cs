@@ -109,6 +109,8 @@ public static partial class StartupHook
         await CheckAvRecordingAsync(page, monitor, handle, false);
         var source = (ILiveMediaSource)monitor.GetType().GetField("camera", Members)!.GetValue(monitor)!;
         var preview = (Button)Part(monitor, "PreviewButton");
+        encoding.SelectedItem = encoding.Items.Cast<object>().Single(item => Value(item, "Label") == "v210");
+        await CheckAvV210Async(page, monitor, source, preview);
         encoding.SelectedItem = encoding.Items.Cast<object>().Single(item => Value(item, "Label") == "jpeg");
         await StartWithUnreadableCameraFramesAsync(monitor, source, preview, handle);
         await StopCameraDuringReportAsync(source, card, closing: false);
@@ -155,6 +157,41 @@ public static partial class StartupHook
             Part(newCard, "BusyBar").Visibility == Visibility.Collapsed, "independent inspector after late permission callback");
         if (count() != 2) throw new InvalidOperationException("Reopening the inspector requested access.");
         File.WriteAllText(Path.Combine(Evidence, "camera-catalog.json"), JsonSerializer.Serialize(new { requests = count(), cameras = 2 }));
+    }
+
+    private static async Task CheckAvV210Async(FrameworkElement page, FrameworkElement monitor, ILiveMediaSource source, Button preview)
+    {
+        var commands = (FrameworkElement)monitor.GetType().GetProperty("CaptureCommands", Members)!.GetValue(monitor)!;
+        var record = (Button)commands.FindName("RecordButton");
+        var output = Part(monitor, "OutputCard");
+        var profile = (ComboBox)Part(output, "RecordingOutputPicker");
+        var codecs = (ComboBox)Part(output, "VideoCodecPicker");
+        var clips = new List<string>();
+        long Displayed() => (long)monitor.GetType().GetField("displayedPictures", Members)!.GetValue(monitor)!;
+        Press(preview);
+        await Until(() => source.IsCapturing && record.IsEnabled, "v210 stream opened");
+        long before = Displayed();
+        await Until(() => Displayed() >= before + 3, "v210 preview");
+        for (int i = 0; i < 2; ++i)
+        {
+            profile.SelectedIndex = i;
+            if (i == 1) codecs.SelectedItem = codecs.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Ffv1"));
+            Press(record);
+            await Until(() => source.IsRecording, "v210 recording");
+            long first = Displayed();
+            await Until(() => Displayed() >= first + 8, "v210 pictures during recording");
+            Press(record);
+            await Until(() => record.IsEnabled && !source.IsFinalizing && !source.IsRecording &&
+                source.SavedPath is { } path && File.Exists(path) && !clips.Contains(path), "v210 clip publication");
+            clips.Add(source.SavedPath!);
+        }
+        long held = Displayed();
+        await Until(() => Displayed() >= held + 2, "v210 preview after recording");
+        Press(preview);
+        await Until(() => !source.IsCapturing && preview.IsEnabled, "v210 camera released");
+        profile.SelectedIndex = 0;
+        await Until(() => RecordingQc(page).Completion.IsCompleted, "v210 background QC");
+        File.WriteAllText(Path.Combine(Evidence, "v210-clips.json"), JsonSerializer.Serialize(clips));
     }
 
     private static async Task CheckAvRecordingAsync(FrameworkElement page, FrameworkElement monitor, IntPtr handle, bool withAudio)

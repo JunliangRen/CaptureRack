@@ -3,6 +3,7 @@ import array
 import hashlib
 import json
 from pathlib import Path
+import struct
 import subprocess
 import sys
 
@@ -45,10 +46,37 @@ def verify(folder, with_audio):
         print(path.name, len(indices), "verified packets, driver drops:", drops, flush=True)
 
 
+def verify_v210(folder):
+    width, height = 1280, 720
+    paths = json.loads((folder / "v210-clips.json").read_bytes())
+    assert len(set(paths)) == len(paths) == 2
+    def plane(samples, value):
+        return b"".join(struct.pack("<H", value(row)) * samples for row in range(height))
+    chroma = plane(width // 2, lambda row: 321 + row % 16) + plane(width // 2, lambda row: 683 - row % 16)
+    for name, codec in zip(paths, ("v210", "ffv1")):
+        path = folder / Path(name).name
+        stream, = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
+                              "-of", "json", path]))["streams"]
+        assert (stream["codec_name"], stream["pix_fmt"]) == (codec, "yuv422p10le"), stream
+        data = subprocess.check_output(["ffmpeg", "-v", "error", "-i", path, "-map", "0:v:0",
+            "-pix_fmt", "yuv422p10le", "-fps_mode", "passthrough", "-threads:v", "1", "-f", "rawvideo", "-"])
+        size = width * height * 4
+        count, remainder = divmod(len(data), size)
+        assert count >= 6 and not remainder
+        qc = json.loads(path.with_suffix(".capture.json").read_bytes())["qc"]
+        assert qc["decoded"]["videoFrames"] == count and not qc["problems"], qc
+        first = (int.from_bytes(data[:2], "little") - 65) // 4
+        for n in range(count):
+            y = plane(width, lambda row: 65 + 4 * ((first + n + row) % 200))
+            assert data[n * size:(n + 1) * size] == y + chroma, (path, n)
+        print(path.name, count, "v210 camera frames verified through", codec, flush=True)
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     verify(folder, False)
     verify(folder, True)
+    verify_v210(folder)
     partial, = folder.glob("*.partial.recording.json")
     interrupted = json.loads(partial.read_bytes())
     assert "disconnected" in interrupted["error"] and interrupted["pcmSampleFrames"] > 0
