@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CaptureRack.DirectShow.Windows.Capture;
+using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using PreviewDiagnostic = CaptureRack.Monitoring.Session.CameraPreviewDiagnostic<CaptureRack.DirectShow.Windows.Capture.DirectShowFormat,
@@ -11,18 +12,9 @@ public sealed partial class DirectShowCapabilitiesView
 {
     private static readonly JsonSerializerOptions DiagnosticJsonOptions = new() { WriteIndented = true };
 
-    private DirectShowDiagnosticCheck? negotiationCheck;
-    private DirectShowDiagnosticCheck? sampleCheck;
+    private readonly CameraFormatChecks<DirectShowDiagnosticCheck> formatChecks = new();
     private DirectShowDiagnosticFailure? formatDiscoveryFailure;
     private PreviewDiagnostic? previewDiagnostic;
-
-    private void SaveDiagnosticCheck(bool sample, DirectShowDiagnosticCheck check)
-    {
-        if (sample)
-            sampleCheck = check;
-        else
-            negotiationCheck = check;
-    }
 
     private static PreviewDiagnostic SnapshotPreview(DirectShowPreviewSession session, string state,
         DirectShowDiagnosticFailure? failure = null) => new(state, session.NegotiatedVideo, session.NegotiatedAudio,
@@ -76,8 +68,8 @@ public sealed partial class DirectShowCapabilitiesView
                 SelectedFormats = new { Video = VideoFormat, Audio = AudioFormat },
                 CameraControls = controls,
                 CameraControlFailure = Redact(controlFailure, device.Id),
-                Negotiation = ReportCheck(negotiationCheck, device.Id),
-                Sample = ReportCheck(sampleCheck, device.Id),
+                Negotiation = ReportCheck(formatChecks.Negotiation, device.Id),
+                Sample = ReportCheck(formatChecks.Sample, device.Id),
                 Preview = currentPreview is null ? null : currentPreview with { Failure = Redact(currentPreview.Failure, device.Id) }
             };
             Details.CopyReport(JsonSerializer.Serialize(report, DiagnosticJsonOptions));

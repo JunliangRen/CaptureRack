@@ -126,6 +126,10 @@ public static partial class StartupHook
         if (audio.SelectedIndex != 0 || audioRequests() != 1) throw new InvalidDataException("Unexpected automatic microphone selection.");
         audio.SelectedIndex = 1;
         await CheckAvRecordingAsync(page, monitor, handle, true);
+        audio.SelectedIndex = 0;
+        await CheckChangedCameraAudioAsync(details, null);
+        audio.SelectedIndex = 1;
+        await CheckChangedCameraAudioAsync(details, Value(audio.SelectedItem, "Label"));
         set(3);
         Press(refresh);
         await CheckNotice("No video capture devices found.");

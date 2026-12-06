@@ -10,7 +10,7 @@ namespace CaptureRack.Uno;
 internal sealed partial class DesktopCameraInspector
 {
     private static readonly JsonSerializerOptions DiagnosticJson = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
-    private CameraFormatCheck? negotiationCheck, sampleCheck, latestCheck;
+    private readonly CameraFormatChecks<CameraFormatCheck> formatChecks = new();
     private bool showPreviewEvidence;
     private string? previewState;
     private volatile CaptureAudioInfo? observedAudio;
@@ -19,7 +19,7 @@ internal sealed partial class DesktopCameraInspector
 
     private void ClearFormatChecks()
     {
-        negotiationCheck = sampleCheck = latestCheck = null;
+        formatChecks.Clear();
         showPreviewEvidence = false;
         previewState = null;
         observedAudio = null;
@@ -37,17 +37,18 @@ internal sealed partial class DesktopCameraInspector
     {
         var view = Card.FormatDetails;
         bool idle = !disposed && operation == null && !IsCapturing;
-        Card.VideoSourcePicker.IsEnabled = idle;
+        Card.VideoSourcePicker.IsEnabled = Card.AudioSourcePicker.IsEnabled = idle;
+        Card.MicrophoneAccess.IsEnabled = idle;
         view.SetAvailability(Card.DevicePicker.SelectedItem is CameraInspectorDevice, selected != null, idle && HasPreview,
             !disposed && operation == null && !IsRecording && !IsStopping);
         if (selected == null) return;
-        var fmt = showPreviewEvidence ? observedFormat : latestCheck?.Negotiated;
-        var first = showPreviewEvidence ? observedSample : sampleCheck?.Sample;
+        var fmt = showPreviewEvidence ? observedFormat : formatChecks.Latest?.Negotiated;
+        var first = showPreviewEvidence ? observedSample : formatChecks.Sample?.Sample;
         view.ShowEvidence(view.DescribeVideo(selected.Encoding, (int?)selected.Size?.Width, (int?)selected.Size?.Height,
                 selected.Interval?.FramesPerSecond, "DsFieldUnknown"),
-            fmt == null ? (showPreviewEvidence ? PreviewFailure : latestCheck?.Failure) : view.DescribeVideo(fmt.Encoding, (int)fmt.Size.Width, (int)fmt.Size.Height,
+            fmt == null ? (showPreviewEvidence ? PreviewFailure : formatChecks.Latest?.Failure) : view.DescribeVideo(fmt.Encoding, (int)fmt.Size.Width, (int)fmt.Size.Height,
                 fmt.Interval?.FramesPerSecond, ScanKey(fmt.Scan)),
-            first == null ? (showPreviewEvidence ? PreviewFailure : sampleCheck?.Failure) : $"{first.Bytes:N0} B · {StudioLabels.Get(ScanKey(first.Scan))}" +
+            first == null ? (showPreviewEvidence ? PreviewFailure : formatChecks.Sample?.Failure) : $"{first.Bytes:N0} B · {StudioLabels.Get(ScanKey(first.Scan))}" +
                 (first.Complete ? "" : " · " + StudioLabels.Get("CameraInspectionFailed")));
     }
 
@@ -59,21 +60,17 @@ internal sealed partial class DesktopCameraInspector
         operation = pending;
         var token = pending.Token;
         showPreviewEvidence = false;
-        latestCheck = null;
-        if (sample) sampleCheck = null;
-        else negotiationCheck = null;
+        formatChecks.SetResult(sample, null);
         Card.BusyBar.Visibility = Visibility.Visible;
         Card.EnableFormats(false);
-        Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = Card.MicrophoneAccess.IsEnabled = false;
+        Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = false;
         StateChanged?.Invoke(this, EventArgs.Empty);
         try
         {
             var result = await Task.Run(() => CameraFormatCheck.Run(device.Id, mode, sample, token), token);
             token.ThrowIfCancellationRequested();
             if (mode != selected || !Equals(device, Card.DevicePicker.SelectedItem)) return;
-            latestCheck = result;
-            if (sample) sampleCheck = result;
-            else negotiationCheck = result;
+            formatChecks.SetResult(sample, result);
             propertyError = result.Failure;
             DisplayNotice();
         }
@@ -85,7 +82,7 @@ internal sealed partial class DesktopCameraInspector
                 operation = null;
                 Card.BusyBar.Visibility = Visibility.Collapsed;
                 Card.EnableFormats(selected != null);
-                Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = Card.MicrophoneAccess.IsEnabled = true;
+                Card.RefreshButton.IsEnabled = Card.DevicePicker.IsEnabled = true;
                 StateChanged?.Invoke(this, EventArgs.Empty);
             }
         }
@@ -100,7 +97,7 @@ internal sealed partial class DesktopCameraInspector
             CameraFormatCheck? Check(CameraFormatCheck? check) => check == null ? null : check with { Failure = Redact(check.Failure) };
             Card.FormatDetails.CopyReport(JsonSerializer.Serialize(new { ReportVersion = 1, Backend = OperatingSystem.IsMacOS() ? "AVFoundation" : "V4L2",
                 CapturedAt = DateTimeOffset.Now, Device = device.Name, SelectedVideo = selected, SelectedAudio = pcmInput?.Name,
-                Negotiation = Check(negotiationCheck), Sample = Check(sampleCheck),
+                Negotiation = Check(formatChecks.Negotiation), Sample = Check(formatChecks.Sample),
                 Preview = previewState == null ? null : new CameraReport(previewState, observedFormat, observedAudio, ReceivedUnits,
                     DecodedFrames, Interlocked.Read(ref unreadable), Redact(PreviewFailure), observedSample, inputSequence.Snapshot()) }, DiagnosticJson));
         }

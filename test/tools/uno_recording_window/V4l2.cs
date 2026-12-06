@@ -118,6 +118,19 @@ public static partial class StartupHook
             throw new InvalidDataException($"Invalid camera diagnostic for {state}: {preview}");
     }
 
+    private static async Task CheckChangedCameraAudioAsync(FrameworkElement details, string? expectedAudio)
+    {
+        using var report = await CopyCameraDiagnosticsAsync((Button)Part(details, "CopyDiagnosticsButton"));
+        var root = report.RootElement;
+        if (root.GetProperty("SelectedAudio").GetString() != expectedAudio ||
+            root.GetProperty("Preview").ValueKind != JsonValueKind.Null ||
+            root.GetProperty("Negotiation").ValueKind != JsonValueKind.Null ||
+            root.GetProperty("Sample").ValueKind != JsonValueKind.Null ||
+            ((TextBlock)Part(details, "NegotiatedText")).Text != "Not tested" ||
+            ((TextBlock)Part(details, "SampleText")).Text != "Not tested")
+            throw new InvalidDataException("The new audio selection retained evidence from the previous input.");
+    }
+
     private static async Task CheckStoppedCameraReportAsync(FrameworkElement details, bool unreadable, bool audio)
     {
         using var report = await CopyCameraDiagnosticsAsync((Button)Part(details, "CopyDiagnosticsButton"));
@@ -449,6 +462,7 @@ public static partial class StartupHook
             await CheckStoppedCameraReportAsync(details, unreadable: false, audio: true);
             output.SelectedIndex = 1;
             SelectInput("CaptureRackB.monitor");
+            await CheckChangedCameraAudioAsync(details, Label(audioPicker.SelectedItem!));
             await Until(() => Part(outputCard, "AudioCodecPanel").Visibility == Visibility.Visible, "selected PCM input offers audio codecs");
             var audioCodecs = (ComboBox)Part(outputCard, "AudioCodecPicker");
             audioCodecs.SelectedItem = audioCodecs.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Pcm"));

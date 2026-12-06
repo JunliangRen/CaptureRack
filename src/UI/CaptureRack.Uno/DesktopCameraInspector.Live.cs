@@ -118,7 +118,6 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
                 finally { ArrayPool<byte>.Shared.Return(packet.Bytes); }
             }
         });
-        Card.AudioSourcePicker.IsEnabled = Card.MicrophoneAccess.IsEnabled = false;
         long hostOrigin = System.Diagnostics.Stopwatch.GetTimestamp();
         var audioTask = StartPcmAsync(pcmInput, hostOrigin, run);
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -182,7 +181,6 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             run.RequestStop();
             await audioTask;
             if (OperatingSystem.IsMacOS()) ClosePcm();
-            Card.AudioSourcePicker.IsEnabled = Card.MicrophoneAccess.IsEnabled = true;
             channel.Writer.TryComplete();
             try { await decoder; }
             catch (Exception ex) { PreviewFailure ??= ex.Message; }

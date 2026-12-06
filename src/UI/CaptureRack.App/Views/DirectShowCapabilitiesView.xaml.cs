@@ -322,12 +322,12 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
-                SaveDiagnosticCheck(sample, new(null, null, null,
+                formatChecks.SetResult(sample, new(null, null, null,
                     DirectShowDiagnosticFailure.FromException("Run inspection worker", error)));
                 throw;
             }
             token.ThrowIfCancellationRequested();
-            SaveDiagnosticCheck(sample, check);
+            formatChecks.SetResult(sample, check);
             negotiated = check.Result;
             if (sample)
                 sampled = check.Result;
@@ -355,7 +355,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     {
         negotiated = null;
         sampled = null;
-        negotiationCheck = sampleCheck = null;
+        formatChecks.Clear();
         previewDiagnostic = null;
         HideNotice();
     }

@@ -9,6 +9,32 @@ public sealed class CameraPreviewDiagnosticTests
     private sealed record Format(string Encoding);
     private sealed record CaptureFailure(string Stage, string Message);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EachInspectionRetainsTheOtherResultAndSelectionChangesClearBoth(bool sample)
+    {
+        var checks = new CameraFormatChecks<Format>();
+        var previous = new Format("NV12");
+        var current = new Format("YUY2");
+        checks.SetResult(!sample, previous);
+        checks.SetResult(sample, previous);
+        checks.SetResult(sample, null);
+        Assert.Null(checks.Latest);
+        Assert.Null(sample ? checks.Sample : checks.Negotiation);
+        Assert.Same(previous, sample ? checks.Negotiation : checks.Sample);
+        checks.SetResult(sample, current);
+        Assert.Same(current, checks.Latest);
+        Assert.Same(current, sample ? checks.Sample : checks.Negotiation);
+        Assert.Same(previous, sample ? checks.Negotiation : checks.Sample);
+        checks.Clear();
+        Assert.Null(checks.Negotiation);
+        Assert.Null(checks.Sample);
+        Assert.Null(checks.Latest);
+        checks.SetResult(!sample, current);
+        Assert.Null(sample ? checks.Sample : checks.Negotiation);
+    }
+
     // Local copy of the DirectShow v1 payload predating the shared report.
     private sealed record DirectShowV1(string State, Format? NegotiatedVideo, Format? NegotiatedAudio,
         long ReceivedFrames, long DecodedFrames, long UnreadableFrames, CaptureFailure? Failure);

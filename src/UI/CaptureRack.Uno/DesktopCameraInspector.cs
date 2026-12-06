@@ -49,7 +49,10 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         Card.AudioSourcePicker.SelectionChanged += (_, _) =>
         {
             if (updating || disposed) return;
-            pcmInput = (Card.AudioSourcePicker.SelectedItem as StudioCameraSourceCard.Option<CaptureRack.Audio.PcmInputDevice?>)?.Value;
+            var next = (Card.AudioSourcePicker.SelectedItem as StudioCameraSourceCard.Option<CaptureRack.Audio.PcmInputDevice?>)?.Value;
+            if (next?.Id == pcmInput?.Id) return;
+            pcmInput = next;
+            ClearFormatChecks();
             if (!fallbackDevice && probe != null) Remember(this.settings with { AudioDeviceId = pcmInput?.Id });
             StateChanged?.Invoke(this, EventArgs.Empty);
         };

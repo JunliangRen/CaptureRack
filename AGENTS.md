@@ -53,6 +53,8 @@ The desktop monitor options, RF source and tuning cards, status footer, recordin
 
 The Linux V4L2 inspector uses the shared StudioCameraSourceCard and preserves driver-reported frame intervals as fractions of a second. The Linux window test covers an empty catalog and an ioctl fixture built from the Linux UAPI headers, including access errors, metadata-only nodes and stepped formats. Linux Uno uses the shared camera pixel converter and packet writer for MJPEG and packed YUYV/UYVY. Its X11 window test checks each original packet across consecutive clips and checks selected stereo PCM across two clips with overlapping QC, and decodes FFV1 plus PCM after closing the window mid-clip. The video and audio inputs use a common monotonic time origin. Keep the selected input separate from the monitoring output endpoint. The simulated source uses real memory mappings and Linux UAPI structures. Physical Linux camera capture requires separate verification.
 
+The camera inspector keeps negotiation and sample checks together for the selected inputs. Changing the camera format or microphone clears the old preview and inspection evidence. The Unix window fixtures check the copied report after changing the microphone.
+
 The desktop camera inspector uses the same device and format selectors for V4L2 and AVFoundation. On macOS, source selection only checks authorization. Request permission on an explicit refresh and retain the selected device by its unique ID. The macOS workflow exercises the real catalog in the distribution window and the authorization transitions with a native fixture in a separate acceptance bundle.
 
 ## Platform boundaries and sample flow
