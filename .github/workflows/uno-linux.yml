@@ -68,7 +68,7 @@ jobs:
       - name: Install X11, GTK portal and QC tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg xvfb xauth x11-utils x11-xserver-utils xdotool wmctrl openbox dbus-x11 \
+          sudo apt-get install -y --no-install-recommends ffmpeg libflac12t64 xvfb xauth x11-utils x11-xserver-utils xdotool wmctrl openbox dbus-x11 \
             xdg-desktop-portal xdg-desktop-portal-gtk python3-gi python3-pil procps gir1.2-gtk-3.0 at-spi2-core gir1.2-atspi-2.0 imagemagick tesseract-ocr tesseract-ocr-eng \
             libusb-1.0-0-dev pkg-config pulseaudio pulseaudio-utils libgl1-mesa-dri libice6 libsm6 fonts-dejavu-core fonts-noto-cjk
       - name: Verify native speaker loopback

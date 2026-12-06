@@ -8,6 +8,24 @@ namespace CaptureRack.UT;
 
 public class RfRecordingTests
 {
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    public void FlacRecordingTagsPreserveFormatSourceAndRate(bool domesday, bool hifi, bool withProvenance)
+    {
+        var source = new RfRecording(domesday ? new("id", "DdD", 0x1209, 0x2347, "WinUSB") : null,
+            domesday ? null : new(0, "RTL", null, null, null), false, 1_500_000, hifi, true, TestRamp: domesday);
+        var origin = withProvenance ? new DomesdaySource("id", "instance", "ProtocolV1", "3.2.0", "fx3", "fpga",
+            source.Rate, 1, true, "1111", source.FormatName) : null;
+        var tags = source.RecordingTags(origin).ToArray();
+        Assert.Contains($"RF_SAMPLE_RATE_HZ={source.Rate}", tags);
+        if (origin != null) Assert.All(origin.FlacTags(), tag => Assert.Contains(tag, tags));
+        else if (domesday) Assert.Contains("DDD_TEST_MODE=true", tags);
+        else Assert.Contains(hifi ? "RF_SOURCE=RTLSDR_HIFI" : "RF_SOURCE=RTLSDR_IQ", tags);
+    }
+
     [Fact]
     public void ShortPeakWindowsSpanInputBlocksAndWeightPartialTails()
     {

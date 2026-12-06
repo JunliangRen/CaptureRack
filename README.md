@@ -133,6 +133,8 @@ DdD software rates use a streaming low-pass filter before decimation on the writ
 
 Domesday Duplicator offers RAW, native FLAC, and LDF FLAC (LD standard). LDF writes mono signed 16-bit RF samples losslessly as FLAC in an Ogg container with the historical `.ldf` extension. Select 40 MSPS for full-rate LaserDisc capture. The selector shows the full device name with Legacy or the identified firmware release.
 
+For live 40 MSPS capture to plain FLAC, CaptureRack uses the Xiph libFLAC runtime when available and buffers encoded frames before writing them to disk. On Ubuntu 24.04 the runtime package is libflac12t64. CaptureRack uses FFmpeg when the library is unavailable. Both encoders preserve the RF samples and source metadata. FFmpeg is also used for file verification.
+
 Each DdD RAW, FLAC or LDF recording includes a `.fifo.json` sidecar. Its `Source` records the Windows USB instance, protocol, identified firmware release, FX3 and FPGA commits, output format, physical file sample rate, decimation, test mode and optional manually declared SW401 setting. Read switches 1 through 4 left to right (1 = ON). Leave the selector undeclared when the board setting is unknown. FLAC also carries the DDD sample-rate, decimation, test-mode and available version and front-end gain tags.
 
 The RF inspector and footer estimate remaining DdD recording time on the selected output volume. RAW uses two bytes per sample and FLAC assumes 2:1 compression. A warning appears below ten estimated minutes. Actual FLAC duration depends on the signal.

@@ -323,52 +323,63 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         throw new IOException("RF recording queue overflow. Output retained as partial.");
     }
 
+    private int FlacHeaderRate => (Rate + 500) / 1000;
+    private bool PlainDomesdayFlac => Ddd != null && Format == RfFileFormat.Flac;
+
+    internal IEnumerable<string> RecordingTags(DomesdaySource? provenance)
+    {
+        yield return $"RF_SAMPLE_RATE_HZ={Rate}";
+        yield return $"RF_SAMPLE_RATE={Rate}";
+        yield return FormattableString.Invariant($"RF_SAMPLE_RATE_KHZ={Rate / 1000m:0.###}");
+        if (provenance != null)
+            foreach (var tag in provenance.FlacTags()) yield return tag;
+        else if (TestRamp) yield return "DDD_TEST_MODE=true";
+        if (Rtl != null)
+        {
+            yield return $"RF_SOURCE={(RealRf ? "RTLSDR_HIFI" : "RTLSDR_IQ")}";
+            yield return $"SOURCE_SAMPLE_RATE={RtlSampleRate}";
+            yield return $"SOURCE_CENTER_FREQUENCY={Frequency}";
+        }
+    }
+
     private sealed class SampleWriter : IDisposable
     {
         private readonly Stream stream;
+        private readonly RfFlacWriter? nativeFlac;
         private readonly Process? encoder;
         private readonly Task<string>? errors;
         private bool closed;
         public SampleWriter(string path, bool flac, string? ffmpeg, RfRecording source, DomesdaySource? provenance)
         {
-            int rate = source.Rate;
-            bool iq = source.Rtl is not null && !source.RealRf;
             if (!flac)
             {
                 stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 256 * 1024);
                 return;
             }
-            var start = new ProcessStartInfo(ffmpeg ?? throw new IOException("FFmpeg is required for FLAC."))
+            if (ffmpeg is null) throw new IOException("FFmpeg is required for FLAC.");
+            if (source.PlainDomesdayFlac && RfFlacWriter.Available)
+            {
+                stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 256 * 1024);
+                try { nativeFlac = new(stream, source.FlacHeaderRate, source.RecordingTags(provenance)); }
+                catch { stream.Dispose(); throw; }
+                return;
+            }
+            var start = new ProcessStartInfo(ffmpeg)
             { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardError = true };
-            foreach (var arg in new[] { "-hide_banner", "-loglevel", "error", "-n", "-f", iq ? "u8" : "s16le",
-                "-ar", ((rate + 500) / 1000).ToString(System.Globalization.CultureInfo.InvariantCulture), "-ac", iq ? "2" : "1",
-                "-i", "pipe:0", "-c:a", "flac", "-compression_level", "0", "-metadata", $"RF_SAMPLE_RATE_HZ={rate}",
-                "-metadata", $"RF_SAMPLE_RATE={rate}", "-metadata", FormattableString.Invariant($"RF_SAMPLE_RATE_KHZ={rate / 1000m:0.###}") })
+            bool iq = source.Rtl != null && !source.RealRf;
+            foreach (string arg in new[] { "-hide_banner", "-loglevel", "error", "-n", "-f", iq ? "u8" : "s16le",
+                "-ar", source.FlacHeaderRate.ToString(System.Globalization.CultureInfo.InvariantCulture), "-ac", iq ? "2" : "1",
+                "-i", "pipe:0", "-c:a", "flac", "-compression_level", "0" })
                 start.ArgumentList.Add(arg);
-            if (source.Ddd != null && source.Format == RfFileFormat.Flac)
+            if (source.PlainDomesdayFlac)
             {
                 start.ArgumentList.Add("-frame_size");
                 start.ArgumentList.Add("4096");
             }
-            if (provenance is not null)
-                foreach (var tag in provenance.FlacTags())
-                {
-                    start.ArgumentList.Add("-metadata");
-                    start.ArgumentList.Add(tag);
-                }
-            else if (source.TestRamp)
+            foreach (var tag in source.RecordingTags(provenance))
             {
                 start.ArgumentList.Add("-metadata");
-                start.ArgumentList.Add("DDD_TEST_MODE=true");
-            }
-            if (source.Rtl is not null)
-            {
-                foreach (string tag in new[] { $"RF_SOURCE={(iq ? "RTLSDR_IQ" : "RTLSDR_HIFI")}",
-                    $"SOURCE_SAMPLE_RATE={source.RtlSampleRate}", $"SOURCE_CENTER_FREQUENCY={source.Frequency}" })
-                {
-                    start.ArgumentList.Add("-metadata");
-                    start.ArgumentList.Add(tag);
-                }
+                start.ArgumentList.Add(tag);
             }
             start.ArgumentList.Add("-f");
             start.ArgumentList.Add(source.Format == RfFileFormat.Ldf ? "ogg" : "flac");
@@ -377,9 +388,14 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
             errors = encoder.StandardError.ReadToEndAsync();
             stream = encoder.StandardInput.BaseStream;
         }
-        public void Write(ReadOnlySpan<byte> data) => stream.Write(data);
+        public void Write(ReadOnlySpan<byte> data)
+        {
+            if (nativeFlac != null) nativeFlac.Write(data);
+            else stream.Write(data);
+        }
         public void Finish()
         {
+            nativeFlac?.Finish();
             stream.Dispose();
             closed = true;
             if (encoder is null) return;
@@ -390,6 +406,7 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         {
             // Finish reports close/encoder failures on success. During unwinding
             // preserve the acquisition or writer failure that led here.
+            nativeFlac?.Dispose();
             try { if (!closed) stream.Dispose(); }
             catch (IOException) when (!closed) { }
             finally { encoder?.WaitForExit(); encoder?.Dispose(); }

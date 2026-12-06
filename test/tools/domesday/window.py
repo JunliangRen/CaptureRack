@@ -30,6 +30,19 @@ def check_files(paths, direct=False):
             ("DroppedSamples", "OverflowEvents", "PollingDisabled", "MissedIntervals", "CounterSaturated"))
         assert fifo["Source"]["SampleRateHz"] == 40_000_000 and fifo["Source"]["FirmwareRelease"] == "3.2.0"
         assert fifo["Source"]["TestMode"] and (bool(fifo["PreviewSessionId"]) != direct)
+        tags = json.loads(subprocess.check_output(
+            ["ffprobe", "-v", "error", "-show_entries", "format_tags", "-of", "json", str(path)]))["format"]["tags"]
+        source = fifo["Source"]
+        expected = {"RF_SOURCE": "Domesday Duplicator", "RF_SAMPLE_RATE_HZ": "40000000",
+                    "DDD_SAMPLE_RATE_HZ": str(source["SampleRateHz"]),
+                    "DDD_HARDWARE_SAMPLE_RATE_HZ": str(source["HardwareSampleRateHz"]),
+                    "DDD_DECIMATION": str(source["Decimation"]), "DDD_TEST_MODE": "true",
+                    "DDD_SOFTWARE_DECIMATION": str(source["SoftwareDecimation"]),
+                    "DDD_FIRMWARE_RELEASE": source["FirmwareRelease"]}
+        for key, field in [("DDD_FIRMWARE_VERSION", "Fx3Commit"), ("DDD_GATEWARE_VERSION", "GatewareCommit")]:
+            if source[field] is not None:
+                expected[key] = source[field]
+        assert all(tags.get(key) == value for key, value in expected.items()), (path, expected, tags)
         assert session is None or session == fifo["PreviewSessionId"]
         session = fifo["PreviewSessionId"]
     assert len(set(paths)) == (1 if direct else 2)
