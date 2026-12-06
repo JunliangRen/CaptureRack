@@ -381,11 +381,19 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
             var start = new ProcessStartInfo(ffmpeg)
             { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardError = true };
             bool iq = source.Rtl != null && !source.RealRf;
+            string headerRate = source.FlacHeaderRate.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            // A kHz-scale I/Q file clock makes the raw demuxer emit tiny packets. Read in
+            // larger packets, then set the file clock without resampling either component.
             foreach (string arg in new[] { "-hide_banner", "-loglevel", "error", "-n", "-f", iq ? "u8" : "s16le",
-                "-ar", source.FlacHeaderRate.ToString(System.Globalization.CultureInfo.InvariantCulture), "-ac", iq ? "2" : "1",
+                "-ar", iq ? "48000" : headerRate, "-ac", iq ? "2" : "1",
                 "-i", "pipe:0", "-c:a", "flac", "-compression_level", "0" })
                 start.ArgumentList.Add(arg);
-            if (source.PlainDomesdayFlac)
+            if (iq)
+            {
+                start.ArgumentList.Add("-af");
+                start.ArgumentList.Add("asetrate=" + headerRate);
+            }
+            if (source.PlainDomesdayFlac || iq)
             {
                 start.ArgumentList.Add("-frame_size");
                 start.ArgumentList.Add("4096");

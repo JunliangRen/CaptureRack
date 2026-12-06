@@ -64,9 +64,9 @@ public sealed class RtlHifiRecordingTests : IDisposable
     private static RfRecording Request(bool real, RfFileFormat format) =>
         RtlTuning.Recording(Device, 1500000, 1024000, real, format);
 
-    private string Save(bool real, RfFileFormat format, byte[] iq, int blockSize, string? ffmpeg = null)
+    private string Save(bool real, RfFileFormat format, byte[] iq, int blockSize, string? ffmpeg = null, int sampleRate = 1_024_000)
     {
-        var request = Request(real, format);
+        var request = Request(real, format) with { RtlSampleRate = sampleRate };
         string prefix = Path.Combine(output.FullName, "clip");
         request.RecordSamples(prefix, ffmpeg, _ => { }, Stop, (enqueue, _) =>
         {
@@ -80,12 +80,20 @@ public sealed class RtlHifiRecordingTests : IDisposable
         return prefix + request.Suffix;
     }
 
-    [Fact(Skip = "Requires FFmpeg and FFprobe.", SkipUnless = nameof(HasTools))]
-    public void IqFlacRestoresBothUnsignedChannelsExactlyWithoutItsOriginalFilename()
+    [Theory(Skip = "Requires FFmpeg and FFprobe.", SkipUnless = nameof(HasTools))]
+    [InlineData(250_000)]
+    [InlineData(1_024_000)]
+    [InlineData(1_150_501)]
+    [InlineData(2_400_000)]
+    public void IqFlacRestoresBothUnsignedChannelsExactlyWithoutItsOriginalFilename(int sampleRate)
     {
         var (ffmpeg, probe) = QcReports.FindTools();
         byte[] iq = [.. Enumerable.Range(0, 8197).SelectMany(i => new[] { (byte)(i % 256), (byte)(255 - i % 251) })];
-        string path = Save(false, RfFileFormat.Flac, iq, 302, ffmpeg);
+        string path = Save(false, RfFileFormat.Flac, iq, 302, ffmpeg, sampleRate);
+        // STREAMINFO bytes 10..12 hold the 20-bit file clock, distinct from the RF rate tag.
+        byte[] header = File.ReadAllBytes(path);
+        int headerRate = (header[18] << 12) | (header[19] << 4) | (header[20] >> 4);
+        Assert.Equal((sampleRate + 500) / 1000, headerRate);
         var report = JsonSerializer.Deserialize<RtlIqReport>(File.ReadAllText(path + ".json"))!;
         Assert.Equal(((long)iq.Length / 2, iq.Length / 2L, iq.Length / 2L),
             (report.ReceivedIqPairs, report.AcceptedIqPairs, report.WrittenIqPairs));
@@ -96,7 +104,7 @@ public sealed class RtlHifiRecordingTests : IDisposable
         var file = RfPlaybackFile.Open(renamed, probe, Stop);
         Assert.True(file.IsIq);
         Assert.False(file.IsHifiRecording);
-        Assert.Equal((1_024_000, 1_500_000u, iq.Length / 2L), (file.Rate, file.CenterFrequency, file.Samples));
+        Assert.Equal((sampleRate, 1_500_000u, iq.Length / 2L), (file.Rate, file.CenterFrequency, file.Samples));
         using var decoded = new MemoryStream();
         file.ReadBlocks(0, file.Samples, ffmpeg, (block, size, _) => decoded.Write(block, 0, size), Stop);
         Assert.Equal(iq, decoded.ToArray());
