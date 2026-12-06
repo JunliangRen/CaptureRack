@@ -224,7 +224,16 @@ public static partial class StartupHook
     private static async Task CheckStoppedCameraReportAsync(FrameworkElement details, bool unreadable, bool audio, bool audioFailed = false)
     {
         using var report = await CopyCameraDiagnosticsAsync((Button)Part(details, "CopyDiagnosticsButton"));
-        CheckCameraReport(report.RootElement.GetProperty("Preview"), "cancelled", unreadable, audio, audioFailed);
+        var preview = report.RootElement.GetProperty("Preview");
+        CheckCameraReport(preview, "cancelled", unreadable, audio, audioFailed);
+        var format = preview.GetProperty("Format").GetProperty("Encoding").GetString()!;
+        int bytes = preview.GetProperty("FirstSample").GetProperty("Bytes").GetInt32();
+        var negotiated = ((TextBlock)Part(details, "NegotiatedText")).Text;
+        var samples = ((TextBlock)Part(details, "SampleText")).Text;
+        if (!negotiated.StartsWith(format + " · ", StringComparison.Ordinal) ||
+            !samples.StartsWith($"{bytes:N0} B · ", StringComparison.Ordinal) ||
+            (audio && !samples.Contains($"Audio · {preview.GetProperty("FirstAudioSample").GetProperty("Bytes").GetInt32():N0} B")))
+            throw new InvalidDataException($"Stopped camera details disagree with the last preview: {negotiated}, {samples}");
     }
 
     private static async Task CheckCameraListeningAsync(FrameworkElement monitor)

@@ -1455,6 +1455,12 @@
   <data name="CameraWaitingSample" xml:space="preserve">
     <value>Waiting for the first sample</value>
   </data>
+  <data name="CameraNoNegotiatedFormat" xml:space="preserve">
+    <value>No format negotiated</value>
+  </data>
+  <data name="CameraNoSample" xml:space="preserve">
+    <value>No sample received</value>
+  </data>
   <data name="DsNotTested" xml:space="preserve">
     <value>Not tested</value>
   </data>

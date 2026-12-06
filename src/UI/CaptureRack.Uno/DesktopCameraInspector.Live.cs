@@ -80,7 +80,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     {
         if (!CanStart || selected is not { } mode || Card.DevicePicker.SelectedItem is not CameraInspectorDevice node) return;
         using var run = capture = new CaptureOperation();
-        showPreviewEvidence = true;
+        formatChecks.BeginPreview();
         previewState = "active";
         observedPcm = null;
         observedFormat = null;
@@ -187,6 +187,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             {
                 while (channel.Reader.TryRead(out var pending)) ArrayPool<byte>.Shared.Return(pending.Bytes);
                 if (finalization != null) await finalization;
+                formatChecks.EndPreview();
                 previewState = PreviewFailure != null ? "error" : requestedStop ? "cancelled" : "end_of_stream";
                 capture = null;
                 actual = null;

@@ -140,8 +140,10 @@ public sealed partial class DirectShowCapabilitiesView
             session.EvidenceChanged += () => dispatcher.TryEnqueue(() =>
             {
                 if (liveSession.Preview == session && VideoFormat is { } selected)
-                    ShowLiveEvidence(session, selected);
+                    ShowPreviewEvidence(selected);
             });
+            formatChecks.BeginPreview();
+            stoppedEvidence = default;
             previewDiagnostic = null;
             HideNotice();
             PreviewFailure = null;
@@ -150,9 +152,10 @@ public sealed partial class DirectShowCapabilitiesView
 
     private void PreviewEnded(DirectShowPreviewSession session, DirectShowCaptureResult? report, Exception? failure)
     {
+        stoppedEvidence = session.ReadPreviewEvidence();
+        formatChecks.EndPreview();
         if (report is not null)
         {
-            negotiated = sampled = report;
             previewDiagnostic = SnapshotPreview(session, report.StopReason,
                 report.Error is { } captureError ? DirectShowDiagnosticFailure.FromCaptureError(captureError) : null);
             PreviewFailure = report.Error;

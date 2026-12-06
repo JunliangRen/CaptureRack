@@ -1455,6 +1455,12 @@
   <data name="CameraWaitingSample" xml:space="preserve">
     <value>等待首个样本</value>
   </data>
+  <data name="CameraNoNegotiatedFormat" xml:space="preserve">
+    <value>未协商出格式</value>
+  </data>
+  <data name="CameraNoSample" xml:space="preserve">
+    <value>未收到样本</value>
+  </data>
   <data name="DsNotTested" xml:space="preserve">
     <value>尚未测试</value>
   </data>

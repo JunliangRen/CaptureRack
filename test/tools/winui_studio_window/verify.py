@@ -225,7 +225,13 @@ if __name__ == "__main__":
             assert side != "after" or follows_live
             for stage in ("opening", "negotiated", "firstVideo", "firstAudio", "later"):
                 assert live[stage]["actual"] == (live[stage]["expected"] if follows_live else old), (side, stage, live[stage])
-            assert live["stopped"]["actual"] == live["stopped"]["expected"]
+            stopped = live["stopped"]["actual"]
+            if side == "after":
+                assert stopped == live["later"]["expected"], (side, stopped)
+                for key in ("redrawn", "empty", "manualAgain", "reset"):
+                    assert live[key]["actual"] == live[key]["expected"], (side, key, live[key])
+            else:
+                assert stopped in (live["stopped"]["expected"], live["later"]["expected"]), (side, stopped)
         def pcm_report(side):
             return json.loads((evidence / side / "camera-pcm.json").read_bytes())
         before, after = pcm_report("before"), pcm_report("after")

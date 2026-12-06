@@ -27,6 +27,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     private DirectShowDeviceCapabilities? capabilities;
     private DirectShowCaptureResult? negotiated;
     private DirectShowCaptureResult? sampled;
+    private DirectShowPreviewEvidence stoppedEvidence;
     private readonly CameraInspectorQueries queries = new();
     private CameraInspectorActivity Activity => new(queries.IsBusy, IsCapturing, IsRecording, IsStopping);
     private DirectShowSettings savedSelection = new();
@@ -307,12 +308,12 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         if (capabilities?.Device is not { } device || VideoFormat is not { } video)
             return;
         var audio = AudioFormat;
-        if (sample)
-            sampled = null;
-        else
-            negotiated = null;
         await RunAsync(async token =>
         {
+            formatChecks.BeginManualCheck();
+            if (sample) sampled = null;
+            else negotiated = null;
+            RenderEvidence();
             DirectShowDiagnosticCheck check;
             try
             {
@@ -355,6 +356,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         negotiated = null;
         sampled = null;
         formatChecks.Clear();
+        stoppedEvidence = default;
         previewDiagnostic = null;
         HideNotice();
     }
@@ -376,9 +378,9 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
 
         if (video is null)
             return;
-        if (liveSession.Preview is { } preview)
+        if (formatChecks.View != CameraEvidenceView.Manual)
         {
-            ShowLiveEvidence(preview, video);
+            ShowPreviewEvidence(video);
             return;
         }
         Details.ShowEvidence(DescribeSelection(video, audio), negotiated is null ? null :
@@ -391,15 +393,15 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
             }.OfType<string>()));
     }
 
-    private void ShowLiveEvidence(DirectShowPreviewSession session, DirectShowFormat selected)
+    private void ShowPreviewEvidence(DirectShowFormat selected)
     {
-        var evidence = session.ReadPreviewEvidence();
+        var evidence = liveSession.Preview?.ReadPreviewEvidence() ?? stoppedEvidence;
         var videoSample = evidence.Video is { } format && evidence.VideoBytes is { } bytes
             ? Details.DescribeVideoSample(bytes, ScanOrder(format), bytes > 0) : null;
         var audioSample = evidence.Pcm is { } pcm ? Details.DescribeAudioSample(pcm.Bytes) : null;
         Details.ShowEvidence(DescribeSelection(selected, AudioFormat),
-            evidence.Video is { } video ? DescribeSelection(video, evidence.Audio) : null,
-            Studio.StudioCameraFormatDetails.JoinStreams(videoSample, audioSample), live: true);
+            evidence.Video is { } video ? DescribeSelection(video, evidence.Audio) : PreviewFailure,
+            Studio.StudioCameraFormatDetails.JoinStreams(videoSample, audioSample) ?? PreviewFailure, formatChecks.View);
     }
 
     private string DescribeSelection(DirectShowFormat video, DirectShowFormat? audio) =>

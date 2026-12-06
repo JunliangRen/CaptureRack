@@ -50,9 +50,9 @@ public sealed class DirectShowRecordingTests
         var pcm = Audio() with { BlockAlign = 4 };
         int updates = 0;
         session.EvidenceChanged += () => updates++;
-        Assert.Equal((null, null, null, null), session.ReadPreviewEvidence());
+        Assert.Equal(default(DirectShowPreviewEvidence), session.ReadPreviewEvidence());
         session.SetFormats(video, pcm);
-        Assert.Equal((video, pcm, null, null), session.ReadPreviewEvidence());
+        Assert.Equal(new DirectShowPreviewEvidence(video, pcm, null, null), session.ReadPreviewEvidence());
         void SendVideo() => session.ReceiveVideo(new(new byte[8], false));
         void SendAudio() => session.ReceiveAudio(new(new byte[12], false));
         if (pcmFirst) SendAudio(); else SendVideo();

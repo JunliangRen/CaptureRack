@@ -35,6 +35,38 @@ public sealed class CameraPreviewDiagnosticTests
         Assert.Null(sample ? checks.Sample : checks.Negotiation);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StoppedPreviewRemainsSelectedUntilAnExplicitInspectionOrInputChange(bool sample)
+    {
+        var checks = new CameraFormatChecks<Format>();
+        var manual = new Format("manual");
+        checks.SetResult(sample, manual);
+        Assert.Equal(CameraEvidenceView.Manual, checks.View);
+        checks.BeginPreview();
+        Assert.Equal(CameraEvidenceView.LivePreview, checks.View);
+        checks.EndPreview();
+        checks.EndPreview();
+        Assert.Equal(CameraEvidenceView.StoppedPreview, checks.View);
+        Assert.Same(manual, checks.Latest);
+
+        checks.BeginManualCheck();
+        Assert.Equal(CameraEvidenceView.Manual, checks.View);
+        checks.EndPreview();
+        Assert.Equal(CameraEvidenceView.Manual, checks.View);
+        Assert.Same(manual, sample ? checks.Sample : checks.Negotiation);
+
+        checks.BeginPreview();
+        checks.EndPreview();
+        checks.BeginPreview();
+        Assert.Equal(CameraEvidenceView.LivePreview, checks.View);
+        checks.Clear();
+        checks.EndPreview();
+        Assert.Equal(CameraEvidenceView.Manual, checks.View);
+        Assert.Null(checks.Latest);
+    }
+
     [Fact]
     public void PublishedCameraEvidenceStillResolvesThroughTheOriginalAssemblyName()
     {

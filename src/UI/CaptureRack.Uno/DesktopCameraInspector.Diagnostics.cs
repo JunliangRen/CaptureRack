@@ -12,7 +12,6 @@ internal sealed partial class DesktopCameraInspector
 {
     private static readonly JsonSerializerOptions DiagnosticJson = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
     private readonly CameraFormatChecks<CameraFormatCheck> formatChecks = new();
-    private bool showPreviewEvidence;
     private string? previewState;
     private sealed record PreviewPcm(CaptureAudioInfo Format, CameraPcmSampleEvidence FirstSample);
     private volatile PreviewPcm? observedPcm;
@@ -22,7 +21,6 @@ internal sealed partial class DesktopCameraInspector
     private void ClearFormatChecks()
     {
         formatChecks.Clear();
-        showPreviewEvidence = false;
         previewState = null;
         observedPcm = null;
         observedFormat = null;
@@ -41,6 +39,7 @@ internal sealed partial class DesktopCameraInspector
         if (disposed) return;
         Card.ApplyAvailability(Activity, Card.DevicePicker.SelectedItem is CameraInspectorDevice, selected != null, HasPreview);
         if (selected == null) return;
+        bool showPreviewEvidence = formatChecks.View != CameraEvidenceView.Manual;
         var latest = formatChecks.Latest;
         var sampled = formatChecks.Sample;
         var fmt = showPreviewEvidence ? observedFormat : latest?.Negotiated;
@@ -60,7 +59,7 @@ internal sealed partial class DesktopCameraInspector
         view.ShowEvidence(StudioCameraFormatDetails.JoinStreams(advertised, DescribePcm(pcmInput?.Format)),
             StudioCameraFormatDetails.JoinStreams(negotiated, showPreviewEvidence ? pcmFormat : pcmFormat ?? AudioProblem(latest?.AudioFailure)),
             StudioCameraFormatDetails.JoinStreams(received, StudioCameraFormatDetails.JoinStreams(pcmSample,
-                AudioProblem(showPreviewEvidence ? pcmFailure?.Message : sampled?.AudioFailure))), live: showPreviewEvidence && previewState == "active");
+                AudioProblem(showPreviewEvidence ? pcmFailure?.Message : sampled?.AudioFailure))), formatChecks.View);
     }
 
     private static string? AudioProblem(string? error) =>
@@ -73,7 +72,7 @@ internal sealed partial class DesktopCameraInspector
         await queries.RunAsync(async token =>
         {
             var audio = pcmInput;
-            showPreviewEvidence = false;
+            formatChecks.BeginManualCheck();
             formatChecks.SetResult(sample, null);
             StateChanged?.Invoke(this, EventArgs.Empty);
             var result = await Task.Run(() => audio == null ? CameraFormatCheck.Run(device.Id, mode, sample, token) :

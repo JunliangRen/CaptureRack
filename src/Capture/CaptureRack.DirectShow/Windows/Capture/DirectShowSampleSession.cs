@@ -7,6 +7,9 @@ using CaptureRack.Recording;
 
 namespace CaptureRack.DirectShow.Windows.Capture;
 
+internal readonly record struct DirectShowPreviewEvidence(DirectShowFormat? Video, DirectShowFormat? Audio,
+    int? VideoBytes, CameraPcmSampleEvidence? Pcm);
+
 // A negotiated graph supplies borrowed samples. The attached writer sees each sample
 // before the independently bounded preview queue chooses its latest frame.
 public sealed class DirectShowSampleSession
@@ -17,9 +20,9 @@ public sealed class DirectShowSampleSession
     private int? firstVideoBytes;
     internal event Action? EvidenceChanged;
 
-    internal (DirectShowFormat? Video, DirectShowFormat? Audio, int? VideoBytes, CameraPcmSampleEvidence? Pcm) ReadPreviewEvidence()
+    internal DirectShowPreviewEvidence ReadPreviewEvidence()
     {
-        lock (recordingGate) return (videoFormat, audioFormat, firstVideoBytes, firstAudioSample);
+        lock (recordingGate) return new(videoFormat, audioFormat, firstVideoBytes, firstAudioSample);
     }
     private readonly Lock recordingGate = new();
     private DirectShowRecording? recording;

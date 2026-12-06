@@ -79,6 +79,27 @@ public sealed partial class DirectShowCapabilitiesView
             await Observe("later", negotiatedText, both);
             await running;
             Row("stopped", negotiatedText, VideoCount(2) + "\n" + string.Format(L("DsSamples"), L("DsAudio"), 2));
+            RenderEvidence();
+            Row("redrawn", negotiatedText, both);
+            evidenceGraph = (_, formats, _, _, _, _, _) =>
+            {
+                formats(video, null);
+                return new(device, video, null, stats with { Samples = 0 }, null, null, "complete", null);
+            };
+            await RunPreviewAsync(feed, device, video, null);
+            Row("empty", Describe(video), L("CameraNoSample"));
+            var lastReport = previewDiagnostic;
+            await VerifyAsync(false); // The fixture camera is absent from the real worker's device catalog.
+            Row("manualAgain", L("DsNotTested"), VideoCount(37));
+            if (lastReport is null || lastReport != previewDiagnostic)
+                throw new InvalidDataException("Manual inspection replaced the finished preview report.");
+            var picker = SourceCard.ResolutionPicker;
+            int original = picker.SelectedIndex;
+            picker.SelectedIndex = original == 0 ? 1 : 0;
+            if (picker.SelectedIndex < 0 || previewDiagnostic != null)
+                throw new InvalidDataException("Changing resolution retained the previous preview.");
+            picker.SelectedIndex = original;
+            Row("reset", L("DsNotTested"), L("DsNotTested"));
             File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_CHECK")!, "camera-live-panel.json"),
                 JsonSerializer.Serialize(rows));
         }

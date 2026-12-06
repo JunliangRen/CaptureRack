@@ -1,4 +1,5 @@
 using CaptureRack.App.Controls;
+using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -40,11 +41,21 @@ public sealed partial class StudioCameraFormatDetails : UserControl
         CopyDiagnosticsButton.IsEnabled = canCopy;
     }
 
-    internal void ShowEvidence(string advertised, string? negotiated, string? sample, bool live = false)
+    internal void ShowEvidence(string advertised, string? negotiated, string? sample, CameraEvidenceView view = CameraEvidenceView.Manual)
     {
         AdvertisedText.Text = advertised;
-        NegotiatedText.Text = negotiated ?? localize(live ? "CameraWaitingFormat" : "DsNotTested");
-        SampleText.Text = sample ?? localize(live ? "CameraWaitingSample" : "DsNotTested");
+        NegotiatedText.Text = negotiated ?? localize(view switch
+        {
+            CameraEvidenceView.LivePreview => "CameraWaitingFormat",
+            CameraEvidenceView.StoppedPreview => "CameraNoNegotiatedFormat",
+            _ => "DsNotTested"
+        });
+        SampleText.Text = sample ?? localize(view switch
+        {
+            CameraEvidenceView.LivePreview => "CameraWaitingSample",
+            CameraEvidenceView.StoppedPreview => "CameraNoSample",
+            _ => "DsNotTested"
+        });
     }
 
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(video))]
