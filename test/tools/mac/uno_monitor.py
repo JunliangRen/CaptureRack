@@ -23,6 +23,7 @@ from speaker.verify_loopback import check_output, read_pcm, test_outputs
 from uno_rf_playback import create_carriers, create_iq_steps, iq_canvas, require_carrier, require_iq_window
 from uno_recording_window.verify import check_clip
 from uno_recording_window.hifi_fixture import stereo_fixture
+from verify_iq_flac import verify_iq_flac
 
 
 def command(*args):
@@ -886,8 +887,19 @@ def verify_rtl_receiver(ui, out):
         results.append(dict(file=media.name, report=report, after_stop=growth))
     ui.click("receiver-stop", "Stop preview")
     ui.wait("receiver-stopped", "Stopped")
+    x, y = ui.inspector_field("Recording format", "iq-recording-format")
+    command(ui.helper, "click", x, y + 24)
+    ui.click("iq-select-flac", "FLAC", exact=True)
+    ui.inspector(False)
     ui.click("receiver-reopen", "Start preview")
     ui.wait("receiver-reopened", "Receiving")
+    ui.click("iq-flac-start", "Record")
+    ui.wait("iq-flac-recording", "Stop recording")
+    received("iq-flac-live")
+    ui.click("iq-flac-stop", "Stop recording")
+    iq_report, report = next_saved_report(clips, "*_IQ_*.flac.json", set())
+    verify_iq_flac(iq_report.with_suffix(""), fixture=True)
+    results.append(dict(file=iq_report.with_suffix("").name, report=report))
     ui.click("receiver-close", "Stop preview")
     ui.wait("receiver-closed", "Stopped")
     x, y = ui.inspector_field("Capture mode", "rtl-recording-mode")
@@ -904,7 +916,7 @@ def verify_rtl_receiver(ui, out):
         ui.click("rtl-hifi-record-" + name, "Record RF")
         ui.wait("rtl-hifi-active-" + name, "Stop recording")
         ui.click("rtl-hifi-stop-" + name, "Stop recording")
-        report_path, report = next_saved_report(clips, "*" + extension + ".json", set())
+        report_path, report = next_saved_report(clips, "*_hifi_rf_*" + extension + ".json", set())
         media = report_path.with_suffix("")
         pairs = report["ReceivedIqPairs"]
         count = (pairs * 8000000 + 1023999) // 1024000
@@ -1080,7 +1092,7 @@ def main(endpoint):
     if "--ddd" in sys.argv[3:]:
         settings["RecordingLabel"] = "Side:03"
     if "--rtl" in sys.argv[3:]:
-        settings["Rf"] = {"RtlModeIndex": 1}  # The first two clips exercise native I/Q.
+        settings["Rf"] = {"RtlModeIndex": 1, "FormatIndex": 1}  # Start with raw I/Q.
     preferences.write_text(json.dumps(settings))
     env = dict(os.environ, PATH=str(overrides) + os.pathsep + os.environ["PATH"],
                HOME=str(profile), CFFIXED_USER_HOME=str(profile), CAPTURERACK_UNO_PREFERENCES=str(preferences))

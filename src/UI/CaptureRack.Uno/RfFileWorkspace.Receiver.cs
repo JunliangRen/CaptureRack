@@ -260,34 +260,15 @@ public sealed partial class RfFileWorkspace
         finally { pickingFolder = false; if (!closed) UpdateReceiverCommands(); }
     }
 
-    private RfRecording DomesdayRequest(RfUsbDevice usb, RfUsbProbeResult probe)
-    {
-        int output = Tuning.OutputRate;
-        int hardware = DomesdayOptions.HardwareRateMsps(probe.Firmware == RfUsbFirmware.ProtocolV1, output);
-        var format = DddFormat.SelectedIndex switch { 1 => RfFileFormat.Raw, 2 => RfFileFormat.Ldf, _ => RfFileFormat.Flac };
-        var pattern = Tuning.SwitchPattern;
-        return new RfRecording(usb, null, hardware == 20, 0, false, format, DddRamp.IsChecked == true, pattern, hardware / output);
-    }
-
     private bool HifiRecording => RtlMode.SelectedIndex == 0;
-    private uint RtlFrequency => Tuning.SelectedFrequency;
-    private int RtlRate => Tuning.SelectedRate;
-    private string? TuningError => RtlTuning.ValidationError(RtlFrequency, RtlRate, HifiRecording);
-    private RfRecording RtlRequest(RtlSdrDevice rtl) => RtlTuning.Recording(rtl, RtlFrequency, RtlRate,
-        HifiRecording, HifiRecording && HifiFormat.SelectedIndex == 0 ? RfFileFormat.Flac : RfFileFormat.Raw);
-
-    private RfRecording? SelectedRecording => ((object?)SelectedDevice?.Ddd ?? SelectedDevice?.Rtl) switch
-    {
-        RfUsbDevice usb when domesdayMode && domesdayProbe != null => DomesdayRequest(usb, domesdayProbe),
-        RtlSdrDevice rtl when !domesdayMode && TuningError == null => RtlRequest(rtl),
-        _ => null
-    };
+    private string? TuningError => Tuning.Selection.RtlError;
+    private RfRecording? ConfiguredRecording => Tuning.Selection.Recording(SelectedDevice);
+    private RfRecording? SelectedRecording => ReceiverReady ? ConfiguredRecording : null;
 
     private void RtlTuningChanged()
     {
         FrequencyHz.Visibility = FrequencyPreset.SelectedItem is RtlPreset { Hertz: 0 } ? Visibility.Visible : Visibility.Collapsed;
         InputRate.Visibility = RatePreset.SelectedItem is RtlPreset { Hertz: 0 } ? Visibility.Visible : Visibility.Collapsed;
-        Tuning.FormatPanel.Visibility = domesdayMode || HifiRecording ? Visibility.Visible : Visibility.Collapsed;
         string? error = receiverMode && !domesdayMode ? TuningError : null;
         TuningWarning.Text = error == null ? "" : StudioLabels.Get(error);
         TuningWarning.Visibility = error != null ? Visibility.Visible : Visibility.Collapsed;
@@ -350,9 +331,7 @@ public sealed partial class RfFileWorkspace
             ResetInstruments();
             int? selectedVga = supportsVga && double.IsFinite(Vga.Value) ? checked((int)Vga.Value) : null;
             var ffmpeg = request.Flac ? CaptureRack.QualityControl.QcReports.FindTools().FfmpegPath : null;
-            var active = request.Rtl is { } rtl && !request.RealRf
-                ? new RtlIqMonitor(rtl, request.Frequency, request.RtlSampleRate)
-                : new RfReceiverMonitor(request, ffmpeg);
+            var active = new RfReceiverMonitor(request, ffmpeg);
             receiver = active;
             try
             {

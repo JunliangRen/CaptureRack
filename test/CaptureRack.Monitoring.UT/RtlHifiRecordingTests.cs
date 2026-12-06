@@ -80,6 +80,68 @@ public sealed class RtlHifiRecordingTests : IDisposable
         return prefix + request.Suffix;
     }
 
+    [Fact(Skip = "Requires FFmpeg and FFprobe.", SkipUnless = nameof(HasTools))]
+    public void IqFlacRestoresBothUnsignedChannelsExactlyWithoutItsOriginalFilename()
+    {
+        var (ffmpeg, probe) = QcReports.FindTools();
+        byte[] iq = [.. Enumerable.Range(0, 8197).SelectMany(i => new[] { (byte)(i % 256), (byte)(255 - i % 251) })];
+        string path = Save(false, RfFileFormat.Flac, iq, 302, ffmpeg);
+        var report = JsonSerializer.Deserialize<RtlIqReport>(File.ReadAllText(path + ".json"))!;
+        Assert.Equal(((long)iq.Length / 2, iq.Length / 2L, iq.Length / 2L),
+            (report.ReceivedIqPairs, report.AcceptedIqPairs, report.WrittenIqPairs));
+        Assert.Null(report.DeviceDroppedIqPairs);
+        Assert.Null(report.Error);
+        string renamed = Path.Combine(output.FullName, "receiver.flac");
+        File.Move(path, renamed);
+        var file = RfPlaybackFile.Open(renamed, probe, Stop);
+        Assert.True(file.IsIq);
+        Assert.False(file.IsHifiRecording);
+        Assert.Equal((1_024_000, 1_500_000u, iq.Length / 2L), (file.Rate, file.CenterFrequency, file.Samples));
+        using var decoded = new MemoryStream();
+        file.ReadBlocks(0, file.Samples, ffmpeg, (block, size, _) => decoded.Write(block, 0, size), Stop);
+        Assert.Equal(iq, decoded.ToArray());
+    }
+
+    [Fact(Skip = "Requires FFmpeg and FFprobe.", SkipUnless = nameof(HasTools))]
+    public void IqFlacFailureRecordsOnlyConfirmedCountsAndPreservesTheFirstError()
+    {
+        var request = Request(false, RfFileFormat.Flac);
+        string prefix = Path.Combine(output.FullName, "interrupted");
+        var (ffmpeg, _) = QcReports.FindTools();
+        var error = Assert.Throws<IOException>(() => request.RecordSamples(prefix, ffmpeg, _ => { }, Stop,
+            (enqueue, _) =>
+            {
+                enqueue(new byte[256], 256);
+                throw new IOException("receiver disconnected");
+            }));
+        Assert.Equal("receiver disconnected", error.Message);
+        string path = prefix + request.Suffix;
+        Assert.False(File.Exists(path));
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(path + ".json"));
+        var data = doc.RootElement;
+        Assert.Equal(128, data.GetProperty("ReceivedIqPairs").GetInt64());
+        Assert.Equal(128, data.GetProperty("AcceptedIqPairs").GetInt64());
+        Assert.Equal(JsonValueKind.Null, data.GetProperty("WrittenIqPairs").ValueKind);
+        Assert.Equal(JsonValueKind.Null, data.GetProperty("DeviceDroppedIqPairs").ValueKind);
+        Assert.Equal(0, data.GetProperty("QueueOverflows").GetInt32());
+        Assert.Equal(error.Message, data.GetProperty("Error").GetString());
+        Assert.True(File.Exists(path + ".partial"));
+    }
+
+    [Fact]
+    public void OccupiedIqFlacReportProtectsEarlierMediaBeforeAcquisition()
+    {
+        var request = Request(false, RfFileFormat.Flac);
+        string prefix = Path.Combine(output.FullName, "occupied");
+        string path = prefix + request.Suffix;
+        File.WriteAllText(path + ".json", "old report");
+        Assert.Throws<IOException>(() => request.RecordSamples(prefix, null, _ => { }, Stop,
+            (_, _) => throw new InvalidOperationException("Receiver was opened.")));
+        Assert.Equal("old report", File.ReadAllText(path + ".json"));
+        Assert.False(File.Exists(path));
+        Assert.False(File.Exists(path + ".partial"));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(23)]

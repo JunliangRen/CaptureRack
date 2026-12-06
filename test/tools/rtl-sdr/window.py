@@ -9,6 +9,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from uno_recording_window.hifi_fixture import stereo_fixture
+from verify_iq_flac import verify_iq_flac
 
 
 def main():
@@ -68,6 +69,11 @@ def main():
     assert standalone["WrittenIqPairs"] == standalone["ReceivedIqPairs"] > 0 and standalone["Error"] is None
     if args.fixture:
         assert direct.read_bytes() == tone * (direct.stat().st_size // len(tone))
+    assert len(set(result["iqFlac"])) == 2
+    for name in result["iqFlac"]:
+        path = Path(name)
+        assert path.parent == evidence and path.name.endswith("_IQ_1.024msps.flac")
+        verify_iq_flac(path, fixture=args.fixture)
     assert all(result["hifi"][key] for key in ("overlap", "stereo", "loss", "relock"))
     assert [Path(p).suffix for p in result["hifi"]["files"]] == [".flac", ".flac", ".s16"]
     print(result)

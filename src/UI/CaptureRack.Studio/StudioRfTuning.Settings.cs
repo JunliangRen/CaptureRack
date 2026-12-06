@@ -11,15 +11,21 @@ public sealed partial class StudioRfTuning
     private sealed record SwitchChoice(string Label, string? Pattern);
     private sealed record RateChoice(string Label, int Hardware, int Output);
 
-    internal uint SelectedFrequency => Hertz(FrequencyPreset, Frequency);
-    internal int SelectedRate => (int)Hertz(RatePreset, CustomRate);
+    private uint SelectedFrequency => Hertz(FrequencyPreset, Frequency);
+    private int SelectedRate => (int)Hertz(RatePreset, CustomRate);
 
     private static uint Hertz(ComboBox menu, NumberBox custom) =>
         RtlTuning.Hertz(menu.SelectedItem as RtlPreset, custom.Value);
 
-    internal int HardwareRate => (DddRate.SelectedItem as RateChoice)?.Hardware ?? 40;
-    internal int OutputRate => (DddRate.SelectedItem as RateChoice)?.Output ?? 40;
-    internal string? SwitchPattern => (Sw401.SelectedItem as SwitchChoice)?.Pattern;
+    internal RfTuningSelection Selection
+    {
+        get
+        {
+            var rate = DddRate.SelectedItem as RateChoice;
+            return new(Format.SelectedIndex, SelectedFrequency, SelectedRate, RtlMode.SelectedIndex == 0,
+                rate?.Hardware ?? 40, rate?.Output ?? 40, TestRamp.IsChecked == true, (Sw401.SelectedItem as SwitchChoice)?.Pattern);
+        }
+    }
 
     internal void RestoreSettings(RfSettings savedSettings)
     {

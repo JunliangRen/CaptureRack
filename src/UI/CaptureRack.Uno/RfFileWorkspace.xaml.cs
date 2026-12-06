@@ -195,7 +195,7 @@ public sealed partial class RfFileWorkspace : UserControl
         SwitchPlane = CaptureRack.Studio.StudioRfScopeChoices.Populate(SignalPlane, StudioLabels.Get);
         InstrumentDeck.RfSpectrumRfBtn.Click += SpectrumSourceChanged;
         InstrumentDeck.RfSpectrumPcmBtn.Click += SpectrumSourceChanged;
-        RfMeasurements.RfMeasureFlyout.Opened += (_, _) => UpdateMeasurementDetails(MeasurementSource(receiverMode ? SelectedRecording : null));
+        RfMeasurements.RfMeasureFlyout.Opened += (_, _) => UpdateMeasurementDetails(MeasurementSource(receiverMode ? ConfiguredRecording : null));
         ShowRfMetrics(null);
         FullCommands.AudioMuteButton.Click += (_, _) => ToggleSpeaker?.Invoke();
         FullCommands.ExitButton.Click += (_, _) => ToggleFullscreen?.Invoke();
@@ -837,7 +837,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private void RefreshReceiverReadout()
     {
         if (!receiverMode || bindingTuning) return;
-        if (measuredReceiver is { } previous && !Studio.RfReadoutSource.SameInput(previous, SelectedRecording))
+        if (measuredReceiver is { } previous && !Studio.RfReadoutSource.SameInput(previous, ConfiguredRecording))
             ResetInstruments();
         else
             ShowRfMetrics(latestMetrics, observe: false);
@@ -846,7 +846,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private void ShowRfMetrics(RfMeasurement? reading, bool observe = true)
     {
         latestMetrics = reading;
-        var selection = receiverMode ? SelectedRecording : null;
+        var selection = receiverMode ? ConfiguredRecording : null;
         if (observe) measuredReceiver = reading == null ? null : selection;
         RfMeasurements.SetSummary(reading, StudioLabels.Get);
         if (observe)

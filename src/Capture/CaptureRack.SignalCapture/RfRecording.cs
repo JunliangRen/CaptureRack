@@ -94,7 +94,7 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
     internal void RecordSamples(string prefix, string? ffmpeg, Action<RfMeasurement> report, CancellationToken stop,
         Action<Action<byte[], int>, CancellationToken> acquire, Action<string, long>? inspect = null, bool deferPublish = false, DomesdayDiagnostics? diagnostics = null)
     {
-        if (Rtl is not null && (RealRf || Format == RfFileFormat.Raw))
+        if (Rtl is not null)
         {
             RecordRtlSamples(prefix, ffmpeg, report, stop, acquire, inspect, deferPublish);
             return;
@@ -139,10 +139,23 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         try
         {
             // An interrupted encoder may have accepted PCM that never reached a complete FLAC frame.
-            long? written = Flac ? failure is null ? converted : null : File.Exists(media) ? new FileInfo(media).Length / 2 : 0;
+            long? written = RealRf ? converted : accepted;
+            if (!Flac) written = File.Exists(media) ? new FileInfo(media).Length / 2 : 0;
+            else if (failure != null) written = null;
             object result = RealRf
                 ? new RtlHifiReport(Rtl!, Frequency, RtlSampleRate, Rate, received, accepted, converted, written, overflows, null, failure?.Message)
-                : new RtlIqReport(Rtl!, Frequency, RtlSampleRate, received, accepted, written!.Value, overflows, null, failure?.Message);
+                : new
+                {
+                    Device = Rtl!,
+                    CenterFrequencyHz = Frequency,
+                    SampleRateHz = RtlSampleRate,
+                    ReceivedIqPairs = received,
+                    AcceptedIqPairs = accepted,
+                    WrittenIqPairs = written,
+                    QueueOverflows = overflows,
+                    DeviceDroppedIqPairs = (long?)null,
+                    Error = failure?.Message
+                };
             using var stream = new FileStream(final + ".json", FileMode.CreateNew, FileAccess.Write, FileShare.None);
             System.Text.Json.JsonSerializer.Serialize(stream, result);
         }

@@ -318,12 +318,21 @@ public static partial class StartupHook
         var preview = Control<Button>("ReceiverPreview");
         var record = Control<Button>("RecordIq");
         var state = Control<TextBlock>("State");
-        CaptureRack.SignalCapture.RtlIqMonitor? Receiver() =>
-            workspace.GetType().GetField("receiver", Members)!.GetValue(workspace) as CaptureRack.SignalCapture.RtlIqMonitor;
-        CaptureRack.SignalCapture.RtlIqClip? Clip() =>
-            workspace.GetType().GetField("recording", Members)!.GetValue(workspace) as CaptureRack.SignalCapture.RtlIqClip;
+        CaptureRack.SignalCapture.RfReceiverMonitor? Receiver() =>
+            workspace.GetType().GetField("receiver", Members)!.GetValue(workspace) as CaptureRack.SignalCapture.RfReceiverMonitor;
+        CaptureRack.SignalCapture.RfReceiverClip? Clip() =>
+            workspace.GetType().GetField("recording", Members)!.GetValue(workspace) as CaptureRack.SignalCapture.RfReceiverClip;
         await Until(() => preview.IsEnabled && Control<Slider>("Vga").IsEnabled, "Blog V4 capabilities");
-        Control<ComboBox>("RtlMode").SelectedIndex = 1;
+        var frequency = Control<ComboBox>("FrequencyPreset");
+        var mode = Control<ComboBox>("RtlMode");
+        var format = Control<ComboBox>("HifiFormat");
+        frequency.SelectedIndex = 2;
+        mode.SelectedIndex = 0;
+        await Until(() => !preview.IsEnabled && !record.IsEnabled, "out-of-band Hi-Fi tuning blocks capture");
+        mode.SelectedIndex = 1;
+        await Until(() => preview.IsEnabled, "I/Q accepts the same tuner frequency");
+        frequency.SelectedIndex = 0;
+        format.SelectedIndex = 1;
         Control<TextBox>("IqFolder").Text = Evidence;
         var vga = Control<Slider>("Vga");
         if (!vga.IsEnabled || vga.Value != 8) throw new InvalidOperationException("Blog V4 VGA default unavailable.");
@@ -378,8 +387,25 @@ public static partial class StartupHook
                 r.QueueOverflows != 0 || r.DeviceDroppedIqPairs != null) throw new InvalidDataException(path);
             return r;
         }).ToArray();
+        format.SelectedIndex = 0;
+        var output = Part(workspace, "ReceiverOutput");
+        var filename = (TextBlock)Part(output, "RecordingFilenamePreview");
+        if (((FrameworkElement)format.Parent).Visibility != Visibility.Visible || !filename.Text.EndsWith("_IQ_1.024msps.flac"))
+            throw new InvalidDataException($"I/Q format selector {format.SelectedIndex}, panel {((FrameworkElement)format.Parent).Visibility}, output '{filename.Text}'.");
+        var iqFlacDirect = await CheckDirectRfRecordingAsync(page, workspace, preview, record, 1_024_000);
+        Press(preview);
+        await Until(() => record.IsEnabled && Receiver()?.Latest != null, "I/Q FLAC receiver ready");
+        Press(record);
+        var attachedFlac = Clip()!;
+        await attachedFlac.Ready;
+        await Until(() => attachedFlac.InputSamples > 262_144, "I/Q FLAC recording from preview");
+        Press(record);
+        await attachedFlac.Completion;
+        Press(preview);
+        await Until(() => Receiver() == null && preview.IsEnabled, "I/Q FLAC receiver closed");
+        var iqFlac = new[] { iqFlacDirect, attachedFlac.Path };
         var hifi = await ExerciseRtlHifiAsync(workspace, page);
-        File.WriteAllText(Path.Combine(Evidence, "rtl-window.json"), JsonSerializer.Serialize(new { paths, reports, afterStop, hifi, direct }));
+        File.WriteAllText(Path.Combine(Evidence, "rtl-window.json"), JsonSerializer.Serialize(new { paths, reports, afterStop, hifi, direct, iqFlac }));
     }
 
     private static async Task ExerciseDomesdayAsync(FrameworkElement page)
@@ -500,8 +526,7 @@ public static partial class StartupHook
         {
             if (chosen.Ddd == null || chosen.Probe == null)
                 throw new InvalidDataException("The returning receiver was not reselected.");
-            var request = (CaptureRack.SignalCapture.RfRecording)type.GetMethod("DomesdayRequest", Members)!
-                .Invoke(rf, [chosen.Ddd, chosen.Probe])!;
+            var request = (CaptureRack.SignalCapture.RfRecording)type.GetProperty("SelectedRecording", Members)!.GetValue(rf)!;
             if (request.Rate != 10_000_000 || request.Format != CaptureRack.SignalCapture.RfFileFormat.Ldf ||
                 !request.TestRamp || request.Sw401 == null)
                 throw new InvalidDataException($"Restored Domesday capture request: {request}");
@@ -520,7 +545,10 @@ public static partial class StartupHook
         await Until(() => (bool)type.GetField("scanned", Members)!.GetValue(rf)! &&
             !(bool)type.GetField("discovering", Members)!.GetValue(rf)!, "saved file source");
         var rtl = new CaptureRack.SignalCapture.RtlSdrDevice(0, "fixture", null, null, null);
-        var request = (CaptureRack.SignalCapture.RfRecording)type.GetMethod("RtlRequest", Members)!.Invoke(rf, [rtl])!;
+        var tuning = Part(rf, "Tuning");
+        var selection = tuning.GetType().GetProperty("Selection", Members)!.GetValue(tuning)!;
+        var device = new CaptureRack.SignalCapture.RfDeviceChoice("rtl", "fixture", null, rtl, true);
+        var request = (CaptureRack.SignalCapture.RfRecording)selection.GetType().GetMethod("Recording", Members)!.Invoke(selection, [device])!;
         if (request.Frequency != 1_600_000 || request.RtlSampleRate != 1_150_000 || request.RealRf ||
             Control<Slider>("Vga").Value != 4 ||
             Control<ComboBox>("FrequencyPreset").SelectedIndex != Control<ComboBox>("FrequencyPreset").Items.Count - 1)

@@ -20,6 +20,58 @@ public sealed partial class MainWindow
     private void RequestFixtureClose() =>
         PostWindowMessage(WinRT.Interop.WindowNative.GetWindowHandle(this), 0x0010, 0, 0);
 
+    private async Task CheckRfTuningRequestsAsync(string evidence)
+    {
+        var inspector = new Views.RfInspectorView();
+        var panel = (Studio.StudioRfInspector)inspector.FindName("RfPanel");
+        var deviceBox = panel.SourceCard.DeviceBox;
+        var tuning = panel.CaptureTuningCard;
+        tuning.BindChoices(false, new RfSettings(), L);
+        var modern = new SignalCapture.RfDeviceChoice("modern", "Domesday", new("port", "3.2", 0x1209, 0x2347, null), null, false);
+        var legacy = modern with { Ddd = modern.Ddd! with { VendorId = 0x1d50 } };
+        var rtl = new SignalCapture.RfDeviceChoice("rtl", "RTL", null, new(0, "RTL", null, null, null), false);
+        deviceBox.ItemsSource = new[] { modern, legacy, rtl };
+        foreach (var device in new[] { modern, legacy })
+        {
+            deviceBox.SelectedItem = device;
+            tuning.DddRate.SelectedIndex = 2;
+            tuning.Format.SelectedIndex = 2;
+            tuning.TestRamp.IsChecked = true;
+            int hardware = device == modern ? 20 : 40;
+            if (inspector.Selection is not { TestRamp: true, Format: SignalCapture.RfFileFormat.Ldf, Rate: 10_000_000 } adc ||
+                adc.Ddd != device.Ddd || adc.HardwareRate != hardware * 1_000_000 || adc.SoftwareDecimation != hardware / 10)
+                throw new InvalidDataException("Native Domesday recording request did not match its rate and format selectors.");
+        }
+        deviceBox.SelectedItem = rtl;
+        foreach (int mode in new[] { 0, 1 })
+        foreach (int format in new[] { 0, 1 })
+        {
+            tuning.RtlMode.SelectedIndex = mode;
+            tuning.Format.SelectedIndex = format;
+            if (!inspector.Ready || inspector.Selection is not { TestRamp: false } request ||
+                request.Rtl != rtl.Rtl || request.RealRf != (mode == 0) || request.Flac != (format == 0))
+                throw new InvalidDataException("Native RTL request did not match its mode and format selectors.");
+        }
+        tuning.FrequencyPreset.SelectedIndex = 2;
+        tuning.RtlMode.SelectedIndex = 0;
+        if (inspector.Ready || inspector.Selection?.Frequency != 100_000_000) throw new InvalidDataException("Invalid Hi-Fi tuning was accepted.");
+        tuning.RtlMode.SelectedIndex = 1;
+        if (!inspector.Ready) throw new InvalidDataException("Valid I/Q tuning was blocked.");
+        if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_IQ_FIXTURE") == "1")
+        {
+            var driverDevice = rtl with { Rtl = SignalCapture.RtlSdrProbe.List().Single() };
+            deviceBox.ItemsSource = new[] { driverDevice };
+            deviceBox.SelectedItem = driverDevice;
+            tuning.RtlMode.SelectedIndex = 1;
+            tuning.FrequencyPreset.SelectedIndex = 0;
+            tuning.Format.SelectedIndex = 0;
+            var capture = inspector.Selection!;
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            await Task.Run(() => capture.Run(Path.Combine(evidence, "native"), "ffmpeg", () => null,
+                reading => { if (reading.Frames >= 262144) stop.Cancel(); }, stop.Token));
+        }
+    }
+
     internal async void CheckRfWindow(string evidence)
     {
         async Task Until(Func<bool> ready, string stage)
@@ -291,6 +343,7 @@ public sealed partial class MainWindow
             CheckListen(false);
             SetAudioMonitorVolume(.8);
             CheckListen(true);
+            await CheckRfTuningRequestsAsync(evidence);
             var restored = new List<RfSettings>();
             foreach (var saved in new RfSettings[]
             {

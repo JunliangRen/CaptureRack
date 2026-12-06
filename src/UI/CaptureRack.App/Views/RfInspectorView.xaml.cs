@@ -44,10 +44,7 @@ public sealed partial class RfInspectorView : UserControl
     private TextBlock RfOpenFileLabel => FilePicker.Label;
     private TextBlock PlaybackFilePath => FilePicker.PathLabel;
 
-    private uint SelectedFrequency => CaptureTuningCard.SelectedFrequency;
-    private int SelectedRate => CaptureTuningCard.SelectedRate;
-
-    private string? RtlSettingError => RtlTuning.ValidationError(SelectedFrequency, SelectedRate, RtlMode.SelectedIndex == 0);
+    private string? RtlSettingError => CaptureTuningCard.Selection.RtlError;
 
     private bool? halfSupported;
     private bool initialized, refreshing, recording, restoring;
@@ -219,19 +216,7 @@ public sealed partial class RfInspectorView : UserControl
         return () => supported ? Volatile.Read(ref vgaIndex) : null;
     }
 
-    public RfRecording? Selection
-    {
-        get
-        {
-            if (DeviceBox.SelectedItem is not RfDeviceChoice { File: false } device) return null;
-            var format = Format.SelectedIndex switch { 1 => RfFileFormat.Raw, 2 => RfFileFormat.Ldf, _ => RfFileFormat.Flac };
-            if (device.Rtl is { } rtl)
-                return RtlTuning.Recording(rtl, SelectedFrequency, SelectedRate, RtlMode.SelectedIndex == 0, format);
-            return new(device.Ddd, null, CaptureTuningCard.HardwareRate == 20, SelectedFrequency, RtlMode.SelectedIndex == 0,
-                format, TestRamp.IsChecked == true, CaptureTuningCard.SwitchPattern,
-                CaptureTuningCard.HardwareRate / CaptureTuningCard.OutputRate);
-        }
-    }
+    public RfRecording? Selection => CaptureTuningCard.Selection.Recording(DeviceBox.SelectedItem as RfDeviceChoice);
 
     public void Bind(Func<string, string> labels)
     {
