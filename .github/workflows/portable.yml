@@ -91,12 +91,12 @@ jobs:
           if ! command -v ffmpeg || ! command -v ffprobe; then
             brew install ffmpeg
           fi
-      - name: Install native RTL-SDR driver on Linux
+      - name: Install native RTL-SDR and FLAC libraries on Linux
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y rtl-sdr
-      - name: Install native RTL-SDR driver on macOS
+        run: sudo apt-get update && sudo apt-get install -y rtl-sdr flac
+      - name: Install native RTL-SDR and FLAC libraries on macOS
         if: runner.os == 'macOS'
-        run: brew install librtlsdr
+        run: brew install librtlsdr flac
       - name: Build RTL-SDR ABI fixture
         shell: pwsh
         run: |

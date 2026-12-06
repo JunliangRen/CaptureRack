@@ -77,7 +77,7 @@ jobs:
       - name: Prepare desktop validation tools
         run: |
           command -v ffmpeg || brew install ffmpeg
-          brew install sox switchaudio-osx libusb pkgconf
+          brew install sox switchaudio-osx libusb pkgconf flac
           brew install --cask blackhole-2ch
           sudo killall coreaudiod || true
           python3 -m venv "$RUNNER_TEMP/uno-monitor-tools"
