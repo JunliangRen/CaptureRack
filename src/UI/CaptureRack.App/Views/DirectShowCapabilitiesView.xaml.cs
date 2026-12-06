@@ -27,7 +27,8 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     private DirectShowDeviceCapabilities? capabilities;
     private DirectShowCaptureResult? negotiated;
     private DirectShowCaptureResult? sampled;
-    private CancellationTokenSource? operation;
+    private readonly CameraInspectorQueries queries = new();
+    private CameraInspectorActivity Activity => new(queries.IsBusy, IsCapturing, IsRecording, IsStopping);
     private DirectShowSettings savedSelection = new();
     private bool deviceSelectionIsFallback;
     private InfoBarSeverity? activeNoticeSeverity;
@@ -73,7 +74,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         };
         Unloaded += (_, _) =>
         {
-            operation?.Cancel();
+            queries.Cancel();
             StopPreview();
         };
     }
@@ -164,7 +165,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
 
     private async void VideoInputChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (updatingPickers || operation != null || IsCapturing || capabilities is not { } previous ||
+        if (updatingPickers || queries.IsBusy || IsCapturing || capabilities is not { } previous ||
             SourceCard.VideoSourcePicker.SelectedItem is not CaptureRack.Camera.CameraInput input) return;
         var route = Array.Find(previous.Inputs, candidate => candidate.Input == input);
         if (route == null || route == previous.CurrentInput) return;
@@ -368,7 +369,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         Details.VideoFormatGroup.Visibility = VideoFormatPicker.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         AudioGroup.Visibility = capabilities?.Formats.Any(format => format.Kind == "audio") == true
             ? Visibility.Visible : Visibility.Collapsed;
-        SourceCard.ApplyAvailability(new(operation != null, IsCapturing, IsRecording, IsStopping),
+        SourceCard.ApplyAvailability(Activity,
             DevicePicker.SelectedItem is DirectShowDevice, visible, canInspectFormat: visible);
         UpdatePreviewControls();
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -404,27 +405,19 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     private string DescribeSelection(DirectShowFormat video, DirectShowFormat? audio) =>
         Studio.StudioCameraFormatDetails.JoinStreams(Describe(video), audio is null ? null : Describe(audio));
 
-    private async Task RunAsync(Func<CancellationToken, Task> action, bool allowPreview = false)
+    private Task RunAsync(Func<CancellationToken, Task> action, bool allowPreview = false)
     {
-        if (operation is not null || (!allowPreview && IsCapturing))
-            return;
-        using var stop = new CancellationTokenSource();
-        operation = stop;
-        HideNotice();
-        RenderEvidence();
-        try { await action(stop.Token); }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-        catch (FileNotFoundException) { ShowNotice("DsProbeMissing", InfoBarSeverity.Error); }
-        catch (TimeoutException) { ShowNotice("DsTimedOut", InfoBarSeverity.Error); }
-        catch (Exception error)
+        if (!allowPreview && IsCapturing) return Task.CompletedTask;
+        return queries.RunAsync(async token =>
         {
-            ShowNotice("DsFailed", InfoBarSeverity.Error, error.Message);
-        }
-        finally
-        {
-            operation = null;
+            HideNotice();
             RenderEvidence();
-        }
+            try { await action(token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (FileNotFoundException) { ShowNotice("DsProbeMissing", InfoBarSeverity.Error); }
+            catch (TimeoutException) { ShowNotice("DsTimedOut", InfoBarSeverity.Error); }
+            catch (Exception error) { ShowNotice("DsFailed", InfoBarSeverity.Error, error.Message); }
+        }, RenderEvidence);
     }
 
     private void HideNotice()

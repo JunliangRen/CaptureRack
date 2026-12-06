@@ -21,6 +21,37 @@ public static partial class StartupHook
         return JsonDocument.Parse(await ReadClipboardAsync(text => text != marker));
     }
 
+    private static async Task StopCameraDuringReportAsync(ILiveMediaSource source, FrameworkElement card, bool closing)
+    {
+        string marker = Guid.NewGuid().ToString();
+        var package = new DataPackage();
+        package.SetText(marker);
+        Clipboard.SetContent(package);
+        await ReadClipboardAsync(text => text == marker);
+        var busy = Part(card, "BusyBar");
+        var copy = (Button)Part(Part(card, "FormatDetails"), "CopyDiagnosticsButton");
+        bool stopped = false;
+        Task completion = Task.CompletedTask;
+        void StopAtQueryStart(object? sender, EventArgs args)
+        {
+            if (stopped || busy.Visibility != Visibility.Visible) return;
+            stopped = true;
+            if (closing) completion = source.StopForCloseAsync();
+            else source.StopPreview();
+        }
+        source.StateChanged += StopAtQueryStart;
+        try { Press(copy); }
+        finally { source.StateChanged -= StopAtQueryStart; }
+        if (!stopped) throw new InvalidDataException("The diagnostic read did not start.");
+        await completion.WaitAsync(TimeSpan.FromSeconds(10));
+        await Until(() => !source.IsCapturing && busy.Visibility == Visibility.Collapsed && copy.IsEnabled,
+            "release camera and pending diagnostics");
+        // Let a posted Uno clipboard write reach the native pasteboard before checking the sentinel.
+        await Task.Yield();
+        if (await Clipboard.GetContent().GetTextAsync() != marker)
+            throw new InvalidDataException("A stopped camera query replaced the clipboard.");
+    }
+
     private static async Task<string> ReadClipboardAsync(Func<string, bool> matches)
     {
         var timer = System.Diagnostics.Stopwatch.StartNew();
@@ -464,7 +495,7 @@ public static partial class StartupHook
                         await Until(() => monitor.GetType().GetField("externalPreview", Members)!.GetValue(monitor) == null &&
                             source.IsCapturing && record.IsEnabled, "exit only the secondary preview");
                     }
-                    Press(preview);
+                    await StopCameraDuringReportAsync(source, card, closing: resolution == "1280 × 720");
                     await Until(() => !source.IsCapturing && preview.IsEnabled, "release V4L2 stream");
                     CheckCaptureActions(true, true);
                     await CheckStoppedCameraReportAsync(details, unreadable: resolution == "1280 × 720", audio: false);

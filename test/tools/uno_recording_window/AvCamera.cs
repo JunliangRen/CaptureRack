@@ -111,7 +111,7 @@ public static partial class StartupHook
         var preview = (Button)Part(monitor, "PreviewButton");
         encoding.SelectedItem = encoding.Items.Cast<object>().Single(item => Value(item, "Label") == "jpeg");
         await StartWithUnreadableCameraFramesAsync(monitor, source, preview, handle);
-        Press(preview);
+        await StopCameraDuringReportAsync(source, card, closing: false);
         await Until(() => !source.IsCapturing && preview.IsEnabled, "release the recovered JPEG stream");
         await CheckStoppedCameraReportAsync(details, unreadable: true, audio: false);
         encoding.SelectedItem = encoding.Items.Cast<object>().Single(item => Value(item, "Label") == "2vuy");

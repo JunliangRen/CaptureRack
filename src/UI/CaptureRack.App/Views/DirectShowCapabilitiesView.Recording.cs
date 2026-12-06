@@ -23,7 +23,7 @@ public sealed partial class DirectShowCapabilitiesView
     public bool IsRecording => liveSession.Recording is not null;
     public bool IsFinalizing => liveSession.IsFinalizing;
     public bool SupportsRecording => ActiveVideo is { } video && DirectShowRecording.Supports(video, ActiveAudio);
-    public bool CanRecord => operation is null && liveSession.CanRecord;
+    public bool CanRecord => !queries.IsBusy && liveSession.CanRecord;
     public string? SavedPath => savedMediaPath;
     public string? RecordingReportPath => savedReportPath;
     public string? RecordingDetail => recordingDetail;
@@ -41,7 +41,7 @@ public sealed partial class DirectShowCapabilitiesView
     internal void UpdateRecordingControls()
     {
         UpdateCameraControlState();
-        Details.CopyDiagnosticsButton.IsEnabled = operation is null && !IsStopping && !IsRecording;
+        Details.CopyDiagnosticsButton.IsEnabled = Activity.CanReadDiagnostics;
         OpenRecordingReportButton.Content = L("DsOpenRecordingReport");
         OpenRecordingReportButton.Visibility = !IsRecording && savedReportPath is not null
             ? Visibility.Visible : Visibility.Collapsed;

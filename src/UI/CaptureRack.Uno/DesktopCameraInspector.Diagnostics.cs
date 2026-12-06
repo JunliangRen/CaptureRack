@@ -70,15 +70,12 @@ internal sealed partial class DesktopCameraInspector
     {
         if (disposed || !Activity.CanChangeSource || !HasPreview || selected is not { } mode ||
             Card.DevicePicker.SelectedItem is not CameraInspectorDevice device) return;
-        using var pending = new CancellationTokenSource();
-        operation = pending;
-        var token = pending.Token;
-        var audio = pcmInput;
-        showPreviewEvidence = false;
-        formatChecks.SetResult(sample, null);
-        StateChanged?.Invoke(this, EventArgs.Empty);
-        try
+        await queries.RunAsync(async token =>
         {
+            var audio = pcmInput;
+            showPreviewEvidence = false;
+            formatChecks.SetResult(sample, null);
+            StateChanged?.Invoke(this, EventArgs.Empty);
             var result = await Task.Run(() => audio == null ? CameraFormatCheck.Run(device.Id, mode, sample, token) :
                 CameraFormatCheck.Run(device.Id, mode, sample, audio, OperatingSystem.IsLinux() ? PulseAudioCapture.Run : null, token), token);
             token.ThrowIfCancellationRequested();
@@ -86,27 +83,21 @@ internal sealed partial class DesktopCameraInspector
             formatChecks.SetResult(sample, result);
             propertyError = result.Failure ?? AudioProblem(result.AudioFailure);
             DisplayNotice();
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        finally
-        {
-            if (ReferenceEquals(operation, pending))
-            {
-                operation = null;
-                StateChanged?.Invoke(this, EventArgs.Empty);
-            }
-        }
+        }, QueryFinished);
     }
 
     private CameraInput? reportedInput;
     private string? catalogFailure, formatDiscoveryFailure, routeFailure;
 
-    private async Task CopyFormatDiagnosticsAsync()
+    private Task CopyFormatDiagnosticsAsync()
     {
         if (disposed || !Activity.CanReadDiagnostics ||
-            Card.DevicePicker.SelectedItem is not CameraInspectorDevice device) return;
-        using var pending = new CancellationTokenSource();
-        operation = pending;
+            Card.DevicePicker.SelectedItem is not CameraInspectorDevice device) return Task.CompletedTask;
+        return queries.RunAsync(token => CopyFormatDiagnosticsAsync(device, token), QueryFinished);
+    }
+
+    private async Task CopyFormatDiagnosticsAsync(CameraInspectorDevice device, CancellationToken token)
+    {
         StateChanged?.Invoke(this, EventArgs.Empty);
         try
         {
@@ -124,7 +115,6 @@ internal sealed partial class DesktopCameraInspector
             var preview = previewState == null ? null : new CameraReport(previewState, observedFormat, livePcm?.Format, ReceivedUnits,
                 DecodedFrames, Interlocked.Read(ref unreadable), Redact(PreviewFailure), observedSample, inputSequence.Snapshot())
             { FirstAudioSample = livePcm?.FirstSample, AudioFailure = Redact(pcmFailure?.Message) };
-            var token = pending.Token;
             var live = liveProperties;
             CameraProperty[]? controls = null;
             string? controlsFailure = null;
@@ -156,19 +146,11 @@ internal sealed partial class DesktopCameraInspector
             };
             Card.FormatDetails.CopyReport(JsonSerializer.Serialize(report, DiagnosticJson));
         }
-        catch (OperationCanceledException) when (pending.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
         {
             propertyError = error.Message;
             DisplayNotice();
-        }
-        finally
-        {
-            if (ReferenceEquals(operation, pending))
-            {
-                operation = null;
-                StateChanged?.Invoke(this, EventArgs.Empty);
-            }
         }
     }
 

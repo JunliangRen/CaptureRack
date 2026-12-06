@@ -12,13 +12,13 @@ namespace CaptureRack.Uno;
 internal sealed partial class DesktopCameraInspector : IDisposable
 {
     internal StudioCameraSourceCard Card { get; } = new();
-    private CancellationTokenSource? operation;
+    private readonly CameraInspectorQueries queries = new();
     private CameraInspectorFormats? probe;
     private AvCameraCatalog? apple;
     private CameraInspectorMode? selected;
     private bool updating;
     private bool disposed;
-    private CameraInspectorActivity Activity => new(operation != null, IsCapturing, IsRecording, IsStopping);
+    private CameraInspectorActivity Activity => new(queries.IsBusy, IsCapturing, IsRecording, IsStopping);
     private string? language;
     private string? noticeKey;
     private string? detail;
@@ -181,13 +181,20 @@ internal sealed partial class DesktopCameraInspector : IDisposable
         Card.ReportedFormatText.Visibility = lines.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private async Task LoadAsync(bool refresh, bool requestAccess = false, bool requestMicrophone = false, uint? requestedInput = null)
+    private Task LoadAsync(bool refresh, bool requestAccess = false, bool requestMicrophone = false, uint? requestedInput = null)
     {
-        if (disposed || IsCapturing || IsRecording || IsStopping) return;
-        operation?.Cancel();
-        using var pending = new CancellationTokenSource();
-        operation = pending;
-        var token = pending.Token;
+        if (disposed || IsCapturing || IsRecording || IsStopping) return Task.CompletedTask;
+        return queries.RunAsync(token => ReadCameraAsync(refresh, requestAccess, requestMicrophone, requestedInput, token), () =>
+        {
+            DisplayNotice();
+            QueryFinished();
+        }, replace: true);
+    }
+
+    private void QueryFinished() => StateChanged?.Invoke(this, EventArgs.Empty);
+
+    private async Task ReadCameraAsync(bool refresh, bool requestAccess, bool requestMicrophone, uint? requestedInput, CancellationToken token)
+    {
         var previous = Card.DevicePicker.SelectedItem as CameraInspectorDevice;
         var previousMode = refresh ? selected : null;
         var target = DirectShowSettingsResolver.ResolveRefreshTargetDeviceId(settings, previous?.Id, fallbackDevice);
@@ -340,21 +347,11 @@ internal sealed partial class DesktopCameraInspector : IDisposable
             noticeKey = "CameraInspectionFailed";
             detail = error.Message;
         }
-        finally
-        {
-            if (ReferenceEquals(operation, pending))
-            {
-                operation = null;
-                DisplayNotice();
-                StateChanged?.Invoke(this, EventArgs.Empty);
-            }
-        }
     }
 
     public void Dispose()
     {
         disposed = true;
-        operation?.Cancel();
-        operation = null;
+        queries.Dispose();
     }
 }

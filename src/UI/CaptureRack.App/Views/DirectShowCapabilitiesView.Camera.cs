@@ -6,7 +6,7 @@ namespace CaptureRack.App.Views;
 public sealed partial class DirectShowCapabilitiesView
 {
     private Studio.StudioCameraControls CameraSettings => SourceCard.CameraSettings;
-    private bool CanAccessCameraControls => capabilities is not null && operation is null && !IsStopping && !IsRecording;
+    private bool CanAccessCameraControls => capabilities is not null && Activity.CanReadDiagnostics;
 
     private void UpdateCameraControlState() => CameraSettings.SetAvailability(capabilities != null, CanAccessCameraControls);
 

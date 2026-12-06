@@ -31,11 +31,11 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     public event EventHandler? StateChanged;
     public bool IsCapturing => capture != null;
     public bool IsStopping => capture?.IsStopping == true;
-    public bool CanStart => !disposed && operation == null && capture == null && HasPreview;
+    public bool CanStart => !disposed && !queries.IsBusy && capture == null && HasPreview;
     public bool HasInput => IsCapturing && ReceivedUnits > 0;
     public bool HasPreview => actual != null || (OperatingSystem.IsMacOS()
         ? CameraVideoStream.AppleEncoding(selected?.PixelCode) : CameraVideoStream.LinuxEncoding(selected?.PixelCode)) != null;
-    public bool CanRecord => operation == null && HasInput && !IsStopping && SupportsRecording && !IsFinalizing && (pcmInput == null || pcmReady);
+    public bool CanRecord => !queries.IsBusy && HasInput && !IsStopping && SupportsRecording && !IsFinalizing && (pcmInput == null || pcmReady);
     public bool SupportsRecording => actual?.CanRecord == true;
     public bool IsRecording => writer != null;
     public bool IsFinalizing => finalization != null && !IsRecording;
@@ -177,6 +177,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             liveProperties = null;
             Detach(PreviewFailure == null ? null : new IOException(PreviewFailure));
             run.RequestStop();
+            queries.Cancel();
             await audioTask;
             if (OperatingSystem.IsMacOS()) ClosePcm();
             channel.Writer.TryComplete();
@@ -297,6 +298,18 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public void StopPreview() => capture?.RequestStop();
-    public Task StopForCloseAsync() => capture?.StopAsync() ?? finalization ?? Task.CompletedTask;
+    public void StopPreview()
+    {
+        if (capture is not { IsStopping: false } run) return;
+        run.RequestStop();
+        queries.Cancel();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public Task StopForCloseAsync()
+    {
+        var completion = capture?.Completion ?? finalization ?? Task.CompletedTask;
+        StopPreview();
+        return completion;
+    }
 }

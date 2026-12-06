@@ -17,7 +17,7 @@ public sealed partial class DirectShowCapabilitiesView
     public event EventHandler? StateChanged;
     public bool IsCapturing => liveSession.IsCapturing;
     public bool IsStopping => liveSession.IsStopping;
-    public bool CanStart => !liveSession.Closing && operation is null && capabilities is not null && (HasPreview || SupportsRecording);
+    public bool CanStart => !liveSession.Closing && !queries.IsBusy && capabilities is not null && (HasPreview || SupportsRecording);
     public bool HasInput => ReceivedUnits > 0;
     public long ReceivedUnits => liveSession.Preview?.Received ?? 0;
     public long DecodedFrames => liveSession.Preview?.Decoded ?? 0;
@@ -87,7 +87,7 @@ public sealed partial class DirectShowCapabilitiesView
             return;
         if (IsRecording && !IsFinalizing)
             _ = FinishRecording();
-        operation?.Cancel();
+        queries.Cancel();
         liveSession.StopPreview();
         RenderEvidence();
     }
@@ -100,7 +100,7 @@ public sealed partial class DirectShowCapabilitiesView
         if (stopping)
         {
             if (finalizing) recordingDetail = L("DsRecordFinalizing");
-            operation?.Cancel();
+            queries.Cancel();
             RenderEvidence();
         }
         return completion;

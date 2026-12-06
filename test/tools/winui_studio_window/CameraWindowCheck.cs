@@ -85,6 +85,46 @@ public sealed partial class DirectShowCapabilitiesView
         finally { evidenceGraph = null; }
     }
 
+    private async Task CheckStopDuringReport(DirectShowDevice device, DirectShowFormat video, bool closing)
+    {
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        evidenceGraph = (_, _, _, _, stop, _, _) =>
+        {
+            ready.SetResult();
+            if (!stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(15))) throw new TimeoutException("Stop camera graph");
+            throw new OperationCanceledException(stop);
+        };
+        using var feed = new PreviewFeed();
+        var running = RunPreviewAsync(feed, device, video, null);
+        bool requested = false;
+        Task close = Task.CompletedTask;
+        void StopOnInspection(object? sender, EventArgs args)
+        {
+            if (requested || SourceCard.BusyBar.Visibility != Visibility.Visible) return;
+            requested = true;
+            if (closing) close = StopForCloseAsync();
+            else StopPreview();
+        }
+        try
+        {
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            comparisonReport = null;
+            StateChanged += StopOnInspection;
+            CopyDiagnosticsClicked(Details.CopyDiagnosticsButton, new RoutedEventArgs());
+            if (!requested) throw new InvalidDataException("The native preview report never started.");
+            await Task.WhenAll(running, close).WaitAsync(TimeSpan.FromSeconds(15));
+            for (int i = 0; i < 500 && SourceCard.BusyBar.Visibility == Visibility.Visible; i++) await Task.Delay(10);
+            if (IsCapturing || SourceCard.BusyBar.Visibility == Visibility.Visible || comparisonReport != null)
+                throw new InvalidDataException("Stopped DirectShow inspection retained the graph or published a stale report.");
+        }
+        finally
+        {
+            StateChanged -= StopOnInspection;
+            StopPreview();
+            evidenceGraph = null;
+        }
+    }
+
     private string? comparisonReport;
     private void CaptureReportForComparison(string report) => comparisonReport = report;
 
@@ -204,13 +244,15 @@ public sealed partial class DirectShowCapabilitiesView
         if (SourceCard.VideoSourcePanel.Visibility != Visibility.Visible || !SourceCard.VideoSourcePicker.IsEnabled ||
             !Equals(SourceCard.VideoSourcePicker.SelectedItem, svideo.Input) || VideoFormat?.Index != 2)
             throw new InvalidDataException("The shared input picker did not reflect the driver's routed input.");
-        using (var inspecting = new CancellationTokenSource())
+        (TaskCompletionSource Release, Task Running) HoldQuery()
         {
-            operation = inspecting;
-            RenderEvidence();
-            if (SourceCard.VideoSourcePicker.IsEnabled) throw new InvalidDataException("Input routing enabled during device inspection.");
-            operation = null;
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return (release, RunAsync(_ => release.Task));
         }
+        var busy = HoldQuery();
+        if (SourceCard.VideoSourcePicker.IsEnabled) throw new InvalidDataException("Input routing enabled during device inspection.");
+        busy.Release.SetResult();
+        await busy.Running;
         capabilities = noCrossbar;
         PopulateFormats();
         RenderEvidence();
@@ -221,8 +263,7 @@ public sealed partial class DirectShowCapabilitiesView
             new("ColorEnable", 0, 1, 1, 0, 1, DirectShowControlMode.Manual, DirectShowControlMode.Manual),
             new("Brightness", -4, 4, 1, null, -2, DirectShowControlMode.Manual, DirectShowControlMode.Manual),
         ];
-        using var busy = new CancellationTokenSource();
-        operation = busy;
+        busy = HoldQuery();
         SetCameraControls(properties, null);
         UpdateCameraControlState();
         UpdateLayout();
@@ -235,7 +276,8 @@ public sealed partial class DirectShowCapabilitiesView
             await Task.Delay(20);
             UpdateLayout();
         }
-        operation = null;
+        busy.Release.SetResult();
+        await busy.Running;
         UpdateCameraControlState();
         var property = Picker("CameraControlPicker");
         FrameworkElement? Visible(string name) => StudioWindowContract.FindVisible(this, name);
@@ -263,10 +305,11 @@ public sealed partial class DirectShowCapabilitiesView
         CameraSnapshot();
         property.SelectedIndex = 3;
         CameraSnapshot();
-        operation = busy;
+        busy = HoldQuery();
         UpdateCameraControlState();
         CameraSnapshot();
-        operation = null;
+        busy.Release.SetResult();
+        await busy.Running;
         UpdateCameraControlState();
 
         var detailsToggle = (Button)Visible("DetailsToggleButton")!;
@@ -292,10 +335,11 @@ public sealed partial class DirectShowCapabilitiesView
         RenderEvidence();
         DetailsSnapshot();
         sampled = negotiated with { DriverDroppedFrames = 2, StopReason = "sample" };
-        operation = busy;
+        busy = HoldQuery();
         RenderEvidence();
         DetailsSnapshot();
-        operation = null;
+        busy.Release.SetResult();
+        await busy.Running;
 #if STUDIO_CAMERA_REPORT
         previewDiagnostic = new("cancelled", actual, null, 3, 3, 0, null);
         capabilities = noCrossbar with { CurrentInput = svideo };
@@ -313,6 +357,8 @@ public sealed partial class DirectShowCapabilitiesView
         result.Add(new { copiedReport = report });
         await CheckLiveEvidencePanel(device, modes[0]);
         await CheckDeliveredPcmReport(device, modes[0]);
+        await CheckStopDuringReport(device, modes[0], closing: false);
+        await CheckStopDuringReport(device, modes[0], closing: true);
 #endif
         ClearTests();
         RenderEvidence();

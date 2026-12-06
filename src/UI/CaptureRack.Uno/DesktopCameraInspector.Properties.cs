@@ -12,7 +12,7 @@ internal sealed partial class DesktopCameraInspector
     private void UpdatePropertyAvailability()
     {
         bool available = !disposed && probe != null;
-        Card.CameraSettings.SetAvailability(available, available && operation == null && !IsRecording && !IsStopping &&
+        Card.CameraSettings.SetAvailability(available, available && Activity.CanReadDiagnostics &&
             (!IsCapturing || (OperatingSystem.IsMacOS() ? actual != null : liveProperties != null)));
     }
 
@@ -27,40 +27,32 @@ internal sealed partial class DesktopCameraInspector
 
     private async Task AccessCameraPropertiesAsync(CameraPropertyChange? change)
     {
-        if (disposed || operation != null || IsRecording || IsStopping ||
+        if (disposed || !Activity.CanReadDiagnostics ||
             Card.DevicePicker.SelectedItem is not CameraInspectorDevice device) return;
         var live = liveProperties;
         if (IsCapturing && (OperatingSystem.IsMacOS() ? actual == null : live == null)) return;
-        using var pending = new CancellationTokenSource();
-        operation = pending;
-        var token = pending.Token;
-        var selectedId = Card.CameraSettings.SelectedId;
-        StateChanged?.Invoke(this, EventArgs.Empty);
-        try
+        await queries.RunAsync(async token =>
         {
-            var properties = await AccessPropertiesAsync(device.Id, live, change, token);
-            token.ThrowIfCancellationRequested();
-            if (live != null && !ReferenceEquals(live, liveProperties)) return;
-            propertyError = null;
-            DisplayNotice();
-            Card.CameraSettings.SetControls(properties, selectedId);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error)
-        {
-            if (!token.IsCancellationRequested)
+            var selectedId = Card.CameraSettings.SelectedId;
+            StateChanged?.Invoke(this, EventArgs.Empty);
+            try
             {
-                propertyError = error.Message;
+                var properties = await AccessPropertiesAsync(device.Id, live, change, token);
+                token.ThrowIfCancellationRequested();
+                if (live != null && !ReferenceEquals(live, liveProperties)) return;
+                propertyError = null;
                 DisplayNotice();
+                Card.CameraSettings.SetControls(properties, selectedId);
             }
-        }
-        finally
-        {
-            if (ReferenceEquals(operation, pending))
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error)
             {
-                operation = null;
-                StateChanged?.Invoke(this, EventArgs.Empty);
+                if (!token.IsCancellationRequested)
+                {
+                    propertyError = error.Message;
+                    DisplayNotice();
+                }
             }
-        }
+        }, QueryFinished);
     }
 }
