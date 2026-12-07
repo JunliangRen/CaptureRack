@@ -3,7 +3,6 @@ using CaptureRack.App.Controls;
 using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Windows.Globalization.NumberFormatting;
 
 namespace CaptureRack.App.Views;
 
@@ -72,17 +71,11 @@ public sealed partial class RfInspectorView : UserControl
         InitializeComponent();
         SourceCard.RefreshButton.Click += RefreshClick;
         SourceCard.CopyDiagnosticsButton.Click += (_, _) => SourceCard.CopyDiagnostics(DeviceLabel, Telemetry.Reading);
-        FileRate.Minimum = RfPlaybackFile.MinimumRateMsps;
-        FileRate.Maximum = RfPlaybackFile.MaximumRateMsps;
-        ((DecimalFormatter)FileRate.NumberFormatter).FractionDigits = 6;
-        FileRate.ValueChanged += (_, _) =>
+        SourceCard.BindFileRate(() => restoring ? null : PlaybackFile, edited =>
         {
-            if (restoring || PlaybackFile is not { } file) return;
-            PlaybackFile = file.WithRateMsps(FileRate.Value);
-            FileRate.Value = PlaybackFile.RateMsps;
-            if (PlaybackFile == file) return;
+            PlaybackFile = edited;
             Update();
-        };
+        });
         PreviewOptions.Changed += () =>
         {
             Update();
@@ -176,15 +169,7 @@ public sealed partial class RfInspectorView : UserControl
     {
         PlaybackFile = file;
         FilePicker.ShowFile(file.Path);
-        restoring = true;
-        try
-        {
-            FileRate.Value = file.RateMsps;
-        }
-        finally
-        {
-            restoring = false;
-        }
+        SourceCard.ShowFileRate(file);
         Update(file);
     }
 

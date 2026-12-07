@@ -53,6 +53,8 @@ public static partial class StartupHook
         var toneSession = (RfFileMonitorSession)workspace.GetType().GetField("session", Members)!.GetValue(workspace)!;
         await StudioWindowContract.CheckRfSliderAsync(Control<Slider>("Progress"), () => toneSession.Snapshot.Position, Until, Evidence);
         await Until(() => Control<Button>("PlayButton").IsEnabled, "completed sample inspection");
+        await StudioWindowContract.CheckPausedRfRateAsync(Control<NumberBox>("SampleRate"), Control<Slider>("Progress"),
+            () => (RfFileMonitorSession?)workspace.GetType().GetField("session", Members)!.GetValue(workspace), Until);
         ChooseLayout(workspace, "Spectrum");
         Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.Spectrum;
         await StudioWindowContract.CheckRfSpectrumPanelsAsync(Control<Canvas>("ScopeFft"), Control<Canvas>("InstrumentFft"),
@@ -141,6 +143,13 @@ public static partial class StartupHook
             await Until(() => play.IsEnabled && status.Text.StartsWith("Field pair · sample ", StringComparison.Ordinal)
                 && SliderSample() == target && picture.Source != null, "latest paused seek");
             long anchor = FieldSample();
+            if (!pal && real == null)
+            {
+                await StudioWindowContract.CheckPausedPictureRateAsync(Control<NumberBox>("SampleRate"), progress, target,
+                    () => play.IsEnabled, () => picture.Source != null && status.Text.StartsWith("Field pair") ? FieldSample() : null,
+                    () => trace.Points.ToArray(), Until, Evidence);
+                session = owner.GetValue(workspace);
+            }
             var crop = Control<CheckBox>("Crop480");
             var bounds = Control<Border>("PictureBounds");
             var optionsButton = Control<Button>("OptionsButton");

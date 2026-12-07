@@ -192,7 +192,7 @@ if __name__ == "__main__":
             os.environ["CAPTURERACK_RF_REPORT_ACTION"] = "1"
         after = exercise(candidate, evidence / "after", True, rf=True)
         assert before == after, "Native RF geometry, playhead, ADC trace or FFT changed"
-        for name in ("rf-slider.json", "rf-slider-keys.json"):
+        for name in ("rf-slider.json", "rf-slider-keys.json", "rf-rate-picture.json"):
             assert json.loads((evidence / "before" / name).read_bytes()) == json.loads((evidence / "after" / name).read_bytes()), name
         if args.rtl_iq_fixture:
             sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

@@ -225,6 +225,7 @@ public sealed partial class MainWindow
             await OpenRfPlaybackPathAsync(path);
             StudioWindowContract.CheckRfTimeline(RfPlaybackBar, Path.GetFileName(path), "00:00:00.0 / 00:00:00.0", true);
             await StudioWindowContract.CheckRfSliderAsync(RfSeek, () => playbackPosition, Until, evidence);
+            await StudioWindowContract.CheckPausedRfRateAsync(panel.SourceCard.FileRate, RfSeek, () => rfFileMonitor, Until);
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
                 L("RfNoVideoModeTitle"), L("RfNoVideoModeHint"), L("RfPlay"));
             Press(LayoutFocusBtn);
@@ -325,6 +326,11 @@ public sealed partial class MainWindow
                     rows.Add(new { label = RfScopeValue.Text, scale = RfScaleHigh.Text,
                         points = RfTraceA.Points.Select(p => new[] { p.X, p.Y }).ToArray() });
                 }
+                if (!pal)
+                    await StudioWindowContract.CheckPausedPictureRateAsync(panel.SourceCard.FileRate, RfSeek, target,
+                        () => !fieldSearch.IsPending && !fieldRenders.IsPending,
+                        () => previewFrame?.SourceTag is RfPreviewDecoder.FieldPair pair ? new RfFieldInspection(pair, 0).Position(rfInspector.PlaybackFile!) : null,
+                        () => RfTraceA.Points.ToArray(), Until, evidence);
                 var fieldRaster = ((RfPreviewDecoder.FieldPair)previewFrame!.SourceTag!).Geometry
                     ?? throw new InvalidDataException("Missing raster on the displayed field pair.");
                 foreach (var safe in new[] { false, true })

@@ -7,7 +7,6 @@ using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Windows.Globalization.NumberFormatting;
 
 namespace CaptureRack.Uno;
 
@@ -77,7 +76,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private long nextWaveformUpdate;
     private long? pendingSeek;
     private bool seeking;
-    private bool updating;
     private bool changingPlayback;
     private bool working => changingPlayback || fileOpen.IsOpening;
     private bool presented;
@@ -206,7 +204,8 @@ public sealed partial class RfFileWorkspace : UserControl
         RfPanel.ShowSource(new(RfSourceKind.File, false));
         SourceCard.RefreshButton.Click += RefreshReceivers_Click;
         SourceCard.CopyDiagnosticsButton.Click += (_, _) => SourceCard.CopyDiagnostics(SelectedDevice?.Label, Telemetry.Reading);
-        SampleRate.ValueChanged += SampleRate_Changed;
+        SourceCard.BindFileRate(() => !closed && !working && !seeking && session?.Snapshot.IsPlaying == false
+            ? file : null, ApplyFileRate);
         SourceKind.SelectionChanged += (_, _) =>
         {
             if (bindingCatalog || SelectedDevice == null) return;
@@ -239,9 +238,6 @@ public sealed partial class RfFileWorkspace : UserControl
         Progress.ValueChanged += Seek_Changed;
         Timeline.ShowFile(null, StudioLabels.Get);
         FileTransport.SetClock(0, null);
-        SampleRate.Minimum = RfPlaybackFile.MinimumRateMsps;
-        SampleRate.Maximum = RfPlaybackFile.MaximumRateMsps;
-        ((DecimalFormatter)SampleRate.NumberFormatter).FractionDigits = 6;
         FileTransport.ApplyLanguage(StudioLabels.Get);
         DecoderToolbar.Bind(StudioLabels.Get);
         DecoderToolbar.DecoderChanged += DecoderChanged;
@@ -527,28 +523,17 @@ public sealed partial class RfFileWorkspace : UserControl
         FilePicker.ShowFile(source.Path);
         Timeline.ShowFile(source.Path, StudioLabels.Get);
         ShowInputChannels(source.IsIq);
-        updating = true;
-        try
-        {
-            SampleRate.Value = source.RateMsps;
-            Timeline.ShowPosition(source, position, force: true);
-        }
-        finally { updating = false; }
+        SourceCard.ShowFileRate(source);
+        Timeline.ShowPosition(source, position, force: true);
         fileError = null;
         ResetInstruments();
         await session.SeekAsync(position);
         await InspectAsync();
     }
 
-    private async void SampleRate_Changed(NumberBox sender, NumberBoxValueChangedEventArgs args)
+    private async void ApplyFileRate(RfPlaybackFile edited)
     {
-        if (updating || working || seeking || session is not { } active || file is not { } source ||
-            active.Snapshot.IsPlaying) return;
-        var edited = source.WithRateMsps(args.NewValue);
-        updating = true;
-        try { sender.Value = edited.RateMsps; }
-        finally { updating = false; }
-        if (edited == source) return;
+        if (session is not { } active) return;
         changingPlayback = true;
         UpdateCommands();
         try { await SetFileAsync(edited, active.Snapshot.Position); }
@@ -584,7 +569,7 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private void Seek_Changed(object sender, RangeBaseValueChangedEventArgs args)
     {
-        if (Timeline.UpdatingPosition || updating || closed || working || file == null) return;
+        if (Timeline.UpdatingPosition || closed || working || file == null) return;
         inspections.Cancel();
         pendingSeek = file.SampleAt(args.NewValue);
         ShowPosition(pendingSeek.Value);

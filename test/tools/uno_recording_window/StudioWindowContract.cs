@@ -382,6 +382,61 @@ internal static class StudioWindowContract
         }
     }
 
+    internal static async Task CheckPausedRfRateAsync(NumberBox editor, Slider slider, Func<CaptureRack.Monitoring.Rf.RfFileMonitorSession?> reader,
+        Func<Func<bool>, string, Task> until)
+    {
+        const long target = 98_305;
+        slider.Value = target / 20_000_000d;
+        bool AtTarget(int rate) => reader() is { File.Rate: var actual, Snapshot: { IsPlaying: false, Position: target, Measurement: not null } } &&
+            actual == rate && editor.IsEnabled && slider.Value == target / (double)rate;
+        await until(() => AtTarget(20_000_000), "paused on the second RF carrier");
+        var initial = reader()!;
+        var trace = initial.Snapshot.Measurement!.A.Trace.ToArray();
+        foreach (double input in new[] { double.NaN, 20.0000004 })
+        {
+            editor.Value = input;
+            if (editor.Value != 20 || !ReferenceEquals(initial, reader()) || !AtTarget(20_000_000))
+                throw new InvalidDataException("An ineffective sample-rate edit moved the cursor or replaced its reader.");
+        }
+        editor.Value = .1250009;
+        await until(() => AtTarget(125_001), "rounded rate applied at the original RF sample");
+        if (editor.Value != .125001 || slider.Maximum != 131072d / 125_001 ||
+            !trace.SequenceEqual(reader()!.Snapshot.Measurement!.A.Trace))
+            throw new InvalidDataException("The edited rate, file duration or paused sample window differs.");
+        editor.Value = 20;
+        await until(() => AtTarget(20_000_000), "original rate restored at the same sample");
+        slider.Value = 0;
+        await until(() => reader()?.Snapshot is { Position: 0, Measurement: not null } && editor.IsEnabled, "first carrier after rate edit");
+    }
+
+    internal static async Task CheckPausedPictureRateAsync(NumberBox editor, Slider slider, long target,
+        Func<bool> ready, Func<long?> displayedField, Func<Point[]> trace, Func<Func<bool>, string, Task> until,
+        string evidence)
+    {
+        var first = displayedField() ?? throw new InvalidDataException("No held picture before rate edit.");
+        await until(() => trace().Length > 100, "paused field waveform before rate edit");
+        var originalTrace = trace();
+        editor.Value = 20.0000004;
+        if (editor.Value != 20 || displayedField() != first)
+            throw new InvalidDataException("A rounded no-op rate edit discarded the picture.");
+        async Task SetRate(int rate)
+        {
+            editor.Value = rate;
+            await until(() => ready() && editor.IsEnabled && (long)Math.Round(slider.Value * rate * 1e6) == target,
+                $"held sample position at {rate} MSPS");
+        }
+        await SetRate(40);
+        await SetRate(20);
+        File.WriteAllText(Path.Combine(evidence, "rf-rate-picture.json"), JsonSerializer.Serialize(new
+        {
+            first, restored = displayedField(), points = trace().Length
+        }));
+        // An explicit seek must reconstruct the original field even if the host cleared it on edit.
+        slider.Value = (target - 1000) / 20_000_000d;
+        slider.Value = target / 20_000_000d;
+        await until(() => ready() && displayedField() == first && originalTrace.SequenceEqual(trace()), "same paused field and trace after rate change");
+    }
+
     internal static string WriteRfSpectrumFixture(string directory)
     {
         var path = Path.Combine(directory, "tone_20.000msps.s16");

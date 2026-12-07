@@ -90,6 +90,33 @@ public sealed class RfFileMonitorTests : IDisposable
     }
 
     [Theory]
+    [InlineData(137)]
+    [InlineData(8193)]
+    public async Task PausedSampleRateEditPreservesTheSampleWindowAndRecalibratesTheSpectrum(int cursor)
+    {
+        var tone = Enumerable.Range(0, 16384).Select(i =>
+            (short)Math.Round(16_384 * Math.Sin(Math.Tau * i / (i < 8192 ? 8 : 16)))).ToArray();
+        var file = WriteSamples(tone, "rate_0.128msps.s16");
+        var edited = file.WithRateMsps(.0640004);
+        await using var original = new RfFileMonitorSession(file, null);
+        await using var replacement = new RfFileMonitorSession(edited, null);
+        foreach (var reader in new[] { original, replacement })
+        {
+            await reader.SeekAsync(cursor).WaitAsync(Stop);
+            await reader.WaitForSpectrumAsync().WaitAsync(Stop);
+            Assert.Equal(cursor, reader.Snapshot.Position);
+            Assert.False(reader.Snapshot.IsPlaying);
+            Assert.Null(reader.Snapshot.Error);
+        }
+        Assert.Equal(original.Snapshot.Measurement!.A.Trace, replacement.Snapshot.Measurement!.A.Trace);
+        var before = Assert.IsType<RfFftFrame>(original.Spectrum);
+        var after = Assert.IsType<RfFftFrame>(replacement.Spectrum);
+        Assert.Equal(before.Levels, after.Levels);
+        Assert.Equal(before.EndHz / 2, after.EndHz);
+        Assert.Equal(file.SecondsAt(cursor) * 2, edited.SecondsAt(cursor));
+    }
+
+    [Theory]
     [InlineData(0d, "00:00:00.0")]
     [InlineData(3604.75, "01:00:04.7")]
     [InlineData(2_147_483_648.5d, "596523:14:08.5")]
