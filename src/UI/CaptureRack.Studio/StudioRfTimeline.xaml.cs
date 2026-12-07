@@ -1,10 +1,65 @@
+using CaptureRack.App;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 
 namespace CaptureRack.Studio;
 
 public sealed partial class StudioRfTimeline : StackPanel
 {
-    public StudioRfTimeline() => InitializeComponent();
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer seekTimer;
+
+    public StudioRfTimeline()
+    {
+        InitializeComponent();
+        seekTimer = DispatcherQueue.CreateTimer();
+        seekTimer.Interval = TimeSpan.FromMilliseconds(65);
+        seekTimer.IsRepeating = false;
+        seekTimer.Tick += (_, _) => SeekRequested?.Invoke();
+        ActualThemeChanged += (_, _) => RefreshFileBrush();
+        RfSeek.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => SetPointerDown(true)), true);
+        var end = new PointerEventHandler((_, _) => SetPointerDown(false));
+        RfSeek.AddHandler(PointerReleasedEvent, end, true);
+        RfSeek.AddHandler(PointerCanceledEvent, end, true);
+        RfSeek.AddHandler(PointerCaptureLostEvent, end, true);
+    }
+
+    internal bool PointerDown { get; private set; }
+    internal bool SeekPending => seekTimer.IsRunning;
+    internal event Action? SeekRequested;
+
+    private void SetPointerDown(bool down)
+    {
+        if (PointerDown == down) return;
+        PointerDown = down;
+        if (!down && SeekPending)
+        {
+            CancelPendingSeek();
+            SeekRequested?.Invoke();
+        }
+    }
+
+    internal void RequestSeek()
+    {
+        CancelPendingSeek();
+        if (PointerDown) seekTimer.Start();
+        else SeekRequested?.Invoke();
+    }
+
+    internal void CancelPendingSeek() => seekTimer.Stop();
+
+    private bool hasFile;
+
+    private void RefreshFileBrush() =>
+        RfPlaybackName.Foreground = StudioBrushes.Resolve(this, hasFile ? "StudioTextPrimaryBrush" : "StudioTextSecondaryBrush");
+
+    internal void ShowFile(string? path, Func<string, string> label)
+    {
+        RfPlaybackName.Text = path == null ? label("RfPlaybackDropHint") : System.IO.Path.GetFileName(path);
+        hasFile = path != null;
+        RefreshFileBrush();
+        AutomationProperties.SetName(RfSeek, label("RfPlayback"));
+    }
 
     public Microsoft.UI.Xaml.UIElement? Detail
     {
@@ -13,5 +68,4 @@ public sealed partial class StudioRfTimeline : StackPanel
     }
 
     internal Slider Seek => RfSeek;
-    internal TextBlock FileName => RfPlaybackName;
 }

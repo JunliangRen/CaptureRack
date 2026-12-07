@@ -315,6 +315,17 @@ internal static class StudioWindowContract
         return path;
     }
 
+    internal static void CheckRfTimeline(FrameworkElement bar, string expectedName, string expectedClock, bool loaded)
+    {
+        var timeline = (FrameworkElement)bar.FindName("Timeline");
+        var name = (TextBlock)timeline.FindName("RfPlaybackName");
+        var seek = (Slider)timeline.FindName("RfSeek");
+        var clock = (TextBlock)bar.FindName("RfPlaybackTime");
+        var seekName = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(seek);
+        if (name.Text != expectedName || clock.Text != expectedClock || seekName != "File playback" || seek.IsEnabled != loaded)
+            throw new InvalidDataException($"RF timeline: '{name.Text}', '{clock.Text}', seek '{seekName}', enabled {seek.IsEnabled}.");
+    }
+
     internal static string WriteRfSpectrumFixture(string directory)
     {
         var path = Path.Combine(directory, "tone_20.000msps.s16");

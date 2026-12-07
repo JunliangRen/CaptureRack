@@ -17,7 +17,6 @@ namespace CaptureRack.App;
 public sealed partial class MainWindow
 {
     private Slider RfSeek => Timeline.Seek;
-    private TextBlock RfPlaybackName => Timeline.FileName;
 
     private Microsoft.UI.Xaml.Shapes.Polyline RfTraceA => RfScopeViewbox.First;
     private Microsoft.UI.Xaml.Shapes.Polyline RfTraceB => RfScopeViewbox.Second;
@@ -50,7 +49,6 @@ public sealed partial class MainWindow
     private Task retiringRfReader = Task.CompletedTask;
     private long lastRfTracePaint;
     private long lastRfPositionPaint;
-    private bool rfSeekPointerPressed;
     private readonly RfInspectionRequests fieldRenders = new();
     private CancellationTokenSource? rfFileProbe;
     private Task probingRfFile = Task.CompletedTask;
@@ -115,7 +113,6 @@ public sealed partial class MainWindow
         if (rfFileMonitor == null && Volatile.Read(ref latestRfMeasurement) is { } latest) PaintRfSpectrum(latest);
         PaintCompletedRfSpectrum();
     }
-    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer rfSeekDebounce;
 
     private void ApplyRfLanguage()
     {
@@ -446,9 +443,7 @@ public sealed partial class MainWindow
 
         RfSeek.IsEnabled = file is not null && !openingPlayback && !inspectingField;
         UpdateFieldButtons();
-        RfPlaybackName.Text = file is null ? L("RfPlaybackDropHint") : Path.GetFileName(file.Path);
-        RfPlaybackName.Foreground = ThemeBrush(file is null ? "StudioTextSecondaryBrush" : "StudioTextPrimaryBrush");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RfSeek, L("RfPlayback"));
+        Timeline.ShowFile(file?.Path, L);
         UpdateRfPlaybackPosition(file, force: true);
         if (previewFullscreen)
             SyncFullscreenPreviewWindow();
@@ -463,13 +458,11 @@ public sealed partial class MainWindow
         {
             if (RfSeek.Maximum != max)
                 RfSeek.Maximum = max;
-            if (force || (!rfSeekPointerPressed && !rfSeekDebounce.IsRunning && Math.Abs(RfSeek.Value - value) >= 0.01))
+            if (force || (!Timeline.PointerDown && !Timeline.SeekPending && Math.Abs(RfSeek.Value - value) >= 0.01))
                 RfSeek.Value = value;
         }
         finally { updatingSeek = false; }
-        var timeText = file is null ? "--:--:--.- / --:--:--.-" : $"{RfPlaybackFile.FormatPlaybackTime(RfSeek.Value)} / {RfPlaybackFile.FormatPlaybackTime(max)}";
-        if (RfPlaybackTime.Text != timeText)
-            RfPlaybackTime.Text = timeText;
+        var timeText = RfPlaybackBar.SetClock(RfSeek.Value, file == null ? null : max);
         if (previewFullscreen && !recordingClock.IsRunning)
             fullscreenWindow?.UpdateClockText(timeText);
     }
@@ -492,23 +485,7 @@ public sealed partial class MainWindow
                 _ = InspectPausedRfWindowAsync(file);
             }
         };
-        RfSeek.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) =>
-        {
-            rfSeekPointerPressed = true;
-        }), true);
-        void EndSeekPointer()
-        {
-            if (!rfSeekPointerPressed) return;
-            rfSeekPointerPressed = false;
-            if (rfSeekDebounce.IsRunning)
-            {
-                rfSeekDebounce.Stop();
-                CommitDebouncedRfSeek();
-            }
-        }
-        RfSeek.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => EndSeekPointer()), true);
-        RfSeek.AddHandler(UIElement.PointerCaptureLostEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => EndSeekPointer()), true);
-        RfSeek.AddHandler(UIElement.PointerCanceledEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => EndSeekPointer()), true);
+        Timeline.SeekRequested += CommitDebouncedRfSeek;
     }
 
     private void RfStage_DragOver(object sender, DragEventArgs e)
@@ -728,24 +705,14 @@ public sealed partial class MainWindow
     {
         if (updatingSeek || !rfInspector.IsPlayback || rfInspector.PlaybackFile is not { } file) return;
         playbackPosition = Math.Clamp((long)Math.Round(args.NewValue * file.Rate), 0, file.Samples);
-        var timeText = $"{RfPlaybackFile.FormatPlaybackTime(args.NewValue)} / {RfPlaybackFile.FormatPlaybackTime(RfSeek.Maximum)}";
-        if (RfPlaybackTime.Text != timeText)
-            RfPlaybackTime.Text = timeText;
+        RfPlaybackBar.SetClock(args.NewValue, RfSeek.Maximum);
         if (!rfSession.PreviewActive)
         {
             DiscardRfInspection();
             ClearRfMeasurements();
             RenderCounts(null);
         }
-        if (!rfSeekPointerPressed)
-        {
-            rfSeekDebounce.Stop();
-            CommitDebouncedRfSeek();
-            return;
-        }
-        // While dragging the thumb, coalesce rapid updates with a short debounce; releasing commits immediately.
-        rfSeekDebounce.Stop();
-        rfSeekDebounce.Start();
+        Timeline.RequestSeek();
     }
 
     private void CommitDebouncedRfSeek()
@@ -866,7 +833,7 @@ public sealed partial class MainWindow
                 SetStatus("PreviewFailed", () => failure, InfoBarSeverity.Error);
             }
 #endif
-            if (file is null || (activeSeek == seekVersion && !rfSeekDebounce.IsRunning && !rfSeekPointerPressed))
+            if (file is null || (activeSeek == seekVersion && !Timeline.SeekPending && !Timeline.PointerDown))
             {
                 RenderRfMeasurement();
                 if (file is not null && rfFileMonitor?.Snapshot.Position is { } position && playbackPosition != position)
@@ -996,13 +963,13 @@ public sealed partial class MainWindow
                         if (reader.Snapshot.Error is { } error) throw new IOException(error);
                         if (activeSeek != seekVersion) continue;
                         bool pureRf = rfInspector.PreviewOptions.PreviewType == RfPreviewType.RfOnly;
-                        if (pureRf && rfSeekDebounce.IsRunning && !stop.IsCancellationRequested)
+                        if (pureRf && Timeline.SeekPending && !stop.IsCancellationRequested)
                         {
-                            rfSeekDebounce.Stop();
+                            Timeline.CancelPendingSeek();
                             CommitDebouncedRfSeek();
                             continue;
                         }
-                        if (pureRf && !closing && !rfSeekDebounce.IsRunning)
+                        if (pureRf && !closing && !Timeline.SeekPending)
                         {
                             // The displayed clock is throttled. Resume from the shared reader's exact sample.
                             var snapshot = reader.Snapshot;
@@ -1038,8 +1005,8 @@ public sealed partial class MainWindow
         finally
         {
             timer.Stop();
-            var pendingSeek = rfSeekDebounce.IsRunning;
-            rfSeekDebounce.Stop();
+            var pendingSeek = Timeline.SeekPending;
+            Timeline.CancelPendingSeek();
 #if REALTIME_RF
             decoderSwitchVersion++;
             rfLocks = null;

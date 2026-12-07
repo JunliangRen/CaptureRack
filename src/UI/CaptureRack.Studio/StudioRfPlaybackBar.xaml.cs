@@ -1,4 +1,5 @@
 using CaptureRack.Monitoring.Session;
+using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -18,6 +19,13 @@ public sealed partial class StudioRfPlaybackBar : UserControl
         AutomationProperties.SetName(RfStepBack, label("RfStepPrevTooltip"));
         AutomationProperties.SetName(RfStepForward, label("RfStepNextTooltip"));
         AutomationProperties.SetName(RfFieldHoldButton, label("RfFieldHoldResetTooltip"));
+    }
+
+    internal string SetClock(double positionSeconds, double? durationSeconds)
+    {
+        var text = RfPlaybackFile.FormatPlaybackRange(positionSeconds, durationSeconds);
+        if (RfPlaybackTime.Text != text) RfPlaybackTime.Text = text;
+        return text;
     }
 
     internal void SetPlayback(bool playing, bool enabled, string label)

@@ -205,11 +205,6 @@ public sealed partial class MainWindow : Window
         settingsWrites = new(CaptureSettingsStore.Save, ReportSettingsWrite);
         activeModule = moduleRegistry.DefaultModule;
 
-        rfSeekDebounce = DispatcherQueue.CreateTimer();
-        rfSeekDebounce.Interval = TimeSpan.FromMilliseconds(65);
-        rfSeekDebounce.IsRepeating = false;
-        rfSeekDebounce.Tick += (_, _) => CommitDebouncedRfSeek();
-
         InitializeComponent();
         recordingQc = new(action => action(), PublishBackgroundQcEntry, L, () => settingsCulture);
         Studio.StudioShortcuts.Install(RootShell, InvokeStudioShortcut);
@@ -1530,7 +1525,7 @@ public sealed partial class MainWindow : Window
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
         CompositionTarget.Rendering -= RenderRfFrame;
-        rfSeekDebounce.Stop();
+        Timeline.CancelPendingSeek();
         closing = true;
         CloseFullscreenPreviewWindow(suppressRestore: true);
     }

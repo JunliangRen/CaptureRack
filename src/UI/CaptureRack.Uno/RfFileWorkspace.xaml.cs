@@ -7,7 +7,6 @@ using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Input;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Globalization.NumberFormatting;
 using Windows.Storage;
@@ -70,7 +69,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private Image DecodedPicture => PictureLayers.Picture;
 
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1d / 60) };
-    private readonly DispatcherTimer seekDebounce = new() { Interval = TimeSpan.FromMilliseconds(65) };
     private readonly CancellationTokenSource lifetime = new();
     private RfFileMonitorSession? session;
     private RfPlaybackFile? file;
@@ -82,7 +80,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private long nextWaveformUpdate;
     private long? pendingSeek;
     private bool seeking;
-    private bool dragging;
     private bool updating;
     private bool working;
     private bool presented;
@@ -247,7 +244,8 @@ public sealed partial class RfFileWorkspace : UserControl
         Progress.StepFrequency = 1;
         Progress.IsThumbToolTipEnabled = false;
         Progress.ValueChanged += Seek_Changed;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Progress, "RF playback position");
+        Timeline.ShowFile(null, StudioLabels.Get);
+        FileTransport.SetClock(0, null);
         SampleRate.Minimum = RfPlaybackFile.MinimumRateMsps;
         SampleRate.Maximum = RfPlaybackFile.MaximumRateMsps;
         ((DecimalFormatter)SampleRate.NumberFormatter).FractionDigits = 6;
@@ -288,10 +286,7 @@ public sealed partial class RfFileWorkspace : UserControl
         };
         DddFormat.SelectionChanged += (_, _) => ShowCapacity();
         clock.Tick += Paint;
-        seekDebounce.Tick += CommitSeek;
-        Progress.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => dragging = true), true);
-        Progress.AddHandler(PointerReleasedEvent, new PointerEventHandler(EndDrag), true);
-        Progress.AddHandler(PointerCaptureLostEvent, new PointerEventHandler(EndDrag), true);
+        Timeline.SeekRequested += CommitSeek;
         AudioMeter.ApplyLanguage(StudioLabels.Get, CultureInfo.CurrentCulture);
         RfMeterRack.ApplyLanguage(StudioLabels.Get, CultureInfo.CurrentCulture);
     }
@@ -384,6 +379,7 @@ public sealed partial class RfFileWorkspace : UserControl
         Telemetry.ApplyLanguage(StudioLabels.Get);
         SourceCard.ApplyLanguage(StudioLabels.Get, discovering);
         FilePicker.Label.Text = StudioLabels.Get("RfOpenFile");
+        Timeline.ShowFile(file?.Path, StudioLabels.Get);
         if (file == null) PlaybackPath.Text = StudioLabels.Get("RfPlaybackDropHint");
         UpdateCatalogLanguage();
         ReceiverOutput.OutputHeading.Text = StudioLabels.Get("Output");
@@ -541,7 +537,7 @@ public sealed partial class RfFileWorkspace : UserControl
         displayedEpoch = -1;
         displayedPosition = null;
         PlaybackPath.Text = source.Path;
-        Timeline.FileName.Text = System.IO.Path.GetFileName(source.Path);
+        Timeline.ShowFile(source.Path, StudioLabels.Get);
         ToolTipService.SetToolTip(PlaybackPath, source.Path);
         ShowInputChannels(source.IsIq);
         updating = true;
@@ -608,20 +604,11 @@ public sealed partial class RfFileWorkspace : UserControl
         inspections.Cancel();
         pendingSeek = Math.Clamp((long)Math.Round(args.NewValue), 0, file.Samples);
         ShowPosition(pendingSeek.Value);
-        seekDebounce.Stop();
-        if (dragging) seekDebounce.Start();
-        else CommitSeek(null, EventArgs.Empty);
+        Timeline.RequestSeek();
     }
 
-    private void EndDrag(object sender, PointerRoutedEventArgs args)
+    private async void CommitSeek()
     {
-        dragging = false;
-        CommitSeek(null, EventArgs.Empty);
-    }
-
-    private async void CommitSeek(object? sender, object e)
-    {
-        seekDebounce.Stop();
         if (closed || seeking || session is not { } active || pendingSeek == null) return;
         seeking = true;
         fileError = null;
@@ -814,7 +801,7 @@ public sealed partial class RfFileWorkspace : UserControl
             displayedState = state;
             nextTextUpdate = now + 100;
             UpdateCommands();
-            if (!seeking && !dragging && pendingSeek == null) ShowPosition(state.Position);
+            if (!seeking && !Timeline.PointerDown && pendingSeek == null) ShowPosition(state.Position);
             ShowPlaybackStatus(state);
             ShowRfMetrics(state.Measurement);
         }
@@ -876,9 +863,8 @@ public sealed partial class RfFileWorkspace : UserControl
         updating = true;
         try { Progress.Value = position; }
         finally { updating = false; }
-        Time.Text = $"{RfPlaybackFile.FormatPlaybackTime((double)position / file.Rate)} / " +
-            RfPlaybackFile.FormatPlaybackTime((double)file.Samples / file.Rate);
-        if (fullscreen || externalPreview != null) FullCommands.UpdateClockText(Time.Text);
+        var text = FileTransport.SetClock((double)position / file.Rate, (double)file.Samples / file.Rate);
+        if (fullscreen || externalPreview != null) FullCommands.UpdateClockText(text);
         if (SampleNumbers.IsOpen) UpdateSampleNumbers();
     }
 
@@ -909,7 +895,7 @@ public sealed partial class RfFileWorkspace : UserControl
         lifetime.Cancel();
         CloseReceiver();
         clock.Stop();
-        seekDebounce.Stop();
+        Timeline.CancelPendingSeek();
         pendingSeek = null;
         session?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         session = null;

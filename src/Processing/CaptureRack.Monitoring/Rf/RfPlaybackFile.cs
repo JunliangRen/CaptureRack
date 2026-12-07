@@ -28,6 +28,11 @@ public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool Is
     public static string FormatPlaybackTime(double seconds) =>
         $"{(long)(seconds / 3600):00}:{(int)(seconds / 60 % 60):00}:{(int)(seconds % 60):00}.{(int)(seconds * 10 % 10)}";
 
+    public static string FormatPlaybackRange(double positionSeconds, double? durationSeconds) =>
+        durationSeconds is { } duration
+            ? $"{FormatPlaybackTime(positionSeconds)} / {FormatPlaybackTime(duration)}"
+            : "--:--:--.- / --:--:--.-";
+
     public static RfPlaybackFile Open(string path, string? ffprobe) => Open(path, ffprobe, CancellationToken.None);
 
     public static RfPlaybackFile Open(string path, string? ffprobe, CancellationToken stop)

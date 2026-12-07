@@ -28,6 +28,10 @@ public static partial class StartupHook
         var placeholder = Part(workspace, "IdlePreview");
         StudioWindowContract.CheckPlaceholder(placeholder, true, false, "Open RF file",
             "Drop an RF file here or on the preview area, or press Ctrl+O to open", "Open RF file", openFile: true);
+        var bar = (FrameworkElement)Part(workspace, "FileTransport");
+        StudioWindowContract.CheckRfTimeline(bar, "Drop an RF file here or on the preview area, or press Ctrl+O to open",
+            "--:--:--.- / --:--:--.-", false);
+        await CheckTimelineSeekRequestsAsync(Part(bar, "Timeline"));
         var folder = Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_TEMP") ?? Evidence;
         Task Open(string path)
         {
@@ -40,7 +44,9 @@ public static partial class StartupHook
             return;
         }
         await StudioWindowContract.CheckRfMeterFilesAsync(workspace, folder, Open, Press, Until);
-        await Open(StudioWindowContract.WriteRfSpectrumFixture(folder));
+        var tone = StudioWindowContract.WriteRfSpectrumFixture(folder);
+        await Open(tone);
+        StudioWindowContract.CheckRfTimeline(bar, Path.GetFileName(tone), "00:00:00.0 / 00:00:00.0", true);
         StudioWindowContract.CheckPlaceholder(placeholder, true, false, "RF / Audio monitoring active",
             "Select a video decoder (CVBS, VHS, Betamax, or LD) in the toolbar to view decoded video.", "Play");
         ChooseLayout(workspace, "Spectrum");
@@ -499,6 +505,59 @@ public static partial class StartupHook
                 new { track = "Digital PCM", standard = "PAL", picture = true, stereo = true }));
         }
         File.WriteAllText(Path.Combine(Evidence, "rf-decode-window.json"), JsonSerializer.Serialize(evidence));
+    }
+
+    private static async Task CheckTimelineSeekRequestsAsync(FrameworkElement mountedTimeline)
+    {
+        // Use another instance of the mounted control so test seeks cannot move the playback reader.
+        var type = mountedTimeline.GetType();
+        var timeline = Activator.CreateInstance(type)!;
+        var slider = (Slider)((FrameworkElement)timeline).FindName("RfSeek");
+        var raise = typeof(UIElement).GetMethod("RaiseEvent", Members)!;
+        static object Construct(Type target, params object[] args) =>
+            Activator.CreateInstance(target, Members, null, args, null)!;
+        void Pointer(RoutedEvent routedEvent)
+        {
+            // The slider can mark pointer input handled before our listener receives it.
+            var mouse = Construct(typeof(Windows.Devices.Input.PointerDevice), Windows.Devices.Input.PointerDeviceType.Mouse);
+            var origin = new Windows.Foundation.Point(1, 1);
+            var point = Construct(typeof(Microsoft.UI.Input.PointerPoint), 1u, 1ul, mouse, 1u, origin, origin,
+                routedEvent == UIElement.PointerPressedEvent, Construct(typeof(Microsoft.UI.Input.PointerPointProperties)));
+            var core = Construct(typeof(Windows.UI.Core.PointerEventArgs), point, Windows.System.VirtualKeyModifiers.None);
+            var args = (Microsoft.UI.Xaml.Input.PointerRoutedEventArgs)Construct(typeof(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs), core, slider);
+            args.Handled = true;
+            raise.Invoke(slider, [routedEvent, args, Activator.CreateInstance(raise.GetParameters()[2].ParameterType)]);
+        }
+        var request = type.GetMethod("RequestSeek", Members)!;
+        var cancel = type.GetMethod("CancelPendingSeek", Members)!;
+        int delivered = 0;
+        Action count = () => delivered++;
+        var subscription = type.GetEvent("SeekRequested", Members)!;
+        subscription.GetAddMethod(true)!.Invoke(timeline, [count]);
+        request.Invoke(timeline, null);
+        if (delivered != 1) throw new InvalidDataException("A keyboard seek was deferred.");
+        foreach (var end in new[] { UIElement.PointerReleasedEvent, UIElement.PointerCanceledEvent, UIElement.PointerCaptureLostEvent })
+        {
+            int before = delivered;
+            Pointer(UIElement.PointerPressedEvent);
+            request.Invoke(timeline, null);
+            request.Invoke(timeline, null);
+            if (delivered != before) throw new InvalidDataException("A pointer seek bypassed the timer.");
+            Pointer(end);
+            Pointer(UIElement.PointerCaptureLostEvent);
+            if (delivered != before + 1) throw new InvalidDataException("Finishing one drag should publish exactly one seek.");
+        }
+        int previous = delivered;
+        Pointer(UIElement.PointerPressedEvent);
+        request.Invoke(timeline, null);
+        await Until(() => delivered == previous + 1, "seek coalescing timer commits a held pointer");
+        Pointer(UIElement.PointerReleasedEvent);
+        Pointer(UIElement.PointerPressedEvent);
+        request.Invoke(timeline, null);
+        cancel.Invoke(timeline, null);
+        Pointer(UIElement.PointerCanceledEvent);
+        await Task.Delay(150);
+        if (delivered != previous + 1) throw new InvalidDataException("A completed or canceled seek was delivered again.");
     }
 
     private static void CheckHeldFrameCaption(UserControl workspace, int width, int height)

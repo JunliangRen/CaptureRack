@@ -181,11 +181,13 @@ public sealed partial class MainWindow
             StudioWindowContract.CheckRfDeviceScan(panel.SourceCard, false, L("Refresh"), L("Device"), L("RfCopyDiagnostics"));
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
                 L("RfOpenFile"), L("RfPlaybackDropHint"), L("RfOpenFile"), openFile: true);
+            StudioWindowContract.CheckRfTimeline(RfPlaybackBar, L("RfPlaybackDropHint"), "--:--:--.- / --:--:--.-", false);
             AppWindow.Move(new Windows.Graphics.PointInt32(80, 80));
             (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();
             await StudioWindowContract.CheckRfMeterFilesAsync(RootShell, evidence, OpenRfPlaybackPathAsync, Press, Until);
             var path = StudioWindowContract.WriteRfSpectrumFixture(evidence);
             await OpenRfPlaybackPathAsync(path);
+            StudioWindowContract.CheckRfTimeline(RfPlaybackBar, Path.GetFileName(path), "00:00:00.0 / 00:00:00.0", true);
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
                 L("RfNoVideoModeTitle"), L("RfNoVideoModeHint"), L("RfPlay"));
             Press(LayoutFocusBtn);

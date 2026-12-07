@@ -61,6 +61,15 @@ public sealed class RfFileMonitorTests : IDisposable
         Assert.Equal(expected, RfPlaybackFile.FormatPlaybackTime(seconds));
 
     [Theory]
+    [InlineData(0d, null, "--:--:--.- / --:--:--.-")]
+    [InlineData(0d, 0d, "00:00:00.0 / 00:00:00.0")]
+    [InlineData(0.099, 0.19, "00:00:00.0 / 00:00:00.1")]
+    [InlineData(3599.99, 3600.25, "00:59:59.9 / 01:00:00.2")]
+    [InlineData(2147483648.5, 2147483648.5, "596523:14:08.5 / 596523:14:08.5")]
+    public void TimelineUsesNativeClockForBothEndpoints(double position, double? duration, string expected) =>
+        Assert.Equal(expected, RfPlaybackFile.FormatPlaybackRange(position, duration));
+
+    [Theory]
     [InlineData("tape_5msps_DdD_20.000MSPS.s16", 20_000_000, false)]
     [InlineData("capture.raw", 40_000_000, false)]
     [InlineData("capture.cu8", 1_024_000, true)]
