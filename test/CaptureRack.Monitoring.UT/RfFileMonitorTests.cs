@@ -14,6 +14,84 @@ public sealed class RfFileMonitorTests : IDisposable
     public static bool HasMediaTools => FfmpegTools.FindTool("ffmpeg") is not null && FfmpegTools.FindTool("ffprobe") is not null;
 
     [Theory]
+    [InlineData(".RAW", false)]
+    [InlineData(".S16", false)]
+    [InlineData(".CU8", true)]
+    public async Task ProbeRetriesFailedFilesAndOpensRawWithoutMediaTools(string extension, bool iq)
+    {
+        var probe = new RfFileProbe(name => throw new InvalidOperationException(name));
+        string path = Path.Combine(directory.FullName, "signal_1.024msps" + extension);
+        try
+        {
+            await Assert.ThrowsAsync<FileNotFoundException>(() => probe.OpenAsync(path));
+            File.WriteAllBytes(path, [0]);
+            await Assert.ThrowsAsync<InvalidDataException>(() => probe.OpenAsync(path));
+            File.WriteAllBytes(path, [0, 1, 2, 3]);
+            var (file, decoder) = await probe.OpenAsync(path);
+            Assert.Equal((path, 2L, 1_024_000, iq), (file.Path, file.Samples, file.Rate, file.IsIq));
+            Assert.Null(decoder);
+        }
+        finally { await probe.CloseAsync(); }
+    }
+
+    [Theory(Skip = "Requires FFmpeg and FFprobe.", SkipUnless = nameof(HasMediaTools))]
+    [InlineData(".FLAC")]
+    [InlineData(".LDF")]
+    public async Task ProbeReadsCompressedMetadataAndResolvesDecoderAfterValidation(string extension)
+    {
+        string path = Path.Combine(directory.FullName, "capture" + extension);
+        var tools = new List<string>();
+        var probe = new RfFileProbe(name => { tools.Add(name); return FfmpegTools.FindTool(name); });
+        try
+        {
+            File.WriteAllBytes(path, [0, 1]);
+            var error = await Record.ExceptionAsync(() => probe.OpenAsync(path));
+            Assert.NotNull(error);
+            Assert.True(error is IOException or InvalidDataException, error.ToString());
+            Assert.Equal(["ffprobe"], tools);
+            tools.Clear();
+            var encode = new ProcessStartInfo(FfmpegTools.FindTool("ffmpeg")!) { UseShellExecute = false };
+            foreach (var arg in new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=40000:cl=mono",
+                "-t", "0.1", "-metadata", "RF_SAMPLE_RATE_HZ=20000000", "-f", "flac", path })
+                encode.ArgumentList.Add(arg);
+            using var process = Process.Start(encode)!;
+            await process.WaitForExitAsync(Stop);
+            Assert.Equal(0, process.ExitCode);
+            var (file, decoder) = await probe.OpenAsync(path);
+            Assert.Equal(["ffprobe", "ffmpeg"], tools);
+            Assert.Equal((4000L, 20_000_000, 40_000), (file.Samples, file.Rate, file.ContainerRate));
+            Assert.Equal(FfmpegTools.FindTool("ffmpeg"), decoder);
+        }
+        finally { await probe.CloseAsync(); }
+    }
+
+    [Fact]
+    public async Task CloseCancelsTheProbeAndDrainsTheWorkerWithoutTheWorkspaceDispatcher()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var probe = new RfFileProbe(_ =>
+        {
+            started.SetResult();
+            release.Task.Wait(Stop);
+            return null;
+        });
+        var opening = probe.OpenAsync("held.ldf");
+        try
+        {
+            await started.Task.WaitAsync(Stop);
+            Assert.Throws<InvalidOperationException>(() => { _ = probe.OpenAsync("overlap.raw"); });
+            var closing = probe.CloseAsync();
+            Assert.Same(closing, probe.CloseAsync());
+            Assert.False(closing.IsCompleted);
+            Assert.Throws<ObjectDisposedException>(() => { _ = probe.OpenAsync("late.raw"); });
+        }
+        finally { release.SetResult(); }
+        await probe.CloseAsync().WaitAsync(Stop);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening);
+    }
+
+    [Theory]
     [InlineData(1, 13, 12)]
     [InlineData(1_024_000, 1_024_007, 1_024_006)]
     [InlineData(20_000_000, 131072, 1)]

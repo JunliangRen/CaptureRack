@@ -50,8 +50,7 @@ public sealed partial class MainWindow
     private long lastRfTracePaint;
     private long lastRfPositionPaint;
     private readonly RfInspectionRequests fieldRenders = new();
-    private CancellationTokenSource? rfFileProbe;
-    private Task probingRfFile = Task.CompletedTask;
+    private readonly RfFileProbe rfFileProbe = new();
     private string? rfFileFfmpeg;
     private RfPlaybackFile? lastRfOnlyFile;
 
@@ -516,26 +515,7 @@ public sealed partial class MainWindow
 
     private async Task LoadRfPlaybackAsync(string path)
     {
-        using var stop = new CancellationTokenSource();
-        rfFileProbe = stop;
-        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        probingRfFile = completed.Task;
-        RfPlaybackFile file;
-        string? ffmpeg;
-        try
-        {
-            (file, ffmpeg) = await Task.Run(() =>
-            {
-                bool compressed = Path.GetExtension(path).ToLowerInvariant() is ".flac" or ".ldf";
-                var source = RfPlaybackFile.Open(path, compressed ? FfmpegTools.FindTool("ffprobe") : null, stop.Token);
-                return (source, compressed ? FfmpegTools.FindTool("ffmpeg") : null);
-            }, stop.Token);
-        }
-        finally
-        {
-            rfFileProbe = null;
-            completed.SetResult();
-        }
+        var (file, ffmpeg) = await rfFileProbe.OpenAsync(path);
         if (closing || !IsRfActive || !rfInspector.IsPlayback) return;
         rfFileFfmpeg = ffmpeg;
         playbackPosition = 0;

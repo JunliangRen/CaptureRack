@@ -1576,7 +1576,7 @@ public sealed partial class MainWindow : Window
 
         if (closing)
         {
-            e.Cancel = !clipChecks.Completion.IsCompleted || !rfQcTail.IsCompleted || !probingRfFile.IsCompleted || !rfFileReaders.PendingRelease.IsCompleted ||
+            e.Cancel = !clipChecks.Completion.IsCompleted || !rfQcTail.IsCompleted || !rfFileProbe.Completion.IsCompleted || !rfFileReaders.PendingRelease.IsCompleted ||
                 captureTask is { IsCompleted: false } || VancScanTask is { IsCompleted: false };
             return;
         }
@@ -1586,7 +1586,7 @@ public sealed partial class MainWindow : Window
         storageTimer.Stop();
         closing = true;
         deckLinkInspector.UpdateModeDetection();
-        rfFileProbe?.Cancel();
+        var probingRfFile = rfFileProbe.CloseAsync();
         _ = rfFileReaders.CloseAsync();
         StopPreviewClock();
         var task = (Task?)captureTask ?? VancScanTask;

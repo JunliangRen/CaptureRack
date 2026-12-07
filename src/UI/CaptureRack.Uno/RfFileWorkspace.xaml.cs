@@ -66,6 +66,7 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1d / 60) };
     private readonly CancellationTokenSource lifetime = new();
+    private readonly RfFileProbe fileProbe = new();
     private readonly RfFileMonitorOwner fileReaders = new();
     private RfFileMonitorSession? FileReader => fileReaders.Current;
     private RfPlaybackFile? file;
@@ -491,20 +492,17 @@ public sealed partial class RfFileWorkspace : UserControl
         if (closed) return;
         fileError = null;
         ShowPlaybackStatus();
-        var token = lifetime.Token;
-        var source = await Task.Run(() =>
-        {
-            var probe = Path.GetExtension(path).ToLowerInvariant() is ".flac" or ".ldf"
-                ? FfmpegTools.FindTool("ffprobe") : null;
-            return RfPlaybackFile.Open(path, probe, token);
-        }, token);
-        if (!closed) await SetFileAsync(source, 0);
+        var (source, ffmpeg) = await fileProbe.OpenAsync(path);
+        if (!closed) await SelectFileAsync(source, 0, ffmpeg);
     }
 
-    private async Task SetFileAsync(RfPlaybackFile source, long position)
+    private Task SetFileAsync(RfPlaybackFile source, long position) =>
+        SelectFileAsync(source, position, source.ContainerRate == 0 ? null : FfmpegTools.FindTool("ffmpeg"));
+
+    private async Task SelectFileAsync(RfPlaybackFile source, long position, string? ffmpeg)
     {
-        var ffmpeg = source.ContainerRate == 0 ? null : FfmpegTools.FindTool("ffmpeg")
-            ?? throw new IOException("FFmpeg is required to read RF FLAC files.");
+        if (source.ContainerRate != 0 && ffmpeg == null)
+            throw new IOException("FFmpeg is required to read RF FLAC files.");
         playGeneration++;
         inspections.Cancel();
         var reader = await fileReaders.OpenAsync(source, ffmpeg, PictureVisible && InstrumentDeck.ShowsRfSpectrum);
@@ -854,6 +852,7 @@ public sealed partial class RfFileWorkspace : UserControl
         clock.Stop();
         Timeline.CancelPendingSeek();
         pendingSeek = null;
+        fileProbe.CloseAsync().GetAwaiter().GetResult();
         fileReaders.CloseAsync().GetAwaiter().GetResult();
         RetireDecoder();
         decoders.PendingStops.GetAwaiter().GetResult();

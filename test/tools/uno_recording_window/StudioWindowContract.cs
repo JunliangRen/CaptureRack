@@ -353,7 +353,15 @@ internal static class StudioWindowContract
             CheckIdle(clip);
             await open(Path.Combine(directory, "missing-" + Guid.NewGuid() + ".s16"));
             CheckIdle(clip);
-            if (starts.Count != 2 || starts.Any(s => s != (busy, Visibility.Collapsed, Visibility.Visible)))
+            var damaged = Path.Combine(directory, "damaged.ldf");
+            File.WriteAllBytes(damaged, [0, 1, 2, 3]);
+            await open(damaged);
+            CheckIdle(clip);
+            var next = Path.Combine(directory, "retry_20msps.raw");
+            File.WriteAllBytes(next, new byte[8192]);
+            await open(next);
+            CheckIdle(next);
+            if (starts.Count != 4 || starts.Any(s => s != (busy, Visibility.Collapsed, Visibility.Visible)))
                 throw new InvalidOperationException("RF file picker busy transitions: " + string.Join(", ", starts));
         }
         finally { ring.UnregisterPropertyChangedCallback(ProgressRing.IsActiveProperty, token); }
