@@ -28,20 +28,17 @@ public sealed partial class StudioRfPlaybackBar : UserControl
         return text;
     }
 
-    internal void SetPlayback(bool playing, bool enabled, string label)
+    internal void SetControls(RfPlaybackControls state, bool playEnabled, bool topField, Func<string, string> label)
     {
-        RfPlayPauseIcon.Glyph = playing ? "\uE769" : "\uE768";
-        RfPlayPauseButton.IsEnabled = enabled;
-        RfPlayPauseLabel.Text = label;
-        AutomationProperties.SetName(RfPlayPauseButton, label);
-    }
-
-    internal void SetInspection(RfPlaybackControls state, string field)
-    {
+        string action = label(state.ActionLabel);
+        RfPlayPauseIcon.Glyph = state.Playing ? "\uE769" : "\uE768";
+        RfPlayPauseButton.IsEnabled = playEnabled;
+        RfPlayPauseLabel.Text = action;
+        AutomationProperties.SetName(RfPlayPauseButton, action);
         RfStepBack.IsEnabled = RfStepForward.IsEnabled = state.StepEnabled;
         RfFieldBusyRing.IsActive = state.Inspecting;
         RfFieldBusyRing.Visibility = state.Inspecting ? Visibility.Visible : Visibility.Collapsed;
         RfFieldHoldButton.Visibility = state.ShowHold ? Visibility.Visible : Visibility.Collapsed;
-        if (state.ShowHold) RfFieldHoldLabel.Text = field;
+        if (state.ShowHold) RfFieldHoldLabel.Text = label(topField ? "RfFieldTop" : "RfFieldBottom");
     }
 }

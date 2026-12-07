@@ -324,6 +324,7 @@ public static partial class StartupHook
             CheckGuides();
             var fullBar = Control<FrameworkElement>("FullscreenBar");
             var transport = Control<FrameworkElement>("FullCommands");
+            StudioWindowContract.CheckRfFullscreenButtons(bar, transport, "Play");
             if (Part(transport, "PlaybackButtonHost").Visibility != Visibility.Visible || Part(transport, "ClockText").Visibility != Visibility.Visible ||
                 Part(transport, "StepForwardButton").Visibility != Visibility.Visible || Part(transport, "RecordButtonHost").Visibility != Visibility.Collapsed)
                 throw new InvalidDataException("The decoded RF file did not expose the fullscreen file transport.");
@@ -625,7 +626,18 @@ public static partial class StartupHook
             () => gapSessionField.GetValue(workspace) == gapSession && gapSession.Snapshot.IsPlaying, Until);
         var gapPlay = Control<Button>("PlayButton");
         await StudioWindowContract.SeekPlayingVideoToEndAsync(gapSession.File.Samples, sample => Control<Slider>("Progress").Value = sample / (double)gapSession.File.Rate,
-            () => Press(gapPlay), () => gapSession.Snapshot.Position,
+            async () =>
+            {
+                ChooseLayout(workspace, "Focus");
+                Press(Control<Button>("PreviewFullscreenButton"));
+                await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PreviewFullscreenButton")), "Exit full screen"), "fullscreen at explicit EOF");
+                var full = Control<FrameworkElement>("FullCommands");
+                StudioWindowContract.CheckRfFullscreenButtons(Part(workspace, "FileTransport"), full, "Replay");
+                Press((Button)Part(full, "PlaybackButton"));
+                await Until(() => gapSession.Snapshot.IsPlaying, "replay from the fullscreen button");
+                Press((Button)Part(full, "ExitButton"));
+                ChooseLayout(workspace, "Split");
+            }, () => gapSession.Snapshot.Position,
             () => !gapSession.Snapshot.IsPlaying && gapPlay.IsEnabled,
             () => gapPicture.Source != null, () => gapTrace.Points.Count > 0, Until);
         Control<Slider>("Progress").Value = 120_000_000d / gapSession.File.Rate;

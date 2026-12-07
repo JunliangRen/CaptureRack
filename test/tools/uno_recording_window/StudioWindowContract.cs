@@ -263,14 +263,14 @@ internal static class StudioWindowContract
             "picture and waveform reacquired at new file position");
     }
 
-    internal static async Task SeekPlayingVideoToEndAsync(long end, Action<long> seek, Action play, Func<long> position,
+    internal static async Task SeekPlayingVideoToEndAsync(long end, Action<long> seek, Func<Task> play, Func<long> position,
         Func<bool> stopped, Func<bool> hasPicture, Func<bool> hasTrace, Func<Func<bool>, string, Task> until)
     {
         seek(end);
         await until(() => stopped() && position() == end, "stopped at explicit end seek");
         if (hasPicture() || hasTrace())
             throw new InvalidDataException("An explicit end seek presented a field from before the requested position.");
-        play();
+        await play();
         await until(() => !stopped() && position() > 0 && position() < end / 2 && hasPicture() && hasTrace(),
             "play after explicit end seek restarts and decodes from the beginning");
     }
@@ -350,6 +350,25 @@ internal static class StudioWindowContract
                 throw new InvalidOperationException("RF file picker busy transitions: " + string.Join(", ", starts));
         }
         finally { ring.UnregisterPropertyChangedCallback(ProgressRing.IsActiveProperty, token); }
+    }
+
+    internal static void CheckRfFullscreenButtons(FrameworkElement bar, FrameworkElement commands, string expected)
+    {
+        var main = (Button)bar.FindName("RfPlayPauseButton");
+        var full = (Button)commands.FindName("PlaybackButton");
+        static string Name(Button b) => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b);
+        if (full.Visibility != Visibility.Visible || !full.IsEnabled || main.IsEnabled != full.IsEnabled ||
+            Name(main) != expected || Name(full) != expected || ((TextBlock)bar.FindName("RfPlayPauseLabel")).Text != expected ||
+            ((TextBlock)commands.FindName("PlaybackLabel")).Text != expected ||
+            ((FontIcon)bar.FindName("RfPlayPauseIcon")).Glyph != ((FontIcon)commands.FindName("PlaybackIcon")).Glyph)
+            throw new InvalidDataException($"RF transport expected {expected}, timeline '{Name(main)}', fullscreen '{Name(full)}'.");
+        foreach (var (sourceName, fullscreenName) in new[] { ("RfStepBack", "StepBackButton"), ("RfStepForward", "StepForwardButton") })
+        {
+            var source = (Button)bar.FindName(sourceName);
+            var step = (Button)commands.FindName(fullscreenName);
+            if (step.Visibility != Visibility.Visible || source.IsEnabled != step.IsEnabled || Name(source) != Name(step))
+                throw new InvalidDataException($"RF field button {fullscreenName} differs from the timeline.");
+        }
     }
 
     internal static void CheckRfTimeline(FrameworkElement bar, string expectedName, string expectedClock, bool loaded)

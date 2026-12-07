@@ -29,6 +29,14 @@ public sealed partial class StudioFullscreenCommands : UserControl
         }
     }
 
+    private static void MirrorFieldButton(Button source, Button destination)
+    {
+        destination.IsEnabled = source.IsEnabled;
+        var label = AutomationProperties.GetName(source);
+        ToolTipService.SetToolTip(destination, label);
+        AutomationProperties.SetName(destination, label);
+    }
+
     internal Func<bool>? CanSwitchDisplay { get; set; }
 
     public void UpdateChrome(
@@ -47,14 +55,8 @@ public sealed partial class StudioFullscreenCommands : UserControl
         bool audioMonitorActive = false,
         string audioMuteTooltip = "",
         string? audioRouteBadge = null,
-        bool showPlaybackButton = false,
-        bool playbackPlaying = false,
-        bool playbackEnabled = false,
-        string playbackLabel = "",
+        StudioRfPlaybackBar? playback = null,
         bool showFieldStep = false,
-        bool fieldStepEnabled = false,
-        string stepBackTooltip = "",
-        string stepForwardTooltip = "",
         bool showSwitchDisplay = false,
         string switchDisplayTooltip = "")
     {
@@ -62,26 +64,19 @@ public sealed partial class StudioFullscreenCommands : UserControl
         UpdateClockText(clockText);
         ClockText.Visibility = showClock ? Visibility.Visible : Visibility.Collapsed;
 
-        PlaybackButtonHost.Visibility = PlaybackButton.Visibility = showPlaybackButton ? Visibility.Visible : Visibility.Collapsed;
-        PlaybackButton.IsEnabled = playbackEnabled;
-        PlaybackIcon.Glyph = playbackPlaying ? "\uE769" : "\uE768";
-        if (PlaybackLabel.Text != playbackLabel)
-            PlaybackLabel.Text = playbackLabel;
-        AutomationProperties.SetName(PlaybackButton, playbackLabel);
-
-        StepBackButton.Visibility = StepForwardButton.Visibility = showFieldStep ? Visibility.Visible : Visibility.Collapsed;
-        StepBackButton.IsEnabled = StepForwardButton.IsEnabled = fieldStepEnabled;
-        if (showFieldStep)
+        PlaybackButtonHost.Visibility = PlaybackButton.Visibility = playback != null ? Visibility.Visible : Visibility.Collapsed;
+        StepBackButton.Visibility = StepForwardButton.Visibility = showFieldStep && playback != null ? Visibility.Visible : Visibility.Collapsed;
+        if (playback != null)
         {
-            if (!string.IsNullOrEmpty(stepBackTooltip))
+            PlaybackButton.IsEnabled = playback.RfPlayPauseButton.IsEnabled;
+            PlaybackIcon.Glyph = playback.RfPlayPauseIcon.Glyph;
+            var action = playback.RfPlayPauseLabel.Text;
+            if (PlaybackLabel.Text != action) PlaybackLabel.Text = action;
+            AutomationProperties.SetName(PlaybackButton, action);
+            if (showFieldStep)
             {
-                ToolTipService.SetToolTip(StepBackButton, stepBackTooltip);
-                AutomationProperties.SetName(StepBackButton, stepBackTooltip);
-            }
-            if (!string.IsNullOrEmpty(stepForwardTooltip))
-            {
-                ToolTipService.SetToolTip(StepForwardButton, stepForwardTooltip);
-                AutomationProperties.SetName(StepForwardButton, stepForwardTooltip);
+                MirrorFieldButton(playback.RfStepBack, StepBackButton);
+                MirrorFieldButton(playback.RfStepForward, StepForwardButton);
             }
         }
 

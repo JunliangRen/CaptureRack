@@ -59,6 +59,8 @@ public sealed class RfStudioPresentationTests
     [Theory]
     [InlineData(false, false, false, false, false, false, false, "RfPlay", false, false)]
     [InlineData(true, false, false, false, false, false, true, "RfPause", true, false)]
+    [InlineData(true, true, false, false, false, false, true, "RfPause", true, false)]
+    [InlineData(false, true, false, true, true, true, false, "RfReplay", false, false)]
     [InlineData(false, true, false, false, false, true, false, "RfReplay", true, false)]
     [InlineData(false, false, false, false, true, true, false, "RfPlay", true, true)]
     [InlineData(false, false, true, false, true, true, false, "RfPlay", false, false)]
@@ -69,6 +71,17 @@ public sealed class RfStudioPresentationTests
     {
         var controls = new RfPlaybackControls(playing, ended, opening, inspecting, held, step, pauseStep);
         Assert.Equal((label, enabled, showHold), (controls.ActionLabel, controls.StepEnabled, controls.ShowHold));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(0L, false)]
+    [InlineData(99L, false)]
+    [InlineData(100L, true)]
+    public void ReplayBeginsAtTheExclusiveEndOfTheFile(long? position, bool atEnd)
+    {
+        var file = new RfPlaybackFile("live.s16", 100, 40_000_000, false);
+        Assert.Equal(atEnd, file.IsAtEnd(position));
     }
 
     [Theory]

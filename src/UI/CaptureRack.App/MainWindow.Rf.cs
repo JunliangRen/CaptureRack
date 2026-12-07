@@ -289,11 +289,12 @@ public sealed partial class MainWindow
     private bool CanPauseAndStepRfField =>
         rfInspector.IsPlayback && rfSession.PreviewActive && RfHasVideoOutput && !inspectingField && !fileOpen.IsOpening;
 
-    private void UpdateFieldButtons()
+    private void UpdateRfPlaybackActions()
     {
-        var state = new RfPlaybackControls(rfSession.PreviewActive, false, fileOpen.IsOpening, inspectingField,
+        var state = new RfPlaybackControls(rfSession.PreviewActive,
+            rfInspector.IsPlayback && rfInspector.PlaybackFile?.IsAtEnd(playbackPosition) == true, fileOpen.IsOpening, inspectingField,
             rfInspector.IsPlayback && rfInspector.PreviewOptions.IsTemporaryFieldHold, CanStepRfField, CanPauseAndStepRfField);
-        RfPlaybackBar.SetInspection(state, L(rfInspector.PreviewOptions.FieldMode == 2 ? "RfFieldTop" : "RfFieldBottom"));
+        RfPlaybackBar.SetControls(state, workspaceCommands.PreviewOrPlayback.Enabled, rfInspector.PreviewOptions.FieldMode == 2, L);
     }
 
     private void DiscardRfInspection()
@@ -315,7 +316,7 @@ public sealed partial class MainWindow
         if (RfScopeValue is null) return;
         if (RfScopeSource.SelectedIndex != 5) RfScopeValue.Text = "";
         if (RfScopeSource.SelectedIndex is > 0 and <= 4) RfTraceA.Points.Clear();
-        UpdateFieldButtons();
+        UpdateRfPlaybackActions();
     }
 
     private void RefreshRfInspection()
@@ -330,7 +331,7 @@ public sealed partial class MainWindow
         var deinterlace = previewDeinterlace;
         _ = RefreshRfInspectionAsync(render, options, pair, fieldMode, fullRaster, waveformMode, ireScale, deinterlace);
 #else
-        UpdateFieldButtons();
+        UpdateRfPlaybackActions();
 #endif
     }
 
@@ -364,7 +365,7 @@ public sealed partial class MainWindow
         PresentPreview(renderer.ScopeFeed);
         renderer.ScopeFeed.VisitScopes(PaintVideoScopes);
         PaintSignalScope(pair, force: true);
-        UpdateFieldButtons();
+        UpdateRfPlaybackActions();
     }
 #endif
 
@@ -437,11 +438,8 @@ public sealed partial class MainWindow
         var file = rfInspector.PlaybackFile;
         rfInspector.UpdatePlaybackPicker(fileOpen.IsOpening, CanOpenRfPlayback);
 
-        var playing = rfSession.PreviewActive;
-        RfPlaybackBar.SetPlayback(playing, workspaceCommands.PreviewOrPlayback.Enabled, L(playing ? "RfPause" : "RfPlay"));
-
         RfSeek.IsEnabled = file is not null && !fileOpen.IsOpening && !inspectingField;
-        UpdateFieldButtons();
+        UpdateRfPlaybackActions();
         Timeline.ShowFile(file?.Path, L);
         UpdateRfPlaybackPosition(file, force: true);
         if (previewFullscreen)

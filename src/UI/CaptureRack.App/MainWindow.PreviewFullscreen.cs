@@ -190,7 +190,6 @@ public sealed partial class MainWindow
             : RecordingElapsed.Text;
         var displayCount = DisplayArea.FindAll().Count;
 
-        var canStepField = CanStepRfField || CanPauseAndStepRfField;
         window.UpdateChrome(
             L("PreviewImage"),
             StageSignalText.Text,
@@ -208,14 +207,8 @@ public sealed partial class MainWindow
             audioMonitorActive: audioOn,
             audioMuteTooltip: L(audioOn ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"),
             audioRouteBadge: routeTag,
-            showPlaybackButton: transport.ShowPlayback,
-            playbackPlaying: rfSession.PreviewActive,
-            playbackEnabled: workspaceCommands.PreviewOrPlayback.Enabled,
-            playbackLabel: L(rfSession.PreviewActive ? "RfPause" : "RfPlay"),
+            playback: transport.ShowPlayback ? RfPlaybackBar : null,
             showFieldStep: transport.ShowFieldStep,
-            fieldStepEnabled: canStepField,
-            stepBackTooltip: L("RfStepPrevTooltip"),
-            stepForwardTooltip: L("RfStepNextTooltip"),
             showSwitchDisplay: displayCount > 1,
             switchDisplayTooltip: L("FullscreenDisplayTooltip"));
         window.UpdateTransportTooltips(LocalizedReason(workspaceCommands.PreviewOrPlayback), LocalizedReason(workspaceCommands.Recording));

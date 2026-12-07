@@ -14,6 +14,7 @@ public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool Is
     public static readonly string[] Extensions = [".flac", ".ldf", ".s16", ".raw", ".cu8"];
     public double RateMsps => Rate / 1_000_000d;
     public double DurationSeconds => SecondsAt(Samples);
+    public bool IsAtEnd(long? position) => position == Samples;
     public double SecondsAt(long sample) => (double)sample / Rate;
 
     public long SampleAt(double seconds)

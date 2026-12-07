@@ -16,6 +16,6 @@ public readonly record struct RfPlaybackStatus(string TitleKey, string? Detail, 
             return new("StudioNoRfFile", null, TelemetrySeverity.Info);
         if (snapshot.IsPlaying)
             return new("StudioRfPlaying", file.Path, TelemetrySeverity.Normal);
-        return new(snapshot.Position == file.Samples ? "StudioRfFileEnd" : "StudioRfPaused", file.Path, TelemetrySeverity.Info);
+        return new(file.IsAtEnd(snapshot.Position) ? "StudioRfFileEnd" : "StudioRfPaused", file.Path, TelemetrySeverity.Info);
     }
 }

@@ -130,22 +130,15 @@ internal sealed partial class FullscreenPreviewWindow : Window
         bool audioMonitorActive = false,
         string audioMuteTooltip = "",
         string? audioRouteBadge = null,
-        bool showPlaybackButton = false,
-        bool playbackPlaying = false,
-        bool playbackEnabled = false,
-        string playbackLabel = "",
+        Studio.StudioRfPlaybackBar? playback = null,
         bool showFieldStep = false,
-        bool fieldStepEnabled = false,
-        string stepBackTooltip = "",
-        string stepForwardTooltip = "",
         bool showSwitchDisplay = false,
         string switchDisplayTooltip = "")
     {
         AutomationProperties.SetName(PreviewImage, previewAccessibleName);
         Commands.UpdateChrome(statusText, signalDotBrushKey, recordingActive, finalizing, clockText, showClock,
             showRecordButton, recordEnabled, recordLabel, recordStyle, exitLabel, showAudioMute, audioMonitorActive,
-            audioMuteTooltip, audioRouteBadge, showPlaybackButton, playbackPlaying, playbackEnabled, playbackLabel,
-            showFieldStep, fieldStepEnabled, stepBackTooltip, stepForwardTooltip, showSwitchDisplay, switchDisplayTooltip);
+            audioMuteTooltip, audioRouteBadge, playback, showFieldStep, showSwitchDisplay, switchDisplayTooltip);
         SetRecordingTally(recordingActive);
     }
 

@@ -346,6 +346,7 @@ public sealed partial class MainWindow
                 await Until(() => fullscreenWindow?.PreviewImageControl is { ActualWidth: > 0, ActualHeight: > 0 } image &&
                     ReferenceEquals(image.Source, previewBitmap), system + " fullscreen held picture");
                 var transport = fullscreenWindow!.Transport;
+                StudioWindowContract.CheckRfFullscreenButtons(RfPlaybackBar, transport, "Play");
                 if (transport.PlaybackButton.Visibility != Visibility.Visible || transport.ClockText.Visibility != Visibility.Visible ||
                     transport.StepForwardButton.Visibility != Visibility.Visible || transport.RecordButton.Visibility != Visibility.Collapsed)
                     throw new InvalidDataException("Incomplete fullscreen file transport for " + system);
@@ -387,6 +388,7 @@ public sealed partial class MainWindow
             var fullscreenSession = rfFileMonitor;
             Press(PreviewFullscreenButton);
             await Until(() => previewFullscreen, "enter generated PAL fullscreen");
+            StudioWindowContract.CheckRfFullscreenButtons(RfPlaybackBar, fullscreenWindow!.Transport, "Pause");
             SetPreviewFullscreen(false);
             await Until(() => !previewFullscreen, "exit generated PAL fullscreen");
             if (fullscreenSession == null || !ReferenceEquals(rfFileMonitor, fullscreenSession))
@@ -413,7 +415,18 @@ public sealed partial class MainWindow
                 () => rfFileMonitor == gapSession && rfSession.PreviewActive, Until);
             if (rfFileMonitor != gapSession) throw new InvalidDataException("RF dropout replaced the reader.");
             await StudioWindowContract.SeekPlayingVideoToEndAsync(gapSession.File.Samples, sample => RfSeek.Value = sample / (double)gapSession.File.Rate,
-                () => Press(RfPlayPauseButton), () => playbackPosition,
+                async () =>
+                {
+                    SetPreviewFullscreen(true);
+                    await Until(() => previewFullscreen && fullscreenWindow?.Transport.PlaybackButton.IsEnabled == true, "fullscreen at explicit EOF");
+                    var full = fullscreenWindow!.Transport;
+                    var caption = full.PlaybackLabel.Text;
+                    StudioWindowContract.CheckRfFullscreenButtons(RfPlaybackBar, full, caption);
+                    File.WriteAllText(Path.Combine(evidence, "rf-end-action.txt"), caption);
+                    Press(full.PlaybackButton);
+                    await Until(() => rfSession.PreviewActive, "replay from the fullscreen button");
+                    SetPreviewFullscreen(false);
+                }, () => playbackPosition,
                 () => !rfSession.PreviewActive && RfPlayPauseButton.IsEnabled,
                 () => PreviewImage.Source != null, () => RfTraceA.Points.Count > 0, Until);
             Press(RfPlayPauseButton);

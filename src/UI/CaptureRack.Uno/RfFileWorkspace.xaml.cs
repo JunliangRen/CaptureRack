@@ -647,11 +647,10 @@ public sealed partial class RfFileWorkspace : UserControl
             PreviewStop = PreviewStopState.Available
         }.Evaluate();
         SetSourceAvailability(commands, playing);
-        var transport = new RfPlaybackControls(playing, file != null && state?.Position == file.Samples,
+        var transport = new RfPlaybackControls(playing, file?.IsAtEnd(state?.Position) == true,
             !CanOpenFile, stepping, DecoderToolbar.IsTemporaryFieldHold, HasDecodedVideo && held != null, HasDecodedVideo && playing);
         FilePicker.ShowCommand(fileOpen.IsOpening, CanOpenFile, StudioLabels.Get);
-        FileTransport.SetPlayback(playing, CanOpenFile && commands.PreviewOrPlayback.Enabled, StudioLabels.Get(transport.ActionLabel));
-        FileTransport.SetInspection(transport, StudioLabels.Get(held?.Mode == 2 ? "RfFieldTop" : "RfFieldBottom"));
+        FileTransport.SetControls(transport, CanOpenFile && commands.PreviewOrPlayback.Enabled, held?.Mode == 2, StudioLabels.Get);
         WholeFrame.IsEnabled = transport.ShowHold;
         SampleRate.IsEnabled = commands.Idle && file != null;
         Progress.IsEnabled = !working && !stepping && !closed && file != null;
@@ -666,7 +665,6 @@ public sealed partial class RfFileWorkspace : UserControl
     {
         if (!fullscreen && externalPreview == null) return;
         externalPreview?.SetRecordingTally(recording != null);
-        bool playing = session?.Snapshot.IsPlaying == true;
         bool audioOn = SpeakerListening.ShowActiveIcon(settings.AudioMonitorEnabled, settings.AudioMonitorVolume);
         var transport = FullscreenTransport.ForSource(!receiverMode, file != null, HasDecodedVideo, recording != null);
         FullCommands.UpdateChrome(State.Text, StatusFooter.SignalBrushKey, recording != null, transitioning,
@@ -674,9 +672,7 @@ public sealed partial class RfFileWorkspace : UserControl
             ReceiverCommands.RecordActionLabelPart.Text, ReceiverCommands.RecordButtonPart.Style, StudioLabels.Get("ExitPreviewFullScreen"),
             showAudioMute: HasMonitorAudio, audioMonitorActive: audioOn,
             audioMuteTooltip: StudioLabels.Get(audioOn ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"),
-            showPlaybackButton: transport.ShowPlayback, playbackPlaying: playing, playbackEnabled: PlayButton.IsEnabled,
-            playbackLabel: FileTransport.RfPlayPauseLabel.Text, showFieldStep: transport.ShowFieldStep,
-            fieldStepEnabled: NextField.IsEnabled, stepBackTooltip: StudioLabels.Get("RfStepPrevTooltip"), stepForwardTooltip: StudioLabels.Get("RfStepNextTooltip"),
+            playback: transport.ShowPlayback ? FileTransport : null, showFieldStep: transport.ShowFieldStep,
             switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));
     }
 

@@ -560,7 +560,7 @@ public sealed partial class MonitorWorkspace : UserControl
                 showAudioMute: CurrentCapabilities.SupportsLocalAudioMonitor, audioMonitorActive: audioOn,
                 audioMuteTooltip: StudioLabels.Get(audioOn ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"),
                 audioRouteBadge: SpeakerPreferences.Route.BadgeLabel(monitorLevels?.ChannelCount ?? 0, StudioLabels.Get),
-                showPlaybackButton: transport.ShowPlayback, switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));
+                switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));
         }
     }
 
