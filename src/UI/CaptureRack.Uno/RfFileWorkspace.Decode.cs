@@ -236,10 +236,8 @@ public sealed partial class RfFileWorkspace
         {
             feed.ScopeWaveformMode = scopeSelection.Mode;
             feed.ScopeIreScale = scopeSelection.Ire;
-            var plot = InstrumentDeck.LumaCard.WaveformPlot;
-            var vector = InstrumentDeck.VectorBody.VectorPlot;
-            feed.SetScopeDisplaySize(plot.ActualWidth, plot.ActualHeight,
-                Math.Min(vector.ActualWidth, vector.ActualHeight), XamlRoot?.RasterizationScale ?? 1);
+            if (InstrumentDeck.ScopeDisplaySize is { } size)
+                feed.SetScopeDisplaySize(size);
         }
         DrawDecodedFrame(active, playing: true);
         if (feed.RenderScopes && decodedFrame != null && !pictureContinuity.AwaitingReplacement) feed.VisitScopes(PaintVideoScopes);

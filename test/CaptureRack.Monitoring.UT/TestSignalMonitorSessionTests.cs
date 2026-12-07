@@ -1,6 +1,7 @@
 using CaptureRack.Audio;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Session;
+using CaptureRack.Monitoring.Video;
 using Xunit;
 
 namespace CaptureRack.Monitoring.UT;
@@ -81,10 +82,11 @@ public sealed class TestSignalMonitorSessionTests
         session.VisitScopes(_ => Assert.Fail("The hidden scope must not present a stale buffer."));
         var next = await WaitForFrameAsync(session);
         Assert.True(Assert.IsType<long>(next.SourceTag) > Assert.IsType<long>(first.SourceTag));
-        session.SetScopeDisplaySize(384, 160, 96, 1);
+        session.SetScopeDisplaySize(new VideoScopeDisplaySize(192, 80, 48, 2));
         session.RenderScopes = true;
         var large = await WaitForScopesAsync(session, 384, 160);
         Assert.Equal(384 * 160 * 4, large.LumaWaveform.Length);
+        Assert.Equal(97 * 97 * 4, large.Vectorscope.Length);
     }
 
     [Fact]

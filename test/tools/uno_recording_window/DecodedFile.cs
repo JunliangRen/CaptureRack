@@ -73,6 +73,12 @@ public static partial class StartupHook
             await Until(() => Frames() >= 2 && picture.Source is WriteableBitmap && trace.Points.Count > 100,
                 standard + " decoded picture and Y waveform");
             StudioWindowContract.CheckPlaceholder(placeholder, false, false);
+            var deck = Control<FrameworkElement>("InstrumentDeck");
+            var lumaCard = Part(deck, "LumaCard");
+            var luma = (Image)Part(lumaCard, "WaveformPlot");
+            var vectors = (Image)Part(Part(deck, "VectorBody"), "VectorPlot");
+            await Until(() => StudioWindowContract.ShowsArrangedScopeRasters(luma, vectors),
+                standard + " playing scopes match the arranged physical pixels");
             void CheckGuides()
             {
                 workspace.UpdateLayout();
@@ -192,8 +198,6 @@ public static partial class StartupHook
             if (Math.Abs(anchor - progress.Value) > source.Rate / 10 || trace.Points.Count < 100)
                 throw new InvalidOperationException($"Stale paused field {anchor} at {progress.Value} or waveform ({trace.Points.Count} points)");
             var transportBounds = ScopeBounds(progress);
-            var deck = Control<FrameworkElement>("InstrumentDeck");
-            var lumaCard = Part(deck, "LumaCard");
             Press(Control<Button>("NextField"));
             Press((Button)Part(lumaCard, "ScopeParadeBtn"));
             await Until(() => status.Text.Contains("field · sample ") && FieldSample() > anchor && play.IsEnabled, "next field");
@@ -268,8 +272,6 @@ public static partial class StartupHook
             ChooseLayout(workspace, "Split");
             Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.ChromaV;
             var fullScreen = Control<Button>("PreviewFullscreenButton");
-            var luma = (Image)Part(lumaCard, "WaveformPlot");
-            var vectors = (Image)Part(Part(deck, "VectorBody"), "VectorPlot");
             await Until(() => picture.ActualWidth > 0 && luma.Source is WriteableBitmap && vectors.Source is WriteableBitmap &&
                 trace.Points.Count > 0, "split picture, signed signal, decoded waveform and vectorscope");
             byte[] HashWaveform()

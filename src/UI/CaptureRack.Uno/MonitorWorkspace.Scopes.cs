@@ -36,12 +36,9 @@ public sealed partial class MonitorWorkspace
 
     private void UpdateWaveformSize()
     {
-        if (cameraFeed is { RenderScopes: true } feed && Waveform.ActualWidth > 0 && Waveform.ActualHeight > 0)
-            feed.SetScopeDisplaySize(Waveform.ActualWidth, Waveform.ActualHeight,
-                Math.Min(VectorPlot.ActualWidth, VectorPlot.ActualHeight), XamlRoot?.RasterizationScale ?? 1);
-        if (session is { RenderScopes: true } active && Waveform.ActualWidth > 0 && Waveform.ActualHeight > 0)
-            active.SetScopeDisplaySize(Waveform.ActualWidth, Waveform.ActualHeight,
-                Math.Min(VectorPlot.ActualWidth, VectorPlot.ActualHeight), XamlRoot?.RasterizationScale ?? 1);
+        if (InstrumentDeck.ScopeDisplaySize is not { } size) return;
+        if (cameraFeed is { RenderScopes: true } feed) feed.SetScopeDisplaySize(size);
+        if (session is { RenderScopes: true } active) active.SetScopeDisplaySize(size);
     }
 
     private void PaintScope(VideoScopes scopes)

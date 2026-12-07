@@ -14,6 +14,16 @@ using Windows.Foundation;
 // Both acceptance hosts inspect the rendered control tree through this same fixture.
 internal static class StudioWindowContract
 {
+    internal static bool ShowsArrangedScopeRasters(Image waveform, Image vector)
+    {
+        if (waveform.ActualWidth <= 0 || waveform.ActualHeight <= 0 || vector.ActualWidth <= 0 || vector.ActualHeight <= 0)
+            return false;
+        var expected = CaptureRack.DeckLink.VideoScopeRaster.FromDisplay(waveform.ActualWidth, waveform.ActualHeight,
+            Math.Min(vector.ActualWidth, vector.ActualHeight), waveform.XamlRoot.RasterizationScale);
+        return waveform.Source is WriteableBitmap wave && wave.PixelWidth == expected.WaveWidth && wave.PixelHeight == expected.WaveHeight &&
+            vector.Source is WriteableBitmap chroma && chroma.PixelWidth == expected.VectorSize && chroma.PixelHeight == expected.VectorSize;
+    }
+
     internal static async Task CheckEncodingPresetsAsync(FrameworkElement card, Action<Button> press,
         Func<Func<bool>, string, Task> until)
     {

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using CaptureRack.Audio;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.TestSignals;
+using CaptureRack.Monitoring.Video;
 using CaptureRack.Recording;
 
 namespace CaptureRack.Monitoring.Session;
@@ -139,6 +140,8 @@ public sealed class TestSignalMonitorSession : IAsyncDisposable
         get => feed.RenderScopes;
         set => feed.RenderScopes = value;
     }
+
+    public void SetScopeDisplaySize(VideoScopeDisplaySize size) => feed.SetScopeDisplaySize(size);
 
     public void SetScopeDisplaySize(double waveformWidth, double waveformHeight, double vectorSide, double scale) =>
         feed.SetScopeDisplaySize(waveformWidth, waveformHeight, vectorSide, scale);

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using CaptureRack.Monitoring.Video;
 
 namespace CaptureRack.DeckLink;
 
@@ -116,6 +117,9 @@ public sealed class PreviewFeed : IDisposable
 
     /// <summary>Waits for a raw frame or until the specified timeout elapses.</summary>
     public void WaitForInput(TimeSpan timeout) => incoming.WaitForFrame(timeout);
+
+    public void SetScopeDisplaySize(VideoScopeDisplaySize size) =>
+        SetScopeDisplaySize(size.WaveformWidth, size.WaveformHeight, size.VectorSide, size.Scale);
 
     public void SetScopeDisplaySize(double waveformWidth, double waveformHeight, double vectorSide, double scale)
     {

@@ -218,15 +218,8 @@ public sealed partial class MainWindow
         if (!feed.RenderScopes)
             return;
 
-        var scale = RootShell.XamlRoot?.RasterizationScale ?? 1;
-        var waveformVisible = WaveformPlot.ActualWidth > 0 && WaveformPlot.ActualHeight > 0;
-        var vectorSide = Math.Min(VectorPlot.ActualWidth, VectorPlot.ActualHeight);
-        if (waveformVisible || vectorSide > 0)
-        {
-            feed.SetScopeDisplaySize(waveformVisible ? WaveformPlot.ActualWidth : VideoScopes.WaveformWidth / scale,
-                waveformVisible ? WaveformPlot.ActualHeight : VideoScopes.WaveformHeight / scale,
-                vectorSide > 0 ? vectorSide : VideoScopes.VectorSize / scale, scale);
-        }
+        if (InstrumentDeck.ScopeDisplaySize is { } size)
+            feed.SetScopeDisplaySize(size);
         feed.VisitScopes(PaintVideoScopes);
     }
 

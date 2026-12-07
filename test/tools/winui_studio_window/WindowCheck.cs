@@ -503,6 +503,7 @@ public sealed partial class MainWindow
             }
             finally { SetPreviewFullscreen(false); }
             var receiver = captureTask;
+            var rasters = new Dictionary<string, VideoScopeRaster>();
             var instruments = new Dictionary<string, Dictionary<string, double[]>>();
             foreach (var (button, mode, expected) in new[]
             {
@@ -527,9 +528,16 @@ public sealed partial class MainWindow
                     var xy = part.TransformToVisual(RootShell).TransformPoint(new Point());
                     parts.Add(id, [xy.X, xy.Y, part.ActualWidth, part.ActualHeight]);
                 }
+                if (mode is WorkspaceLayoutMode.Split or WorkspaceLayoutMode.Scopes)
+                {
+                    await Until(() => StudioWindowContract.ShowsArrangedScopeRasters(WaveformPlot, VectorPlot),
+                        "render at arranged scope dimensions in " + mode);
+                    rasters.Add(mode.ToString(), visibleScopes!.Raster);
+                }
                 instruments.Add(mode.ToString(), parts);
                 if (!ReferenceEquals(receiver, captureTask)) throw new InvalidDataException("Layout reopened test signal");
             }
+            File.WriteAllText(Path.Combine(evidence, "scope-rasters.json"), JsonSerializer.Serialize(rasters));
             File.WriteAllText(Path.Combine(evidence, "instruments.json"), JsonSerializer.Serialize(instruments));
 
             // Hold the candidate's QC worker until recording two is receiving samples.

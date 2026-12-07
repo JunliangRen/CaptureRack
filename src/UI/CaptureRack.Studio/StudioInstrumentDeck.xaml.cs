@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using System.Runtime.InteropServices.WindowsRuntime;
 using CaptureRack.Monitoring.Rf;
 using CaptureRack.Monitoring.Session;
+using CaptureRack.Monitoring.Video;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -32,6 +33,10 @@ public sealed partial class StudioInstrumentDeck : Grid
         SplitRightSwitcher.Visibility = Visible(layout.ShowsInstrumentSwitcher);
         SelectPanel(layout.PanelInstrument, layout.Mode);
     }
+
+    internal VideoScopeDisplaySize? ScopeDisplaySize => VideoScopeDisplaySize.FromLayout(
+        LumaCard.WaveformPlot.ActualWidth, LumaCard.WaveformPlot.ActualHeight,
+        VectorBody.VectorPlot.ActualWidth, VectorBody.VectorPlot.ActualHeight, XamlRoot?.RasterizationScale ?? 1);
 
     internal void PaintVideo(CaptureRack.DeckLink.VideoScopes scopes)
     {

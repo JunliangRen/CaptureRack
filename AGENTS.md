@@ -103,6 +103,8 @@ At natural RF file EOF, retain the last displayed picture and its field mode for
 
 Uno routes fullscreen to the active RF or camera/test-signal workspace. The Linux X11 camera window check enters fullscreen from the picture, verifies continuing frames, exits through the shared command bar and records consecutive clips on the original session.
 
+StudioInstrumentDeck measures the arranged waveform and vectorscope for both hosts. Keep the native physical-pixel defaults when only one instrument has a size, and retain the last raster while both are unarranged. The native window comparison checks the rendered bitmap dimensions in split and scopes layouts.
+
 StudioWaveformCard owns the luma/parade and code/IRE buttons on both hosts. Both Uno workspaces follow the same saved selection. Compare native button transitions and localized axis labels against an independent checkout. The decoded RF window test also checks both cards while a field is held.
 
 The PCM spectrum keeps its trace, peak hold and axes between complete FFT windows. Digital silence draws at the display floor. Reset the plot on source teardown and discard windows from the previous Uno speaker route after a switch. The native and Uno window checks feed identical tone, silence and missing-window reports to the live presenters. The Uno test-signal PCM spectrum uses the selected monitor pair or downmix before speaker gain. A routing change starts a fresh FFT window. The events view reads the capture timeline and displays preview skips separately from suspected input drops. Switching views, muting the speakers and opening QC must leave recording and its per-clip counters independent.
