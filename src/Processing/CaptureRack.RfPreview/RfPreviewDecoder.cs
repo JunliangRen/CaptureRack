@@ -173,8 +173,15 @@ internal sealed class RfPreviewDecoder
     {
         if (!drain) stop.Cancel();
         input.Writer.TryComplete();
-        await worker.ConfigureAwait(false);
-        speaker?.Dispose();
-        stop.Dispose();
+        try
+        {
+            // Closing the speaker can wait for its rendering thread even if decoding has already finished.
+            await worker.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        }
+        finally
+        {
+            try { speaker?.Dispose(); }
+            finally { stop.Dispose(); }
+        }
     }
 }

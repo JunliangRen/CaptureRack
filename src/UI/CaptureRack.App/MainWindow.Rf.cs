@@ -685,11 +685,10 @@ public sealed partial class MainWindow
         var timer = DispatcherQueue.CreateTimer();
         Action<byte[], int, long>? offer = null;
 #if REALTIME_RF
-        RfPreviewDecoder? decoder = null;
+        var decoders = new RfDecoderSession();
         Action<bool>? selectDecoder = null;
         Action<bool>? onDecoderChanged = null;
         int decoderSwitchVersion = 0;
-        Task retiring = Task.CompletedTask;
         bool reachedEnd = false;
         long presented = 0;
         var pictureContinuity = new RfPictureContinuity();
@@ -707,6 +706,7 @@ public sealed partial class MainWindow
             if (timer.Interval != desiredInterval)
                 timer.Interval = desiredInterval;
 #if REALTIME_RF
+            var decoder = decoders.Current;
             if (decoder is not null)
             {
                 rfLocks = decoder.Locks;
@@ -801,9 +801,7 @@ public sealed partial class MainWindow
                         ConfigureRfAudioMeter(newSession: true);
                     if (activeAudioMonitor is { } current) current.Enabled = false;
                     activeAudioMonitor = null;
-                    var old = Interlocked.Exchange(ref decoder, null);
-                    if (old is not null)
-                        retiring = retiring.IsCompletedSuccessfully ? old.StopAsync() : Task.WhenAll(retiring, old.StopAsync());
+                    _ = decoders.StopCurrent();
                     if (type == RfPreviewType.RfOnly) return;
                     var options = GetRfDecodeOptions(type, file?.Rate ?? request!.HardwareRate);
                     if (!rfInspector.PreviewOptions.SupportsDecoder(options))
@@ -817,9 +815,8 @@ public sealed partial class MainWindow
                         SetStatus("PreviewFailed", () => $"{options.SourceFormat} / {options.Standard} / {options.InputSampleRateHz} Hz", InfoBarSeverity.Warning);
                         return;
                     }
-                    if (options.AudioTrack != PreviewAudioTrack.None)
-                        activeAudioMonitor = new LocalAudioMonitor(options.AudioTrack is PreviewAudioTrack.LaserDiscDigitalPcm or PreviewAudioTrack.LaserDiscDts ? 44100u : 48000u) { Enabled = listening.RfEnabled, Volume = audioMonitorVolume };
-                    Volatile.Write(ref decoder, new RfPreviewDecoder(options, rfAudio, rfInspector.PreviewOptions.AudioTrackLabel, activeAudioMonitor));
+                    decoders.Start(options, rfAudio, rfInspector.PreviewOptions.AudioTrackLabel,
+                        rate => activeAudioMonitor = new LocalAudioMonitor((uint)rate) { Enabled = listening.RfEnabled, Volume = audioMonitorVolume });
                     decoderError = null;
                 }
                 selectDecoder = SelectDecoder;
@@ -836,7 +833,7 @@ public sealed partial class MainWindow
                 };
                 SelectDecoder(preservePreview: false);
                 rfInspector.PreviewOptions.DecoderChanged += onDecoderChanged;
-                offer = (bytes, size, first) => Volatile.Read(ref decoder)?.Offer(bytes, size, first);
+                offer = decoders.Offer;
             }
 #endif
             rfInspector.SetRecording(true);
@@ -923,7 +920,9 @@ public sealed partial class MainWindow
             rfLocks = null;
             rfInspector.PreviewOptions.DecoderChanged -= onDecoderChanged;
             activeAudioMonitor = null;
-            await Task.WhenAll(retiring, decoder?.StopAsync(drain: reachedEnd) ?? Task.CompletedTask);
+            var decoder = decoders.Current;
+            _ = decoders.StopCurrent(drain: reachedEnd);
+            await decoders.PendingStops;
             if (reachedEnd && decoder is not null)
             {
                 PresentPreview(decoder.ScopeFeed);

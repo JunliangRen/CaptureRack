@@ -337,7 +337,7 @@ public sealed partial class RfFileWorkspace
             {
                 BindDecoders();
                 ReplaceDecoder();
-                if (domesdayMode) active.PreviewSamples += OfferDecode;
+                if (domesdayMode) active.PreviewSamples += decoders.Offer;
                 if (selectedVga is int gain) active.SetVga(gain);
                 ShowRfStatus(StudioLabels.Get("StudioRfOpening"));
                 UpdateReceiverCommands();
@@ -347,7 +347,7 @@ public sealed partial class RfFileWorkspace
             }
             finally
             {
-                active.PreviewSamples -= OfferDecode;
+                active.PreviewSamples -= decoders.Offer;
                 await active.DisposeAsync();
             }
         }

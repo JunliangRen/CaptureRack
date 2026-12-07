@@ -299,8 +299,15 @@ internal static class StudioWindowContract
             await Task.Delay(75);
             if (hasAudio() != audioOnly || hasPicture() || !decodedScopesCleared() || !stillPlaying())
                 throw new InvalidDataException($"Stale decoded output or stopped playback after selecting {(audioOnly ? "VHS Hi-Fi" : "RF only")}.");
+            if (!audioOnly)
+            {
+                // Select two audio decoders and retire both before the dispatcher next paints.
+                family.SelectedIndex = 3;
+                family.SelectedIndex = 4;
+                vhsProfile().SelectedIndex = 2;
+            }
             family.SelectedIndex = 1;
-            await until(() => hasPicture() && stillPlaying(), "CVBS relock on the same reader after leaving non-video mode");
+            await until(() => !hasAudio() && hasPicture() && stillPlaying(), "CVBS relock on the same reader after track changes");
         }
     }
 

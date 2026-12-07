@@ -249,7 +249,7 @@ public sealed partial class RfFileWorkspace : UserControl
             DecodedTrace.Points.Clear();
             DecodedScope.RfScopeViewbox.Second.Points.Clear();
             ScopeReading.Text = "";
-            decoder?.MeasureSwitch = !receiverMode || ScopeSignal == RfScopeSignal.HeadSwitch;
+            decoders.Current?.MeasureSwitch = !receiverMode || ScopeSignal == RfScopeSignal.HeadSwitch;
             UpdateInstrument();
         };
         rfHistory.Changed += PresentClip;
@@ -809,7 +809,7 @@ public sealed partial class RfFileWorkspace : UserControl
             }
         }
         var source = MeasurementSource(selection);
-        Metrics.Show(source.Metrics(reading, recentlyClipped, decoder?.Locks, StudioLabels.Get, StudioLabels.Culture));
+        Metrics.Show(source.Metrics(reading, recentlyClipped, decoders.Current?.Locks, StudioLabels.Get, StudioLabels.Culture));
         if (RfMeasurements.RfMeasureFlyout.IsOpen) UpdateMeasurementDetails(source);
     }
 
@@ -861,7 +861,7 @@ public sealed partial class RfFileWorkspace : UserControl
         session?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         session = null;
         RetireDecoder();
-        retiring.GetAwaiter().GetResult();
+        decoders.PendingStops.GetAwaiter().GetResult();
         lifetime.Dispose();
     }
 }

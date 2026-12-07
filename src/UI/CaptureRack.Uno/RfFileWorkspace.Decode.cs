@@ -14,8 +14,7 @@ public sealed partial class RfFileWorkspace
 {
     private RfDecoderMode? selectedMode;
     private bool bindingDecoders;
-    private RfPreviewDecoder? decoder;
-    private Task retiring = Task.CompletedTask;
+    private readonly RfDecoderSession decoders = new();
     private int playGeneration;
     private long decodedPictures;
     private PreviewFrame? decodedFrame;
@@ -138,21 +137,21 @@ public sealed partial class RfFileWorkspace
         RetireDecoder(clearPicture: !keepPicture);
         decodedPictures = 0;
         if (closed || selectedMode is not { Options: var options } || (!receiverMode && session == null)) return;
-        if (options.AudioTrack != PreviewAudioTrack.None)
+        if (options.AudioTrack != PreviewAudioTrack.None) decodedAudio = new(selectedMode.Profile);
+        decoders.Start(options, decodedAudio, selectedMode.Profile, OpenDecodedSpeaker, next =>
         {
-            decodedAudio = new(selectedMode.Profile);
-            var rate = options.AudioTrack is PreviewAudioTrack.LaserDiscDigitalPcm or PreviewAudioTrack.LaserDiscDts ? 44100 : 48000;
-            decodedSpeaker = new(SpeakerBackends.Create(), rate);
-            UpdateDecodedSpeaker();
-        }
-        var next = new RfPreviewDecoder(options, decodedAudio, selectedMode.Profile, decodedSpeaker)
-        {
-            MeasureSwitch = !receiverMode || ScopeSignal == RfScopeSignal.HeadSwitch,
-            FieldMode = SelectedFieldMode,
-            FullRaster = Raster.SelectedIndex == 1
-        };
-        next.ScopeFeed.DeinterlaceMode = display.Deinterlace;
-        Volatile.Write(ref decoder, next);
+            next.MeasureSwitch = !receiverMode || ScopeSignal == RfScopeSignal.HeadSwitch;
+            next.FieldMode = SelectedFieldMode;
+            next.FullRaster = Raster.SelectedIndex == 1;
+            next.ScopeFeed.DeinterlaceMode = display.Deinterlace;
+        });
+    }
+
+    private SpeakerMonitor OpenDecodedSpeaker(int rate)
+    {
+        decodedSpeaker = new(SpeakerBackends.Create(), rate);
+        UpdateDecodedSpeaker();
+        return decodedSpeaker;
     }
 
     private void UpdateDecodedSpeaker()
@@ -175,11 +174,7 @@ public sealed partial class RfFileWorkspace
         inspections.Cancel();
         held = null;
         if (decodedSpeaker != null) decodedSpeaker.Enabled = false;
-        if (Interlocked.Exchange(ref decoder, null) is { } old)
-        {
-            var stopped = old.StopAsync();
-            retiring = retiring.IsCompletedSuccessfully ? stopped : Task.WhenAll(retiring, stopped);
-        }
+        _ = decoders.StopCurrent();
         decodedSpeaker = null;
         decodedAudio = null;
         ClearAudioMeter();
@@ -190,27 +185,23 @@ public sealed partial class RfFileWorkspace
         }
     }
 
-    private void OfferDecode(byte[] samples, int length, long first) =>
-        Volatile.Read(ref decoder)?.Offer(samples, length, first);
-
     private void StartPlayback(RfFileMonitorSession active, long? position = null)
     {
         ReplaceDecoder(switching: position.HasValue);
         int generation = ++playGeneration;
-        _ = CompletePlaybackAsync(active, generation, active.PlayAsync(position, OfferDecode, lifetime.Token));
+        _ = CompletePlaybackAsync(active, generation, active.PlayAsync(position, decoders.Offer, lifetime.Token));
     }
 
     private async Task CompletePlaybackAsync(RfFileMonitorSession active, int generation, Task playback)
     {
         await playback;
         if (closed || generation != playGeneration || active != session ||
-            active.Snapshot.IsPlaying || Interlocked.Exchange(ref decoder, null) is not { } last) return;
+            active.Snapshot.IsPlaying) return;
         // Retain the speaker until drainage ends so replay or seek can silence its tail.
-        var stopped = last.StopAsync(drain: active.Snapshot.Error == null && active.Snapshot.Position == file?.Samples);
-        retiring = retiring.IsCompletedSuccessfully ? stopped : Task.WhenAll(retiring, stopped);
-        await stopped;
-        if (!closed && generation == playGeneration && active == session && decoder == null)
+        bool drain = active.Snapshot.Error == null && active.Snapshot.Position == file?.Samples;
+        await decoders.FinishCurrentAsync(drain, last =>
         {
+            if (closed || generation != playGeneration || active != session) return;
             decodedSpeaker = null;
             decodedAudio = null;
             DrawDecodedFrame(last, playing: false);
@@ -220,12 +211,12 @@ public sealed partial class RfFileWorkspace
                 UpdateCommands();
             }
             ClearAudioMeter();
-        }
+        });
     }
 
     private void PaintDecoded()
     {
-        if (decoder is not { } active) return;
+        if (decoders.Current is not { } active) return;
         ShowDecodedSpeakerStatus();
         active.FieldMode = SelectedFieldMode;
         active.FullRaster = Raster.SelectedIndex == 1;
