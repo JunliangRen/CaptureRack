@@ -13,7 +13,7 @@ public static partial class StartupHook
         var watch = new HashSet<string>
         {
             "CaptureModeButton", "QcModeButton", "CaptureFooter", "QcHistoryList", "QuickSourceButton", "DeviceBox", "ToggleInspectorButton", "CloseInspectorButton", "InspectorPanel", "PictureSlot", "InstrumentFft", "QcCancelButton", "CheckFileButton", "QcToggleInlineLogButton", "QcInlineLogText", "SaveTsJsonButton",
-            "ScenarioPicker", "FileRate", "RfOpenFile", "RfPlayPauseButton", "RfPlayPauseLabel", "RfSeek", "BrowseButton", "BackButton", "AudioOutputPicker", "StartButton", "RecordButton", "PreviewDetail", "Metrics", "SplitResizeHandle",
+            "ScenarioPicker", "FileRate", "RfOpenFile", "Housing", "RfPlaybackBar", "PlaybackFilePanel", "RfPlayPauseButton", "RfPlayPauseLabel", "RfSeek", "BrowseButton", "BackButton", "AudioOutputPicker", "StartButton", "RecordButton", "PreviewDetail", "Metrics", "SplitResizeHandle",
             "OpenSettingsButton", "StageSignalText", "LayoutEventsBtn", "LayoutFocusBtn", "LayoutSplitBtn", "LayoutScopesBtn",
             "AudioMonitorMuteButton", "AudioMonitorVolumeButton", "MonitorOptionsButton", "LayoutSpectrumBtn", "PictureLayers", "ScopeLumaBtn", "ScopeParadeBtn", "ScopeScaleIreBtn", "ScopeScaleCodeBtn", "RfScopeViewbox", "WaveformPlot", "LumaScaleDescription", "ScopeStatus", "SecondaryInstrumentSubtitle", "SecondaryInstrumentTitle", "VectorPlot", "SpectrumPlot", "MeterRailsHost"
         };

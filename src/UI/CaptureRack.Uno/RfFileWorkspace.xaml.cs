@@ -7,9 +7,7 @@ using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.Globalization.NumberFormatting;
-using Windows.Storage;
 
 namespace CaptureRack.Uno;
 
@@ -478,13 +476,13 @@ public sealed partial class RfFileWorkspace : UserControl
     private async void Open_Click(object sender, RoutedEventArgs e) =>
         await OpenAsync(async () => (await DesktopFilePicker.PickAsync(RfPlaybackFile.Extensions))?.Path);
 
-    internal Task OpenDroppedAsync(DataPackageView data) => OpenAsync(async () =>
+    internal void BindFileDrops(FrameworkElement root, Func<bool> currentWorkspace)
     {
-        var items = await data.GetStorageItemsAsync();
-        return items.OfType<StorageFile>().FirstOrDefault(item =>
-            RfPlaybackFile.Extensions.Contains(Path.GetExtension(item.Path), StringComparer.OrdinalIgnoreCase))?.Path
-            ?? throw new InvalidDataException("Choose an RF FLAC, LDF, S16, RAW or CU8 file.");
-    });
+        var drop = new Studio.StudioRfFileDrop(() => currentWorkspace() && CanOpenFile,
+            path => OpenAsync(() => Task.FromResult<string?>(path)),
+            ex => { fileError = ex.GetBaseException().Message; RefreshNow(); });
+        drop.Attach(root, MonitorViewport.MonitorPicture, FileTransport, SourceCard, Workbench.InspectorPanel, acceptOutsideTargets: true);
+    }
 
     private async Task OpenAsync(Func<Task<string?>> choose)
     {

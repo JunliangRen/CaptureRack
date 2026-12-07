@@ -202,6 +202,20 @@ public sealed partial class MainWindow
                     StudioWindowContract.FindVisible(RootShell, "PreviewSurface") == PreviewSurface &&
                     Math.Abs(PreviewSurface.ActualWidth - PreviewSurface.Width) < 1;
             }, "maximized mono focus picture");
+            // The preceding checkout registers three native drop targets. Exercise the same
+            // points against the shared workspace handler when comparing the newer checkout.
+            var pick = panel.SourceCard.PlaybackFilePanel;
+            var resolver = GetType().Assembly.GetType("CaptureRack.Studio.StudioRfFileDrop")?
+                .GetMethod("SurfaceAt", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            foreach (var surface in new FrameworkElement[] { PreviewMonitorHousing, RfPlaybackBar, pick })
+            {
+                if (surface.ActualWidth <= 0 || surface.ActualHeight <= 0)
+                    throw new InvalidOperationException("Unarranged file drop target: " + surface.Name);
+                var point = surface.TransformToVisual(RootShell).TransformPoint(new Point(surface.ActualWidth / 2, surface.ActualHeight / 2));
+                if (resolver == null ? !surface.AllowDrop :
+                    !ReferenceEquals(resolver.Invoke(null, [RootShell, point, PreviewMonitorHousing, RfPlaybackBar, pick, InspectorPanel]), surface))
+                    throw new InvalidOperationException("RF file drop target mismatch: " + surface.Name);
+            }
             // The RF-only split can collapse the picture and leave its previous arranged bounds on WinUI.
             var geometry = new Dictionary<string, double[]> { [PreviewSurface.Name] = Bounds(PreviewSurface) };
             Press(LayoutSplitBtn);

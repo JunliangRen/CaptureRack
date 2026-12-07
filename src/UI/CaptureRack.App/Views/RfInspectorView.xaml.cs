@@ -1,24 +1,21 @@
 using CaptureRack.Monitoring.Session;
-using System.Runtime.InteropServices;
 using CaptureRack.App.Controls;
 using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.Globalization.NumberFormatting;
 
 namespace CaptureRack.App.Views;
 
 public sealed partial class RfInspectorView : UserControl
 {
-    private Studio.StudioRfSourceCard SourceCard => RfPanel.SourceCard;
+    internal Studio.StudioRfSourceCard SourceCard => RfPanel.SourceCard;
     private Studio.StudioRfTuning CaptureTuningCard => RfPanel.CaptureTuningCard;
     private Studio.StudioRfTelemetry Telemetry => RfPanel.Telemetry;
 
     private Button CopyDiagnosticsButton => SourceCard.CopyDiagnosticsButton;
     private Button RefreshButton => SourceCard.RefreshButton;
     private ComboBox DeviceBox => SourceCard.DeviceBox;
-    private Border PlaybackFilePanel => SourceCard.PlaybackFilePanel;
     private Studio.StudioRfFilePicker FilePicker => SourceCard.FilePicker;
     private NumberBox FileRate => SourceCard.FileRate;
     private Border DiagnosticsBanner => SourceCard.DiagnosticsBanner;
@@ -58,8 +55,6 @@ public sealed partial class RfInspectorView : UserControl
 
     internal Studio.StudioRfDecoderToolbar PreviewOptions { get; } = new();
     internal event Action? OpenPlaybackRequested;
-    internal event Action<string>? PlaybackFileDropped;
-    internal event Action<string>? PlaybackFileDropFailed;
     public event Action? Changed;
     public event Action? SettingsPersistenceRequested;
 
@@ -83,9 +78,6 @@ public sealed partial class RfInspectorView : UserControl
         InitializeComponent();
         SourceCard.RefreshButton.Click += RefreshClick;
         SourceCard.CopyDiagnosticsButton.Click += (_, _) => SourceCard.CopyDiagnostics(DeviceLabel, Telemetry.Reading);
-        SourceCard.PlaybackFilePanel.Drop += PlaybackFilePanel_Drop;
-        SourceCard.PlaybackFilePanel.DragOver += PlaybackFilePanel_DragOver;
-        SourceCard.PlaybackFilePanel.DragLeave += PlaybackFilePanel_DragLeave;
         FileRate.Minimum = RfPlaybackFile.MinimumRateMsps;
         FileRate.Maximum = RfPlaybackFile.MaximumRateMsps;
         ((DecimalFormatter)FileRate.NumberFormatter).FractionDigits = 6;
@@ -268,11 +260,7 @@ public sealed partial class RfInspectorView : UserControl
             ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    public void RefreshTheme()
-    {
-        Telemetry.RefreshTheme();
-        RestorePlaybackPanelTheme();
-    }
+    public void RefreshTheme() => Telemetry.RefreshTheme();
 
     public void SetRecording(bool active)
     {
@@ -341,46 +329,6 @@ public sealed partial class RfInspectorView : UserControl
     {
         if (!restoring && initialized)
             SettingsPersistenceRequested?.Invoke();
-    }
-
-    private void PlaybackFilePanel_DragOver(object sender, DragEventArgs e)
-    {
-        var accept = IsPlayback && RfOpenFile.IsEnabled && e.DataView.Contains(StandardDataFormats.StorageItems);
-        e.AcceptedOperation = accept ? DataPackageOperation.Copy : DataPackageOperation.None;
-        if (accept)
-        {
-            PlaybackFilePanel.BorderBrush = StudioBrushes.Resolve(this, "StudioAccentBrush");
-            PlaybackFilePanel.Background = StudioBrushes.Resolve(this, "StudioAccentSoftBrush");
-        }
-    }
-
-    private void RestorePlaybackPanelTheme()
-    {
-        PlaybackFilePanel.BorderBrush = StudioBrushes.Resolve(this, "StudioHairlineBrush");
-        PlaybackFilePanel.Background = StudioBrushes.Resolve(this, "StudioPanelSecondaryBrush");
-    }
-
-    private void PlaybackFilePanel_DragLeave(object sender, DragEventArgs e) =>
-        RestorePlaybackPanelTheme();
-
-    private async void PlaybackFilePanel_Drop(object sender, DragEventArgs e)
-    {
-        RestorePlaybackPanelTheme();
-        if (!IsPlayback || !RfOpenFile.IsEnabled || !e.DataView.Contains(StandardDataFormats.StorageItems))
-            return;
-
-        try
-        {
-            var items = await e.DataView.GetStorageItemsAsync();
-            var rfFile = items.OfType<Windows.Storage.StorageFile>().FirstOrDefault(item =>
-                RfPlaybackFile.Extensions.Contains(Path.GetExtension(item.Path), StringComparer.OrdinalIgnoreCase));
-            if (rfFile is not null)
-                PlaybackFileDropped?.Invoke(rfFile.Path);
-        }
-        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or IOException)
-        {
-            PlaybackFileDropFailed?.Invoke(ex.Message);
-        }
     }
 
     private async void RefreshClick(object sender, RoutedEventArgs args)

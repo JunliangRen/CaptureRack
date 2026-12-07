@@ -56,6 +56,7 @@ public sealed partial class MainPage : Page
     public MainPage()
     {
         InitializeComponent();
+        RfContent.BindFileDrops(this, () => !closing && pageNavigation.Current == ActiveAppPage.Capture && rfSelected && runningQc is null);
         navigationOwner = MonitorContent.CapturePage;
         MonitorContent.PreferenceWriteStatus += UpdatePreferenceWriteNotice;
         var dispatcher = DispatcherQueue;
@@ -657,19 +658,13 @@ public sealed partial class MainPage : Page
     {
         if (SettingsPage.Visibility == Visibility.Visible) return;
         bool qc = QcContent.Visibility == Visibility.Visible && Reports.CanCheckFile;
-        bool rf = pageNavigation.Current == ActiveAppPage.Capture && rfSelected && RfContent.CanOpenFile;
-        var accept = (qc || rf) && e.DataView.Contains(StandardDataFormats.StorageItems);
+        var accept = qc && e.DataView.Contains(StandardDataFormats.StorageItems);
         e.AcceptedOperation = accept ? DataPackageOperation.Copy : DataPackageOperation.None;
     }
 
     private async void Page_Drop(object sender, DragEventArgs e)
     {
         if (SettingsPage.Visibility == Visibility.Visible) return;
-        if (pageNavigation.Current == ActiveAppPage.Capture && rfSelected && RfContent.CanOpenFile && e.DataView.Contains(StandardDataFormats.StorageItems))
-        {
-            await RfContent.OpenDroppedAsync(e.DataView);
-            return;
-        }
         if (QcContent.Visibility != Visibility.Visible || runningQc is not null || !Reports.CanCheckFile ||
             !e.DataView.Contains(StandardDataFormats.StorageItems))
             return;

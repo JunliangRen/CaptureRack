@@ -170,15 +170,38 @@ class Desktop:
         finally:
             command("import", "-window", "root", self.evidence / "record-folder-selected.png")
 
-    def drop(self, path):
+    def drop(self, path, target=None, border=None):
+        destination = [740, 155]
+        if target:
+            left, top, right, bottom = self.bounds(target)
+            x, y = (left + right) // 2, (top + bottom) // 2
+            destination = ["--window", self.app, x, y]
+
+            def highlighted():
+                left, top, right, bottom = self.bounds(border)
+                strip = app_image(self).crop((left, bottom - 5, right, bottom))
+                return sum(n for n, color in strip.getcolors(strip.width * strip.height)
+                           if color == (52, 211, 153)) > strip.width // 2
         with process([sys.executable, "-B", __file__, "--drag", str(path)]):
             source = wait("GTK drag source", lambda: window("QC file drag"))
-            mouse("windowmove", "--sync", source, 1115, 150)
+            mouse("windowmove", "--sync", source, 1115, 440 if target else 150)
             time.sleep(0.25)
             mouse("mousemove", "--window", source, 90, 60, "mousedown", 1, "sleep", ".25",
                   "mousemove", "--window", source, 65, 50, "sleep", ".2",
                   "mousemove", 1100, 258, "sleep", ".15", "mousemove", 1014, 241, "sleep", ".2",
-                  "mousemove", 890, 200, "sleep", ".2", "mousemove", 740, 155, "sleep", ".3", "mouseup", 1)
+                  "mousemove", 890, 200, "sleep", ".2", "mousemove", *destination, "sleep", ".3")
+            try:
+                if target:
+                    mouse("mousemove", "--window", self.app, x + 1, y, "sleep", ".2", "mousemove", *destination)
+                    try:
+                        wait("RF drag highlight on " + border, highlighted)
+                    except RuntimeError:
+                        app_image(self).save(self.evidence / (border + "-drop-failure.png"))
+                        raise
+            finally:
+                mouse("mouseup", 1)
+            if target:
+                wait("RF drag highlight cleared on " + border, lambda: not highlighted())
             time.sleep(0.25)
 
     def export(self, path, screenshot):
@@ -231,10 +254,10 @@ def verify_rf_file(ui):
     ui.resize(1300, 965)
     ui.click_control("QuickSourceButton")
     ui.click_word("rf-source-rack", "Baseband")
-    ui.click_control("LayoutSpectrumBtn")
-    ui.click_control("RfOpenFile")
-    ui.submit_path(create_carriers(ui.evidence))
+    ui.bounds("RfOpenFile")
+    ui.drop(create_carriers(ui.evidence), "PictureLayers", "Housing")
     ui.word("rf-opened", "Paused")
+    ui.click_control("LayoutSpectrumBtn")
     # The hook reports client-pixel coordinates. Capture the same X11 drawable;
     # translating through the reparenting window manager also counts its title bar.
     plot = ui.bounds("InstrumentFft")
@@ -263,8 +286,7 @@ def verify_rf_file(ui):
     replay = carrier("rf-replayed", .25)
     ui.click_control("RfPlayPauseButton")
     ui.word("rf-return-paused", "Paused")
-    ui.click_control("RfOpenFile")
-    ui.submit_path(create_iq_steps(ui.evidence))
+    ui.drop(create_iq_steps(ui.evidence), "RfSeek", "RfPlaybackBar")
     ui.word("rf-iq-ready", "Paused")
     ui.bounds("SecondaryInstrumentSubtitle.RF · I/Q")
     ui.click_control("LayoutScopesBtn")
@@ -277,8 +299,7 @@ def verify_rf_file(ui):
     # a clamped editor or a decimal formatter displaying a 1 Hz rate as zero.
     high_rate = ui.evidence / "rate_125.123456msps.s16"
     high_rate.write_bytes(bytes(8192))
-    ui.click_control("RfOpenFile")
-    ui.submit_path(high_rate)
+    ui.drop(high_rate, "RfOpenFile", "PlaybackFilePanel")
     ui.word("rf-rate-loaded", "Paused")
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")

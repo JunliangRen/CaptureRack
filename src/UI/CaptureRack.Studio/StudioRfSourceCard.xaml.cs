@@ -9,7 +9,20 @@ namespace CaptureRack.Studio;
 
 public sealed partial class StudioRfSourceCard : UserControl
 {
-    public StudioRfSourceCard() => InitializeComponent();
+    private bool fileDragActive;
+
+    public StudioRfSourceCard()
+    {
+        InitializeComponent();
+        ActualThemeChanged += (_, _) => ShowFileDrag(fileDragActive);
+    }
+
+    internal void ShowFileDrag(bool active)
+    {
+        fileDragActive = active;
+        PlaybackFilePanel.BorderBrush = CaptureRack.App.StudioBrushes.Resolve(this, active ? "StudioAccentBrush" : "StudioHairlineBrush");
+        PlaybackFilePanel.Background = CaptureRack.App.StudioBrushes.Resolve(this, active ? "StudioAccentSoftBrush" : "StudioPanelSecondaryBrush");
+    }
 
     internal void ApplyLanguage(Func<string, string> label, bool scanning)
     {

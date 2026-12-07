@@ -36,9 +36,7 @@
 
                 <Border x:FieldModifier="internal" x:Name="PlaybackFilePanel" Visibility="Collapsed" CornerRadius="3" Padding="8"
                         Background="{ThemeResource StudioPanelSecondaryBrush}"
-                        BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1"
-                        AllowDrop="True"
-                       >
+                        BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="1">
                     <studio:StudioRfFilePicker x:FieldModifier="internal" x:Name="FilePicker" />
                 </Border>
 

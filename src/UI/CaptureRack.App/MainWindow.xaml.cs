@@ -209,19 +209,11 @@ public sealed partial class MainWindow : Window
         recordingQc = new(action => action(), PublishBackgroundQcEntry, L, () => settingsCulture);
         Studio.StudioShortcuts.Install(RootShell, InvokeStudioShortcut);
         RfPlaybackBar.Visibility = Visibility.Collapsed;
-        RfPlaybackBar.AllowDrop = true;
-        RfPlaybackBar.DragOver += RfPlaybackBar_DragOver;
-        RfPlaybackBar.DragLeave += RfPlaybackBar_DragLeave;
-        RfPlaybackBar.Drop += RfPlaybackBar_Drop;
         MonitorViewport.SizeChanged += MonitorViewport_SizeChanged;
         RfPlayPauseButton.Click += StartButton_Click;
         RfStepBack.Click += RfFieldStep_Click;
         RfStepForward.Click += RfFieldStep_Click;
         RfFieldHoldButton.Click += RfFieldHoldReset_Click;
-        PreviewMonitorHousing.AllowDrop = true;
-        PreviewMonitorHousing.DragOver += RfStage_DragOver;
-        PreviewMonitorHousing.DragLeave += RfStage_DragLeave;
-        PreviewMonitorHousing.Drop += RfStage_Drop;
         PreviewMonitorHousing.SizeChanged += PreviewMonitorHousing_SizeChanged;
         MonitorViewport.MonitorPicture.CompleteDoubleTap = PreviewFullscreenGesture.Complete;
         MonitorViewport.MonitorPicture.FullscreenRequested += () => SetPreviewFullscreen(!previewFullscreen);
@@ -265,8 +257,10 @@ public sealed partial class MainWindow : Window
         Activated += MainWindow_Activated;
         Closed += OnWindowClosed;
         rfInspector.OpenPlaybackRequested += OpenRfPlaybackFile;
-        rfInspector.PlaybackFileDropped += path => _ = OpenRfPlaybackPathAsync(path);
-        rfInspector.PlaybackFileDropFailed += msg => SetStatus("PreviewFailed", () => msg, InfoBarSeverity.Error);
+        var fileDrop = new Studio.StudioRfFileDrop(
+            () => !closing && activePage == ActiveAppPage.Capture && IsRfActive && qcStop is null && CanOpenRfPlayback,
+            OpenRfPlaybackPathAsync, ex => SetStatus("PreviewFailed", () => RfErrorMessage(ex), InfoBarSeverity.Error));
+        fileDrop.Attach(RootShell, MonitorViewport.MonitorPicture, RfPlaybackBar, rfInspector.SourceCard, InspectorPanel);
         rfInspector.PreviewOptions.DisplayChanged += _ => RefreshRfInspection();
         rfInspector.PreviewOptions.DecoderChanged += trackChanged =>
         {

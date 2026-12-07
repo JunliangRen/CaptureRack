@@ -488,68 +488,6 @@ public sealed partial class MainWindow
         Timeline.SeekRequested += CommitDebouncedRfSeek;
     }
 
-    private void RfStage_DragOver(object sender, DragEventArgs e)
-    {
-        var accept = IsRfActive && CanOpenRfPlayback && e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems);
-        e.AcceptedOperation = accept ? Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy : Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
-        if (accept)
-            PreviewMonitorHousing.BorderBrush = ThemeBrush("StudioAccentBrush");
-    }
-
-    private void RfStage_DragLeave(object sender, DragEventArgs e)
-    {
-        PreviewMonitorHousing.BorderBrush = recordingClock.IsRunning
-            ? ThemeBrush("StudioRecBrush") : ThemeBrush("StudioMonitorBezelBrush");
-    }
-
-    private async void RfStage_Drop(object sender, DragEventArgs e)
-    {
-        RfStage_DragLeave(sender, e);
-        if (!IsRfActive || !CanOpenRfPlayback || !e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
-            return;
-        await HandleRfStorageDropAsync(e);
-    }
-
-    private void RfPlaybackBar_DragOver(object sender, DragEventArgs e)
-    {
-        var accept = CanOpenRfPlayback && e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems);
-        e.AcceptedOperation = accept ? Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy : Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
-        if (accept)
-        {
-            RfPlaybackBar.Frame.BorderBrush = ThemeBrush("StudioAccentBrush");
-            RfPlaybackBar.Frame.Background = ThemeBrush("StudioAccentSoftBrush");
-        }
-    }
-
-    private void RfPlaybackBar_DragLeave(object sender, DragEventArgs e)
-    {
-        RfPlaybackBar.Frame.ClearValue(Border.BorderBrushProperty);
-        RfPlaybackBar.Frame.ClearValue(Border.BackgroundProperty);
-    }
-
-    private async void RfPlaybackBar_Drop(object sender, DragEventArgs e)
-    {
-        RfPlaybackBar.Frame.ClearValue(Border.BorderBrushProperty);
-        RfPlaybackBar.Frame.ClearValue(Border.BackgroundProperty);
-        if (!CanOpenRfPlayback || !e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
-            return;
-        await HandleRfStorageDropAsync(e);
-    }
-
-    private async Task HandleRfStorageDropAsync(DragEventArgs e)
-    {
-        try
-        {
-            var items = await e.DataView.GetStorageItemsAsync();
-            var rfFile = items.OfType<Windows.Storage.StorageFile>().FirstOrDefault(item =>
-                RfPlaybackFile.Extensions.Contains(Path.GetExtension(item.Path), StringComparer.OrdinalIgnoreCase));
-            if (rfFile is null)
-                return;
-            await OpenRfPlaybackPathAsync(rfFile.Path);
-        }
-        catch (Exception ex) { SetStatus("PreviewFailed", () => RfErrorMessage(ex), InfoBarSeverity.Error); }
-    }
-
     private async Task OpenRfPlaybackPathAsync(string path)
     {
         if (!CanOpenRfPlayback)

@@ -95,12 +95,26 @@ public sealed partial class StudioMonitorPicture : Grid
     }
 
     private bool glowAnimating;
+    private bool fileDragActive;
+
+    internal void ShowFileDrag(bool active)
+    {
+        fileDragActive = active;
+        UpdateBezelBrush();
+    }
+
+    private void UpdateBezelBrush()
+    {
+        string key = fileDragActive ? "StudioAccentBrush" :
+            PreviewRecFrameGlow.Visibility == Visibility.Visible ? "StudioRecBrush" : "StudioMonitorBezelBrush";
+        Housing.BorderBrush = CaptureRack.App.StudioBrushes.Resolve(this, key);
+    }
 
     internal void ShowRecording(bool active, bool animate)
     {
         PreviewRecTally.ShowRecording(active, animate);
         PreviewRecFrameGlow.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        Housing.BorderBrush = CaptureRack.App.StudioBrushes.Resolve(this, active ? "StudioRecBrush" : "StudioMonitorBezelBrush");
+        UpdateBezelBrush();
         bool run = active && animate && CaptureRack.App.Controls.StudioFeedback.AnimationsEnabled;
         if (run == glowAnimating) return;
         glowAnimating = run;
