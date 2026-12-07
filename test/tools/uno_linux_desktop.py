@@ -273,6 +273,13 @@ def verify_rf_file(ui):
 
     initial = carrier("rf-first-carrier", .25)
     ui.bounds("SecondaryInstrumentSubtitle.RF · ADC")
+    ui.click_control("RfOpenFile")
+    wait("RF file chooser", lambda: (active := active_window()) and active != ui.app)
+    ui.bounds("RfOpenFileLabel.Opening RF file…")
+    mouse("key", "Escape")
+    wait("RF chooser cancelled", lambda: active_window() == ui.app)
+    ui.bounds("RfOpenFileLabel.Open RF file")
+    carrier("rf-cancel-retains-carrier", .25)
     ui.click_control("RfAction.Play")
     ui.click_control("RfAction.Pause")
     ui.word("rf-paused", "Paused")

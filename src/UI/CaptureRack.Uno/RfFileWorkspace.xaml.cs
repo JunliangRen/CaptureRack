@@ -59,7 +59,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private Slider Progress => Timeline.Seek;
 
     private Button OpenButton => FilePicker.Open;
-    private TextBlock PlaybackPath => FilePicker.PathLabel;
 
     private Microsoft.UI.Xaml.Shapes.Polyline TraceA => Waveform.First;
     private Microsoft.UI.Xaml.Shapes.Polyline TraceB => Waveform.Second;
@@ -79,12 +78,13 @@ public sealed partial class RfFileWorkspace : UserControl
     private long? pendingSeek;
     private bool seeking;
     private bool updating;
-    private bool working;
+    private bool changingPlayback;
+    private bool working => changingPlayback || fileOpen.IsOpening;
     private bool presented;
     private bool PictureVisible => presented && (Workbench.Visibility == Visibility.Visible || externalPreview != null);
     private bool closed;
     private string? fileError;
-    private string? openingPath;
+    private readonly RfFileOpenRequest fileOpen = new();
 
     internal event Action<double>? SplitRatioCommitted;
     internal void ApplyDecoderLanguage()
@@ -235,9 +235,6 @@ public sealed partial class RfFileWorkspace : UserControl
         ReceiverCommands.RecordButtonPart.Click += RecordIq_Click;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(DecodedPicture, "Decoded RF picture");
         OpenButton.Click += Open_Click;
-        PlaybackPath.Visibility = Visibility.Visible;
-        PlaybackPath.Text = StudioLabels.Get("RfPlaybackDropHint");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PlaybackPath, "RF file path");
         Progress.IsEnabled = false;
         Progress.StepFrequency = 1;
         Progress.IsThumbToolTipEnabled = false;
@@ -376,9 +373,8 @@ public sealed partial class RfFileWorkspace : UserControl
         Tuning.ApplyLanguage(StudioLabels.Get);
         Telemetry.ApplyLanguage(StudioLabels.Get);
         SourceCard.ApplyLanguage(StudioLabels.Get, discovering);
-        FilePicker.Label.Text = StudioLabels.Get("RfOpenFile");
+        FilePicker.ShowCommand(fileOpen.IsOpening, CanOpenFile, StudioLabels.Get);
         Timeline.ShowFile(file?.Path, StudioLabels.Get);
-        if (file == null) PlaybackPath.Text = StudioLabels.Get("RfPlaybackDropHint");
         UpdateCatalogLanguage();
         ReceiverOutput.OutputHeading.Text = StudioLabels.Get("Output");
         ReceiverOutput.BrowseLabel.Text = StudioLabels.Get("Browse");
@@ -484,34 +480,30 @@ public sealed partial class RfFileWorkspace : UserControl
         drop.Attach(root, MonitorViewport.MonitorPicture, FileTransport, SourceCard, Workbench.InspectorPanel, acceptOutsideTargets: true);
     }
 
-    private async Task OpenAsync(Func<Task<string?>> choose)
+    private Task OpenAsync(Func<Task<string?>> choose)
     {
-        if (!CanOpenFile) return;
-        working = true;
-        UpdateCommands();
-        try
+        if (!CanOpenFile) return Task.CompletedTask;
+        return fileOpen.RunAsync(choose, LoadFileAsync, () =>
         {
-            string? path = await choose();
-            if (closed || path == null) return;
-            fileError = null;
-            openingPath = path;
-            ShowPlaybackStatus();
-            var token = lifetime.Token;
-            var source = await Task.Run(() =>
-            {
-                var probe = Path.GetExtension(path).ToLowerInvariant() is ".flac" or ".ldf"
-                    ? FfmpegTools.FindTool("ffprobe") : null;
-                return RfPlaybackFile.Open(path, probe, token);
-            }, token);
-            if (!closed) await SetFileAsync(source, 0);
-        }
-        catch (Exception ex) { fileError = ex.GetBaseException().Message; }
-        finally
+            if (closed) return;
+            if (fileOpen.IsOpening) UpdateCommands();
+            else RefreshNow();
+        }, ex => fileError = ex.GetBaseException().Message);
+    }
+
+    private async Task LoadFileAsync(string path)
+    {
+        if (closed) return;
+        fileError = null;
+        ShowPlaybackStatus();
+        var token = lifetime.Token;
+        var source = await Task.Run(() =>
         {
-            openingPath = null;
-            working = false;
-            if (!closed) RefreshNow();
-        }
+            var probe = Path.GetExtension(path).ToLowerInvariant() is ".flac" or ".ldf"
+                ? FfmpegTools.FindTool("ffprobe") : null;
+            return RfPlaybackFile.Open(path, probe, token);
+        }, token);
+        if (!closed) await SetFileAsync(source, 0);
     }
 
     private async Task SetFileAsync(RfPlaybackFile source, long position)
@@ -534,9 +526,8 @@ public sealed partial class RfFileWorkspace : UserControl
         };
         displayedEpoch = -1;
         displayedPosition = null;
-        PlaybackPath.Text = source.Path;
+        FilePicker.ShowFile(source.Path);
         Timeline.ShowFile(source.Path, StudioLabels.Get);
-        ToolTipService.SetToolTip(PlaybackPath, source.Path);
         ShowInputChannels(source.IsIq);
         updating = true;
         try
@@ -563,13 +554,13 @@ public sealed partial class RfFileWorkspace : UserControl
         try { sender.Value = edited.RateMsps; }
         finally { updating = false; }
         if (edited == source) return;
-        working = true;
+        changingPlayback = true;
         UpdateCommands();
         try { await SetFileAsync(edited, active.Snapshot.Position); }
         catch (Exception ex) { fileError = ex.GetBaseException().Message; }
         finally
         {
-            working = false;
+            changingPlayback = false;
             if (!closed) RefreshNow();
         }
     }
@@ -577,7 +568,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private async void Play_Click(object sender, RoutedEventArgs e)
     {
         if (!PlayButton.IsEnabled || !CanOpenFile || session is not { } active) return;
-        working = true;
+        changingPlayback = true;
         fileError = null;
         UpdateCommands();
         try
@@ -591,7 +582,7 @@ public sealed partial class RfFileWorkspace : UserControl
         catch (Exception ex) { fileError = ex.GetBaseException().Message; }
         finally
         {
-            working = false;
+            changingPlayback = false;
             if (!closed) RefreshNow();
         }
     }
@@ -678,7 +669,7 @@ public sealed partial class RfFileWorkspace : UserControl
         SetSourceAvailability(commands, playing);
         var transport = new RfPlaybackControls(playing, file != null && state?.Position == file.Samples,
             !CanOpenFile, stepping, DecoderToolbar.IsTemporaryFieldHold, HasDecodedVideo && held != null, HasDecodedVideo && playing);
-        OpenButton.IsEnabled = CanOpenFile;
+        FilePicker.ShowCommand(fileOpen.IsOpening, CanOpenFile, StudioLabels.Get);
         FileTransport.SetPlayback(playing, CanOpenFile && commands.PreviewOrPlayback.Enabled, StudioLabels.Get(transport.ActionLabel));
         FileTransport.SetInspection(transport, StudioLabels.Get(held?.Mode == 2 ? "RfFieldTop" : "RfFieldBottom"));
         WholeFrame.IsEnabled = transport.ShowHold;
@@ -711,7 +702,7 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private void ShowPlaybackStatus(RfFileMonitorSnapshot? snapshot = null)
     {
-        var status = RfPlaybackStatus.From(file, snapshot, openingPath, fileError);
+        var status = RfPlaybackStatus.From(file, snapshot, fileOpen.CandidatePath, fileError);
         ShowRfStatus(StudioLabels.Get(status.TitleKey), status.Detail, status.Severity switch
         {
             global::CaptureRack.App.TelemetrySeverity.Danger => InfoBarSeverity.Error,

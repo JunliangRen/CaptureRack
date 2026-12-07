@@ -315,6 +315,43 @@ internal static class StudioWindowContract
         return path;
     }
 
+    internal static async Task CheckRfFilePickerAsync(FrameworkElement picker, string directory,
+        Func<string, Task> open, string idle, string busy)
+    {
+        var button = (Button)picker.FindName("RfOpenFile");
+        var icon = (FontIcon)picker.FindName("RfOpenFileIcon");
+        var ring = (ProgressRing)picker.FindName("RfOpenFileSpinner");
+        var label = (TextBlock)picker.FindName("RfOpenFileLabel");
+        var path = (TextBlock)picker.FindName("PlaybackFilePath");
+        void CheckIdle(string? expected)
+        {
+            if (ring.IsActive || ring.Visibility != Visibility.Collapsed || icon.Visibility != Visibility.Visible ||
+                label.Text != idle || !button.IsEnabled || (expected == null ? path.Visibility != Visibility.Collapsed :
+                    path.Visibility != Visibility.Visible || path.Text != expected || !path.IsTextSelectionEnabled))
+                throw new InvalidOperationException("RF file picker idle state: " + label.Text + " / " + path.Text);
+        }
+
+        CheckIdle(null);
+        var clip = Path.Combine(directory, "picker_20msps.s16");
+        File.WriteAllBytes(clip, new byte[8192]);
+        // Observe the actual ring transitions even when the file probe finishes synchronously.
+        var starts = new List<(string Label, Visibility Icon, Visibility Spinner)>();
+        var token = ring.RegisterPropertyChangedCallback(ProgressRing.IsActiveProperty, (_, _) =>
+        {
+            if (ring.IsActive) starts.Add((label.Text, icon.Visibility, ring.Visibility));
+        });
+        try
+        {
+            await open(clip);
+            CheckIdle(clip);
+            await open(Path.Combine(directory, "missing-" + Guid.NewGuid() + ".s16"));
+            CheckIdle(clip);
+            if (starts.Count != 2 || starts.Any(s => s != (busy, Visibility.Collapsed, Visibility.Visible)))
+                throw new InvalidOperationException("RF file picker busy transitions: " + string.Join(", ", starts));
+        }
+        finally { ring.UnregisterPropertyChangedCallback(ProgressRing.IsActiveProperty, token); }
+    }
+
     internal static void CheckRfTimeline(FrameworkElement bar, string expectedName, string expectedClock, bool loaded)
     {
         var timeline = (FrameworkElement)bar.FindName("Timeline");

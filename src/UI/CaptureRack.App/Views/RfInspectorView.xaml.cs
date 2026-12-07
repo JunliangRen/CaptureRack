@@ -35,11 +35,6 @@ public sealed partial class RfInspectorView : UserControl
     private TextBlock RtlSettingHint => CaptureTuningCard.RtlSettingHint;
     private global::CaptureRack.Studio.StudioVgaControl VgaControl => CaptureTuningCard.VgaControl;
 
-    private Button RfOpenFile => FilePicker.Open;
-    private FontIcon RfOpenFileIcon => FilePicker.Icon;
-    private ProgressRing RfOpenFileSpinner => FilePicker.Busy;
-    private TextBlock RfOpenFileLabel => FilePicker.Label;
-    private TextBlock PlaybackFilePath => FilePicker.PathLabel;
 
     private string? RtlSettingError => CaptureTuningCard.Selection.RtlError;
 
@@ -54,7 +49,6 @@ public sealed partial class RfInspectorView : UserControl
     private Func<string, string> localize = key => key;
 
     internal Studio.StudioRfDecoderToolbar PreviewOptions { get; } = new();
-    internal event Action? OpenPlaybackRequested;
     public event Action? Changed;
     public event Action? SettingsPersistenceRequested;
 
@@ -81,7 +75,6 @@ public sealed partial class RfInspectorView : UserControl
         FileRate.Minimum = RfPlaybackFile.MinimumRateMsps;
         FileRate.Maximum = RfPlaybackFile.MaximumRateMsps;
         ((DecimalFormatter)FileRate.NumberFormatter).FractionDigits = 6;
-        RfOpenFile.Click += (_, _) => OpenPlaybackRequested?.Invoke();
         FileRate.ValueChanged += (_, _) =>
         {
             if (restoring || PlaybackFile is not { } file) return;
@@ -176,20 +169,13 @@ public sealed partial class RfInspectorView : UserControl
         return current;
     }
 
-    internal void UpdatePlaybackPicker(bool opening, bool canOpen)
-    {
-        RfOpenFileLabel.Text = localize(opening ? "RfOpeningFile" : "RfOpenFile");
-        RfOpenFileIcon.Visibility = opening ? Visibility.Collapsed : Visibility.Visible;
-        RfOpenFileSpinner.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
-        RfOpenFileSpinner.IsActive = opening;
-        RfOpenFile.IsEnabled = canOpen;
-    }
+    internal void UpdatePlaybackPicker(bool opening, bool canOpen) =>
+        FilePicker.ShowCommand(opening, canOpen, localize);
 
     internal void SetPlaybackFile(RfPlaybackFile file)
     {
         PlaybackFile = file;
-        PlaybackFilePath.Text = file.Path;
-        PlaybackFilePath.Visibility = Visibility.Visible;
+        FilePicker.ShowFile(file.Path);
         restoring = true;
         try
         {

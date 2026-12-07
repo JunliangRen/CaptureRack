@@ -256,7 +256,7 @@ public sealed partial class MainWindow : Window
         InitializeRfSeekInput();
         Activated += MainWindow_Activated;
         Closed += OnWindowClosed;
-        rfInspector.OpenPlaybackRequested += OpenRfPlaybackFile;
+        rfInspector.SourceCard.FilePicker.Open.Click += async (_, _) => await OpenRfPlaybackFileAsync();
         var fileDrop = new Studio.StudioRfFileDrop(
             () => !closing && activePage == ActiveAppPage.Capture && IsRfActive && qcStop is null && CanOpenRfPlayback,
             OpenRfPlaybackPathAsync, ex => SetStatus("PreviewFailed", () => RfErrorMessage(ex), InfoBarSeverity.Error));
@@ -1137,11 +1137,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void PlaceholderStartButton_Click(object sender, RoutedEventArgs e)
+    private async void PlaceholderStartButton_Click(object sender, RoutedEventArgs e)
     {
         if (IsRfActive && rfInspector.IsPlayback && rfInspector.PlaybackFile is null)
         {
-            OpenRfPlaybackFile();
+            await OpenRfPlaybackFileAsync();
             return;
         }
         StartButton_Click(sender, e);
@@ -1266,7 +1266,7 @@ public sealed partial class MainWindow : Window
                 return true;
 #endif
             case StudioShortcut.OpenFile when capture && IsRfActive && CanOpenRfPlayback:
-                OpenRfPlaybackFile();
+                _ = OpenRfPlaybackFileAsync();
                 return true;
             default:
                 return false;
@@ -2181,7 +2181,7 @@ public sealed partial class MainWindow : Window
             FinalizingRecording = rfSession.RecordingStopping || media?.IsFinalizing == true,
             PreviewStop = stop,
             SourceReady = IsRfActive ? rfInspector.Ready : media?.CanStart ?? (IsTestSignalActive || deckLinkInspector.HasCompleteSelection),
-            OpeningFileOrInspectingField = openingPlayback || inspectingField,
+            OpeningFileOrInspectingField = fileOpen.IsOpening || inspectingField,
             PreviewReady = IsRfActive ? rfPreviewReady : previewReady,
             SupportsRecording = media?.SupportsRecording != false,
             SourceCanRecord = media?.CanRecord ?? displayedStats?.CanStartRecording == true,

@@ -184,6 +184,7 @@ public sealed partial class MainWindow
             StudioWindowContract.CheckRfTimeline(RfPlaybackBar, L("RfPlaybackDropHint"), "--:--:--.- / --:--:--.-", false);
             AppWindow.Move(new Windows.Graphics.PointInt32(80, 80));
             (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();
+            await StudioWindowContract.CheckRfFilePickerAsync(panel.SourceCard.FilePicker, evidence, OpenRfPlaybackPathAsync, L("RfOpenFile"), L("RfOpeningFile"));
             await StudioWindowContract.CheckRfMeterFilesAsync(RootShell, evidence, OpenRfPlaybackPathAsync, Press, Until);
             var path = StudioWindowContract.WriteRfSpectrumFixture(evidence);
             await OpenRfPlaybackPathAsync(path);

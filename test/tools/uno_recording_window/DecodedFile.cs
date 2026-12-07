@@ -43,6 +43,7 @@ public static partial class StartupHook
             await ExercisePlayingSeeksAsync(workspace, folder, Open);
             return;
         }
+        await StudioWindowContract.CheckRfFilePickerAsync(Part(workspace, "FilePicker"), folder, Open, "Open RF file", "Opening RF file…");
         await StudioWindowContract.CheckRfMeterFilesAsync(workspace, folder, Open, Press, Until);
         var tone = StudioWindowContract.WriteRfSpectrumFixture(folder);
         await Open(tone);
