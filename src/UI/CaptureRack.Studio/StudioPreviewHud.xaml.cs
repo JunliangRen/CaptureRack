@@ -1,5 +1,6 @@
 using CaptureRack.App;
 using CaptureRack.DeckLink;
+using CaptureRack.Monitoring.Video;
 using Microsoft.UI.Xaml.Controls;
 
 namespace CaptureRack.Studio;
@@ -7,6 +8,20 @@ namespace CaptureRack.Studio;
 public sealed partial class StudioPreviewHud : UserControl
 {
     public StudioPreviewHud() => InitializeComponent();
+
+    internal PreviewFrameCaption? Caption { get; set; }
+
+    internal void RefreshCaption(Func<string, string> label, IFormatProvider culture)
+    {
+        if (Caption is { } frame)
+            Show(frame.NoInput, frame.Width, frame.Height, frame.Format, frame.ScanMode, frame.Frames, label, culture, frame.FilterError);
+    }
+
+    internal void ShowFrame(PreviewFrame frame, long frames, Func<string, string> label, IFormatProvider culture)
+    {
+        Caption = PreviewFrameCaption.From(frame, frames);
+        RefreshCaption(label, culture);
+    }
 
     internal void ShowTape(string? summary)
     {

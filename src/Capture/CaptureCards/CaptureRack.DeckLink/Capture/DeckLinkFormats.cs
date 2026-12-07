@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text;
 using CaptureRack.Audio;
 using CaptureRack.Recording.QuickTime;
 
@@ -61,8 +60,7 @@ public static partial class DeckLinkCapture
         (double)StoredRowBytes(mode.Width, video) * mode.Height * mode.FramesPerSecond +
         CaptureAudio.SampleRate * CaptureAudio.BytesPerFrame(audio, audioChannels);
 
-    public static string FormatFourCc(uint value) =>
-        Encoding.ASCII.GetString([(byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value]);
+    public static string FormatFourCc(uint value) => CaptureFourCc.Format(value);
 
     internal static int StoredRowBytes(int width, CapturePixelFormat format) => format == CapturePixelFormat.V210
         ? checked(((width + 47) / 48) * 128)

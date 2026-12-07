@@ -73,18 +73,20 @@ public sealed partial class RfFileWorkspace
                 token.ThrowIfCancellationRequested();
                 PreviewFrame? frame = null;
                 VideoScopes? scopes = null;
+                long presented = 0;
                 if (cursor != null)
                 {
                     var renderer = new RfFieldRenderer();
                     using var feed = renderer.ScopeFeed;
                     renderer.RenderInspection(cursor, full, filter, renderScopes, scope.Mode, scope.Ire);
                     feed.TryTakeLatest(ref frame);
+                    presented = feed.PresentedSequence;
                     if (renderScopes) scopes = feed.Scopes;
                 }
-                return (cursor, frame, scopes, moved);
+                return (cursor, frame, scopes, moved, presented);
             }, token);
             if (!request.IsCurrent || active != session || !CanInspect) return;
-            if (result is not ({ } next, { } picture, _, _))
+            if (result is not ({ } next, { } picture, _, _, _))
             {
                 ClearInspection("No locked field at this position");
                 return;
@@ -106,6 +108,8 @@ public sealed partial class RfFileWorkspace
             }
             if (result.scopes != null) PaintVideoScopes(result.scopes);
             decodedFrame = picture;
+            PictureHud.ShowFrame(picture, result.presented, StudioLabels.Get, StudioLabels.Culture);
+            PictureHud.Visibility = Visibility.Visible;
             MonitorOptions.Scan.Observe(picture.IsInterlaced);
             if (IdlePreview.Visibility == Visibility.Visible) IdlePreview.SetStatus(false, false);
             MonitorWorkspace.PaintPixels(DecodedPicture, picture.Pixels, picture.Width, picture.Height);
@@ -131,6 +135,7 @@ public sealed partial class RfFileWorkspace
         DecoderToolbar.ExitTemporaryFieldHold();
         held = null;
         decodedFrame = null;
+        PictureHud.Caption = null;
         MonitorOptions.Scan.Observe(null);
         ClearVideoScopes();
         UpdatePlaceholder();

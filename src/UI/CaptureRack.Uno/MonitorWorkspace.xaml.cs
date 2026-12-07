@@ -89,6 +89,7 @@ public sealed partial class MonitorWorkspace : UserControl
     internal void ApplyLayoutLanguage()
     {
         MonitorViewport.Localize(StudioLabels.Get("SplitResizeTooltip"));
+        PictureHud.RefreshCaption(StudioLabels.Get, StudioLabels.Culture);
         PictureHud.ShowAudio(displayedAudio, StudioLabels.Get, StudioLabels.Culture);
         LumaCard.ApplyLanguage(StudioLabels.Get);
         AudioPanel.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
@@ -299,6 +300,7 @@ public sealed partial class MonitorWorkspace : UserControl
         MonitorOptions.Scan.Observe((camera as DeckLinkMonitorInput)?.Mode?.IsInterlaced);
         externalPreview?.SetPreviewImage(null, false);
         displayedPictures = 0;
+        PictureHud.Caption = null;
         PictureHud.Visibility = Visibility.Collapsed;
         visibleScopes = null;
         Picture.Source = Waveform.Source = VectorPlot.Source = null;
@@ -742,8 +744,7 @@ public sealed partial class MonitorWorkspace : UserControl
             FitPicture();
         lastPictureGeometry = geometry;
         PictureHud.Visibility = Visibility.Visible;
-        PictureHud.Show(frame.NoInput, frame.SignalWidth, frame.SignalHeight, frame.SignalFormat ?? frame.Format.ToString(),
-            frame.SignalScanMode, ++displayedPictures, StudioLabels.Get, StudioLabels.Culture, frame.FilterError);
+        PictureHud.ShowFrame(frame, ++displayedPictures, StudioLabels.Get, StudioLabels.Culture);
         if (previousNoInput != frame.NoInput)
         {
             RefreshScopeRange();

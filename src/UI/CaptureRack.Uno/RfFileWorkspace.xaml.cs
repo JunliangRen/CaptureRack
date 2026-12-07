@@ -94,6 +94,7 @@ public sealed partial class RfFileWorkspace : UserControl
     internal event Action<double>? SplitRatioCommitted;
     internal void ApplyDecoderLanguage()
     {
+        PictureHud.RefreshCaption(StudioLabels.Get, StudioLabels.Culture);
         SpectrumPlot.IdleText = StudioLabels.Get("ScopeWaiting");
         InstrumentDeck.SplitRightSwitcher.ApplyLanguage(StudioLabels.Get);
         InstrumentDeck.VectorBody.VectorAxes.Text = StudioLabels.Get("VectorAxes");

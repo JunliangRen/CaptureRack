@@ -214,6 +214,7 @@ public static partial class StartupHook
                 var field = (PreviewField)held.GetType().GetProperty("Field", Members)!.GetValue(held)!;
                 var rect = full ? field.RasterRect : field.ActiveVideoRect;
                 var bitmap = (WriteableBitmap)picture.Source;
+                CheckHeldFrameCaption(workspace, rect.Width, rect.Height);
                 using var stream = bitmap.PixelBuffer.AsStream();
                 var row = new byte[rect.Width * 4];
                 if (bitmap.PixelWidth != rect.Width || bitmap.PixelHeight != rect.Height || trace.Points.Count != rect.Width)
@@ -500,6 +501,14 @@ public static partial class StartupHook
         File.WriteAllText(Path.Combine(Evidence, "rf-decode-window.json"), JsonSerializer.Serialize(evidence));
     }
 
+    private static void CheckHeldFrameCaption(UserControl workspace, int width, int height)
+    {
+        var hud = (TextBlock)Part(Part(workspace, "PictureHud"), "PreviewDetail");
+        string expected = $"Live frame · {width} × {height} — · Field order unspecified · 1 displayed";
+        if (hud.Text != expected)
+            throw new InvalidDataException($"Expected held frame caption '{expected}', got '{hud.Text}'.");
+    }
+
     private static async Task ExercisePlayingSeeksAsync(UserControl workspace, string folder, Func<string, Task> open)
     {
         T Control<T>(string name) where T : FrameworkElement => RfPart<T>(workspace, name);
@@ -555,10 +564,11 @@ public static partial class StartupHook
         var endRaster = Control<ComboBox>("Raster");
         var bottom = (PreviewField)last.GetType().GetProperty("Field", Members)!.GetValue(last)!;
         endRaster.SelectedIndex = endRaster.SelectedIndex == 0 ? 1 : 0;
-        var retainedHeight = endRaster.SelectedIndex == 1 ? bottom.RasterRect.Height : bottom.ActiveVideoRect.Height;
-        await Until(() => gapPicture.Source is WriteableBitmap bitmap && bitmap.PixelHeight == retainedHeight &&
+        var retainedRect = endRaster.SelectedIndex == 1 ? bottom.RasterRect : bottom.ActiveVideoRect;
+        await Until(() => gapPicture.Source is WriteableBitmap bitmap && bitmap.PixelHeight == retainedRect.Height &&
             Control<TextBlock>("DecoderStatus").Text.StartsWith("Bottom field · sample ", StringComparison.Ordinal),
             "redraw the retained bottom field at end of file");
+        CheckHeldFrameCaption(workspace, retainedRect.Width, retainedRect.Height);
         if (bottom.IsTopField || gapSessionField.GetValue(workspace) != gapSession ||
             gapSession.Snapshot.Position != gapSession.File.Samples || gapSession.Snapshot.IsPlaying)
             throw new InvalidDataException("Repainting the last field changed field parity or restarted playback.");

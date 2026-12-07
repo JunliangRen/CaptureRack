@@ -15,7 +15,6 @@ public sealed partial class MainWindow
     private Func<string>? statusMessage;
     private string? sdkVersion;
     private CaptureStats? displayedStats;
-    private PreviewCaption? previewCaption;
     private CaptureAudioInfo? previewAudio;
 
     private void ApplyWorkspaceLanguage()
@@ -111,14 +110,7 @@ public sealed partial class MainWindow
         SyncFullscreenPreviewWindow();
     }
 
-    private void RenderPreviewCaption()
-    {
-        if (previewCaption is { } caption)
-        {
-            PreviewHudPill.Show(caption.NoInput, caption.Width, caption.Height, caption.Format, caption.ScanMode, caption.Frames,
-                L, settingsCulture, previewFrame?.FilterError);
-        }
-    }
+    private void RenderPreviewCaption() => PreviewHudPill.RefreshCaption(L, settingsCulture);
 
     private void SetPreviewAudio(CaptureAudioInfo? audio)
     {
@@ -140,6 +132,4 @@ public sealed partial class MainWindow
     }
 
     private void RenderQcSummaryBadge() => FooterRightCluster.ShowQcResult(qcHistory.Latest, L, settingsCulture);
-
-    private readonly record struct PreviewCaption(bool NoInput, int Width, int Height, string Format, PreviewScanMode ScanMode, long Frames);
 }

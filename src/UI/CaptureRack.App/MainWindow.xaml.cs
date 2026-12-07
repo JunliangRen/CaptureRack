@@ -2072,7 +2072,7 @@ public sealed partial class MainWindow : Window
             feed.RenderScopes = false;
         displayedPreviewSkips = 0;
         PreviewImage.Source = null;
-        previewCaption = null;
+        PreviewHudPill.Caption = null;
         SetPreviewAudio(null);
         PreviewHudPill.ShowTape(null);
         UpdatePreviewPlaceholder();
@@ -2121,9 +2121,7 @@ public sealed partial class MainWindow : Window
         bitmapPixels!.Position = 0;
         bitmapPixels.Write(frame.Pixels, 0, frame.Stride * frame.Height);
         previewBitmap.Invalidate();
-        previewCaption = new(frame.NoInput, frame.SignalWidth, frame.SignalHeight,
-            frame.SignalFormat ?? (frame.Format == CapturePixelFormat.Bgra ? "—" : DeckLinkCapture.FormatFourCc((uint)frame.Format)),
-            frame.SignalScanMode, feed.PresentedSequence);
+        PreviewHudPill.Caption = PreviewFrameCaption.From(frame, feed.PresentedSequence);
         if (PreviewPlaceholder.Visibility == Visibility.Visible || PreviewHudPill.Visibility == Visibility.Collapsed)
         {
             PreviewPlaceholder.SetStatus(false, false);

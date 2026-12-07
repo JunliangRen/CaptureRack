@@ -169,7 +169,7 @@ public sealed partial class MainWindow
         if (fullscreenWindow is not { } window)
             return;
 
-        var hasFrame = previewCaption is not null && previewBitmap is not null;
+        var hasFrame = PreviewHudPill.Caption is not null && previewBitmap is not null;
         window.SetPreviewImage(previewBitmap, hasFrame);
         window.UpdatePlaceholder(PreviewPlaceholder, IsCaptureInputActive && (LiveMediaSource?.HasPreview ?? true));
         window.UpdateGeometry(

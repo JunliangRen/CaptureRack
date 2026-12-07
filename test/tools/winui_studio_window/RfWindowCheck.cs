@@ -307,7 +307,16 @@ public sealed partial class MainWindow
                 };
                 SetPreviewFullscreen(false);
                 await Until(() => !previewFullscreen, system + " return to paused studio");
-                File.WriteAllText(Path.Combine(evidence, system + ".json"), JsonSerializer.Serialize(new { anchor, rows, fullscreen }));
+                var captions = new List<string>();
+                foreach (int mode in new[] { 0, 2, 3, 0 })
+                {
+                    fieldView.SelectedIndex = mode;
+                    await Until(() => (previewFrame?.SourceTag as RfPreviewDecoder.FieldPair)?.FieldMode == mode &&
+                        previewBitmap != null && PreviewDetail.Text.Contains($"{previewBitmap.PixelWidth} × {previewBitmap.PixelHeight} ") &&
+                        PreviewDetail.Text.EndsWith(" · 1 displayed", StringComparison.Ordinal), system + " held caption for mode " + mode);
+                    captions.Add(PreviewDetail.Text);
+                }
+                File.WriteAllText(Path.Combine(evidence, system + ".json"), JsonSerializer.Serialize(new { anchor, rows, fullscreen, captions }));
                 await StudioWindowContract.CheckRfFieldHoldAsync(fieldView, RfPlaybackBar.RfStepForward, RfFieldHoldButton,
                     () => (previewFrame?.SourceTag as RfPreviewDecoder.FieldPair)?.FieldMode ?? -1, Press, Until);
             }

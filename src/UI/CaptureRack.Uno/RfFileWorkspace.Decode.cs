@@ -275,8 +275,7 @@ public sealed partial class RfFileWorkspace
         {
             MonitorOptions.Scan.Observe(frame.IsInterlaced);
             PictureHud.Visibility = Visibility.Visible;
-            PictureHud.Show(frame.NoInput, frame.SignalWidth, frame.SignalHeight, frame.SignalFormat ?? "—", frame.SignalScanMode,
-                decodedPictures, StudioLabels.Get, StudioLabels.Culture, frame.FilterError);
+            PictureHud.ShowFrame(frame, decodedPictures, StudioLabels.Get, StudioLabels.Culture);
             if (instrumentLayout.ShowsPreview || externalPreview != null) MonitorWorkspace.PaintPixels(DecodedPicture, frame.Pixels, frame.Width, frame.Height);
             displayFirstField = frame.IsInterlaced && display.Deinterlace == PreviewDeinterlaceMode.BobWeave2x &&
                 !ReferenceEquals(previous, frame.SourceTag);
