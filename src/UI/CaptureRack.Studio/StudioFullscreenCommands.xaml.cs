@@ -1,4 +1,5 @@
 using CaptureRack.App;
+using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -51,10 +52,7 @@ public sealed partial class StudioFullscreenCommands : UserControl
         string recordLabel,
         Style recordStyle,
         string exitLabel,
-        bool showAudioMute = false,
-        bool audioMonitorActive = false,
-        string audioMuteTooltip = "",
-        string? audioRouteBadge = null,
+        FullscreenSpeaker speaker,
         StudioRfPlaybackBar? playback = null,
         bool showFieldStep = false,
         bool showSwitchDisplay = false,
@@ -80,22 +78,18 @@ public sealed partial class StudioFullscreenCommands : UserControl
             }
         }
 
-        AudioMuteButton.Visibility = showAudioMute ? Visibility.Visible : Visibility.Collapsed;
-        AudioMuteIcon.Glyph = audioMonitorActive ? "\uE767" : "\uE74F";
+        AudioMuteButton.Visibility = speaker.Visible ? Visibility.Visible : Visibility.Collapsed;
+        AudioMuteIcon.Glyph = speaker.Active ? "\uE767" : "\uE74F";
         AudioMuteIcon.Foreground = StudioBrushes.Resolve(this,
-            audioMonitorActive ? "StudioAccentBrush" : "StudioTextSecondaryBrush");
-        AudioMuteButton.Background = audioMonitorActive
+            speaker.Active ? "StudioAccentBrush" : "StudioTextSecondaryBrush");
+        AudioMuteButton.Background = speaker.Active
             ? StudioBrushes.Resolve(this, "StudioAccentSoftBrush")
             : StudioBrushes.Transparent;
-        if (!string.IsNullOrEmpty(audioMuteTooltip))
-        {
-            ToolTipService.SetToolTip(AudioMuteButton, audioMuteTooltip);
-            AutomationProperties.SetName(AudioMuteButton, audioMuteTooltip);
-        }
-        var hasRoute = !string.IsNullOrEmpty(audioRouteBadge);
-        AudioRouteText.Visibility = hasRoute ? Visibility.Visible : Visibility.Collapsed;
-        if (hasRoute && AudioRouteText.Text != audioRouteBadge)
-            AudioRouteText.Text = audioRouteBadge;
+        ToolTipService.SetToolTip(AudioMuteButton, speaker.Tooltip);
+        AutomationProperties.SetName(AudioMuteButton, speaker.Tooltip);
+        AudioRouteText.Visibility = speaker.RouteBadge != null ? Visibility.Visible : Visibility.Collapsed;
+        if (speaker.RouteBadge is { } badge && AudioRouteText.Text != badge)
+            AudioRouteText.Text = badge;
 
         RecordButtonHost.Visibility = RecordButton.Visibility = showRecordButton ? Visibility.Visible : Visibility.Collapsed;
         RecordButton.IsEnabled = recordEnabled;

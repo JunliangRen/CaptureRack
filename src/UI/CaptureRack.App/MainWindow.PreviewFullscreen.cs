@@ -1,4 +1,3 @@
-using CaptureRack.Audio;
 using CaptureRack.App.Controls;
 using CaptureRack.App.Views;
 using CaptureRack.Monitoring.Session;
@@ -180,11 +179,10 @@ public sealed partial class MainWindow
         var recordingActive = IsCaptureRecording && qcStop is null;
         var finalizing = (recordingTransition && qcStop is null) || LiveMediaSource?.IsFinalizing == true;
         var isRfPlayback = IsRfActive && rfInspector.IsPlayback;
-        var showAudio = ActiveWorkspaceCapabilities.SupportsLocalAudioMonitor;
-        var audioOn = SpeakerListening.ShowActiveIcon(listening.EnabledFor(RfHasAudio), audioMonitorVolume);
+        var speaker = FullscreenSpeaker.ForSource(ActiveWorkspaceCapabilities.SupportsLocalAudioMonitor,
+            listening.EnabledFor(RfHasAudio), audioMonitorVolume, L, audioMonitorRoute, visibleAudio?.ChannelCount ?? 0);
         var transport = FullscreenTransport.ForSource(isRfPlayback, rfInspector.PlaybackFile != null,
             isRfPlayback && RfHasVideoOutput, recordingClock.IsRunning);
-        var routeTag = audioMonitorRoute.BadgeLabel(visibleAudio?.ChannelCount ?? 0, L);
         var clockText = isRfPlayback && !recordingClock.IsRunning
             ? RfPlaybackTime.Text
             : RecordingElapsed.Text;
@@ -203,10 +201,7 @@ public sealed partial class MainWindow
             RecordActionLabel.Text,
             RecordButton.Style,
             L("ExitPreviewFullScreen"),
-            showAudioMute: showAudio,
-            audioMonitorActive: audioOn,
-            audioMuteTooltip: L(audioOn ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"),
-            audioRouteBadge: routeTag,
+            speaker,
             playback: transport.ShowPlayback ? RfPlaybackBar : null,
             showFieldStep: transport.ShowFieldStep,
             showSwitchDisplay: displayCount > 1,

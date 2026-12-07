@@ -352,6 +352,23 @@ internal static class StudioWindowContract
         finally { ring.UnregisterPropertyChangedCallback(ProgressRing.IsActiveProperty, token); }
     }
 
+    internal static async Task CheckFullscreenListeningAsync(FrameworkElement commands, Button options,
+        Action<Button> press, Func<Func<bool>, string, Task> until)
+    {
+        var mute = (Button)commands.FindName("AudioMuteButton");
+        var icon = (FontIcon)commands.FindName("AudioMuteIcon");
+        var badge = (FrameworkElement)commands.FindName("AudioRouteText");
+        bool Matches(string glyph) => mute.Visibility == Visibility.Visible && mute.IsEnabled && icon.Glyph == glyph &&
+            badge.Visibility == Visibility.Collapsed && ToolTipService.GetToolTip(options) is string label && label.Length > 0 &&
+            Equals(ToolTipService.GetToolTip(mute), label) && Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(mute) == label;
+        await until(() => Matches("\uE767"), "fullscreen listening on the selected stereo track");
+        var onLabel = ToolTipService.GetToolTip(mute);
+        press(mute);
+        await until(() => Matches("\uE74F") && !Equals(ToolTipService.GetToolTip(mute), onLabel), "mute from fullscreen");
+        press(mute);
+        await until(() => Matches("\uE767") && Equals(ToolTipService.GetToolTip(mute), onLabel), "restore fullscreen listening");
+    }
+
     internal static void CheckRfFullscreenButtons(FrameworkElement bar, FrameworkElement commands, string expected)
     {
         var main = (Button)bar.FindName("RfPlayPauseButton");

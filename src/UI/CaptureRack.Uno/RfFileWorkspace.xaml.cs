@@ -665,13 +665,11 @@ public sealed partial class RfFileWorkspace : UserControl
     {
         if (!fullscreen && externalPreview == null) return;
         externalPreview?.SetRecordingTally(recording != null);
-        bool audioOn = SpeakerListening.ShowActiveIcon(settings.AudioMonitorEnabled, settings.AudioMonitorVolume);
         var transport = FullscreenTransport.ForSource(!receiverMode, file != null, HasDecodedVideo, recording != null);
         FullCommands.UpdateChrome(State.Text, StatusFooter.SignalBrushKey, recording != null, transitioning,
             receiverMode ? ClipClock.RecordingElapsed.Text : Time.Text, transport.ShowClock, receiverMode, ReceiverCommands.RecordButtonPart.IsEnabled,
             ReceiverCommands.RecordActionLabelPart.Text, ReceiverCommands.RecordButtonPart.Style, StudioLabels.Get("ExitPreviewFullScreen"),
-            showAudioMute: HasMonitorAudio, audioMonitorActive: audioOn,
-            audioMuteTooltip: StudioLabels.Get(audioOn ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"),
+            FullscreenSpeaker.ForSource(HasMonitorAudio, settings.AudioMonitorEnabled, settings.AudioMonitorVolume, StudioLabels.Get),
             playback: transport.ShowPlayback ? FileTransport : null, showFieldStep: transport.ShowFieldStep,
             switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));
     }

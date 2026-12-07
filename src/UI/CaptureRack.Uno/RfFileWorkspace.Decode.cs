@@ -226,7 +226,7 @@ public sealed partial class RfFileWorkspace
     private void PaintDecoded()
     {
         if (decoder is not { } active) return;
-        UpdateDecodedSpeaker();
+        ShowDecodedSpeakerStatus();
         active.FieldMode = SelectedFieldMode;
         active.FullRaster = Raster.SelectedIndex == 1;
         active.ScopeFeed.DeinterlaceMode = display.Deinterlace;

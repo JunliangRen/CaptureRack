@@ -453,6 +453,15 @@ public static partial class StartupHook
                     throw new InvalidOperationException("Setting the LaserDisc AC-3 RF delay changed the file session or failed to reach the decoder.");
                 Control<ComboBox>("Profile").SelectedIndex = 1;
                 if (delay.Visibility != Visibility.Collapsed) throw new InvalidOperationException("AC-3 RF delay shown for PCM.");
+                ChooseLayout(workspace, "Focus");
+                Press(fullScreen);
+                await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(fullScreen), "Exit full screen"), "fullscreen LaserDisc monitor");
+                await StudioWindowContract.CheckFullscreenListeningAsync(transport,
+                    (Button)Part(Control<FrameworkElement>("MonitorOptions"), "AudioMonitorMuteButton"), Press, Until);
+                Press(exit);
+                await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(fullScreen), "Full screen preview"), "exit LaserDisc monitor");
+                if (owner.GetValue(workspace) != session || SliderSample() != paused)
+                    throw new InvalidDataException("Fullscreen listening changed the paused RF file position.");
             }
         }
         await ExercisePlayingSeeksAsync(workspace, folder, Open);

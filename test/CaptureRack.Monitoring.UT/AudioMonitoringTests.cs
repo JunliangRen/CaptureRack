@@ -1,11 +1,28 @@
 using CaptureRack.App;
 using CaptureRack.Audio;
+using CaptureRack.Monitoring.Session;
 using Xunit;
 
 namespace CaptureRack.Monitoring.UT;
 
 public sealed class AudioMonitoringTests
 {
+    [Theory]
+    [InlineData(false, true, 1, 2, 0, false, true, null)]
+    [InlineData(true, false, 1, 2, 0, false, false, null)]
+    [InlineData(true, true, 0, 8, 1, false, false, "3-4")]
+    [InlineData(true, true, .005, 2, 0, false, false, null)]
+    [InlineData(true, true, .006, 2, 0, false, true, null)]
+    [InlineData(true, true, .8, 5, 3, false, true, "5")]
+    [InlineData(true, true, 1, 8, 0, true, true, "translated AudioMonitorDownmixShort")]
+    public void FullscreenShowsTheSourceListeningChoiceAndEffectiveRoute(bool available, bool enabled, double volume,
+        int channels, int pair, bool downmix, bool active, string? badge)
+    {
+        var route = downmix ? AudioMonitorRoute.Downmix : AudioMonitorRoute.Pair(pair);
+        var speaker = FullscreenSpeaker.ForSource(available, enabled, volume, key => "translated " + key, route, channels);
+        Assert.Equal(new FullscreenSpeaker(available, active, active ? "translated AudioMonitorOnTooltip" : "translated AudioMonitorOffTooltip", badge), speaker);
+    }
+
     [Theory]
     [InlineData(0, 3, false, false, null)]
     [InlineData(1, 3, false, true, null)]

@@ -550,16 +550,14 @@ public sealed partial class MonitorWorkspace : UserControl
         OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
         externalPreview?.SetRecordingTally(writing);
         UpdatePreviewPlaceholder();
-        bool audioOn = SpeakerListening.ShowActiveIcon(SpeakerPreferences.AudioMonitorEnabled, SpeakerPreferences.AudioMonitorVolume);
         if (fullscreen || externalPreview != null)
         {
             var transport = FullscreenTransport.ForSource(filePlayback: false, recording: writing);
             FullCommands.UpdateChrome(Toolbar.StageSignalText.Text, Toolbar.SignalDotKey, writing, transition,
                 ClipClock.RecordingElapsed.Text, transport.ShowClock, commands.ShowRecording, RecordButton.IsEnabled, CaptureCommands.RecordActionLabelPart.Text,
                 RecordButton.Style, StudioLabels.Get("ExitPreviewFullScreen"),
-                showAudioMute: CurrentCapabilities.SupportsLocalAudioMonitor, audioMonitorActive: audioOn,
-                audioMuteTooltip: StudioLabels.Get(audioOn ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip"),
-                audioRouteBadge: SpeakerPreferences.Route.BadgeLabel(monitorLevels?.ChannelCount ?? 0, StudioLabels.Get),
+                FullscreenSpeaker.ForSource(CurrentCapabilities.SupportsLocalAudioMonitor, SpeakerPreferences.AudioMonitorEnabled,
+                    SpeakerPreferences.AudioMonitorVolume, StudioLabels.Get, SpeakerPreferences.Route, monitorLevels?.ChannelCount ?? 0),
                 switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));
         }
     }

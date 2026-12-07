@@ -473,6 +473,17 @@ public sealed partial class MainWindow
                     }
                 }
             }
+            family.SelectedIndex = 3;
+            Box("LdTrack").SelectedIndex = 1;
+            await Until(() => RfHasAudio && RfHasVideoOutput, "LaserDisc picture and PCM selected");
+            Press(LayoutFocusBtn);
+            SetPreviewFullscreen(true);
+            await Until(() => previewFullscreen && fullscreenWindow != null, "fullscreen LaserDisc monitor");
+            await StudioWindowContract.CheckFullscreenListeningAsync(fullscreenWindow!.Transport,
+                (Button)monitorOptionsBar.FindName("AudioMonitorMuteButton"), Press, Until);
+            SetPreviewFullscreen(false);
+            await Until(() => !previewFullscreen, "exit LaserDisc monitor");
+            family.SelectedIndex = 4;
             var listeningStates = new List<bool>();
             void CheckListen(bool expected)
             {

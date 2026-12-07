@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using CaptureRack.Monitoring.Video;
 using Microsoft.UI.Windowing;
+using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -126,10 +127,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
         string recordLabel,
         Style recordStyle,
         string exitLabel,
-        bool showAudioMute = false,
-        bool audioMonitorActive = false,
-        string audioMuteTooltip = "",
-        string? audioRouteBadge = null,
+        FullscreenSpeaker speaker,
         Studio.StudioRfPlaybackBar? playback = null,
         bool showFieldStep = false,
         bool showSwitchDisplay = false,
@@ -137,8 +135,8 @@ internal sealed partial class FullscreenPreviewWindow : Window
     {
         AutomationProperties.SetName(PreviewImage, previewAccessibleName);
         Commands.UpdateChrome(statusText, signalDotBrushKey, recordingActive, finalizing, clockText, showClock,
-            showRecordButton, recordEnabled, recordLabel, recordStyle, exitLabel, showAudioMute, audioMonitorActive,
-            audioMuteTooltip, audioRouteBadge, playback, showFieldStep, showSwitchDisplay, switchDisplayTooltip);
+            showRecordButton, recordEnabled, recordLabel, recordStyle, exitLabel, speaker,
+            playback, showFieldStep, showSwitchDisplay, switchDisplayTooltip);
         SetRecordingTally(recordingActive);
     }
 
