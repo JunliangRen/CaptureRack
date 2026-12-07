@@ -256,6 +256,16 @@ if __name__ == "__main__":
                     assert live[key]["actual"] == live[key]["expected"], (side, key, live[key])
             else:
                 assert stopped in (live["stopped"]["expected"], live["later"]["expected"]), (side, stopped)
+        def manual_report(side):
+            return json.loads((evidence / side / "camera-manual.json").read_bytes())
+        before_manual, after_manual = manual_report("before"), manual_report("after")
+        first_video = {"Bytes": 691200, "Start": "00:00:00.0010000", "End": "00:00:00.0410000", "Discontinuity": False}
+        first_audio = {"Bytes": 16, "Frames": 4, "Start": "00:00:00.0060000", "End": "00:00:00.0070000", "Discontinuity": False}
+        for name, expected_packet in (("FirstVideoPacket", first_video), ("FirstAudioPacket", first_audio)):
+            assert after_manual.pop(name) == expected_packet, name
+            if name in before_manual:
+                assert before_manual.pop(name) == expected_packet, name
+        assert before_manual == after_manual, "Existing manual DirectShow v1 report evidence changed"
         def pcm_report(side):
             return json.loads((evidence / side / "camera-pcm.json").read_bytes())
         before, after = pcm_report("before"), pcm_report("after")

@@ -385,10 +385,8 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         var video = result.VideoFormat;
         bool known = video.IsMpeg2Video || DirectShowPreviewVideo.Encoding(video) != null;
         bool? complete = first == null || (!known && first.Bytes > 0) ? null : DirectShowPreviewVideo.HasVideoSample(video, first.Bytes);
-        int? frames = result.AudioFormat is { IsPcm: true, BlockAlign: > 0 } af && pcm is { Bytes: > 0 } &&
-            pcm.Bytes % af.BlockAlign == 0 ? pcm.Bytes / af.BlockAlign : null;
         return Details.DescribeInspection(result.Video.Samples, result.Audio?.Samples, result.DriverDroppedFrames,
-            first, ScanOrder(video), complete, pcm, frames);
+            first, ScanOrder(video), complete, pcm, formatChecks.Sample?.AudioPacketDetails?.Frames);
     }
 
     private void ShowPreviewEvidence(DirectShowFormat selected)

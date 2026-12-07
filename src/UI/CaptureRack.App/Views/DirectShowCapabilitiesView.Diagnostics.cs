@@ -81,14 +81,6 @@ public sealed partial class DirectShowCapabilitiesView
     private static DirectShowDiagnosticFailure? Redact(DirectShowDiagnosticFailure? failure, string deviceId) =>
         failure is null ? null : failure with { Message = CameraDiagnosticReport.RedactDevice(failure.Message, deviceId, StringComparison.OrdinalIgnoreCase) };
 
-    private static object? ReportCheck(DirectShowDiagnosticCheck? check, string deviceId) => check is null ? null : new
-    {
-        check.NegotiatedVideo,
-        check.NegotiatedAudio,
-        StopReason = check.Result?.StopReason,
-        VideoSamples = check.Result is { StopReason: not "negotiated" } result ? result.Video : null,
-        AudioSamples = check.Result is { StopReason: not "negotiated" } sampled ? sampled.Audio : null,
-        DriverDroppedFrames = check.Result?.DriverDroppedFrames,
-        Failure = Redact(check.Failure, deviceId)
-    };
+    private static DirectShowCheckReport? ReportCheck(DirectShowDiagnosticCheck? check, string deviceId) =>
+        check?.ToReport(Redact(check.Failure, deviceId));
 }

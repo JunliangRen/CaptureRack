@@ -11,6 +11,55 @@ public sealed class CameraFormatCheckTests
 
     private static readonly PcmInputDevice Microphone = new("input", "Stereo", 48000, 2, 24);
 
+    [Theory]
+    [InlineData(12, 2)]
+    [InlineData(11, null)]
+    public void AudioErrorBeforeDeliveryPreservesTheFirstErrorAndFirstObservedPacket(int bytes, int? frames)
+    {
+        var result = CameraFormatCheck.Inspect((fmt, video, pcm, error, _) =>
+        {
+            fmt(Returned);
+            video(new(new byte[4], false), CameraScan.Unknown, false);
+            error(new IOException("microphone interrupted"));
+            pcm(new(new byte[bytes], true, TimeSpan.Zero, null));
+            pcm(new(new byte[18], false));
+        }, Microphone, true, Timeout, TestContext.Current.CancellationToken);
+        Assert.Equal("microphone interrupted", result.AudioFailure);
+        Assert.Equal(2, result.AudioPackets!.Samples);
+        Assert.Equal(bytes, result.AudioPackets.First!.Bytes);
+        Assert.Equal(new CameraPcmSampleEvidence(bytes, frames, TimeSpan.Zero, null, true), result.FirstAudioPacket);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ReportsExposeFirstDeliveryEvenWhenReadingOlderSampleChecks(bool video, bool audio)
+    {
+        // The first version of these checks stored Sample and AudioSample without packet counters.
+        var previous = System.Text.Json.JsonSerializer.SerializeToElement(new
+        {
+            Negotiated = Returned,
+            Sample = video ? CameraSampleEvidence.From(Returned, new(new byte[4], true), CameraScan.TopFirst, false) : null,
+            AudioSample = audio ? new CameraPcmSampleEvidence(6, 1, TimeSpan.FromTicks(34), null, true) : null,
+            Failure = (string?)null
+        });
+        var check = System.Text.Json.JsonSerializer.Deserialize<CameraFormatCheck>(previous)!;
+        var doc = System.Text.Json.JsonSerializer.SerializeToElement(check);
+        Assert.Equal(video, doc.TryGetProperty("FirstVideoPacket", out var first));
+        if (video)
+        {
+            Assert.Equal(4, first.GetProperty("Bytes").GetInt32());
+            Assert.True(first.GetProperty("Discontinuity").GetBoolean());
+            Assert.Equal(System.Text.Json.JsonValueKind.Null, first.GetProperty("Start").ValueKind);
+        }
+        Assert.Equal(audio, doc.TryGetProperty("FirstAudioPacket", out first));
+        if (audio) Assert.True(System.Text.Json.JsonElement.DeepEquals(previous.GetProperty("AudioSample"), first));
+        Assert.True(System.Text.Json.JsonElement.DeepEquals(previous.GetProperty("Sample"), doc.GetProperty("Sample")));
+        Assert.False(doc.TryGetProperty("VideoPackets", out _));
+    }
+
     [Fact]
     public void SampleCheckObservesTwoSecondsOfBothTracksAndExcludesTeardownDelivery()
     {

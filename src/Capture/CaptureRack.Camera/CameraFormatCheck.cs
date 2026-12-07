@@ -48,6 +48,13 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CapturePacketStatistics? AudioPackets { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CapturePacketInfo? FirstVideoPacket => VideoPackets?.First ?? (Sample is { } first
+        ? new(first.Bytes, first.Start, first.End, first.Discontinuity) : null);
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CameraPcmSampleEvidence? FirstAudioPacket => AudioSample;
+
     public static bool SupportsPacketInspection(uint? subtype) =>
         (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) && subtype is > 0;
 
@@ -149,11 +156,12 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
                 if (audio == null || stop.IsCancellationRequested) return;
                 BeginObservation();
                 audioPackets?.Receive(packet);
-                if (audioDone != 0) return;
+                // A source error can precede a real delivery within the sample window.
+                if (sample ? firstPcm != null : audioDone != 0) return;
                 var evidence = CameraPcmSampleEvidence.From(audio, packet);
                 if (sample) firstPcm = evidence;
                 if (evidence.Frames.HasValue) negotiatedAudio = audio.Format;
-                else audioFailure = "Incomplete camera PCM sample.";
+                else audioFailure ??= "Incomplete camera PCM sample.";
                 Complete(ref audioDone);
             }, error =>
             {

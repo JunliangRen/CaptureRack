@@ -11,6 +11,55 @@ public sealed class DirectShowLiveSessionTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
+    [Theory]
+    [InlineData(false, false, false, false, false)]
+    [InlineData(true, false, false, false, false)]
+    [InlineData(true, false, true, false, false)]
+    [InlineData(true, true, true, false, false)]
+    [InlineData(true, true, false, true, true)]
+    [InlineData(true, true, true, true, true)]
+    [InlineData(true, true, true, true, false)]
+    public void ManualReportKeepsLegacyFieldsAndOnlyAddsDeliveredPackets(bool sample, bool selectAudio,
+        bool receivedVideo, bool receivedAudio, bool aligned)
+    {
+        var device = new DirectShowDevice(0, "fixture", "Camera");
+        var video = new DirectShowFormat(1, "pin", "Video", "video", Guid.Empty, Guid.Empty, Guid.Empty);
+        var pcm = new DirectShowFormat(2, "mic", "Audio", "audio", Guid.Empty, Guid.Empty, Guid.Empty)
+        { SampleRate = 48000, Channels = 2, BitsPerSample = 24, BlockAlign = 8, WaveFormatTag = 1 };
+        var videoCount = new CapturePacketCounter();
+        var audioCount = new CapturePacketCounter();
+        if (receivedVideo) videoCount.Receive(new([], true), 13);
+        if (receivedAudio) audioCount.Receive(new(new byte[aligned ? 16 : 15], true, TimeSpan.Zero, TimeSpan.FromTicks(72)));
+        var vs = DirectShowStreamStats.From(videoCount.Snapshot());
+        var aus = selectAudio ? DirectShowStreamStats.From(audioCount.Snapshot()) : null;
+        var result = new DirectShowCaptureResult(device, video, selectAudio ? pcm : null, vs, aus, null, sample ? "duration" : "negotiated", null);
+        var reason = new DirectShowDiagnosticFailure("receive", null, "redacted");
+        var check = new DirectShowDiagnosticCheck(video, result.AudioFormat, result, null) { FirstVideoPacket = vs.First, FirstAudioPacket = aus?.First };
+        var report = JsonSerializer.SerializeToElement(check.ToReport(reason));
+        var previous = JsonSerializer.SerializeToElement(new
+        {
+            NegotiatedVideo = video,
+            NegotiatedAudio = result.AudioFormat,
+            result.StopReason,
+            VideoSamples = sample ? vs : null,
+            AudioSamples = sample ? aus : null,
+            result.DriverDroppedFrames,
+            Failure = reason
+        });
+        foreach (var property in previous.EnumerateObject())
+            Assert.True(JsonElement.DeepEquals(property.Value, report.GetProperty(property.Name)), property.Name);
+        Assert.Equal(7 + (receivedVideo ? 1 : 0) + (receivedAudio ? 1 : 0), report.EnumerateObject().Count());
+        Assert.Equal(receivedVideo, report.TryGetProperty("FirstVideoPacket", out var first));
+        if (receivedVideo) Assert.Equal(vs.First, first.Deserialize<CapturePacketInfo>());
+        Assert.Equal(receivedAudio, report.TryGetProperty("FirstAudioPacket", out first));
+        if (receivedAudio)
+        {
+            var expected = new CaptureRack.Camera.CameraPcmSampleEvidence(aligned ? 16 : 15, aligned ? 2 : null,
+                TimeSpan.Zero, TimeSpan.FromTicks(72), true);
+            Assert.Equal(expected, first.Deserialize<CaptureRack.Camera.CameraPcmSampleEvidence>());
+        }
+    }
+
     [Fact]
     public void SampleWorkerTransportsFirstPacketDetailsWithoutChangingExistingStreamReport()
     {

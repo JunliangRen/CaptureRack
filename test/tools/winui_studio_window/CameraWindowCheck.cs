@@ -46,6 +46,12 @@ public sealed partial class DirectShowCapabilitiesView
                 $"First Video packet · {frameBytes:N0} B · {L(ScanOrder(video))} · 1–41 ms",
                 "First Audio packet · 16 B · 4 PCM frames · 6–7 ms");
         Row("manual", DescribeSelection(video, pcm), manualText);
+        comparisonReport = null;
+        CopyDiagnosticsClicked(Details.CopyDiagnosticsButton, new RoutedEventArgs());
+        for (int i = 0; i < 500 && comparisonReport == null; ++i) await Task.Delay(10);
+        using (var doc = JsonDocument.Parse(comparisonReport ?? throw new TimeoutException("Copy manual packet report")))
+            File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_CHECK")!, "camera-manual.json"),
+                doc.RootElement.GetProperty("Sample").GetRawText());
         using var advance = new SemaphoreSlim(0);
         using var delivered = new SemaphoreSlim(0);
         using var feed = new PreviewFeed();

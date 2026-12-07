@@ -1,3 +1,7 @@
+using System.Text.Json.Serialization;
+using CaptureRack.Camera;
+using CaptureRack.Core;
+
 namespace CaptureRack.DirectShow.Windows.Capture;
 
 public enum DirectShowInspectionOperation { List, Probe, Negotiate, Sample, Controls, DiagnosticDevice, DiagnosticCheck }
@@ -37,6 +41,32 @@ public sealed record DirectShowDiagnosticFailure(string Stage, string? HResult, 
 public sealed record DirectShowDiagnosticCheck(DirectShowFormat? NegotiatedVideo, DirectShowFormat? NegotiatedAudio,
     DirectShowCaptureResult? Result, DirectShowDiagnosticFailure? Failure)
 {
-    public CaptureRack.Core.CapturePacketInfo? FirstVideoPacket { get; init; }
-    public CaptureRack.Core.CapturePacketInfo? FirstAudioPacket { get; init; }
+    public CapturePacketInfo? FirstVideoPacket { get; init; }
+    public CapturePacketInfo? FirstAudioPacket { get; init; }
+
+    [JsonIgnore]
+    internal CameraPcmSampleEvidence? AudioPacketDetails => FirstAudioPacket is { } first
+        ? CameraPcmSampleEvidence.FromPacket(first, Result?.AudioFormat is { IsPcm: true } audio ? audio.BlockAlign : null) : null;
+
+    internal DirectShowCheckReport ToReport(DirectShowDiagnosticFailure? failure)
+    {
+        var sampled = Result is { StopReason: not "negotiated" };
+        return new(NegotiatedVideo, NegotiatedAudio, Result?.StopReason, sampled ? Result?.Video : null,
+            sampled ? Result?.Audio : null, Result?.DriverDroppedFrames, failure)
+        {
+            FirstVideoPacket = sampled ? FirstVideoPacket : null,
+            FirstAudioPacket = sampled ? AudioPacketDetails : null
+        };
+    }
+}
+
+internal sealed record DirectShowCheckReport(DirectShowFormat? NegotiatedVideo, DirectShowFormat? NegotiatedAudio,
+    string? StopReason, DirectShowStreamStats? VideoSamples, DirectShowStreamStats? AudioSamples,
+    int? DriverDroppedFrames, DirectShowDiagnosticFailure? Failure)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CapturePacketInfo? FirstVideoPacket { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CameraPcmSampleEvidence? FirstAudioPacket { get; init; }
 }

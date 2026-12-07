@@ -119,6 +119,9 @@ public static partial class StartupHook
             var audioPackets = check.GetProperty("AudioPackets");
             var count = audioPackets.GetProperty("Samples").GetInt64();
             var text = ((TextBlock)Part(details, "SampleText")).Text;
+            if (check.TryGetProperty("FirstAudioPacket", out var firstPcm) != expectAudio ||
+                (expectAudio && !JsonElement.DeepEquals(firstPcm, pcm)))
+                throw new InvalidDataException("The exported first audio packet disagreed with PCM evidence: " + check);
             if ((count > 0) != expectAudio || !text.Contains($"Audio · {count:N0} packets") ||
                 text.Contains("First Audio packet") != expectAudio ||
                 (expectAudio && audioPackets.GetProperty("First").GetProperty("Bytes").GetInt32() != pcm.GetProperty("Bytes").GetInt32()))
@@ -151,6 +154,10 @@ public static partial class StartupHook
         var inspection = root.GetProperty("Sample");
         var packets = inspection.GetProperty("VideoPackets");
         var count = packets.GetProperty("Samples").GetInt64();
+        if (!JsonElement.DeepEquals(packets.GetProperty("First"), inspection.GetProperty("FirstVideoPacket")) ||
+            root.GetProperty("Negotiation").TryGetProperty("FirstVideoPacket", out _) ||
+            root.GetProperty("Negotiation").TryGetProperty("FirstAudioPacket", out _))
+            throw new InvalidDataException("The report mixed negotiated streams and delivered packets: " + inspection);
         if (count < 1 || !received.Text.Contains($"Video · {count:N0} packets") ||
             !received.Text.Contains("Driver-reported drops · Not reported") || !received.Text.Contains("First Video packet") ||
             packets.GetProperty("First").GetProperty("Bytes").GetInt32() != inspection.GetProperty("Sample").GetProperty("Bytes").GetInt32() ||
