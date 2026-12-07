@@ -100,7 +100,7 @@ internal static unsafe partial class AvCameraStream
         private static CameraVideoFormat Describe(CameraInspectorMode mode, bool inspectPackets)
         {
             if (mode.Size is not { Width: > 0 and <= 8192, Height: > 0 and <= 8192 } size ||
-                (CameraVideoStream.AppleEncoding(mode.PixelCode) ?? (inspectPackets ? CameraFormatCheck.PacketEncoding(mode.PixelCode, true) : null)) is not { } encoding)
+                (CameraVideoStream.AppleEncoding(mode.PixelCode) ?? CameraVideoStream.PacketEncoding(mode.PixelCode, true, inspectPackets)) is not { } encoding)
                 throw new NotSupportedException("Unsupported AVFoundation picture layout.");
             bool yuv420 = CameraYuv420.FromEncoding(encoding).HasValue;
             if (yuv420 && ((size.Width | size.Height) & 1) != 0)

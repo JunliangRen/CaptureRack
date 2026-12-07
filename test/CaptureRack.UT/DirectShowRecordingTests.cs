@@ -215,10 +215,10 @@ public sealed class DirectShowRecordingTests
     [InlineData(null)]
     [InlineData(".encoding.json")]
     [InlineData(".recording.json")]
-    public async Task NativeMpeg2PacketsAndStereoPcmUseAvailableContainer(string? existingReportSuffix)
+    public async Task DirectShowAndUnixMpeg2WritersPreserveTheSamePicturesAndStereoPcm(string? existingReportSuffix)
     {
         var tools = QcReports.FindTools();
-        if (tools.FfmpegPath == null || tools.FfprobePath == null) return;
+        Assert.SkipWhen(tools.FfmpegPath == null || tools.FfprobePath == null, "Requires FFmpeg and FFprobe.");
         var folder = Directory.CreateTempSubdirectory();
         var cancellation = TestContext.Current.CancellationToken;
         try
@@ -236,6 +236,11 @@ public sealed class DirectShowRecordingTests
             var reportPath = Path.Combine(folder.FullName, "capture.mp4") + existingReportSuffix;
             if (existingReportSuffix != null) await File.WriteAllTextAsync(reportPath, "previous clip", cancellation);
             var writer = DirectShowRecording.Start(Path.Combine(folder.FullName, "capture.mkv"), video, Audio(), tools);
+            var unixDirectory = folder.CreateSubdirectory("unix");
+            string unixCollision = Path.Combine(unixDirectory.FullName, "capture.mp4") + existingReportSuffix;
+            if (existingReportSuffix != null) await File.WriteAllTextAsync(unixCollision, "previous clip", cancellation);
+            var unix = CameraPacketRecording.StartPackedVideo(Path.Combine(unixDirectory.FullName, "capture.mkv"),
+                "V4L2", "fixture", "MPEG2", 128, 96, 400000, null, new(), tools, new("PCM", 24, 48000, 2, null));
             byte[] pcm = new byte[1920 * 6];
             new Random(42).NextBytes(pcm);
             for (int i = 0; i < 10; i++)
@@ -244,15 +249,36 @@ public sealed class DirectShowRecordingTests
                 var end = time + TimeSpan.FromMilliseconds(40);
                 writer.Accept(true, new(picture, false, time, end));
                 writer.Accept(false, new(pcm, false, time, end));
+                unix.Accept(true, new(picture, false, time, end));
+                unix.Accept(false, new(pcm, false, time, end));
             }
             writer.Complete();
-            var path = await writer.Completion;
+            unix.Complete();
+            var paths = await Task.WhenAll(writer.Completion, unix.Completion);
+            var path = paths[0];
+            Assert.Equal(Path.GetExtension(path), Path.GetExtension(paths[1]));
+            if (existingReportSuffix != null) Assert.Equal("previous clip", await File.ReadAllTextAsync(unixCollision, cancellation));
             Assert.Equal(existingReportSuffix == null ? ".mp4" : ".mkv", Path.GetExtension(path));
             if (existingReportSuffix != null) Assert.Equal("previous clip", await File.ReadAllTextAsync(reportPath, cancellation));
             var qc = await QcReports.RunAsync(path, cancellation: cancellation);
             Assert.True(qc.Status == QcStatus.Passed, qc.Summary);
             Assert.Equal(10, qc.DecodedVideoFrames);
             Assert.Equal(19200, qc.DecodedAudioSampleFrames);
+            var unixQc = await QcReports.RunAsync(paths[1], cancellation: cancellation);
+            Assert.True(unixQc.Status == QcStatus.Passed, unixQc.Summary);
+            Assert.Equal(qc.DecodedVideoFrames, unixQc.DecodedVideoFrames);
+            Assert.Equal(qc.DecodedAudioSampleFrames, unixQc.DecodedAudioSampleFrames);
+            // Each writer timestamps its first delivery relative to its own start. Compare decoded
+            // duration, byte count and checksum in delivery order within each stream.
+            static string[] Payloads(string file, string stream) => File.ReadLines(file)
+                .Where(line => line.StartsWith(stream, StringComparison.Ordinal))
+                .Select(line => string.Join(",", line.Split(',').Skip(3))).ToArray();
+            foreach (string stream in new[] { "0,", "1," })
+            {
+                var reference = Payloads(qc.FrameMd5!, stream);
+                Assert.NotEmpty(reference);
+                Assert.Equal(reference, Payloads(unixQc.FrameMd5!, stream));
+            }
         }
         finally { folder.Delete(recursive: true); }
     }

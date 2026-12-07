@@ -11,20 +11,45 @@ public sealed class CameraFormatCheckTests
 
     private static readonly PcmInputDevice Microphone = new("input", "Stereo", 48000, 2, 24);
 
+    [Fact]
+    public void NegotiatedMpeg2CannotRecordWithInvalidGeometryOrAnUnknownClock()
+    {
+        var format = Returned with { Encoding = "MPEG2", Stride = 0 };
+        Assert.True(format.CanRecord);
+        Assert.False((format with { Interval = null }).CanRecord);
+        Assert.False((format with { Size = new(0, 480) }).CanRecord);
+        Assert.False((format with { Size = new(720, 8193) }).CanRecord);
+    }
+
+    [Theory]
+    [InlineData(false, 0x3247504du, true)]
+    [InlineData(true, 0x6d703276u, true)]
+    [InlineData(false, 0x6d703276u, false)]
+    [InlineData(true, 0x61766331u, false)]
+    [InlineData(false, 0x43564548u, false)]
+    public void RecordOnlyModeRequiresAUsableClockAndDimensions(bool apple, uint code, bool supported)
+    {
+        var mode = new CameraInspectorMode(1, 0, code, "", new(720, 480), new(1001, 30000));
+        Assert.Equal(supported, CameraVideoStream.SupportsRecordOnly(mode, apple));
+        Assert.False(CameraVideoStream.SupportsRecordOnly(mode with { Interval = null }, apple));
+        Assert.False(CameraVideoStream.SupportsRecordOnly(mode with { Size = new(8193, 480) }, apple));
+        Assert.False(CameraVideoStream.SupportsRecordOnly(mode with { Size = null }, apple));
+    }
+
     [Theory]
     [InlineData(0x34363248u, 0x61766331u, "H264")]
     [InlineData(0x43564548u, 0x68766331u, "HEVC")]
     [InlineData(0x3247504du, 0x6d703276u, "MPEG2")]
-    public void BothProvidersInspectPacketsIndependentlyOfPreviewAndRecording(uint linux, uint apple, string encoding)
+    public void BothProvidersInspectPacketsIndependentlyOfPreview(uint linux, uint apple, string encoding)
     {
-        Assert.Equal(encoding, CameraFormatCheck.PacketEncoding(linux, false));
-        Assert.Equal(encoding, CameraFormatCheck.PacketEncoding(apple, true));
-        Assert.Null(CameraFormatCheck.PacketEncoding(linux, true));
-        Assert.Null(CameraFormatCheck.PacketEncoding(apple, false));
+        Assert.Equal(encoding, CameraVideoStream.PacketEncoding(linux, false, inspectPackets: true));
+        Assert.Equal(encoding, CameraVideoStream.PacketEncoding(apple, true, inspectPackets: true));
+        Assert.Null(CameraVideoStream.PacketEncoding(linux, true, inspectPackets: true));
+        Assert.Null(CameraVideoStream.PacketEncoding(apple, false, inspectPackets: true));
         Assert.Null(CameraVideoStream.AppleEncoding(apple));
         Assert.Null(CameraVideoStream.LinuxEncoding(linux));
         var format = Returned with { Stride = 0, Encoding = encoding };
-        Assert.False(format.CanRecord);
+        Assert.Equal(encoding == "MPEG2", format.CanRecord);
         Assert.False(CameraSampleEvidence.From(format, new([], false), CameraScan.Progressive, false).Complete);
         Assert.False(CameraSampleEvidence.From(format, new(new byte[7], false), CameraScan.TopFirst, true).Complete);
         Assert.True(CameraSampleEvidence.From(format, new(new byte[7], false), CameraScan.TopFirst, false).Complete);

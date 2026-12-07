@@ -86,8 +86,10 @@ public static class RecordingPaths
 
     public static string CameraClipName(string? label, DateTime? localTime, string backend, string pixelEncoding, RecordingOutput output)
     {
-        string extension = localTime.HasValue ? ".mkv" :
-            PreviewExtensions(RecordingEncoding.ContainerExtensionsFor(output == RecordingOutput.Native && pixelEncoding == "MJPG", output == RecordingOutput.Mpeg2));
+        var extensions = output == RecordingOutput.Native
+            ? RecordingEncoding.ContainerExtensionsFor(pixelEncoding == "MJPG", pixelEncoding == "MPEG2")
+            : RecordingEncoding.ContainerExtensionsFor(false, output == RecordingOutput.Mpeg2);
+        string extension = localTime.HasValue ? ".mkv" : PreviewExtensions(extensions);
         return $"{BuildPrefix(label, localTime)}_{backend}_{pixelEncoding}{extension}";
     }
 

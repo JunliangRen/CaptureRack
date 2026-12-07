@@ -105,11 +105,12 @@ public sealed class CameraPacketRecording
             audioTrack = new(pcm.SampleRateHz.Value, pcm.Channels.Value, pcm.BitDepth.Value, align);
             audioFormat = new("Audio", pcm.Codec, Guid.Empty, null, null, null, null, pcm.SampleRateHz, pcm.Channels, pcm.BitDepth);
         }
-        bool jpeg = encodingTag == "MJPG";
+        bool mpeg2 = encodingTag == "MPEG2";
+        bool compressed = mpeg2 || encodingTag == "MJPG";
         var yuv = CameraYuv420.FromEncoding(encodingTag);
         var rgb = PackedRgbLayout.FromEncoding(encodingTag);
         var packedRow = CameraPacked422.RowBytes(encodingTag, (uint)width);
-        if (!(jpeg || yuv.HasValue || rgb.HasValue || packedRow.HasValue) || width <= 0 || height <= 0 || frameTicks <= 0 ||
+        if (!(compressed || yuv.HasValue || rgb.HasValue || packedRow.HasValue) || width <= 0 || height <= 0 || frameTicks <= 0 ||
             yuv.HasValue && ((width | height) & 1) != 0)
             throw new NotSupportedException("Unsupported camera recording format.");
         var bitmap = new byte[40];
@@ -117,23 +118,23 @@ public sealed class CameraPacketRecording
         BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(4), width);
         BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(8), height);
         BinaryPrimitives.WriteUInt16LittleEndian(bitmap.AsSpan(12), 1);
-        BinaryPrimitives.WriteUInt16LittleEndian(bitmap.AsSpan(14), (ushort)(jpeg ? 24 : yuv.HasValue ? 12 : encodingTag == "v210" ? 20 : (rgb?.BytesPerPixel * 8 ?? 16)));
+        BinaryPrimitives.WriteUInt16LittleEndian(bitmap.AsSpan(14), (ushort)(compressed ? 24 : yuv.HasValue ? 12 : encodingTag == "v210" ? 20 : (rgb?.BytesPerPixel * 8 ?? 16)));
         var pixelTag = rgb.HasValue ? System.Text.Encoding.ASCII.GetBytes(rgb.Value.MatroskaTag) : null;
         if (pixelTag is null)
-            System.Text.Encoding.ASCII.GetBytes(yuv?.FourCc ?? encodingTag, bitmap.AsSpan(16, 4));
-        if (!jpeg)
+            System.Text.Encoding.ASCII.GetBytes(mpeg2 ? "MPG2" : yuv?.FourCc ?? encodingTag, bitmap.AsSpan(16, 4));
+        if (!compressed)
         {
             int frameBytes = checked(yuv.HasValue ? width * (height + height / 2) : rgb is { } layout ? width * layout.BytesPerPixel * height : (int)packedRow!.Value * height);
             BinaryPrimitives.WriteInt32LittleEndian(bitmap.AsSpan(20), frameBytes);
         }
-        var track = new NativeVideoTrack(bitmap, width, height, frameTicks, fieldOrder, pixelTag)
+        var track = new NativeVideoTrack(bitmap, width, height, frameTicks, fieldOrder, pixelTag, mpeg2)
         {
             FullRange = yuv?.FullRange
         };
         var format = new NativeCaptureFormat("Video", encodingTag, Guid.Empty, width, height, frameTicks,
             fieldOrder switch { 0 => "progressive", 1 => "top-first", 6 => "bottom-first", _ => null }, null, null, null)
         { InputConnector = inputConnector };
-        return Start(path, track, audioTrack, format, audioFormat, jpeg, source, tools, device, null, encoding);
+        return Start(path, track, audioTrack, format, audioFormat, compressed, source, tools, device, null, encoding);
     }
 
     internal static CameraPacketRecording Start(string path, NativeVideoTrack videoTrack, NativePcmTrack? audioTrack,

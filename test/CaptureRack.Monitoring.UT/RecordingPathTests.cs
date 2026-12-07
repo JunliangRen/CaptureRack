@@ -76,6 +76,8 @@ public sealed class RecordingPathTests
     [InlineData("V4L2", "YUY2", false, ".mov (.mov / .mp4 / .mkv)")]
     [InlineData("AVFoundation", "v210", true, ".mov (.mov / .mp4 / .mkv)")]
     [InlineData("AVFoundation", "MJPG", false, ".ts (.ts / .mov / .mp4 / .mkv)")]
+    [InlineData("V4L2", "MPEG2", false, ".mp4 (.mp4 / .mkv)")]
+    [InlineData("AVFoundation", "MPEG2", true, ".mov (.mov / .mp4 / .mkv)")]
     [InlineData("V4L2", "MJPG", true, ".mov (.mov / .mp4 / .mkv)")]
     public void CameraPreviewUsesTheNegotiatedFormatAndWriterContainerOrder(string backend, string tag, bool software, string extensions)
     {

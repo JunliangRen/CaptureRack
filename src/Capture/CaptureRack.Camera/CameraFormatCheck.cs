@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Text.Json.Serialization;
 using CaptureRack.Audio;
 using CaptureRack.Core;
-using CaptureRack.Camera.Linux;
 using CaptureRack.Camera.MacOS;
 
 [assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(CaptureRack.Camera.CameraPcmSampleEvidence))]
@@ -26,42 +25,15 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AudioFailure { get; init; }
 
-    // These compressed samples have a driver-reported payload length and no row stride.
-    internal static string? PacketEncoding(uint? subtype, bool apple) => (apple, subtype) switch
-    {
-        (false, 0x34363248) or (true, 0x61766331) => "H264", // V4L2 H264 / Core Media avc1
-        (false, 0x43564548) or (true, 0x68766331) => "HEVC", // HEVC / hvc1
-        (false, 0x3247504d) or (true, 0x6d703276) => "MPEG2", // MPG2 / mp2v
-        _ => null
-    };
-
     public static bool SupportsPacketInspection(uint? subtype) =>
-        (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) && PacketEncoding(subtype, OperatingSystem.IsMacOS()) != null;
+        (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) && CameraVideoStream.PacketEncoding(subtype, OperatingSystem.IsMacOS(), inspectPackets: true) != null;
 
     private static void InspectVideo(string device, CameraInspectorMode mode, Action<CameraVideoFormat> format,
-        CameraVideoHandler receive, CancellationToken stop, long? origin = null)
-    {
-        if (OperatingSystem.IsMacOS())
-        {
-            AvCameraStream.Run(device, mode, format, receive, () => { }, stop, inspectPackets: true);
-            return;
-        }
-        if (OperatingSystem.IsLinux() && PacketEncoding(mode.PixelCode, false) is { } encoding)
-        {
-            V4l2Stream.Run(device, mode.ToV4l2Mode(), actual =>
-            {
-                if (actual.FourCc != mode.PixelCode || actual.Planes.Count != 1)
-                    throw new InvalidDataException("The camera did not negotiate the selected compressed stream.");
-                format(new(actual.Size, encoding, actual.Interval, 0, CameraVideoStream.LinuxScan(actual.Field)));
-            }, (packet, _, _, flags, field) => receive(packet, CameraVideoStream.LinuxScan(field), (flags & 0x40) != 0),
-                stop, origin);
-            return;
-        }
-        CameraVideoStream.Run(device, mode, format, receive, () => { }, stop, origin);
-    }
+        CameraVideoHandler receive, long? origin, CancellationToken stop) =>
+        CameraVideoStream.Run(device, mode, format, receive, () => { }, origin, null, inspectPackets: true, stop);
 
     public static CameraFormatCheck Run(string device, CameraInspectorMode mode, bool sample, CancellationToken token) =>
-        Inspect((format, receive, stop) => InspectVideo(device, mode, format, receive, stop),
+        Inspect((format, receive, stop) => InspectVideo(device, mode, format, receive, null, stop),
             sample, TimeSpan.FromSeconds(5), token);
 
     public static CameraFormatCheck Run(string device, CameraInspectorMode mode, bool sample, PcmInputDevice audio,
@@ -75,7 +47,7 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
             }
             if (!OperatingSystem.IsLinux() || linuxPcm == null) throw new PlatformNotSupportedException();
             long origin = Stopwatch.GetTimestamp();
-            RunLinuxInputs(videoStop => InspectVideo(device, mode, format, receive, videoStop, origin),
+            RunLinuxInputs(videoStop => InspectVideo(device, mode, format, receive, origin, videoStop),
                 audioStop => linuxPcm(audio, origin, pcm, audioStop), audioError, stop);
         }, audio, sample, TimeSpan.FromSeconds(5), token);
 

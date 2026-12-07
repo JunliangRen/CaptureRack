@@ -14,6 +14,46 @@ public sealed class CameraStreamRecordingTests
     };
 
     [Theory]
+    [InlineData("AVFoundation", true)]
+    [InlineData("V4L2", false)]
+    public async Task Mpeg2ClipWaitsForSequenceHeaderBeforeWritingVideoOrPcm(string backend, bool withHeader)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Path.Combine(folder.FullName, "clip.mkv");
+            var writer = CameraPacketRecording.StartPackedVideo(path, backend, "fixture", "MPEG2", 720, 480,
+                400000, 0, new(), default, new("PCM", 16, 48000, 2, null));
+            byte[] pcm = [1, 2, 3, 4];
+            writer.Accept(true, new([0, 0, 1, 0, 0, 8], false, TimeSpan.Zero));
+            writer.Accept(false, new(pcm, false, TimeSpan.Zero));
+            if (withHeader)
+            {
+                writer.Accept(true, new([0, 0, 1, 0xb3, 1, 2], false, TimeSpan.FromMilliseconds(40)));
+                writer.Accept(false, new(pcm, false, TimeSpan.FromMilliseconds(40)));
+            }
+            writer.Complete();
+            string media;
+            if (withHeader) media = await writer.Completion.WaitAsync(TimeSpan.FromSeconds(10), token);
+            else
+            {
+                await Assert.ThrowsAsync<IOException>(() => writer.Completion);
+                Assert.False(File.Exists(path));
+                media = writer.PartialPath;
+            }
+            var json = await File.ReadAllTextAsync(NativeCaptureReport.PathFor(media), token);
+            var report = System.Text.Json.JsonSerializer.Deserialize<NativeCaptureReport>(json, ReportOptions)!;
+            Assert.Equal("MPEG2", report.Video.Encoding);
+            Assert.Equal(withHeader ? 2 : 1, report.VideoCounts.ReceivedPackets);
+            Assert.Equal(withHeader ? 1 : 0, report.VideoCounts.WrittenPackets);
+            Assert.Equal(withHeader ? 1 : 0, report.AudioCounts!.WrittenPackets);
+            Assert.Equal(0, report.WriterRejectedPackets);
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Theory]
     [InlineData("YUY2")]
     [InlineData("UYVY")]
     public void ExplicitPitchPreservesBothRowsWithoutRequiringPaddingAfterLastPixel(string tag)

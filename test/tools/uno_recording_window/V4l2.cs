@@ -320,7 +320,9 @@ public static partial class StartupHook
             if (previewNotice.Visibility != Visibility.Collapsed || !sampleCheck.IsEnabled || !formatCheck.IsEnabled)
                 throw new InvalidDataException("The preview warning or disabled actions survived a switch to YUYV.");
             var source = (ILiveMediaSource)input;
-            CheckRecordOnlyCameraHint(card, source);
+            color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == "MPG2");
+            await CheckRecordOnlyCameraAsync(page, monitor, card, source, "720 × 480");
+            color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == "YUYV");
             await CheckIdleCameraDetailsAsync(details, "720 × 480");
             var fixture = NativeLibrary.Load(Path.Combine(Evidence, "catalog.so"));
             var denyRead = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(fixture, "fixture_deny_read"));

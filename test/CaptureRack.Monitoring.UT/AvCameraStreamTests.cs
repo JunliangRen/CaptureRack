@@ -25,7 +25,7 @@ public sealed class AvCameraStreamTests
     [InlineData(0x646d6231u, "MJPG", 17, true)]
     [InlineData(0x61766331u, "H264", 7, false)]
     [InlineData(0x68766331u, "HEVC", 13, false)]
-    [InlineData(0x6d703276u, "MPEG2", 23, false)]
+    [InlineData(0x6d703276u, "MPEG2", 23, true)]
     public void NegotiatesOnceBeforeDeliveryAndPreservesEveryByte(uint code, string tag, int count, bool recordable)
     {
         byte[] bytes = [.. Enumerable.Range(0, count).Select(i => (byte)i)];
@@ -108,7 +108,6 @@ public sealed class AvCameraStreamTests
     [InlineData(0x32767579u, 8193u, 2u)]
     [InlineData(0x61766331u, 2u, 2u)]
     [InlineData(0x68766331u, 2u, 2u)]
-    [InlineData(0x6d703276u, 2u, 2u)]
     public void RejectsInvalidLayoutBeforeOpeningCamera(uint code, uint width, uint height) =>
         Assert.Throws<NotSupportedException>(() => new AvCameraStream.Receiver(
             Mode(code, width, height), _ => { }, (_, _, _) => { }, () => { }));

@@ -182,7 +182,8 @@ def main(app, evidence, hook=None):
             subprocess.run([*cc, "-shared", tools / "v4l2/catalog.c", case / "stream.o", "-o", case / "catalog.so"], check=True)
             subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720",
                             "-frames:v", "1", "-threads", "1", str(case / "frame.jpg")], check=True)
-        env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook),
+            subprocess.run([sys.executable, tools / "uno_recording_window/camera_mpeg2.py", "generate", case, "720x480", "30000/1001"], check=True)
+        env = dict(os.environ, DOTNET_STARTUP_HOOKS=str(hook), CAPTURERACK_TEST_MPEG2=str(case / "frame.m2v"),
                    CAPTURERACK_TEST_JPEG=str(case / "frame.jpg"), CAPTURERACK_WINDOW_V4L2=mode, CAPTURERACK_WINDOW_CHECK=str(case),
                    CAPTURERACK_UNO_PREFERENCES=str(case / "settings.json"))
         cmd = [str(app)]
@@ -227,6 +228,7 @@ def main(app, evidence, hook=None):
         result = json.loads((case / "v4l2-window.json").read_bytes())
         assert result["mode"] == mode and (mode == "real" or result["count"] == int(mode == "fixture")), result
         if mode == "fixture":
+            subprocess.run([sys.executable, tools / "uno_recording_window/camera_mpeg2.py", "verify", case], check=True)
             verify_clips(case)
             verify_raw_formats(case)
             verify_pcm_clips(case)

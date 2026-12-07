@@ -319,11 +319,12 @@ int ioctl(int fd, unsigned long request, void *value)
                 const unsigned char packet[] = {0, 0, 0, 1, 9, 0xf0};
                 memcpy(pixels, packet, sizeof(packet));
                 b->bytesused = sizeof(packet);
-            } else if (pixel_format == V4L2_PIX_FMT_MJPEG) {
-                FILE *jpeg = fopen(getenv("CAPTURERACK_TEST_JPEG"), "rb");
-                if (!jpeg) { munmap(pixels, extent); return -1; }
-                b->bytesused = fread(pixels, 1, extent, jpeg);
-                fclose(jpeg);
+            } else if (pixel_format == V4L2_PIX_FMT_MJPEG || pixel_format == V4L2_PIX_FMT_MPEG2) {
+                const char *path = getenv(pixel_format == V4L2_PIX_FMT_MJPEG ? "CAPTURERACK_TEST_JPEG" : "CAPTURERACK_TEST_MPEG2");
+                FILE *file = path ? fopen(path, "rb") : NULL;
+                if (!file) { munmap(pixels, extent); return -1; }
+                b->bytesused = fread(pixels, 1, extent, file);
+                fclose(file);
             } else if (pixel_format == V4L2_PIX_FMT_GREY || pixel_format == V4L2_PIX_FMT_Y16_BE) {
                 unsigned step = pixel_format == V4L2_PIX_FMT_GREY ? 1 : 2;
                 unsigned pitch = width * step + 8;

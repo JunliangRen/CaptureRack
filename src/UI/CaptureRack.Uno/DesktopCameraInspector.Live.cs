@@ -32,22 +32,23 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     public event EventHandler? StateChanged;
     public bool IsCapturing => capture != null;
     public bool IsStopping => capture?.IsStopping == true;
-    public bool CanStart => !disposed && !queries.IsBusy && capture == null && HasPreview;
+    public bool CanStart => !disposed && !queries.IsBusy && capture == null && (HasPreview || SupportsRecording);
     public bool HasInput => IsCapturing && ReceivedUnits > 0;
-    public bool HasPreview => actual != null || (OperatingSystem.IsMacOS()
+    private bool RecordOnly => actual is { } format ? format.Encoding == "MPEG2" : CameraVideoStream.SupportsRecordOnly(selected, OperatingSystem.IsMacOS());
+    public bool HasPreview => actual is { } format ? format.Encoding != "MPEG2" : (OperatingSystem.IsMacOS()
         ? CameraVideoStream.AppleEncoding(selected?.PixelCode) : CameraVideoStream.LinuxEncoding(selected?.PixelCode)) != null;
     public bool CanRecord => !queries.IsBusy && HasInput && !IsStopping && SupportsRecording && !IsFinalizing && (pcmInput == null || pcmReady);
-    public bool SupportsRecording => actual?.CanRecord == true;
+    public bool SupportsRecording => actual?.CanRecord ?? RecordOnly;
     public bool IsRecording => writer != null;
     public bool IsFinalizing => finalization != null && !IsRecording;
     public long ReceivedUnits => Interlocked.Read(ref received);
     public long DecodedFrames => Interlocked.Read(ref decoded);
-    public bool HasDeinterlace => actual?.Scan is CameraScan.TopFirst or CameraScan.BottomFirst;
+    public bool HasDeinterlace => HasPreview && actual?.Scan is CameraScan.TopFirst or CameraScan.BottomFirst;
     public bool HasAudio => pcmInput != null;
     public CaptureAudioInfo? AudioInfo => pcmReady ? pcmInput?.Format : null;
     public int RecordingAudioRate => pcmInput?.Rate ?? 0;
     public int RecordingAudioChannels => pcmInput?.Channels ?? 0;
-    public string? PreviewHint => CameraTelemetry.PreviewHint(IsCapturing, DecodedFrames, Interlocked.Read(ref unreadable));
+    public string? PreviewHint => CameraTelemetry.PreviewHint(IsCapturing, DecodedFrames, Interlocked.Read(ref unreadable), RecordOnly);
     public string? PreviewFailure { get; private set; }
     public string? SavedPath { get; private set; }
     public string? RecordingReportPath { get; private set; }
@@ -58,6 +59,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     {
         var tag = actual?.Encoding ?? (OperatingSystem.IsMacOS()
             ? CameraVideoStream.AppleEncoding(selected?.PixelCode) : CameraVideoStream.LinuxEncoding(selected?.PixelCode));
+        if (tag == null && RecordOnly) tag = "MPEG2";
         return tag == null ? null : RecordingPaths.CameraClipName(label, null, BackendName, tag, encoding().Output);
     }
 
@@ -69,7 +71,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         var folder = directory();
         // Only the negotiated stride and interval establish that raw packets can be recorded.
         bool? supported = actual?.CanRecord;
-        if (supported == null && !HasPreview) supported = false;
+        if (supported == null && !HasPreview) supported = SupportsRecording;
         Card.ShowRecordingFeedback(CameraRecordingFeedback.For(selected != null, supported,
             RecordingPaths.IsCameraOutputFolder(folder), IsRecording, RecordingReportPath));
     }
@@ -174,6 +176,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
                         }
                     }
                     if (corrupt) { Interlocked.Increment(ref unreadable); return; }
+                    if (fmt.Encoding == "MPEG2") return;
                     var bytes = ArrayPool<byte>.Shared.Rent(sample.Bytes.Length);
                     sample.Bytes.CopyTo(bytes);
                     if (!channel.Writer.TryWrite(new(bytes, sample.Bytes.Length, fmt, scan))) ArrayPool<byte>.Shared.Return(bytes);

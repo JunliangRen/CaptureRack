@@ -7,7 +7,6 @@ using Microsoft.UI.Xaml.Controls;
 
 public static partial class StartupHook
 {
-    // Unix fixture cameras have picture decoders. Exercise the same mounted card with a record-only provider.
     private static async Task CheckPacketInspectionAsync(FrameworkElement card, ILiveMediaSource source, string size, string encoding)
     {
         var details = Part(card, "FormatDetails");
@@ -24,22 +23,51 @@ public static partial class StartupHook
             throw new InvalidDataException("Packet inspection must report the six-byte camera payload and keep capture disabled.");
     }
 
-    private static void CheckRecordOnlyCameraHint(FrameworkElement card, ILiveMediaSource source)
+    private static async Task CheckRecordOnlyCameraAsync(FrameworkElement page, FrameworkElement monitor, FrameworkElement card,
+        ILiveMediaSource source, string size)
     {
-        var apply = card.GetType().GetMethod("ApplyAvailability", Members)!;
-        var notice = Part(card, "PreviewUnavailableBanner");
-        void Show(CameraFormatAvailability format) =>
-            apply.Invoke(card, [default(CameraInspectorActivity), true, format]);
-        try
+        var details = Part(card, "FormatDetails");
+        var commands = (FrameworkElement)monitor.GetType().GetProperty("CaptureCommands", Members)!.GetValue(monitor)!;
+        var start = (Button)commands.FindName("StartButton");
+        var record = (Button)commands.FindName("RecordButton");
+        if (source.HasPreview || !source.CanStart || source.CanRecord || !source.SupportsRecording ||
+            Part(card, "PreviewUnavailableBanner").Visibility != Visibility.Visible ||
+            ((TextBlock)Part(card, "PreviewUnavailable")).Text != "Recording is available. No picture preview.")
+            throw new InvalidDataException("The idle MPEG-2 profile did not advertise capture without picture preview.");
+        await CheckIdleCameraDetailsAsync(details, size);
+        var output = (TextBox)Part(monitor, "OutputDirectory");
+        string previous = output.Text;
+        output.Text = Path.Combine(Evidence, "mpeg2");
+        Press(start);
+        await Until(() => source.IsCapturing && record.IsEnabled, "MPEG-2 input delivering packets");
+        var outputCard = Part(monitor, "OutputCard");
+        var profile = (ComboBox)Part(outputCard, "RecordingOutputPicker");
+        var codecs = (ComboBox)Part(outputCard, "VideoCodecPicker");
+        var clips = new List<string>();
+        for (int i = 0; i < 3; ++i)
         {
-            Show(new(true, false, true, true));
-            if (notice.Visibility != Visibility.Visible ||
-                ((TextBlock)Part(card, "PreviewUnavailable")).Text != "Recording is available. No picture preview.")
-                throw new InvalidDataException("The shared camera card did not explain record-only capture.");
+            profile.SelectedIndex = i == 2 ? 1 : 0;
+            if (i == 2) codecs.SelectedItem = codecs.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Ffv1"));
+            var template = ((TextBlock)Part(outputCard, "RecordingFilenamePreview")).Text;
+            Press(record);
+            await Until(() => source.IsRecording, "MPEG-2 recording");
+            long before = source.ReceivedUnits;
+            await Until(() => source.ReceivedUnits >= before + 8, "MPEG-2 packets during recording");
+            if (source.DecodedFrames != 0 || source.HasPreview || source.PreviewHint != "DsMpeg2RecordOnly")
+                throw new InvalidDataException("Compressed packets entered the picture decoder.");
+            Press(record);
+            await Until(() => record.IsEnabled && !source.IsFinalizing && source.SavedPath is { } path &&
+                File.Exists(path) && !clips.Contains(path), "MPEG-2 file publication");
+            CheckClipFilename(template, source.SavedPath!);
+            await CheckCameraReportButtonAsync(card, source.RecordingReportPath!);
+            clips.Add(source.SavedPath!);
         }
-        finally { Show(new(true, source.HasPreview, source.SupportsRecording, source.HasPreview)); }
-        if (notice.Visibility != Visibility.Collapsed)
-            throw new InvalidDataException("Restoring a decodable camera mode left the record-only notice visible.");
+        Press(start);
+        await Until(() => !source.IsCapturing && start.IsEnabled, "MPEG-2 input released");
+        await Until(() => RecordingQc(page).Completion.IsCompleted, "MPEG-2 background QC");
+        File.WriteAllText(Path.Combine(Evidence, "mpeg2-clips.json"), JsonSerializer.Serialize(clips));
+        profile.SelectedIndex = 0;
+        output.Text = previous;
     }
 
     private static async Task<string> CheckCameraFolderAsync(FrameworkElement monitor, ILiveMediaSource source, Button record)

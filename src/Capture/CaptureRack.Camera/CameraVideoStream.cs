@@ -9,7 +9,10 @@ public enum CameraScan { Unknown, Progressive, TopFirst, BottomFirst }
 
 public sealed record CameraVideoFormat(CameraSize Size, string Encoding, FrameInterval? Interval, int Stride, CameraScan Scan)
 {
-    public bool CanRecord => Interval.HasValue && (Encoding == "MJPG" ||
+    internal static bool CanRecordMpeg2(CameraSize? size, FrameInterval? interval) =>
+        size is { Width: > 0 and <= 8192, Height: > 0 and <= 8192 } && interval is { Numerator: > 0, Denominator: > 0 };
+
+    public bool CanRecord => Encoding == "MPEG2" ? CanRecordMpeg2(Size, Interval) : Interval.HasValue && (Encoding == "MJPG" ||
         CameraPacked422.RowBytes(Encoding, Size.Width) is { } row && Stride == row ||
         CameraYuv420.FromEncoding(Encoding).HasValue && Stride == Size.Width ||
         PackedRgbLayout.FromEncoding(Encoding) is { } rgb && Stride == (long)Size.Width * rgb.BytesPerPixel);
@@ -22,6 +25,18 @@ public delegate void CameraVideoHandler(CaptureSample sample, CameraScan scan, b
 
 public static class CameraVideoStream
 {
+    // These compressed samples have a driver-reported payload length and no row stride.
+    internal static string? PacketEncoding(uint? subtype, bool apple, bool inspectPackets = false) => (apple, subtype) switch
+    {
+        (false, 0x34363248) or (true, 0x61766331) when inspectPackets => "H264", // V4L2 H264 / Core Media avc1
+        (false, 0x43564548) or (true, 0x68766331) when inspectPackets => "HEVC", // HEVC / hvc1
+        (false, 0x3247504d) or (true, 0x6d703276) => "MPEG2", // MPG2 / mp2v
+        _ => null
+    };
+
+    public static bool SupportsRecordOnly(CameraInspectorMode? mode, bool apple) =>
+        mode != null && PacketEncoding(mode.PixelCode, apple) == "MPEG2" && CameraVideoFormat.CanRecordMpeg2(mode.Size, mode.Interval);
+
     public static string? LinuxEncoding(uint? code) => code switch
     {
         0x59455247 => "gray", // GREY
@@ -75,7 +90,7 @@ public static class CameraVideoStream
         Action<CaptureSample> pcm, Action<Exception> audioFailed) =>
         AvCameraStream.Run(device, mode, negotiated, receive, dropped, cancellation, audio, pcm, audioFailed);
 
-    internal static CameraScan LinuxScan(uint field) => field switch
+    private static CameraScan LinuxScan(uint field) => field switch
     {
         1 => CameraScan.Progressive,
         8 => CameraScan.TopFirst,
@@ -92,11 +107,16 @@ public static class CameraVideoStream
         Run(device, mode, negotiated, receive, dropped, cancellation, hostOrigin, null);
 
     public static void Run(string device, CameraInspectorMode mode, Action<CameraVideoFormat> negotiated,
-        CameraVideoHandler receive, Action dropped, CancellationToken cancellation, long? hostOrigin, Action<CameraPropertyAccess>? controlsReady)
+        CameraVideoHandler receive, Action dropped, CancellationToken cancellation, long? hostOrigin, Action<CameraPropertyAccess>? controlsReady) =>
+        Run(device, mode, negotiated, receive, dropped, hostOrigin, controlsReady, inspectPackets: false, cancellation);
+
+    internal static void Run(string device, CameraInspectorMode mode, Action<CameraVideoFormat> negotiated,
+        CameraVideoHandler receive, Action dropped, long? hostOrigin, Action<CameraPropertyAccess>? controlsReady,
+        bool inspectPackets, CancellationToken cancellation)
     {
         if (OperatingSystem.IsMacOS())
         {
-            AvCameraStream.Run(device, mode, negotiated, receive, dropped, cancellation);
+            AvCameraStream.Run(device, mode, negotiated, receive, dropped, cancellation, inspectPackets: inspectPackets);
             return;
         }
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
@@ -104,6 +124,13 @@ public static class CameraVideoStream
         V4l2PackedRows? packed = null;
         V4l2Stream.Run(device, mode.ToV4l2Mode(), format =>
         {
+            if (PacketEncoding(mode.PixelCode, false, inspectPackets) is { } encoding)
+            {
+                if (format.FourCc != mode.PixelCode || format.Planes.Count != 1)
+                    throw new InvalidDataException("The camera did not negotiate the selected compressed stream.");
+                negotiated(new(format.Size, encoding, format.Interval, 0, LinuxScan(format.Field)));
+                return;
+            }
             if (LinuxEncoding(format.FourCc) is not { } tag ||
                 format.Size.Width > 8192 || format.Size.Height > 8192 || format.Field is 2 or 3 or 5 or 6 or 7)
                 throw new NotSupportedException("Unsupported negotiated V4L2 picture layout.");

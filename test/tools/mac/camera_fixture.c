@@ -126,15 +126,15 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
         stereo[i * 2 + 1] = (int16_t)(8192 - i);
     }
     size_t pitch = v210 ? ((width + 47) / 48) * 128 : width * 2;
-    size_t size = mpeg2 ? 6 : pitch * height;
+    size_t size = pitch * height;
     uint8_t *bytes = malloc(size);
     if (!bytes) return strdup("Camera fixture allocation failed.");
-    if (jpeg) {
-        const char *path = getenv("CAPTURERACK_TEST_JPEG");
+    if (jpeg || mpeg2) {
+        const char *path = getenv(jpeg ? "CAPTURERACK_TEST_JPEG" : "CAPTURERACK_TEST_MPEG2");
         FILE *file = path ? fopen(path, "rb") : NULL;
         size_t length = file ? fread(bytes, 1, size, file) : 0;
         if (file) fclose(file);
-        if (length <= 2 || length == size) { free(bytes); return strdup("Missing or invalid fixture JPEG."); }
+        if (length <= 2 || length == size) { free(bytes); return strdup("Missing or invalid compressed camera sample."); }
         size = length;
     }
     atomic_fetch_add(&sessions, 1);
@@ -162,10 +162,7 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
                         }
                     }
                 }
-            } else if (mpeg2) {
-                const uint8_t packet[] = {0, 0, 1, 0, 0, 8};
-                memcpy(bytes, packet, sizeof(packet));
-            } else if (!jpeg) {
+            } else if (!jpeg && !mpeg2) {
                 for (size_t offset = 0; offset < size; offset += 2) {
                     bytes[offset] = 128;
                     bytes[offset + 1] = (uint8_t)(16 + i % 200);
