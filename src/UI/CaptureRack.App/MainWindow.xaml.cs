@@ -181,9 +181,6 @@ public sealed partial class MainWindow : Window
     private Studio.StudioRfScopeCard RfStage => InstrumentDeck.RfStage;
     private Grid InstrumentsHost => InstrumentDeck.InstrumentsHost;
     private Studio.StudioWaveformCard LumaCard => InstrumentDeck.LumaCard;
-    private Border RfSpectrumSwitcher => InstrumentDeck.RfSpectrumSwitcher;
-    private Button RfSpectrumRfBtn => InstrumentDeck.RfSpectrumRfBtn;
-    private Button RfSpectrumPcmBtn => InstrumentDeck.RfSpectrumPcmBtn;
     private Studio.StudioSplitInstrumentPicker SplitRightSwitcher => InstrumentDeck.SplitRightSwitcher;
     private Studio.StudioEventFilters EventsToolbar => InstrumentDeck.EventsToolbar;
     private Studio.StudioVectorscope VectorBody => InstrumentDeck.VectorBody;
@@ -191,9 +188,6 @@ public sealed partial class MainWindow : Window
     private Studio.StudioEventList EventsBody => InstrumentDeck.EventsBody;
     private TextBlock RfHeading => InstrumentDeck.RfStage.RfHeading;
     private TextBlock RfScopeValue => InstrumentDeck.RfStage.RfScopeValue;
-    private StackPanel RfLegendPanel => InstrumentDeck.RfStage.RfLegendPanel;
-    private TextBlock RfLegendALabel => InstrumentDeck.RfStage.RfLegendALabel;
-    private StackPanel RfLegendBPanel => InstrumentDeck.RfStage.RfLegendBPanel;
     private ComboBox RfScopeSource => InstrumentDeck.RfStage.RfScopeSource;
     private TextBlock RfScaleHigh => InstrumentDeck.RfStage.RfScaleHigh;
     private TextBlock RfScaleLow => InstrumentDeck.RfStage.RfScaleLow;
@@ -219,8 +213,7 @@ public sealed partial class MainWindow : Window
         MonitorViewport.MonitorPicture.FullscreenRequested += () => SetPreviewFullscreen(!previewFullscreen);
         MonitorViewport.RatioCommitted += value => { splitPreviewRatio = value; SettingsChanged(); };
         RfScopeSource.SelectionChanged += RfScope_Changed;
-        InstrumentDeck.RfSpectrumRfBtn.Click += RfSpectrumSource_Click;
-        InstrumentDeck.RfSpectrumPcmBtn.Click += RfSpectrumSource_Click;
+        InstrumentDeck.RfSpectrumChanged += RfSpectrumSourceChanged;
         Studio.StudioRfScopeChoices.Populate(RfScopeSource, L);
         SplitRightSwitcher.Selected += instrument => ApplySecondaryInstrument(splitSecondary = instrument);
         SpectrumBody.SpectrumPlot.SizeChanged += SpectrumPlot_SizeChanged;
@@ -798,9 +791,6 @@ public sealed partial class MainWindow : Window
         ToolTipService.SetToolTip(OpenSettingsButton, locked ? L("NavigationLockedRecording") : L("Settings"));
         TitleBarGrid.ShowPage(activePage);
     }
-
-    private void ApplySegmentState(Button button, bool active) =>
-        Studio.StudioNavigation.ApplySegmentState(RootShell, button, active);
 
     private void LayoutModeButton_Click(object sender, RoutedEventArgs e)
     {

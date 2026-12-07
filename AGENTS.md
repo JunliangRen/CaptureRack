@@ -117,6 +117,8 @@ StudioInstrumentDeck measures the arranged waveform and vectorscope for both hos
 
 StudioWaveformCard owns the luma/parade and code/IRE buttons on both hosts. Both Uno workspaces follow the same saved selection. Compare native button transitions and localized axis labels against an independent checkout. The decoded RF window test also checks both cards while a field is held.
 
+StudioInstrumentDeck owns the RF/PCM spectrum source and both selector buttons. Keeping the same PCM source preserves the trace and peak hold. Losing the audio track returns the selector to RF. The native and Uno RF window checks reselect PCM on a playing stereo file.
+
 The PCM spectrum keeps its trace, peak hold and axes between complete FFT windows. Digital silence draws at the display floor. Reset the plot on source teardown and discard windows from the previous Uno speaker route after a switch. The native and Uno window checks feed identical tone, silence and missing-window reports to the live presenters. The Uno test-signal PCM spectrum uses the selected monitor pair or downmix before speaker gain. A routing change starts a fresh FFT window. The events view reads the capture timeline and displays preview skips separately from suspected input drops. Switching views, muting the speakers and opening QC must leave recording and its per-clip counters independent.
 
 The studio RF tuning card and decoder toolbar restore and write the same RF profile in both hosts. Retain preferred receiver keys across automatic discovery fallbacks. Test cold starts with legacy S-VHS, SuperBeta and LaserDisc PCM settings against the decoder options passed for an opened file. The Unix Domesday window fixture also checks removal, return, and an explicit switch to file playback.

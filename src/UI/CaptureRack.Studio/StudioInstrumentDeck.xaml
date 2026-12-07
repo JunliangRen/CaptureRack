@@ -37,10 +37,10 @@
                             <StackPanel Orientation="Horizontal" Spacing="1">
                                 <Button x:FieldModifier="internal" x:Name="RfSpectrumRfBtn" Height="22" Padding="7,0" FontSize="11"
                                     CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
-                                    Tag="RF" Content="RF" />
+                                    Tag="RF" Click="RfSpectrumSource_Click" Content="RF" />
                                 <Button x:FieldModifier="internal" x:Name="RfSpectrumPcmBtn" Height="22" Padding="7,0" FontSize="11"
                                     CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
-                                    Tag="PCM" Content="PCM" />
+                                    Tag="PCM" Click="RfSpectrumSource_Click" Content="PCM" />
                             </StackPanel>
                         </Border>
                         <TextBlock x:FieldModifier="internal" x:Name="SecondaryInstrumentSubtitle" FontSize="12"

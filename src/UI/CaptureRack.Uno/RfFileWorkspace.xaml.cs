@@ -53,7 +53,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private TextBlock ScopeReading => DecodedScope.RfScopeValue;
     private TextBlock ScopeScaleHigh => DecodedScope.RfScaleHigh;
     private Microsoft.UI.Xaml.Shapes.Polyline DecodedTrace => DecodedScope.RfScopeViewbox.First;
-    private bool pcmSpectrum;
 
     private Slider Progress => Timeline.Seek;
 
@@ -186,8 +185,7 @@ public sealed partial class RfFileWorkspace : UserControl
         };
         SpectrumPlot.IdleText = StudioLabels.Get("ScopeWaiting");
         SwitchPlane = CaptureRack.Studio.StudioRfScopeChoices.Populate(SignalPlane, StudioLabels.Get);
-        InstrumentDeck.RfSpectrumRfBtn.Click += SpectrumSourceChanged;
-        InstrumentDeck.RfSpectrumPcmBtn.Click += SpectrumSourceChanged;
+        InstrumentDeck.RfSpectrumChanged += UpdateInstrument;
         RfMeasurements.RfMeasureFlyout.Opened += (_, _) => UpdateMeasurementDetails(MeasurementSource(receiverMode ? ConfiguredRecording : null));
         ShowRfMetrics(null);
         FullCommands.AudioMuteButton.Click += (_, _) => ToggleSpeaker?.Invoke();
@@ -410,26 +408,18 @@ public sealed partial class RfFileWorkspace : UserControl
     private WorkspaceLayout instrumentLayout;
     private SplitSecondaryInstrument splitInstrument = SplitSecondaryInstrument.Vector;
     private bool SpectrumPanel => instrumentLayout.ShowsInstruments && instrumentLayout.PanelInstrument == SplitSecondaryInstrument.Spectrum;
-    private bool ShowPcm => SpectrumPanel && HasDecodedAudio && pcmSpectrum;
+    private bool ShowPcm => SpectrumPanel && InstrumentDeck.PcmSpectrumSelected;
     private bool ShowWaveform => instrumentLayout.ShowsRfOscilloscope && ScopeSignal == RfScopeSignal.Input;
 
     private void ShowInputChannels(bool iq)
     {
-        DecodedScope.RfLegendALabel.Text = iq ? "I" : "ADC";
-        DecodedScope.RfLegendBPanel.Visibility = iq ? Visibility.Visible : Visibility.Collapsed;
+        DecodedScope.ShowInputChannels(iq);
         RfMeterRack.IsIq = iq;
     }
 
     private void PaintInput(RfMeasurement measurement)
     {
         if (ScopeSignal == RfScopeSignal.Input) DecodedScope.RfScopeViewbox.Show(measurement);
-    }
-
-    private void SpectrumSourceChanged(object sender, RoutedEventArgs e)
-    {
-        pcmSpectrum = sender == InstrumentDeck.RfSpectrumPcmBtn;
-        InstrumentDeck.SpectrumBody.Clear();
-        UpdateInstrument();
     }
 
     private void UpdateInstrument()
@@ -442,13 +432,9 @@ public sealed partial class RfFileWorkspace : UserControl
         bool showVideoScopes = layout.ShowsLuma &&
             (!instrumentLayout.ShowsLuma || instrumentLayout.PanelInstrument != layout.PanelInstrument);
         instrumentLayout = layout;
-        if (!HasDecodedAudio) pcmSpectrum = false;
         StageGrid.ApplyLayout(layout, PreferredSplitRatio);
         InstrumentDeck.ShowCaption(InstrumentCaption.For(layout.PanelInstrument, null, default, default, StudioLabels.Get, StudioLabels.Culture));
-        InstrumentDeck.RfSpectrumSwitcher.Visibility = SpectrumPanel && HasDecodedAudio ? Visibility.Visible : Visibility.Collapsed;
-        Studio.StudioNavigation.ApplySegmentState(this, InstrumentDeck.RfSpectrumRfBtn, !ShowPcm);
-        Studio.StudioNavigation.ApplySegmentState(this, InstrumentDeck.RfSpectrumPcmBtn, ShowPcm);
-        SpectrumPlot.Visibility = ShowPcm ? Visibility.Collapsed : Visibility.Visible;
+        InstrumentDeck.ConfigureRfSpectrum(true, HasDecodedAudio);
         bool iq = receiverMode ? !domesdayMode : file?.IsIq == true;
         DecodedScope.ShowSignal(ScopeSignal, iq, StudioLabels.Get);
         if (showVideoScopes)

@@ -88,6 +88,33 @@ public sealed partial class StudioInstrumentDeck : Grid
         }
     }
 
+    private readonly RfSpectrumSelection rfSpectrum = new();
+    internal bool PcmSpectrumSelected => rfSpectrum.PcmSelected;
+    internal event Action? RfSpectrumChanged;
+
+    internal void ConfigureRfSpectrum(bool active, bool hasAudio)
+    {
+        rfSpectrum.Configure(active, hasAudio);
+        ApplyRfSpectrumSelection();
+    }
+
+    private void ApplyRfSpectrumSelection()
+    {
+        RfSpectrumSwitcher.Visibility = Visible(rfSpectrum.CanChoosePcm && SpectrumBody.Visibility == Visibility.Visible);
+        StudioNavigation.ApplySegmentState(this, RfSpectrumRfBtn, !rfSpectrum.PcmSelected);
+        StudioNavigation.ApplySegmentState(this, RfSpectrumPcmBtn, rfSpectrum.PcmSelected);
+        SpectrumBody.InstrumentFft.Visibility = Visible(rfSpectrum.ShowRfPlot);
+    }
+
+    private void RfSpectrumSource_Click(object sender, RoutedEventArgs e)
+    {
+        if (!rfSpectrum.Select(sender is Button { Tag: "PCM" })) return;
+        ApplyRfSpectrumSelection();
+        SpectrumBody.InstrumentFft.Clear();
+        SpectrumBody.Clear();
+        RfSpectrumChanged?.Invoke();
+    }
+
     internal void ResetRfAudio(BroadcastMeterControl meter)
     {
         rfAudioGeneration = -1;

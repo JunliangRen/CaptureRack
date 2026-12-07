@@ -220,7 +220,7 @@ public sealed partial class MainWindow
             AppWindow.Move(new Windows.Graphics.PointInt32(80, 80));
             (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();
             await StudioWindowContract.CheckRfFilePickerAsync(panel.SourceCard.FilePicker, evidence, OpenRfPlaybackPathAsync, L("RfOpenFile"), L("RfOpeningFile"));
-            await StudioWindowContract.CheckRfMeterFilesAsync(RootShell, evidence, OpenRfPlaybackPathAsync, Press, Until);
+            await StudioWindowContract.CheckRfMeterFilesAsync(RootShell, RfStage, evidence, OpenRfPlaybackPathAsync, Press, Until);
             await CheckRfSliderKeysAsync(evidence, Until);
             var path = StudioWindowContract.WriteRfSpectrumFixture(evidence);
             await OpenRfPlaybackPathAsync(path);
@@ -539,8 +539,8 @@ public sealed partial class MainWindow
                 await OpenRfPlaybackPathAsync(hifi);
                 await Until(() => IsRfHifiFile && RfPlayPauseButton.IsEnabled, "opened stereo Hi-Fi fixture");
                 Press(LayoutSpectrumBtn);
-                await Until(() => RfSpectrumSwitcher.Visibility == Visibility.Visible, "RF spectrum selector");
-                if (!ShowRfPcmSpectrum) Press(RfSpectrumPcmBtn);
+                await Until(() => InstrumentDeck.RfSpectrumSwitcher.Visibility == Visibility.Visible, "RF spectrum selector");
+                if (!ShowRfPcmSpectrum) Press(InstrumentDeck.RfSpectrumPcmBtn);
                 var left = (TextBlock)StereoMeter.FindName("LeftLevel");
                 var right = (TextBlock)StereoMeter.FindName("RightLevel");
                 var waiting = (FrameworkElement)StereoMeter.FindName("WaitingStatusOverlay");
@@ -549,6 +549,8 @@ public sealed partial class MainWindow
                     SpectrumBody.SpectrumTrace.Points.Count > 0;
                 Press(RfPlayPauseButton);
                 await Until(AudibleTrace, "locked Hi-Fi stereo and decoded PCM spectrum");
+                StudioWindowContract.CheckPcmReselection(InstrumentDeck.RfSpectrumPcmBtn, SpectrumBody.SpectrumTrace,
+                    SpectrumBody.SpectrumPeakHold, Press);
                 await Until(() => waiting.Visibility == Visibility.Visible && !Peak(left) && !Peak(right) &&
                     SpectrumBody.SpectrumTrace.Points.Count == 0, "cleared Hi-Fi meters and trace during carrier loss");
                 Press(LayoutFocusBtn);

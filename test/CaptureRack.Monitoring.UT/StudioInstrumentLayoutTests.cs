@@ -7,6 +7,47 @@ namespace CaptureRack.Monitoring.UT;
 public sealed class StudioInstrumentLayoutTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void RfSpectrumRequiresAnActiveRfSourceAndAnAudioTrackToSwitch(bool active, bool audio)
+    {
+        var selection = new RfSpectrumSelection();
+        selection.Configure(active, audio);
+        Assert.Equal(active, selection.ShowRfPlot);
+        Assert.False(selection.PcmSelected);
+        Assert.False(selection.Select(false));
+        Assert.Equal(active && audio, selection.CanChoosePcm);
+        Assert.Equal(active && audio, selection.Select(true));
+        Assert.Equal(active && audio, selection.PcmSelected);
+        Assert.Equal(active && !audio, selection.ShowRfPlot);
+        Assert.False(selection.Select(true));
+        Assert.Equal(active && audio, selection.Select(false));
+        Assert.Equal(active, selection.ShowRfPlot);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void SpectrumKeepsPcmOnRedrawAndReturnsToRfAfterLosingTheTrack(bool active, bool audio)
+    {
+        var selection = new RfSpectrumSelection();
+        selection.Configure(true, true);
+        Assert.True(selection.Select(true));
+        selection.Configure(true, true);
+        Assert.True(selection.PcmSelected);
+        Assert.False(selection.Select(true));
+        selection.Configure(active, audio);
+        Assert.False(selection.PcmSelected);
+        Assert.Equal(active, selection.ShowRfPlot);
+        selection.Configure(true, true);
+        Assert.True(selection.ShowRfPlot);
+        Assert.False(selection.PcmSelected);
+    }
+
+    [Theory]
     [InlineData(Focus, false, false, 0, 0, 0, 0)]
     [InlineData(Split, false, false, 0, 2, 56, 44)]
     [InlineData(Scopes, false, false, 0, 2, 56, 44)]

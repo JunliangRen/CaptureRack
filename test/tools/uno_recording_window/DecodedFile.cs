@@ -45,7 +45,7 @@ public static partial class StartupHook
             return;
         }
         await StudioWindowContract.CheckRfFilePickerAsync(Part(workspace, "FilePicker"), folder, Open, "Open RF file", "Opening RF file…");
-        await StudioWindowContract.CheckRfMeterFilesAsync(workspace, folder, Open, Press, Until);
+        await StudioWindowContract.CheckRfMeterFilesAsync(workspace, Part(workspace, "DecodedScope"), folder, Open, Press, Until);
         var tone = StudioWindowContract.WriteRfSpectrumFixture(folder);
         await Open(tone);
         StudioWindowContract.CheckRfTimeline(bar, Path.GetFileName(tone), "00:00:00.0 / 00:00:00.0", true);
@@ -686,6 +686,8 @@ public static partial class StartupHook
                 () => reader.Snapshot.Position, () => Reader() == reader && reader.Snapshot.IsPlaying,
                 () => waiting.Visibility == Visibility.Collapsed && HasPeak(left) && HasPeak(right) && trace.Points.Count > 0,
                 () => waiting.Visibility == Visibility.Visible && !HasPeak(left) && !HasPeak(right) && trace.Points.Count == 0, Until);
+            StudioWindowContract.CheckPcmReselection(Control<Button>("RfSpectrumPcmBtn"), trace,
+                Control<Polyline>("SpectrumPeakHold"), Press);
             long relocked = reader.Snapshot.Position;
             File.WriteAllText(Path.Combine(Evidence, "rf-seek.json"), JsonSerializer.Serialize(new { stereoRelockedAtSample = relocked }));
             Press(Control<Button>("PlayButton"));

@@ -32,13 +32,20 @@ public sealed partial class StudioRfScopeCard : Grid
         RfScopeViewbox.First.Points = points;
     }
 
-    internal void ShowSignal(RfScopeSignal signal, bool legend, Func<string, string> label)
+    internal void ShowInputChannels(bool iq)
+    {
+        RfLegendALabel.Text = iq ? "I" : "ADC";
+        RfLegendBPanel.Visibility = iq ? Visibility.Visible : Visibility.Collapsed;
+        RfLegendPanel.Visibility = iq && RfScopeSource.SelectedIndex == (int)RfScopeSignal.Input ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    internal void ShowSignal(RfScopeSignal signal, bool iq, Func<string, string> label)
     {
         bool fft = signal == RfScopeSignal.Spectrum;
         RfHeading.Text = fft ? "RF FFT" : label("RfWaveform");
         ScopeFft.Visibility = fft ? Visibility.Visible : Visibility.Collapsed;
         RfScopeAxisGrid.Visibility = RfScopeViewbox.Visibility = fft ? Visibility.Collapsed : Visibility.Visible;
-        RfLegendPanel.Visibility = signal == RfScopeSignal.Input && legend ? Visibility.Visible : Visibility.Collapsed;
+        ShowInputChannels(iq);
         if (fft) return;
         string limit = RfScopePresentation.AxisLimit(signal);
         RfScaleHigh.Text = "+" + limit;

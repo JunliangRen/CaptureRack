@@ -176,7 +176,7 @@ internal static class StudioWindowContract
         finally { flyout.Hide(); }
     }
 
-    internal static async Task CheckRfMeterFilesAsync(FrameworkElement root, string folder, Func<string, Task> open,
+    internal static async Task CheckRfMeterFilesAsync(FrameworkElement root, FrameworkElement scope, string folder, Func<string, Task> open,
         Action<Button> press, Func<Func<bool>, string, Task> until)
     {
         var iqPath = Path.Combine(folder, "rails_1.024msps.cu8");
@@ -214,6 +214,17 @@ internal static class StudioWindowContract
             FindVisible(root, "RfPeakSpan") is TextBlock text && text.Text == span &&
             RfChipValues(root).Take(2).SequenceEqual(new[] { rate + " MSPS", clips });
 
+        var selector = (ComboBox)scope.FindName("RfScopeSource");
+        var legend = (FrameworkElement)scope.FindName("RfLegendPanel");
+        var firstLabel = (TextBlock)scope.FindName("RfLegendALabel");
+        var secondChannel = (FrameworkElement)scope.FindName("RfLegendBPanel");
+        void CheckLegend(bool iq)
+        {
+            var second = iq ? Visibility.Visible : Visibility.Collapsed;
+            var panel = iq && selector.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (legend.Visibility != panel || secondChannel.Visibility != second || firstLabel.Text != (iq ? "I" : "ADC"))
+                throw new InvalidDataException("Incorrect scope legend for the selected signal and input channels.");
+        }
         async Task CheckIqAsync()
         {
             await open(iqPath);
@@ -222,12 +233,18 @@ internal static class StudioWindowContract
                 Matches("RfMeterB", "Q", 1600d / 127, 100, false, true), "independent I/Q fills, peak holds and clip badges");
         }
         await CheckIqAsync();
+        CheckLegend(true);
+        selector.SelectedIndex = 5;
+        CheckLegend(true);
+        selector.SelectedIndex = 0;
+        CheckLegend(true);
         var iMeter = (UserControl)FindVisible(root, "RfMeterA")!;
         press((Button)iMeter.FindName("High"));
         await until(() => Matches("RfMeterA", "I", 100, 25, false, false) &&
             Matches("RfMeterB", "Q", 1600d / 127, 100, false, true), "clearing the I clip preserves the Q clip and levels");
         await open(adcPath);
         await until(() => Summary("384", "20", "0"), "ADC footer span, rate and reset rail count");
+        CheckLegend(false);
         await CheckRfInputRateAsync(root, "20", until);
         await until(() => FindVisible(root, "RfMeterB") == null &&
             Matches("RfMeterA", "ADC", 12800d / 511, 50, false, false), "mono rail after resetting I/Q peaks and clips");
@@ -273,6 +290,18 @@ internal static class StudioWindowContract
         await play();
         await until(() => !stopped() && position() > 0 && position() < end / 2 && hasPicture() && hasTrace(),
             "play after explicit end seek restarts and decodes from the beginning");
+    }
+
+    internal static void CheckPcmReselection(Button pcm, Microsoft.UI.Xaml.Shapes.Polyline trace,
+        Microsoft.UI.Xaml.Shapes.Polyline hold, Action<Button> press)
+    {
+        var plotted = trace.Points.ToArray();
+        var peaks = hold.Points.ToArray();
+        if (plotted.Length == 0 || peaks.Length == 0 || pcm.FontWeight.Weight != Microsoft.UI.Text.FontWeights.SemiBold.Weight)
+            throw new InvalidDataException("Expected a selected PCM spectrum with a trace and peak hold.");
+        press(pcm);
+        if (!trace.Points.SequenceEqual(plotted) || !hold.Points.SequenceEqual(peaks))
+            throw new InvalidDataException("Reselecting PCM changed the trace or its peak hold.");
     }
 
     internal static async Task SeekPlayingHiFiAsync(Action<long> seek, Func<long> position, Func<bool> playing,

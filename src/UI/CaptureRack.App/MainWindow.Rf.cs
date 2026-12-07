@@ -38,7 +38,6 @@ public sealed partial class MainWindow
     private readonly RfCaptureSession rfSession = new();
     private Task? rfPreviewTask;
     private bool rfWriterActive;
-    private bool rfSpectrumPcm;
     private int pendingFieldStepDirection;
     private int rfQcPendingCount;
     private RfMeasurement? latestRfMeasurement;
@@ -90,7 +89,10 @@ public sealed partial class MainWindow
             recentRfClip = false;
             TitleBarGrid.ShowSourceIndicator(ResolveRfDotBrushKey());
         }
-        ResetRfSpectrum(clearScope: true);
+        SpectrumBody.InstrumentFft.Clear();
+        rfFftAnalyzer.Reset();
+        ScopeFft.Clear();
+        SpectrumBody.Clear();
         RfTraceA.Points.Clear();
         RfTraceB.Points.Clear();
         RfMeterRack.Reset();
@@ -408,9 +410,7 @@ public sealed partial class MainWindow
         ClearRfMeasurements();
         var isIq = rfInspector.IsPlayback ? rfInspector.PlaybackFile?.IsIq == true : rfInspector.Selection?.Rtl is not null;
         RfMeterRack.IsIq = isIq;
-        RfLegendPanel.Visibility = isIq && RfScopeSource.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
-        RfLegendALabel.Text = isIq ? "I" : "ADC";
-        RfLegendBPanel.Visibility = isIq ? Visibility.Visible : Visibility.Collapsed;
+        RfStage.ShowInputChannels(isIq);
         RfReading.Text = RfFile.Text = "";
         rfInspector.SetTelemetry("", null);
     }
@@ -1047,39 +1047,18 @@ public sealed partial class MainWindow
     private TextBlock RfReading => RfMeasureButton.RfReading;
     private TextBlock RfFile => RfMeasureButton.RfFile;
 
-    private bool ShowRfPcmSpectrum => rfAudio is not null && rfSpectrumPcm;
+    private bool ShowRfPcmSpectrum => InstrumentDeck.PcmSpectrumSelected;
 
     private void UpdateRfSpectrumSource()
     {
-        if (rfAudio is null) rfSpectrumPcm = false;
-        RfSpectrumSwitcher.Visibility = IsRfActive && rfAudio is not null && SpectrumBody.Visibility == Visibility.Visible
-            ? Visibility.Visible : Visibility.Collapsed;
-        ApplySegmentState(RfSpectrumRfBtn, !ShowRfPcmSpectrum);
-        ApplySegmentState(RfSpectrumPcmBtn, ShowRfPcmSpectrum);
-        SpectrumBody.InstrumentFft.Visibility = IsRfActive && !ShowRfPcmSpectrum ? Visibility.Visible : Visibility.Collapsed;
+        InstrumentDeck.ConfigureRfSpectrum(IsRfActive, rfAudio != null);
         UpdateRfFileSpectrum();
     }
 
-    private void RfSpectrumSource_Click(object sender, RoutedEventArgs args)
+    private void RfSpectrumSourceChanged()
     {
-        if (!settingsReady || !IsRfActive || sender is not Button { Tag: string tag }) return;
-        var nextPcm = tag == "PCM";
-        if (rfSpectrumPcm == nextPcm) return;
-        rfSpectrumPcm = nextPcm;
-        UpdateRfSpectrumSource();
-        ResetRfSpectrum();
+        UpdateRfFileSpectrum();
         if (!ShowRfPcmSpectrum && displayedRfMeasurement is { } reading) PaintRfSpectrum(reading, force: true);
-    }
-
-    private void ResetRfSpectrum(bool clearScope = false)
-    {
-        SpectrumBody.InstrumentFft.Clear();
-        if (clearScope)
-        {
-            rfFftAnalyzer.Reset();
-            ScopeFft.Clear();
-        }
-        SpectrumBody.Clear();
     }
 
     private void PaintRfSpectrum(RfMeasurement measurement, bool force = false)
