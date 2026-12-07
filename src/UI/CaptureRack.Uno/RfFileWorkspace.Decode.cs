@@ -122,7 +122,7 @@ public sealed partial class RfFileWorkspace
 
     private void ReloadDecoder()
     {
-        if (receiver != null || session?.Snapshot.IsPlaying == true) ReplaceDecoder(switching: true);
+        if (receiver != null || FileReader?.Snapshot.IsPlaying == true) ReplaceDecoder(switching: true);
         else
         {
             RetireDecoder();
@@ -136,7 +136,7 @@ public sealed partial class RfFileWorkspace
             selectedMode != null && decodedFrame != null, Environment.TickCount64);
         RetireDecoder(clearPicture: !keepPicture);
         decodedPictures = 0;
-        if (closed || selectedMode is not { Options: var options } || (!receiverMode && session == null)) return;
+        if (closed || selectedMode is not { Options: var options } || (!receiverMode && FileReader == null)) return;
         if (options.AudioTrack != PreviewAudioTrack.None) decodedAudio = new(selectedMode.Profile);
         decoders.Start(options, decodedAudio, selectedMode.Profile, OpenDecodedSpeaker, next =>
         {
@@ -195,13 +195,13 @@ public sealed partial class RfFileWorkspace
     private async Task CompletePlaybackAsync(RfFileMonitorSession active, int generation, Task playback)
     {
         await playback;
-        if (closed || generation != playGeneration || active != session ||
+        if (closed || generation != playGeneration || active != FileReader ||
             active.Snapshot.IsPlaying) return;
         // Retain the speaker until drainage ends so replay or seek can silence its tail.
         bool drain = active.Snapshot.Error == null && active.Snapshot.Position == file?.Samples;
         await decoders.FinishCurrentAsync(drain, last =>
         {
-            if (closed || generation != playGeneration || active != session) return;
+            if (closed || generation != playGeneration || active != FileReader) return;
             decodedSpeaker = null;
             decodedAudio = null;
             DrawDecodedFrame(last, playing: false);

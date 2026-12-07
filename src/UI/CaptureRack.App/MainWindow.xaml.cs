@@ -1576,7 +1576,7 @@ public sealed partial class MainWindow : Window
 
         if (closing)
         {
-            e.Cancel = !clipChecks.Completion.IsCompleted || !rfQcTail.IsCompleted || !probingRfFile.IsCompleted || !retiringRfReader.IsCompleted ||
+            e.Cancel = !clipChecks.Completion.IsCompleted || !rfQcTail.IsCompleted || !probingRfFile.IsCompleted || !rfFileReaders.PendingRelease.IsCompleted ||
                 captureTask is { IsCompleted: false } || VancScanTask is { IsCompleted: false };
             return;
         }
@@ -1587,12 +1587,12 @@ public sealed partial class MainWindow : Window
         closing = true;
         deckLinkInspector.UpdateModeDetection();
         rfFileProbe?.Cancel();
-        RetireRfFileMonitor();
+        _ = rfFileReaders.CloseAsync();
         StopPreviewClock();
         var task = (Task?)captureTask ?? VancScanTask;
         if (!clipChecks.Completion.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, clipChecks.Completion);
         if (!rfQcTail.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, rfQcTail);
-        if (!retiringRfReader.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, retiringRfReader);
+        if (!rfFileReaders.PendingRelease.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, rfFileReaders.PendingRelease);
         if (!probingRfFile.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, probingRfFile);
         if (task is null)
         {

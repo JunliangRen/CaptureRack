@@ -185,6 +185,7 @@ public sealed partial class MainWindow
 
     internal async void CheckRfWindow(string evidence)
     {
+        CaptureRack.Monitoring.Rf.RfFileMonitorSession? Reader() => StudioWindowContract.ReadFileReader(this);
         async Task Until(Func<bool> ready, string stage)
         {
             File.AppendAllText(Path.Combine(evidence, "rf-steps.log"), stage + Environment.NewLine);
@@ -225,7 +226,7 @@ public sealed partial class MainWindow
             await OpenRfPlaybackPathAsync(path);
             StudioWindowContract.CheckRfTimeline(RfPlaybackBar, Path.GetFileName(path), "00:00:00.0 / 00:00:00.0", true);
             await StudioWindowContract.CheckRfSliderAsync(RfSeek, () => playbackPosition, Until, evidence);
-            await StudioWindowContract.CheckPausedRfRateAsync(panel.SourceCard.FileRate, RfSeek, () => rfFileMonitor, Until);
+            await StudioWindowContract.CheckPausedRfRateAsync(panel.SourceCard.FileRate, RfSeek, Reader, Until);
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
                 L("RfNoVideoModeTitle"), L("RfNoVideoModeHint"), L("RfPlay"));
             Press(LayoutFocusBtn);
@@ -262,7 +263,7 @@ public sealed partial class MainWindow
             await Task.Delay(400);
             RootShell.UpdateLayout();
             var points = RfTraceA.Points.Select(p => new[] { p.X, p.Y }).ToArray();
-            var monitor = rfFileMonitor!;
+            var monitor = Reader()!;
             foreach (var element in new FrameworkElement[] { RfScopeViewbox, StudioWindowContract.FindVisible(RootShell, "RfMeterA")!, RfSeek, RfPlayPauseButton })
                 geometry[element.Name] = Bounds(element);
             var sample = monitor.Snapshot.Position;
@@ -385,13 +386,13 @@ public sealed partial class MainWindow
             await Until(() => RfPlayPauseButton.IsEnabled, "ready to resume held PAL frame");
             Press(RfPlayPauseButton);
             await Until(() => rfSession.PreviewActive && PreviewFullscreenButton.IsEnabled, "resumed PAL preview");
-            var fullscreenSession = rfFileMonitor;
+            var fullscreenSession = Reader();
             Press(PreviewFullscreenButton);
             await Until(() => previewFullscreen, "enter generated PAL fullscreen");
             StudioWindowContract.CheckRfFullscreenButtons(RfPlaybackBar, fullscreenWindow!.Transport, "Pause");
             SetPreviewFullscreen(false);
             await Until(() => !previewFullscreen, "exit generated PAL fullscreen");
-            if (fullscreenSession == null || !ReferenceEquals(rfFileMonitor, fullscreenSession))
+            if (fullscreenSession == null || !ReferenceEquals(Reader(), fullscreenSession))
                 throw new InvalidOperationException("Fullscreen replaced the RF file session.");
             Press(RfPlayPauseButton);
             await Until(() => !rfSession.PreviewActive, "pause after fullscreen");
@@ -401,19 +402,19 @@ public sealed partial class MainWindow
             await Until(() => RfPlayPauseButton.IsEnabled, "ready to play RF dropout");
             Press(RfPlayPauseButton);
             await Until(() => rfSession.PreviewActive && previewBitmap != null && RfTraceA.Points.Count > 0, "RF picture before dropout");
-            var gapSession = rfFileMonitor!;
+            var gapSession = Reader()!;
             await StudioWindowContract.SwitchDecoderDuringDropoutAsync(options.DecoderMenu.ThreadBudgetPart,
                 () => gapSession.Snapshot.Position, () => PreviewImage.Source, () => RfTraceA.Points.Count > 0, Until);
             await Until(() => previewBitmap == null && PreviewImage.Source == null && RfTraceA.Points.Count == 0 &&
                 WaveformPlot.Source == null && VectorPlot.Source == null && rfSession.PreviewActive, "expired picture and scopes");
             await Until(() => previewBitmap != null && RfTraceA.Points.Count > 0 && rfSession.PreviewActive, "RF picture after dropout");
             await StudioWindowContract.SeekPlayingVideoAsync(sample => RfSeek.Value = sample / (double)gapSession.File.Rate,
-                () => gapSession.Snapshot.Position, () => rfFileMonitor == gapSession && gapSession.Snapshot.IsPlaying,
+                () => gapSession.Snapshot.Position, () => Reader() == gapSession && gapSession.Snapshot.IsPlaying,
                 () => PreviewImage.Source, () => RfTraceA.Points.Count > 0, Until);
             await StudioWindowContract.CheckRfNonVideoSwitchesAsync(family, () => (ComboBox)selectors.FindName("VhsProfile"),
                 () => RfHasAudio, () => PreviewImage.Source != null, () => WaveformPlot.Source == null && VectorPlot.Source == null,
-                () => rfFileMonitor == gapSession && rfSession.PreviewActive, Until);
-            if (rfFileMonitor != gapSession) throw new InvalidDataException("RF dropout replaced the reader.");
+                () => Reader() == gapSession && rfSession.PreviewActive, Until);
+            if (Reader() != gapSession) throw new InvalidDataException("RF dropout replaced the reader.");
             await StudioWindowContract.SeekPlayingVideoToEndAsync(gapSession.File.Samples, sample => RfSeek.Value = sample / (double)gapSession.File.Rate,
                 async () =>
                 {
@@ -442,12 +443,12 @@ public sealed partial class MainWindow
                 await Until(() => rfSession.PreviewActive && previewBitmap != null && heldPair != null, "decoded PAL tape");
                 var first = heldPair!.First;
                 await Until(() => heldPair != null && !ReferenceEquals(heldPair.First, first), "advancing PAL tape");
-                monitor = rfFileMonitor!;
+                monitor = Reader()!;
                 Press(PreviewFullscreenButton);
                 await Until(() => previewFullscreen, "enter fullscreen");
                 SetPreviewFullscreen(false);
                 await Until(() => !previewFullscreen, "exit fullscreen");
-                if (!ReferenceEquals(monitor, rfFileMonitor)) throw new InvalidOperationException("Receiver reopened.");
+                if (!ReferenceEquals(monitor, Reader())) throw new InvalidOperationException("Receiver reopened.");
                 Press(RfPlayPauseButton);
                 await Until(() => !rfSession.PreviewActive, "pause decoded tape");
             }
@@ -554,14 +555,17 @@ public sealed partial class MainWindow
                 await Until(() => waiting.Visibility == Visibility.Collapsed && Peak(left) && Peak(right), "relocked in focus");
                 Press(LayoutSpectrumBtn);
                 await Until(AudibleTrace, "restored PCM spectrum after focus");
-                var audioReader = rfFileMonitor!;
+                var audioReader = Reader()!;
                 await StudioWindowContract.SeekPlayingHiFiAsync(sample => RfSeek.Value = sample / (double)audioReader.File.Rate,
-                    () => audioReader.Snapshot.Position, () => rfFileMonitor == audioReader && audioReader.Snapshot.IsPlaying,
+                    () => audioReader.Snapshot.Position, () => Reader() == audioReader && audioReader.Snapshot.IsPlaying,
                     AudibleTrace, () => waiting.Visibility == Visibility.Visible && !Peak(left) && !Peak(right) &&
                         SpectrumBody.SpectrumTrace.Points.Count == 0, Until);
                 Press(RfPlayPauseButton);
                 await Until(() => !rfSession.PreviewActive, "paused Hi-Fi fixture");
             }
+            family.SelectedIndex = 0;
+            await StudioWindowContract.ReplacePlayingFileBeforeCloseAsync(evidence, OpenRfPlaybackPathAsync,
+                () => Press(RfPlayPauseButton), Reader, Until);
             File.WriteAllText(Path.Combine(evidence, "rf-window.json"), JsonSerializer.Serialize(new { geometry, points, bin, peak, sample, decoderChoices, listeningStates, restored }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }

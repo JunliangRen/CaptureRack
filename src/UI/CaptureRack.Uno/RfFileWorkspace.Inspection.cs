@@ -15,7 +15,7 @@ public sealed partial class RfFileWorkspace
     private readonly RfInspectionRequests inspections = new();
     internal bool InspectionPending => inspections.IsPending;
     private bool stepping;
-    private bool CanInspect => !receiverMode && !closed && session is { Snapshot.IsPlaying: false }
+    private bool CanInspect => !receiverMode && !closed && FileReader is { Snapshot.IsPlaying: false }
         && selectedMode is { Options.AudioTrack: not PreviewAudioTrack.VhsHiFi };
 
     private async Task PauseForInspectionAsync(RfFileMonitorSession active)
@@ -25,7 +25,7 @@ public sealed partial class RfFileWorkspace
         var pair = !pictureContinuity.AwaitingReplacement && selectedLayout is (WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split)
             ? decodedFrame?.SourceTag as RfPreviewDecoder.FieldPair : null;
         await active.PauseAsync();
-        if (active != session || closed) return;
+        if (active != FileReader || closed) return;
         RetireDecoder(clearPicture: false);
         if (!CanInspect) return;
         if (pair == null || selectedMode != mode) await InspectAsync();
@@ -47,7 +47,7 @@ public sealed partial class RfFileWorkspace
 
     private async Task InspectAsync(RfFieldInspection? selection = null, bool? forward = null)
     {
-        if (!CanInspect || session is not { } active || selectedMode is not { Options: var options }) return;
+        if (!CanInspect || FileReader is not { } active || selectedMode is not { Options: var options }) return;
         using var request = inspections.Begin(lifetime.Token);
         var token = request.Token;
         long target = active.Snapshot.Position;
@@ -85,14 +85,14 @@ public sealed partial class RfFileWorkspace
                 }
                 return (cursor, frame, scopes, moved, presented);
             }, token);
-            if (!request.IsCurrent || active != session || !CanInspect) return;
+            if (!request.IsCurrent || active != FileReader || !CanInspect) return;
             if (result is not ({ } next, { } picture, _, _, _))
             {
                 ClearInspection("No locked field at this position");
                 return;
             }
             if (result.moved) await active.SeekAsync(next.Position(active.File));
-            if (!request.IsCurrent || active != session || !CanInspect) return;
+            if (!request.IsCurrent || active != FileReader || !CanInspect) return;
             held = next;
             if (fieldView != SelectedFieldMode)
             {
@@ -149,13 +149,13 @@ public sealed partial class RfFileWorkspace
 
     private async void Step_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanOpenFile || stepping || session is not { } active) return;
+        if (!CanOpenFile || stepping || FileReader is not { } active) return;
         stepping = true;
         UpdateCommands();
         try
         {
             if (active.Snapshot.IsPlaying) await PauseForInspectionAsync(active);
-            if (active == session && !closed) await InspectAsync(held, sender == NextField);
+            if (active == FileReader && !closed) await InspectAsync(held, sender == NextField);
         }
         catch (Exception ex) { if (!closed) DecoderStatus.Text = ex.GetBaseException().Message; }
         finally { stepping = false; if (!closed) RefreshNow(); }

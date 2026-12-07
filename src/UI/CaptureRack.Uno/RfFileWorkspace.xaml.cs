@@ -66,7 +66,8 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1d / 60) };
     private readonly CancellationTokenSource lifetime = new();
-    private RfFileMonitorSession? session;
+    private readonly RfFileMonitorOwner fileReaders = new();
+    private RfFileMonitorSession? FileReader => fileReaders.Current;
     private RfPlaybackFile? file;
     private RfMeasurement? displayedWaveform;
     private RfFileMonitorSnapshot? displayedState;
@@ -204,7 +205,7 @@ public sealed partial class RfFileWorkspace : UserControl
         RfPanel.ShowSource(new(RfSourceKind.File, false));
         SourceCard.RefreshButton.Click += RefreshReceivers_Click;
         SourceCard.CopyDiagnosticsButton.Click += (_, _) => SourceCard.CopyDiagnostics(SelectedDevice?.Label, Telemetry.Reading);
-        SourceCard.BindFileRate(() => !closed && !working && !seeking && session?.Snapshot.IsPlaying == false
+        SourceCard.BindFileRate(() => !closed && !working && !seeking && FileReader?.Snapshot.IsPlaying == false
             ? file : null, ApplyFileRate);
         SourceKind.SelectionChanged += (_, _) =>
         {
@@ -313,8 +314,8 @@ public sealed partial class RfFileWorkspace : UserControl
             _ = RefreshReceiversAsync();
         }
         RefreshCapacity();
-        session?.RenderSpectrum = !receiverMode && PictureVisible && InstrumentDeck.ShowsRfSpectrum;
-        if (visible && (receiverMode ? Readings != null : session != null))
+        FileReader?.RenderSpectrum = !receiverMode && PictureVisible && InstrumentDeck.ShowsRfSpectrum;
+        if (visible && (receiverMode ? Readings != null : FileReader != null))
         {
             displayedState = null;
             nextTextUpdate = 0;
@@ -376,7 +377,7 @@ public sealed partial class RfFileWorkspace : UserControl
         ReceiverOutput.RecordingLabelBox.PlaceholderText = StudioLabels.Get("RecordingLabelPlaceholder");
         ReceiverOutput.OutputHelpText.Text = StudioLabels.Get("OutputHelp");
         Toolbar.LayoutSegmentTrack.ApplyLanguage(StudioLabels.Get);
-        if (!receiverMode) ShowPlaybackStatus(session?.Snapshot);
+        if (!receiverMode) ShowPlaybackStatus(FileReader?.Snapshot);
         ShowRfMetrics(latestMetrics, observe: false);
         UpdatePlaceholder();
     }
@@ -386,7 +387,7 @@ public sealed partial class RfFileWorkspace : UserControl
         bool needsFile = !receiverMode && file == null;
         bool noVideo = !HasDecodedVideo;
         bool hasPicture = decodedFrame != null && !noVideo;
-        bool active = receiverMode ? receiver != null : session?.Snapshot.IsPlaying == true;
+        bool active = receiverMode ? receiver != null : FileReader?.Snapshot.IsPlaying == true;
         bool canStart = needsFile ? CanOpenFile : receiverMode ? ReceiverCommands.StartButtonPart.IsEnabled : PlayButton.IsEnabled;
         var state = PreviewPlaceholderState.Resolve(receiverMode ? WorkspaceInputKind.RfReceiver : WorkspaceInputKind.RfFile,
             hasPicture, active, !noVideo, canStart, needsFile);
@@ -459,7 +460,7 @@ public sealed partial class RfFileWorkspace : UserControl
         UpdateAudioVisibility();
         RfMeterRack.Visibility = fullscreen ? Visibility.Collapsed : Visibility.Visible;
         RfMeterRack.IsIq = iq;
-        session?.RenderSpectrum = !receiverMode && PictureVisible && InstrumentDeck.ShowsRfSpectrum;
+        FileReader?.RenderSpectrum = !receiverMode && PictureVisible && InstrumentDeck.ShowsRfSpectrum;
         RefreshNow();
     }
 
@@ -506,18 +507,13 @@ public sealed partial class RfFileWorkspace : UserControl
             ?? throw new IOException("FFmpeg is required to read RF FLAC files.");
         playGeneration++;
         inspections.Cancel();
-        if (session != null) await session.DisposeAsync();
-        if (closed) return;
+        var reader = await fileReaders.OpenAsync(source, ffmpeg, PictureVisible && InstrumentDeck.ShowsRfSpectrum);
+        if (closed || reader == null || FileReader != reader) return;
         RetireDecoder();
         bool newlyOpened = file?.Path != source.Path;
         file = source;
         RfPanel.ShowSource(new(RfSourceKind.File, file != null));
         BindDecoders(selectHifiFile: newlyOpened);
-        session = new RfFileMonitorSession(source, ffmpeg)
-        {
-            MinimumSpectrumInterval = RfFftAnalyzer.DisplayInterval,
-            RenderSpectrum = PictureVisible && InstrumentDeck.ShowsRfSpectrum
-        };
         displayedEpoch = -1;
         displayedPosition = null;
         FilePicker.ShowFile(source.Path);
@@ -527,13 +523,13 @@ public sealed partial class RfFileWorkspace : UserControl
         Timeline.ShowPosition(source, position, force: true);
         fileError = null;
         ResetInstruments();
-        await session.SeekAsync(position);
-        await InspectAsync();
+        await reader.SeekAsync(position);
+        if (!closed && FileReader == reader) await InspectAsync();
     }
 
     private async void ApplyFileRate(RfPlaybackFile edited)
     {
-        if (session is not { } active) return;
+        if (FileReader is not { } active) return;
         changingPlayback = true;
         UpdateCommands();
         try { await SetFileAsync(edited, active.Snapshot.Position); }
@@ -547,7 +543,7 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private async void Play_Click(object sender, RoutedEventArgs e)
     {
-        if (!PlayButton.IsEnabled || !CanOpenFile || session is not { } active) return;
+        if (!PlayButton.IsEnabled || !CanOpenFile || FileReader is not { } active) return;
         changingPlayback = true;
         fileError = null;
         UpdateCommands();
@@ -578,7 +574,7 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private async void CommitSeek()
     {
-        if (closed || seeking || session is not { } active || pendingSeek == null) return;
+        if (closed || seeking || FileReader is not { } active || pendingSeek == null) return;
         seeking = true;
         fileError = null;
         UpdateCommands();
@@ -590,7 +586,7 @@ public sealed partial class RfFileWorkspace : UserControl
             await active.PauseAsync();
             // The old borrowed callback has returned. Use the latest slider position if
             // another seek arrived while its reader was closing.
-            while (!closed && session == active && pendingSeek is { } position)
+            while (!closed && FileReader == active && pendingSeek is { } position)
             {
                 pendingSeek = null;
                 if (resume && position < active.File.Samples)
@@ -603,7 +599,7 @@ public sealed partial class RfFileWorkspace : UserControl
                 await active.SeekAsync(position);
                 // An explicit playing seek to EOF has no destination frame. Only a paused
                 // inspection should search backwards from its cursor for a nearby field.
-                if (!resume && !closed && session == active && pendingSeek == null) await InspectAsync();
+                if (!resume && !closed && FileReader == active && pendingSeek == null) await InspectAsync();
             }
         }
         catch (Exception ex) { fileError = ex.GetBaseException().Message; }
@@ -617,13 +613,13 @@ public sealed partial class RfFileWorkspace : UserControl
     internal event Action? SourceSignalChanged;
     internal string SourceDot => global::CaptureRack.App.RfMeterMetrics.SourceDot(
         !discovering && (receiverMode ? ReceiverReady : file != null),
-        receiverMode ? receiver != null : session?.Snapshot.IsPlaying == true, recording != null, recentlyClipped);
+        receiverMode ? receiver != null : FileReader?.Snapshot.IsPlaying == true, recording != null, recentlyClipped);
 
     private void ShowStageBadge()
     {
         SourceSignalChanged?.Invoke();
         Toolbar.ShowSignal(global::CaptureRack.App.RfMeterMetrics.StageBadge(recording != null,
-            receiverMode ? receiver != null : session?.Snapshot.IsPlaying == true, !receiverMode, file != null), StudioLabels.Get);
+            receiverMode ? receiver != null : FileReader?.Snapshot.IsPlaying == true, !receiverMode, file != null), StudioLabels.Get);
     }
 
     private void UpdateCommands()
@@ -633,14 +629,14 @@ public sealed partial class RfFileWorkspace : UserControl
         CapturePage.ShowRecordingSweep(false, false);
         CapturePage.ShowRecordingTransition(null);
         ShowStageBadge();
-        var state = session?.Snapshot;
+        var state = FileReader?.Snapshot;
         bool playing = state?.IsPlaying == true;
         var commands = new WorkspaceCommandState
         {
             Input = WorkspaceInputKind.RfFile,
             ForegroundQc = foregroundQc,
             SettingsReady = true,
-            SourceReady = session != null,
+            SourceReady = FileReader != null,
             Loading = working || stepping || seeking || pendingSeek != null,
             Closing = closed,
             PreviewActive = playing,
@@ -699,7 +695,7 @@ public sealed partial class RfFileWorkspace : UserControl
     {
         UpdateCommands();
         if (receiverMode) return;
-        if (session == null)
+        if (FileReader == null)
         {
             ShowPlaybackStatus();
             return;
@@ -726,7 +722,7 @@ public sealed partial class RfFileWorkspace : UserControl
                 if (Readings?.TakeMeasurement() is { } footerReading) ShowRfMetrics(footerReading);
                 UpdateReceiverCommands();
             }
-            else if (session?.Snapshot is { } snapshot)
+            else if (FileReader?.Snapshot is { } snapshot)
             {
                 ShowRfMetrics(snapshot.Measurement);
                 UpdateCommands();
@@ -736,7 +732,7 @@ public sealed partial class RfFileWorkspace : UserControl
         }
         PaintDecoded();
         if (receiverMode) { PaintReceiver(); return; }
-        if (session is not { } active || file is not { } source) return;
+        if (FileReader is not { } active || file is not { } source) return;
         var state = active.Snapshot;
         if (displayedEpoch != state.Epoch)
         {
@@ -858,8 +854,7 @@ public sealed partial class RfFileWorkspace : UserControl
         clock.Stop();
         Timeline.CancelPendingSeek();
         pendingSeek = null;
-        session?.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        session = null;
+        fileReaders.CloseAsync().GetAwaiter().GetResult();
         RetireDecoder();
         decoders.PendingStops.GetAwaiter().GetResult();
         lifetime.Dispose();

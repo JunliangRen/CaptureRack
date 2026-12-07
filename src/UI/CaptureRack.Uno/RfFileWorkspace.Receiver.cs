@@ -127,7 +127,7 @@ public sealed partial class RfFileWorkspace
         {
             displayedState = null;
             displayedPosition = null;
-            if (session?.Snapshot.Measurement is { } saved)
+            if (FileReader?.Snapshot.Measurement is { } saved)
             {
                 RfMeterRack.Show(saved);
             }

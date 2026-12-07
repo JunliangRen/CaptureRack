@@ -621,6 +621,93 @@ public sealed class RfFileMonitorTests : IDisposable
         else Assert.Equal(samples[destination] >> 6, Assert.IsType<RfMeasurement>(monitor.TakeMeterReading()).A.Min);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReaderOwnerPreservesSelectionsAndReopensNewDescriptorsAtTheSamePath(bool editRate)
+    {
+        var file = WriteSamples([0, 128, 256, 384], "0.048msps.raw");
+        var readers = new RfFileMonitorOwner();
+        try
+        {
+            var first = Assert.IsType<RfFileMonitorSession>(await readers.OpenAsync(file, null, renderSpectrum: false));
+            await first.SeekAsync(2);
+            var snapshot = first.Snapshot;
+            Assert.NotNull(snapshot.Measurement);
+            Assert.Same(first, await readers.OpenAsync(file, null, renderSpectrum: true));
+            Assert.Same(snapshot, first.Snapshot);
+            Assert.False(first.RenderSpectrum);
+            var selected = editRate ? file.WithRateMsps(.096) : RfPlaybackFile.Open(file.Path, null, Stop);
+            var second = Assert.IsType<RfFileMonitorSession>(await readers.OpenAsync(selected, null, renderSpectrum: true));
+            Assert.Same(selected, second.File);
+            Assert.NotSame(first, second);
+            Assert.Throws<ObjectDisposedException>(first.Play);
+            Assert.Null(first.TakeMeterReading());
+            Assert.Null(first.Snapshot.Measurement);
+            Assert.Equal(new RfFileMonitorSnapshot(0, false, 0, null, null), second.Snapshot);
+            Assert.Equal(RfFftAnalyzer.DisplayInterval, second.MinimumSpectrumInterval);
+            Assert.True(second.RenderSpectrum);
+            await second.SeekAsync(2);
+            Assert.Equal(snapshot.Measurement.A.Trace, second.Snapshot.Measurement!.A.Trace);
+        }
+        finally { await readers.ReleaseAsync(); }
+        Assert.Null(readers.Current);
+        using var exclusive = File.Open(file.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClosingOrReplacingWhileAnOldCallbackDrainsCannotReviveASupersededFile(bool close)
+    {
+        var file = WriteSamples(new short[8192], "0.048msps.raw");
+        var readers = new RfFileMonitorOwner();
+        var first = Assert.IsType<RfFileMonitorSession>(await readers.OpenAsync(file, null, false));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var playing = first.PlayAsync(null, (_, _, _) =>
+        {
+            entered.TrySetResult();
+            release.Task.WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+        }, Stop);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Stop);
+            var skipped = readers.OpenAsync(file.WithRateMsps(.2), null, false);
+            var selected = file.WithRateMsps(.3);
+            var latest = readers.OpenAsync(selected, null, true);
+            Assert.Null(readers.Current);
+            Assert.False(readers.PendingRelease.IsCompleted);
+            Assert.False(latest.IsCompleted);
+            if (close)
+            {
+                Assert.Same(readers.PendingRelease, readers.CloseAsync());
+                Assert.Null(await readers.OpenAsync(file, null, false));
+            }
+            release.TrySetResult();
+            Assert.Null(await skipped);
+            var result = await latest;
+            if (close)
+            {
+                Assert.Null(result);
+                Assert.Null(readers.Current);
+                Assert.Null(await readers.OpenAsync(file, null, true));
+            }
+            else
+            {
+                Assert.Same(selected, result!.File);
+                Assert.Same(result, readers.Current);
+            }
+            Assert.Throws<ObjectDisposedException>(first.Play);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await playing;
+            await readers.ReleaseAsync();
+        }
+    }
+
     [Fact]
     public async Task RapidPlayingSeeksRetirePreviousReadersAndCloseReleasesFile()
     {

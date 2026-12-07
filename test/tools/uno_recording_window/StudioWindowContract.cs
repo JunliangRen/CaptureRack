@@ -425,6 +425,41 @@ internal static class StudioWindowContract
         }
     }
 
+    // The native comparison also runs this fixture against revisions with a private reader field.
+    internal static CaptureRack.Monitoring.Rf.RfFileMonitorSession? ReadFileReader(object host)
+    {
+        const System.Reflection.BindingFlags members = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var type = host.GetType();
+        if (type.GetProperty("FileReader", members) is { } current)
+            return (CaptureRack.Monitoring.Rf.RfFileMonitorSession?)current.GetValue(host);
+        var legacy = type.GetField("rfFileMonitor", members) ?? type.GetField("session", members)
+            ?? throw new MissingMemberException(type.FullName, "FileReader");
+        return (CaptureRack.Monitoring.Rf.RfFileMonitorSession?)legacy.GetValue(host);
+    }
+
+    internal static async Task ReplacePlayingFileBeforeCloseAsync(string folder, Func<string, Task> open, Action play,
+        Func<CaptureRack.Monitoring.Rf.RfFileMonitorSession?> current, Func<Func<bool>, string, Task> until)
+    {
+        CaptureRack.Monitoring.Rf.RfFileMonitorSession? previous = null;
+        foreach (string name in new[] { "first_0.048msps.s16", "second_0.048msps.s16" })
+        {
+            string path = Path.Combine(folder, name);
+            using (var output = File.Create(path)) output.SetLength(48000 * 2 * 15);
+            await open(path);
+            if (previous != null)
+            {
+                if (previous.Snapshot.IsPlaying || previous.Snapshot.Measurement != null)
+                    throw new InvalidDataException("Replacing the file kept the old reader active.");
+                using var exclusive = File.Open(previous.File.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            }
+            play();
+            await until(() => current() is { Snapshot.IsPlaying: true, Snapshot.Position: > 0 } reader &&
+                reader.File.Path == path, "advancing selected raw file: " + name);
+            previous = current();
+        }
+        // The caller now closes the real window while its second reader is running.
+    }
+
     internal static async Task CheckPausedRfRateAsync(NumberBox editor, Slider slider, Func<CaptureRack.Monitoring.Rf.RfFileMonitorSession?> reader,
         Func<Func<bool>, string, Task> until)
     {
@@ -443,6 +478,8 @@ internal static class StudioWindowContract
         }
         editor.Value = .1250009;
         await until(() => AtTarget(125_001), "rounded rate applied at the original RF sample");
+        if (ReferenceEquals(initial, reader()) || initial.Snapshot.Measurement != null || initial.Spectrum != null)
+            throw new InvalidDataException("The replaced RF reader retained its measurements after the rate edit.");
         if (editor.Value != .125001 || slider.Maximum != 131072d / 125_001 ||
             !trace.SequenceEqual(reader()!.Snapshot.Measurement!.A.Trace))
             throw new InvalidDataException("The edited rate, file duration or paused sample window differs.");
