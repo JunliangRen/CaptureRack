@@ -185,7 +185,7 @@ internal static class NativeRecordingContainer
         // for example the row orientation of Windows RGB bitmaps.
         var decoded = await RunAsync(ffmpeg, "-nostdin", "-v", "error", "-xerror", "-i", path,
             "-map", "0:v:0", "-frames:v", "1", "-c:v", "rawvideo", "-threads:v", "1",
-            "-f", "framehash", "-hash", "sha256", "-").ConfigureAwait(false);
+            "-f", "framehash", "-format_version", "1", "-hash", "sha256", "-").ConfigureAwait(false);
         var frame = decoded?.Split('\n').FirstOrDefault(line => line.StartsWith("0,", StringComparison.Ordinal));
         // With lossy audio, remuxers can introduce edit lists or discard padding without changing packet bytes.
         string? decodedAudio = null;
@@ -210,8 +210,10 @@ internal static class NativeRecordingContainer
         {
             // streamhash v2 adds comment headers, including container-specific time bases and codec data.
             if (line.StartsWith('#')) continue;
-            var fields = line.Split(',', StringSplitOptions.TrimEntries);
-            if (fields.Length != 3 || !int.TryParse(fields[0], out int index) || index != hashes.Count) return null;
+            // v2 can append S=... and checksums for packet side data after the payload checksum.
+            var fields = line.Split(',', 4, StringSplitOptions.TrimEntries);
+            if (fields.Length < 3 || (fields.Length == 4 && !fields[3].StartsWith("S=", StringComparison.Ordinal)) ||
+                !int.TryParse(fields[0], out int index) || index != hashes.Count) return null;
             string hash = fields[2];
             if (hash.StartsWith("SHA256=", StringComparison.Ordinal)) hash = hash[7..];
             if (hash.Length != 64 || !hash.All(char.IsAsciiHexDigit)) return null;

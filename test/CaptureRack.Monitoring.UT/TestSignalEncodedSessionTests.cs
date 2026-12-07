@@ -388,7 +388,9 @@ public sealed class TestSignalEncodedSessionTests : IDisposable
         await probe.WaitForExitAsync(Cancellation);
         Assert.Equal(0, probe.ExitCode);
         var tracks = media.RootElement.GetProperty("streams");
-        if (output == RecordingOutput.Mpeg2) Assert.Equal(".mp4", Path.GetExtension(clip.Path));
+        if (output == RecordingOutput.Mpeg2)
+            Assert.True(Path.GetExtension(clip.Path) == ".mp4",
+                $"Expected MPEG-2 in MP4. Container attempts: {encoding.RootElement.GetProperty("containerAttempts")}");
         Assert.Equal(videoName, tracks[0].GetProperty("codec_name").GetString());
         var audioCodecName = tracks[1].GetProperty("codec_name").GetString();
         if (output == RecordingOutput.Mpeg2 && audio == RecordingAudioCodec.Mp2384)

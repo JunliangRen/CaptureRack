@@ -24,6 +24,9 @@ public sealed class PortableEncodingTests : IDisposable
         string v2 = $"#format: stream checksums\r\n#version: 2\r\n#tb 0: 1/1000\r\n#stream#, size, hash\r\n0,   100, {video}\r\n1, 50, {audio}\r\n";
         Assert.Equal(video + "\n" + audio, NativeRecordingContainer.ParseStreamHashes(v1, 2));
         Assert.Equal(video + "\n" + audio, NativeRecordingContainer.ParseStreamHashes(v2, 2));
+        var withSideData = $"0, 100, {video}, S=1, 40, {audio}\n1, 50, {audio}, S=2, 10, {video}, 20, {video}";
+        Assert.Equal(video + "\n" + audio, NativeRecordingContainer.ParseStreamHashes(withSideData, 2));
+        Assert.Null(NativeRecordingContainer.ParseStreamHashes($"0, 100, invalid, S=1, 40, {video}", 1));
         Assert.Null(NativeRecordingContainer.ParseStreamHashes($"#extradata 0, 20, {video}\n", 1));
         Assert.Null(NativeRecordingContainer.ParseStreamHashes(v1, 1));
         Assert.Null(NativeRecordingContainer.ParseStreamHashes($"0,10,{video}\n0,20,{audio}", 2));
