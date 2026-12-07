@@ -426,6 +426,9 @@ public static partial class StartupHook
         T? Field<T>(string name) where T : class => workspace.GetType().GetField(name, Members)!.GetValue(workspace) as T;
         var preview = Control<Button>("ReceiverPreview");
         var record = Control<Button>("RecordIq");
+        var decoderSession = Field<object>("decoders")!;
+        var currentDecoder = decoderSession.GetType().GetProperty("Current", Members)!;
+        object? ActiveDecoder() => currentDecoder.GetValue(decoderSession);
         await Until(() => preview.IsEnabled && Control<TextBlock>("State").Text.Contains("3.2.0"), "Domesday 3.2 probe");
         var card = Part(workspace, "SourceCard");
         StudioWindowContract.CheckRfDeviceScan(card, false, "Refresh devices", "Device", "Copy diagnostics");
@@ -467,7 +470,7 @@ public static partial class StartupHook
         var receiver = Field<CaptureRack.SignalCapture.RfReceiverMonitor>("receiver")!;
         Control<ComboBox>("Family").SelectedItem = "VHS";
         Control<ComboBox>("Standard").SelectedItem = "PAL";
-        if (Control<ComboBox>("Profile").SelectedIndex != 0 || Field<object>("decoder") == null) throw new InvalidOperationException("Live RF decoder did not start.");
+        if (Control<ComboBox>("Profile").SelectedIndex != 0 || ActiveDecoder() == null) throw new InvalidOperationException("Live RF decoder did not start.");
         var clips = new List<CaptureRack.SignalCapture.RfReceiverClip>();
         var afterStop = new List<long>();
         bool overlap = false;
@@ -480,14 +483,14 @@ public static partial class StartupHook
             clips.Add(clip);
             ChooseLayout(workspace, "Split");
             Control<ComboBox>("SignalPlane").SelectedIndex = (int)(index == 0 ? RfScopeSignal.Input : RfScopeSignal.Spectrum);
-            var beforeTuning = Field<object>("decoder")!;
+            var beforeTuning = ActiveDecoder()!;
             var threads = Control<NumberBox>("Threads");
             threads.Value = threads.Value == 1 ? 2 : 1;
-            var afterTuning = Field<object>("decoder");
+            var afterTuning = ActiveDecoder();
             if (afterTuning == null || ReferenceEquals(beforeTuning, afterTuning))
                 throw new InvalidOperationException("Changing the thread budget did not replace the live decoder.");
             Control<ComboBox>("Aspect").SelectedIndex = index + 1;
-            if (!ReferenceEquals(afterTuning, Field<object>("decoder")))
+            if (!ReferenceEquals(afterTuning, ActiveDecoder()))
                 throw new InvalidOperationException("Changing the display aspect replaced the live decoder.");
             long start = receiver.Latest!.Frames;
             await Until(() => receiver.Latest.Frames > start + 40_000_000 && receiver.Latest.Fifo != null, "ADC and FIFO");
