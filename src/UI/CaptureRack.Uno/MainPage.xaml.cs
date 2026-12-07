@@ -104,11 +104,11 @@ public sealed partial class MainPage : Page
             ChangeDisplay(p => p with { SplitPreviewRatio = Math.Round(value, 3) });
         }
         MonitorContent.SplitRatioCommitted += SaveSplit;
-        RfContent.ScopeOptionSelected += tag => ChangeDisplay(p => tag switch
+        foreach (var card in new[] { MonitorContent.LumaCard, RfContent.LumaCard })
         {
-            "Luma" or "RgbParade" => p with { ScopeWaveformMode = tag },
-            _ => p with { ScopeLumaScale = tag == "Ire" ? "Ire" : "Code" }
-        });
+            card.WaveformSelected += mode => ChangeDisplay(p => p with { ScopeWaveformMode = mode.ToString() });
+            card.IreScaleSelected += ire => ChangeDisplay(p => p with { ScopeLumaScale = ire ? "Ire" : "Code" });
+        }
         RfContent.SplitRatioCommitted += SaveSplit;
         RfContent.PreferredSplitRatio = MonitorContent.SpeakerPreferences.SplitPreviewRatio;
         BindMonitorOptions(MonitorContent.Options);

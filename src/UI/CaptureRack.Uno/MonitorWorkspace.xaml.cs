@@ -152,7 +152,7 @@ public sealed partial class MonitorWorkspace : UserControl
         UpdateCommands();
     }
 
-    private Studio.StudioWaveformCard LumaCard => InstrumentDeck.LumaCard;
+    internal Studio.StudioWaveformCard LumaCard => InstrumentDeck.LumaCard;
     private Studio.StudioVectorscope VectorBody => InstrumentDeck.VectorBody;
     private Studio.StudioSplitInstrumentPicker SplitRightSwitcher => InstrumentDeck.SplitRightSwitcher;
     private Studio.StudioSpectrumBody PcmSpectrum => InstrumentDeck.SpectrumBody;
@@ -212,8 +212,6 @@ public sealed partial class MonitorWorkspace : UserControl
         OutputDirectory.RegisterPropertyChangedCallback(TextBox.TextProperty, SaveDestination);
         OutputCard.RecordingLabelBox.RegisterPropertyChangedCallback(TextBox.TextProperty, SaveDestination);
         ApplyPreferredLayout();
-        foreach (var button in new[] { LumaCard.ScopeLumaBtn, LumaCard.ScopeParadeBtn, LumaCard.ScopeScaleIreBtn, LumaCard.ScopeScaleCodeBtn })
-            button.Click += SelectScopeOption;
         Waveform.SizeChanged += Scope_SizeChanged;
         VectorPlot.SizeChanged += Scope_SizeChanged;
         scopeControlsReady = true;
@@ -614,13 +612,13 @@ public sealed partial class MonitorWorkspace : UserControl
         {
             if (PictureVisible && spectrum) PaintSpectrum(monitorLevels);
             cameraFeed.RenderScopes = PictureVisible && layout.ShowsLuma;
-            cameraFeed.ScopeWaveformMode = SelectedScopeMode;
-            cameraFeed.ScopeIreScale = IreScale;
+            cameraFeed.ScopeWaveformMode = scopeSelection.Mode;
+            cameraFeed.ScopeIreScale = scopeSelection.Ire;
             UpdateWaveformSize();
         }
         if (session is { } active)
         {
-            active.SetScopeDisplayMode(SelectedScopeMode, IreScale);
+            active.SetScopeDisplayMode(scopeSelection.Mode, scopeSelection.Ire);
             active.RenderScopes = PictureVisible && layout.ShowsLuma;
             active.RenderSpectrum = PictureVisible && spectrum;
             if (!active.RenderSpectrum && displayedSpectrum is not null)
@@ -635,7 +633,13 @@ public sealed partial class MonitorWorkspace : UserControl
     {
         bool layoutChanged = SpeakerPreferences.WorkspaceLayout != preferences.WorkspaceLayout ||
             SpeakerPreferences.SplitPreviewRatio != preferences.SplitPreviewRatio;
+        var selectedScope = VideoScopeSelection.From(preferences);
         SpeakerPreferences = preferences;
+        if (scopeSelection != selectedScope)
+        {
+            scopeSelection = selectedScope;
+            ApplyScopeSelection();
+        }
         if (layoutChanged) ApplyPreferredLayout();
         ApplyDisplay();
         SaveSpeakerPreferences();

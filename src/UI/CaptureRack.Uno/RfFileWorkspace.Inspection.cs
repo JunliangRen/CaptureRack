@@ -55,8 +55,7 @@ public sealed partial class RfFileWorkspace
         bool full = Raster.SelectedIndex == 1;
         var filter = display.Deinterlace;
         bool renderScopes = instrumentLayout.ShowsLuma;
-        var mode = ScopeMode;
-        bool ire = ScopeIre;
+        var scope = scopeSelection;
         try
         {
             var result = await Task.Run(() =>
@@ -78,7 +77,7 @@ public sealed partial class RfFileWorkspace
                 {
                     var renderer = new RfFieldRenderer();
                     using var feed = renderer.ScopeFeed;
-                    renderer.RenderInspection(cursor, full, filter, renderScopes, mode, ire);
+                    renderer.RenderInspection(cursor, full, filter, renderScopes, scope.Mode, scope.Ire);
                     feed.TryTakeLatest(ref frame);
                     if (renderScopes) scopes = feed.Scopes;
                 }
@@ -100,7 +99,7 @@ public sealed partial class RfFileWorkspace
             }
             if (result.moved) DecoderToolbar.EnterTemporaryFieldHold(next.Mode);
             if (full != (Raster.SelectedIndex == 1) || filter != display.Deinterlace ||
-                (instrumentLayout.ShowsLuma && (!renderScopes || mode != ScopeMode || ire != ScopeIre)))
+                (instrumentLayout.ShowsLuma && (!renderScopes || scope != scopeSelection)))
             {
                 await InspectAsync(next);
                 return;

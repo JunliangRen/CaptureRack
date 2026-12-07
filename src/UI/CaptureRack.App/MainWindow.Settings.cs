@@ -87,10 +87,9 @@ public sealed partial class MainWindow
             ? aspect : PreviewAspectMode.Auto;
         previewColorMatrix = Enum.TryParse<PreviewColorMatrix>(settings.PreviewColorMatrix, out var matrix)
             ? matrix : PreviewColorMatrix.Auto;
-        scopeWaveformMode = string.Equals(settings.ScopeWaveformMode, "RgbParade", StringComparison.OrdinalIgnoreCase)
-            ? VideoScopeWaveformMode.RgbParade : VideoScopeWaveformMode.Luma;
-        scopeLumaScale = string.Equals(settings.ScopeLumaScale, "Ire", StringComparison.OrdinalIgnoreCase)
-            ? ScopeLumaScaleMode.Ire : ScopeLumaScaleMode.Code;
+        var scope = VideoScopeSelection.From(settings);
+        scopeWaveformMode = scope.Mode;
+        scopeLumaScale = scope.Ire ? ScopeLumaScaleMode.Ire : ScopeLumaScaleMode.Code;
         CaptureRack.Audio.PlaybackDevices.SelectedId = settings.AudioOutputDeviceId;
         audioOutputDeviceName = settings.AudioOutputDeviceName;
         listening.CaptureEnabled = settings.AudioMonitorEnabled;

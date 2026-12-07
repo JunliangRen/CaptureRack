@@ -188,9 +188,6 @@ public sealed partial class RfFileWorkspace : UserControl
             splitInstrument = choice;
             UpdateInstrument();
         };
-        foreach (var button in new[] { InstrumentDeck.LumaCard.ScopeLumaBtn, InstrumentDeck.LumaCard.ScopeParadeBtn,
-            InstrumentDeck.LumaCard.ScopeScaleCodeBtn, InstrumentDeck.LumaCard.ScopeScaleIreBtn })
-            button.Click += ChangeScopeOption;
         SpectrumPlot.IdleText = StudioLabels.Get("ScopeWaiting");
         SwitchPlane = CaptureRack.Studio.StudioRfScopeChoices.Populate(SignalPlane, StudioLabels.Get);
         InstrumentDeck.RfSpectrumRfBtn.Click += SpectrumSourceChanged;

@@ -240,10 +240,8 @@ public sealed partial class MainWindow : Window
         EventsToolbar.Bind(EventsBody);
         EventsToolbar.Copied += () => Controls.StudioFeedback.FlashCopied(EventsToolbar.CopyEventsIcon, "\uE8C8", themeRoot: RootShell);
         RfMeasureButton.RfMeasureFlyout.Opened += RfMeasureFlyout_Opened;
-        LumaCard.ScopeLumaBtn.Click += ScopeWaveformMode_Click;
-        LumaCard.ScopeParadeBtn.Click += ScopeWaveformMode_Click;
-        LumaCard.ScopeScaleCodeBtn.Click += ScopeLumaScale_Click;
-        LumaCard.ScopeScaleIreBtn.Click += ScopeLumaScale_Click;
+        LumaCard.WaveformSelected += SelectScopeWaveform;
+        LumaCard.IreScaleSelected += SelectScopeScale;
         FooterRightCluster.OpenInspectorFromFooterRequested += OpenInspectorFromFooter_Click;
         FooterRightCluster.QcModeButtonRequested += QcModeButton_Click;
         FooterRightCluster.CancelQcButtonRequested += CancelQcButton_Click;

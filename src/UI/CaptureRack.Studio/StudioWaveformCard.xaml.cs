@@ -13,10 +13,24 @@ public sealed partial class StudioWaveformCard : UserControl
 {
     private VideoScopeAxis currentAxis = new(VideoScopeWaveformMode.Luma, false, null);
 
+    internal event Action<VideoScopeWaveformMode>? WaveformSelected;
+    internal event Action<bool>? IreScaleSelected;
+
     public StudioWaveformCard()
     {
         InitializeComponent();
         LumaAxis.SizeChanged += (_, _) => PositionLumaAxis(currentAxis);
+    }
+
+    private void SelectWaveform(object sender, RoutedEventArgs _)
+    {
+        if (sender is Button { Tag: string tag })
+            WaveformSelected?.Invoke(tag == "RgbParade" ? VideoScopeWaveformMode.RgbParade : VideoScopeWaveformMode.Luma);
+    }
+
+    private void SelectScaleUnits(object sender, RoutedEventArgs _)
+    {
+        if (sender is Button { Tag: string tag }) IreScaleSelected?.Invoke(tag == "Ire");
     }
 
     internal void ApplyLanguage(Func<string, string> label)

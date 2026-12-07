@@ -10,30 +10,20 @@ public sealed partial class MonitorWorkspace
     private bool scopeControlsReady;
     private Image VectorPlot => VectorBody.VectorPlot;
     private Image Waveform => LumaCard.WaveformPlot;
-    private VideoScopeWaveformMode SelectedScopeMode => SpeakerPreferences.ScopeWaveformMode == "RgbParade"
-        ? VideoScopeWaveformMode.RgbParade : VideoScopeWaveformMode.Luma;
-    private bool IreScale => SpeakerPreferences.ScopeLumaScale == "Ire";
+    private VideoScopeSelection scopeSelection;
 
-    private void SelectScopeOption(object sender, RoutedEventArgs args)
+    private void ApplyScopeSelection()
     {
-        SpeakerPreferences = (((Button)sender).Tag as string) switch
-        {
-            "Luma" => SpeakerPreferences with { ScopeWaveformMode = "Luma" },
-            "RgbParade" => SpeakerPreferences with { ScopeWaveformMode = "RgbParade" },
-            "Ire" => SpeakerPreferences with { ScopeLumaScale = "Ire" },
-            _ => SpeakerPreferences with { ScopeLumaScale = "Code" }
-        };
-        session?.SetScopeDisplayMode(SelectedScopeMode, IreScale);
+        session?.SetScopeDisplayMode(scopeSelection.Mode, scopeSelection.Ire);
         if (cameraFeed != null)
         {
-            cameraFeed.ScopeWaveformMode = SelectedScopeMode;
-            cameraFeed.ScopeIreScale = IreScale;
+            cameraFeed.ScopeWaveformMode = scopeSelection.Mode;
+            cameraFeed.ScopeIreScale = scopeSelection.Ire;
         }
         // The converter may still be working on the previous mode.
         Waveform.Source = null;
         visibleScopes = null;
         RefreshScopeAxis();
-        SaveSpeakerPreferences();
     }
 
     private void Scope_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -56,7 +46,7 @@ public sealed partial class MonitorWorkspace
 
     private void PaintScope(VideoScopes scopes)
     {
-        if (ReferenceEquals(visibleScopes, scopes) || scopes.WaveformMode != SelectedScopeMode || scopes.IreScale != IreScale)
+        if (ReferenceEquals(visibleScopes, scopes) || scopes.WaveformMode != scopeSelection.Mode || scopes.IreScale != scopeSelection.Ire)
             return;
         InstrumentDeck.PaintVideo(scopes);
         var updateAxis = visibleScopes?.LumaScaleBits != scopes.LumaScaleBits || visibleScopes?.InputBits != scopes.InputBits;
@@ -72,9 +62,9 @@ public sealed partial class MonitorWorkspace
 
     private void RefreshScopeAxis()
     {
-        var axis = new VideoScopeAxis(SelectedScopeMode, IreScale, visibleScopes?.LumaScaleBits);
+        var axis = new VideoScopeAxis(scopeSelection.Mode, scopeSelection.Ire, visibleScopes?.LumaScaleBits);
         LumaCard.ShowScale(axis, visibleScopes?.InputBits, StudioLabels.Get, StudioLabels.Culture);
         RefreshScopeRange();
-        LumaCard.SelectScale(SelectedScopeMode, IreScale, StudioLabels.Get);
+        LumaCard.SelectScale(scopeSelection.Mode, scopeSelection.Ire, StudioLabels.Get);
     }
 }

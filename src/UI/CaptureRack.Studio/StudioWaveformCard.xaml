@@ -32,10 +32,10 @@
                             <StackPanel Orientation="Horizontal" Spacing="1">
                                 <Button x:FieldModifier="internal" x:Name="ScopeLumaBtn" Height="22" Padding="6,0" FontSize="11"
                                         CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
-                                        Tag="Luma" Content="Y′" />
+                                        Click="SelectWaveform" Tag="Luma" Content="Y′" />
                                 <Button x:FieldModifier="internal" x:Name="ScopeParadeBtn" Height="22" Padding="6,0" FontSize="11"
                                         CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
-                                        Tag="RgbParade" Content="RGB" />
+                                        Click="SelectWaveform" Tag="RgbParade" Content="RGB" />
                             </StackPanel>
                         </Border>
                         <Border Background="{ThemeResource StudioSegmentTrackBrush}"
@@ -44,10 +44,10 @@
                             <StackPanel Orientation="Horizontal" Spacing="1">
                                 <Button x:FieldModifier="internal" x:Name="ScopeScaleCodeBtn" Height="22" Padding="6,0" FontSize="11"
                                         CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
-                                        Tag="Code" />
+                                        Click="SelectScaleUnits" Tag="Code" />
                                 <Button x:FieldModifier="internal" x:Name="ScopeScaleIreBtn" Height="22" Padding="6,0" FontSize="11"
                                         CornerRadius="2" Style="{StaticResource StudioSegmentButtonStyle}"
-                                        Tag="Ire" Content="IRE" />
+                                        Click="SelectScaleUnits" Tag="Ire" Content="IRE" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

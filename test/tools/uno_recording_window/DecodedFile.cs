@@ -277,6 +277,18 @@ public static partial class StartupHook
                 using var pixels = ((WriteableBitmap)luma.Source).PixelBuffer.AsStream();
                 return System.Security.Cryptography.SHA256.HashData(pixels);
             }
+            var monitorCard = Part(Part(page, "MonitorContent"), "LumaCard");
+            bool Selected(FrameworkElement card, string active, string inactive) =>
+                ((Button)Part(card, active)).FontWeight.Weight > ((Button)Part(card, inactive)).FontWeight.Weight;
+            bool BothSelected(string active, string inactive) =>
+                Selected(lumaCard, active, inactive) && Selected(monitorCard, active, inactive);
+            Press((Button)Part(lumaCard, "ScopeScaleIreBtn"));
+            await Until(() => BothSelected("ScopeScaleIreBtn", "ScopeScaleCodeBtn") &&
+                BothSelected("ScopeParadeBtn", "ScopeLumaBtn"), "both workspaces selected RGB parade and IRE");
+            Press((Button)Part(lumaCard, "ScopeScaleCodeBtn"));
+            await Until(() => BothSelected("ScopeScaleCodeBtn", "ScopeScaleIreBtn") &&
+                BothSelected("ScopeParadeBtn", "ScopeLumaBtn"), "both workspaces restored code units");
+            await WaitForSettingsAtAnchor();
             var paradeHash = HashWaveform();
             Press((Button)Part(lumaCard, "ScopeLumaBtn"));
             await Until(() => luma.Source is WriteableBitmap && !HashWaveform().SequenceEqual(paradeHash),

@@ -137,12 +137,9 @@ public sealed partial class MainWindow
             SpectrumBody.Paint(audio);
     }
 
-    private void ScopeWaveformMode_Click(object sender, RoutedEventArgs e)
+    private void SelectScopeWaveform(VideoScopeWaveformMode mode)
     {
-        if (sender is not Button { Tag: string tag })
-            return;
-
-        scopeWaveformMode = tag == "RgbParade" ? VideoScopeWaveformMode.RgbParade : VideoScopeWaveformMode.Luma;
+        scopeWaveformMode = mode;
         if (preview is { } feed)
             feed.ScopeWaveformMode = scopeWaveformMode;
         UpdateScopeModeButtons();
@@ -151,12 +148,9 @@ public sealed partial class MainWindow
         SettingsChanged();
     }
 
-    private void ScopeLumaScale_Click(object sender, RoutedEventArgs e)
+    private void SelectScopeScale(bool ire)
     {
-        if (sender is not Button { Tag: string tag })
-            return;
-
-        scopeLumaScale = tag == "Ire" ? ScopeLumaScaleMode.Ire : ScopeLumaScaleMode.Code;
+        scopeLumaScale = ire ? ScopeLumaScaleMode.Ire : ScopeLumaScaleMode.Code;
         if (preview is { } feed)
             feed.ScopeIreScale = scopeLumaScale == ScopeLumaScaleMode.Ire;
         UpdateScopeModeButtons();

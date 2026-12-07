@@ -126,6 +126,20 @@ public sealed partial class MainWindow
             var originalCulture = settingsCulture;
             var originalMode = scopeWaveformMode;
             var originalScale = scopeLumaScale;
+            // Drive the real controls once before checking localized axis labels.
+            foreach (var (button, mode, scale) in new[]
+            {
+                ("ScopeLumaBtn", VideoScopeWaveformMode.Luma, originalScale),
+                ("ScopeScaleCodeBtn", VideoScopeWaveformMode.Luma, ScopeLumaScaleMode.Code),
+                ("ScopeParadeBtn", VideoScopeWaveformMode.RgbParade, ScopeLumaScaleMode.Code),
+                ("ScopeScaleIreBtn", VideoScopeWaveformMode.RgbParade, ScopeLumaScaleMode.Ire),
+                ("ScopeLumaBtn", VideoScopeWaveformMode.Luma, ScopeLumaScaleMode.Ire),
+                ("ScopeScaleCodeBtn", VideoScopeWaveformMode.Luma, ScopeLumaScaleMode.Code)
+            })
+            {
+                Press(button);
+                await Until(() => scopeWaveformMode == mode && scopeLumaScale == scale, button);
+            }
             foreach (var language in new[] { "en", "zh-Hans", "zh-Hant", "ja" })
             foreach (var mode in Enum.GetValues<VideoScopeWaveformMode>())
             foreach (var scale in Enum.GetValues<ScopeLumaScaleMode>())

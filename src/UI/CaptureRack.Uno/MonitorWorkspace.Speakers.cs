@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using CaptureRack.Audio;
 using CaptureRack.Core.Settings;
+using CaptureRack.Monitoring.Video;
 
 namespace CaptureRack.Uno;
 
@@ -26,6 +27,7 @@ public sealed partial class MonitorWorkspace
     {
         var result = preferenceStore.LoadForStartup();
         SpeakerPreferences = result.Profile;
+        scopeSelection = VideoScopeSelection.From(result.Profile);
         readError = result.Error?.Message;
         restoringUnreadableProfile = readError != null;
         Listening.CaptureEnabled = SpeakerPreferences.AudioMonitorEnabled;

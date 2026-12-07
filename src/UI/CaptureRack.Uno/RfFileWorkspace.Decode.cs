@@ -38,7 +38,9 @@ public sealed partial class RfFileWorkspace
     {
         var previous = display;
         display = StudioPreviewDisplay.From(preferences);
-        bool scopeChanged = settings.ScopeWaveformMode != preferences.ScopeWaveformMode || settings.ScopeLumaScale != preferences.ScopeLumaScale;
+        var selectedScope = VideoScopeSelection.From(preferences);
+        bool scopeChanged = scopeSelection != selectedScope;
+        scopeSelection = selectedScope;
         settings = preferences;
         if (scopeChanged) ClearVideoScopes();
         UpdateDecodedSpeaker();
@@ -48,27 +50,21 @@ public sealed partial class RfFileWorkspace
     }
 
     private VideoScopes? videoScopes;
-    private VideoScopeWaveformMode ScopeMode => settings.ScopeWaveformMode == "RgbParade" ? VideoScopeWaveformMode.RgbParade : VideoScopeWaveformMode.Luma;
-    private bool ScopeIre => settings.ScopeLumaScale == "Ire";
-    internal event Action<string>? ScopeOptionSelected;
-
-    private void ChangeScopeOption(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string tag }) ScopeOptionSelected?.Invoke(tag);
-    }
+    internal Studio.StudioWaveformCard LumaCard => InstrumentDeck.LumaCard;
+    private VideoScopeSelection scopeSelection;
 
     private void RefreshVideoScopeAxis()
     {
         var card = InstrumentDeck.LumaCard;
-        card.ShowScale(new VideoScopeAxis(ScopeMode, ScopeIre, videoScopes?.LumaScaleBits), videoScopes?.InputBits,
+        card.ShowScale(new VideoScopeAxis(scopeSelection.Mode, scopeSelection.Ire, videoScopes?.LumaScaleBits), videoScopes?.InputBits,
             StudioLabels.Get, StudioLabels.Culture);
         card.ShowRange(videoScopes, false, StudioLabels.Get, StudioLabels.Culture);
-        card.SelectScale(ScopeMode, ScopeIre, StudioLabels.Get);
+        card.SelectScale(scopeSelection.Mode, scopeSelection.Ire, StudioLabels.Get);
     }
 
     private void PaintVideoScopes(VideoScopes scopes)
     {
-        if (!instrumentLayout.ShowsLuma || scopes.WaveformMode != ScopeMode || scopes.IreScale != ScopeIre) return;
+        if (!instrumentLayout.ShowsLuma || scopes.WaveformMode != scopeSelection.Mode || scopes.IreScale != scopeSelection.Ire) return;
         if (ReferenceEquals(scopes, videoScopes)) return;
         bool updateAxis = videoScopes?.LumaScaleBits != scopes.LumaScaleBits || videoScopes.InputBits != scopes.InputBits;
         videoScopes = scopes;
@@ -238,8 +234,8 @@ public sealed partial class RfFileWorkspace
         feed.RenderScopes = instrumentLayout.ShowsLuma;
         if (feed.RenderScopes)
         {
-            feed.ScopeWaveformMode = ScopeMode;
-            feed.ScopeIreScale = ScopeIre;
+            feed.ScopeWaveformMode = scopeSelection.Mode;
+            feed.ScopeIreScale = scopeSelection.Ire;
             var plot = InstrumentDeck.LumaCard.WaveformPlot;
             var vector = InstrumentDeck.VectorBody.VectorPlot;
             feed.SetScopeDisplaySize(plot.ActualWidth, plot.ActualHeight,
