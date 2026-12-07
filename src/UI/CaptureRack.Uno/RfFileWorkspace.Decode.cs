@@ -96,7 +96,7 @@ public sealed partial class RfFileWorkspace
             MonitorOptions.ApplyCapabilities(WorkspaceCapabilities.Rf.WithDecodedTracks(video, selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }), video, false, true);
             foreach (int index in new[] { 2, 3, 4 }) ((ComboBoxItem)SignalPlane.Items[index]).IsEnabled = video;
             if (!video && SignalPlane.SelectedIndex is >= 2 and <= 4) SignalPlane.SelectedIndex = 0;
-            bool tape = video && selectedMode!.Options.SourceFormat is not (PreviewSourceFormat.Cvbs or PreviewSourceFormat.LaserDisc);
+            bool tape = video && RfSwitchTrigger.Supports(selectedMode!.Options);
             SwitchPlane.IsEnabled = tape;
             if (!tape && ScopeSignal == RfScopeSignal.HeadSwitch) SignalPlane.SelectedIndex = 0;
             if (selectHifiFile && hifi && selectedMode != null) SelectLayout(WorkspaceLayoutMode.Focus);
@@ -138,9 +138,9 @@ public sealed partial class RfFileWorkspace
         decodedPictures = 0;
         if (closed || selectedMode is not { Options: var options } || (!receiverMode && FileReader == null)) return;
         if (options.AudioTrack != PreviewAudioTrack.None) decodedAudio = new(selectedMode.Profile);
+        DecodedScope.BindDecoderScope(decoders, !receiverMode);
         decoders.Start(options, decodedAudio, selectedMode.Profile, OpenDecodedSpeaker, next =>
         {
-            next.MeasureSwitch = !receiverMode || ScopeSignal == RfScopeSignal.HeadSwitch;
             next.FieldMode = SelectedFieldMode;
             next.FullRaster = Raster.SelectedIndex == 1;
             next.ScopeFeed.DeinterlaceMode = display.Deinterlace;
@@ -174,6 +174,7 @@ public sealed partial class RfFileWorkspace
         inspections.Cancel();
         held = null;
         if (decodedSpeaker != null) decodedSpeaker.Enabled = false;
+        DecodedScope.BindDecoderScope(null);
         _ = decoders.StopCurrent();
         decodedSpeaker = null;
         decodedAudio = null;

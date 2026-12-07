@@ -52,8 +52,13 @@ public class RfInspectionTests
         var trace = Assert.IsType<short[]>(trigger.Find(field, rate));
         Assert.Equal(100, Math.Abs(trace[0]));
         Assert.Equal(1200, Math.Abs(trace[^1]));
-        trigger.Add(data, 500_000);
+        for (int i = 0; i < data.Length; i++) data[i] *= -2;
+        trigger.Add(data.AsSpan(0, 40_000), 500_000);
         Assert.Null(trigger.Find(field, rate));
+        var nextField = field + TimeSpan.FromMilliseconds(25);
+        Assert.Null(trigger.Find(nextField, rate));
+        trigger.Add(data.AsSpan(40_000), 540_000);
+        Assert.Equal(trace.Select(value => (short)(-2 * value)), trigger.Find(nextField, rate));
     }
 
     [Fact]

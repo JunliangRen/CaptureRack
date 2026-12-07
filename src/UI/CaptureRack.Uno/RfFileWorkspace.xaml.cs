@@ -249,7 +249,6 @@ public sealed partial class RfFileWorkspace : UserControl
             DecodedTrace.Points.Clear();
             DecodedScope.RfScopeViewbox.Second.Points.Clear();
             ScopeReading.Text = "";
-            decoders.Current?.MeasureSwitch = !receiverMode || ScopeSignal == RfScopeSignal.HeadSwitch;
             UpdateInstrument();
         };
         rfHistory.Changed += PresentClip;

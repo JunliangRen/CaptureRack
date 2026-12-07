@@ -680,7 +680,6 @@ public sealed partial class MainWindow
                 var feed = decoder.ScopeFeed;
                 decoder.FullRaster = rfInspector.PreviewOptions.FullRaster;
                 decoder.FieldMode = rfInspector.PreviewOptions.FieldMode;
-                decoder.MeasureSwitch = rfInspector.IsPlayback || RfScopeSource.SelectedIndex == 1;
                 feed.DeinterlaceMode = previewDeinterlace;
                 feed.ScopeWaveformMode = scopeWaveformMode;
                 feed.ScopeIreScale = scopeLumaScale == ScopeLumaScaleMode.Ire;
@@ -742,6 +741,7 @@ public sealed partial class MainWindow
 #if REALTIME_RF
             if (request?.Ddd is not null || file?.SupportsVideo == true || file?.SupportsHifi == true)
             {
+                RfStage.BindDecoderScope(decoders, file is not null);
                 void SelectDecoder(bool preservePreview)
                 {
                     rfLocks = null;
@@ -883,6 +883,7 @@ public sealed partial class MainWindow
             var pendingSeek = Timeline.SeekPending;
             Timeline.CancelPendingSeek();
 #if REALTIME_RF
+            RfStage.BindDecoderScope(null);
             decoderSwitchVersion++;
             rfLocks = null;
             rfInspector.PreviewOptions.DecoderChanged -= onDecoderChanged;

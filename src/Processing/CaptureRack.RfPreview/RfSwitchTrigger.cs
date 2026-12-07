@@ -1,9 +1,15 @@
+using VHSDecode.Preview;
+
 namespace CaptureRack.App;
 
 // The decoder can publish a field after the next transfer has arrived. Retain a
 // short absolute sample history during tape file playback or live head-switch inspection.
 internal sealed class RfSwitchTrigger
 {
+    internal static bool Supports(RealtimePreviewOptions options) =>
+        options.SourceFormat is not (PreviewSourceFormat.Cvbs or PreviewSourceFormat.LaserDisc) &&
+        options.AudioTrack != PreviewAudioTrack.VhsHiFi;
+
     private const int Capacity = 1 << 22;
     private short[] ring = [];
     private long begin, end;

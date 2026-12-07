@@ -484,6 +484,16 @@ public static partial class StartupHook
             ChooseLayout(workspace, "Split");
             Control<ComboBox>("SignalPlane").SelectedIndex = (int)(index == 0 ? RfScopeSignal.Input : RfScopeSignal.Spectrum);
             var beforeTuning = ActiveDecoder()!;
+            var measure = beforeTuning.GetType().GetProperty("MeasureSwitch", Members)!;
+            var plane = Control<ComboBox>("SignalPlane");
+            int originalPlane = plane.SelectedIndex;
+            foreach (int target in new[] { (int)RfScopeSignal.HeadSwitch, originalPlane, (int)RfScopeSignal.HeadSwitch, originalPlane })
+            {
+                plane.SelectedIndex = target;
+                if (!ReferenceEquals(beforeTuning, ActiveDecoder()) ||
+                    (bool)measure.GetValue(beforeTuning)! != (target == (int)RfScopeSignal.HeadSwitch))
+                    throw new InvalidOperationException("The live head-switch measurement did not follow the selected scope on the current decoder.");
+            }
             var threads = Control<NumberBox>("Threads");
             threads.Value = threads.Value == 1 ? 2 : 1;
             var afterTuning = ActiveDecoder();

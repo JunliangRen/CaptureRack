@@ -1,5 +1,6 @@
 using CaptureRack.App;
 using CaptureRack.Audio;
+using CaptureRack.Monitoring.Session;
 using VHSDecode.Preview;
 using Xunit;
 
@@ -43,6 +44,40 @@ public sealed class RfDecoderSessionTests
         await session.PendingStops;
         Assert.Null(session.Current);
         Assert.Equal(rate == 0 ? 0 : 1, output.Disposals);
+    }
+
+    [Theory]
+    [InlineData(PreviewSourceFormat.Vhs, PreviewAudioTrack.None, true)]
+    [InlineData(PreviewSourceFormat.Betamax, PreviewAudioTrack.BetamaxHiFi, true)]
+    [InlineData(PreviewSourceFormat.LaserDisc, PreviewAudioTrack.None, false)]
+    [InlineData(PreviewSourceFormat.Cvbs, PreviewAudioTrack.None, false)]
+    [InlineData(PreviewSourceFormat.Vhs, PreviewAudioTrack.VhsHiFi, false)]
+    public async Task ScopeSelectionAppliesBeforeDeliveryAndToTheSameRunningDecoder(
+        PreviewSourceFormat format, PreviewAudioTrack audio, bool tape)
+    {
+        var session = new RfDecoderSession();
+        var options = Disc with { SourceFormat = format, AudioTrack = audio };
+        session.SelectScope(false, RfScopeSignal.HeadSwitch);
+        try
+        {
+            session.Start(options, null, null, _ => new Output(), decoder => Assert.Equal(tape, decoder.MeasureSwitch));
+            var first = session.Current!;
+            foreach (var signal in Enum.GetValues<RfScopeSignal>().Append(RfScopeSignal.HeadSwitch))
+            {
+                session.SelectScope(false, signal);
+                Assert.Same(first, session.Current);
+                Assert.Equal(tape && signal == RfScopeSignal.HeadSwitch, first.MeasureSwitch);
+            }
+            await session.StopCurrent();
+            session.SelectScope(true, RfScopeSignal.Input);
+            session.Start(options, null, null, _ => new Output(), decoder => Assert.Equal(tape, decoder.MeasureSwitch));
+            foreach (var signal in Enum.GetValues<RfScopeSignal>())
+            {
+                session.SelectScope(true, signal);
+                Assert.Equal(tape, session.Current!.MeasureSwitch);
+            }
+        }
+        finally { await session.StopCurrent(); }
     }
 
     [Fact]

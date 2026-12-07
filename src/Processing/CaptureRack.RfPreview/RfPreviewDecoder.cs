@@ -33,7 +33,8 @@ internal sealed class RfPreviewDecoder
     private readonly Queue<FieldPair> waiting = new();
     private readonly RfSwitchTrigger trigger = new();
     private readonly bool useTrigger;
-    public volatile bool MeasureSwitch;
+    private volatile bool measureSwitch;
+    public bool MeasureSwitch { get => measureSwitch; set => measureSwitch = useTrigger && value; }
     public int FieldMode { get => renderer.FieldMode; set => renderer.FieldMode = value; }
     public bool FullRaster { get => renderer.FullRaster; set => renderer.FullRaster = value; }
     private string? error;
@@ -53,7 +54,7 @@ internal sealed class RfPreviewDecoder
             Math.Abs((field.Timestamp - first.Timestamp).TotalSeconds * field.FieldsPerSecond - 1) > 0.45)
             return;
         previous = null;
-        var pair = new FieldPair(first, field, MeasureSwitch && useTrigger ? trigger.Find(first.Timestamp, sourceRate) : null);
+        var pair = new FieldPair(first, field, MeasureSwitch ? trigger.Find(first.Timestamp, sourceRate) : null);
         if (speaker is { Enabled: true, PlayedMediaTime: { } clock } && synchronize)
         {
             waiting.Enqueue(pair);
@@ -86,7 +87,7 @@ internal sealed class RfPreviewDecoder
         this.speaker = speaker;
         sourceRate = options.InputSampleRateHz;
         synchronize = options.SourceFormat == PreviewSourceFormat.LaserDisc || options.AudioTrack == PreviewAudioTrack.BetamaxHiFi;
-        useTrigger = options.SourceFormat is not (PreviewSourceFormat.Cvbs or PreviewSourceFormat.LaserDisc) && options.AudioTrack != PreviewAudioTrack.VhsHiFi;
+        useTrigger = RfSwitchTrigger.Supports(options);
         worker = Task.Run(async () =>
         {
             long? trackToken = null;
@@ -130,7 +131,7 @@ internal sealed class RfPreviewDecoder
                             ScopeFeed.ResetFilter();
                             waiting.Clear();
                         }
-                        if (MeasureSwitch && useTrigger) trigger.Add(samples, block.FirstSample);
+                        if (MeasureSwitch) trigger.Add(samples, block.FirstSample);
                         decoder.Process(samples, block.FirstSample, stop.Token);
                         next = block.FirstSample + block.Length / 2;
                         if (trackToken.HasValue && decoder.LockStatus.AudioLocked == false)

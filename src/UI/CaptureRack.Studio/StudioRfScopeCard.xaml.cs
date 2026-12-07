@@ -10,7 +10,24 @@ namespace CaptureRack.Studio;
 
 public sealed partial class StudioRfScopeCard : Grid
 {
-    public StudioRfScopeCard() => InitializeComponent();
+    private RfDecoderSession? decoderSession;
+    private bool filePlayback;
+
+    public StudioRfScopeCard()
+    {
+        InitializeComponent();
+        RfScopeSource.SelectionChanged += (_, _) => ApplyDecoderScope();
+    }
+
+    internal void BindDecoderScope(RfDecoderSession? session, bool playback = false)
+    {
+        decoderSession = session;
+        filePlayback = playback;
+        ApplyDecoderScope();
+    }
+
+    private void ApplyDecoderScope() =>
+        decoderSession?.SelectScope(filePlayback, (RfScopeSignal)RfScopeSource.SelectedIndex);
 
     internal void DrawDecoded(RfScopeSignal signal, PreviewField field, bool fullRaster, short[]? switchTrace, Func<string, string> label)
     {

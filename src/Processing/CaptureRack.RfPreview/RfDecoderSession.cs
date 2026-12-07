@@ -1,4 +1,5 @@
 using CaptureRack.Audio;
+using CaptureRack.Monitoring.Session;
 using VHSDecode.Preview;
 
 namespace CaptureRack.App;
@@ -8,8 +9,15 @@ internal sealed class RfDecoderSession
 {
     private RfPreviewDecoder? current;
     internal RfPreviewDecoder? Current => Volatile.Read(ref current);
+    private bool measureSwitch;
     private long selectionVersion;
     internal Task PendingStops { get; private set; } = Task.CompletedTask;
+
+    internal void SelectScope(bool filePlayback, RfScopeSignal signal)
+    {
+        measureSwitch = filePlayback || signal == RfScopeSignal.HeadSwitch;
+        if (Current is { } decoder) decoder.MeasureSwitch = measureSwitch;
+    }
 
     internal void Start(RealtimePreviewOptions options, RfPreviewAudio? audio, string? label,
         Func<int, IPreviewSpeaker> openSpeaker, Action<RfPreviewDecoder>? configure = null)
@@ -25,7 +33,7 @@ internal sealed class RfDecoderSession
         RfPreviewDecoder? next = null;
         try
         {
-            next = new(options, audio, label, speaker);
+            next = new(options, audio, label, speaker) { MeasureSwitch = measureSwitch };
             configure?.Invoke(next);
             Volatile.Write(ref current, next);
         }

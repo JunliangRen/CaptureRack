@@ -72,7 +72,7 @@ internal sealed record RfFieldInspection(RfPreviewDecoder.FieldPair Pair, int Mo
         long start = Math.Clamp((long)((time - .6) * file.Rate), 0, file.Samples);
         long end = Math.Clamp((long)Math.Ceiling((time + .6) * file.Rate), start, file.Samples);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var trigger = options.SourceFormat is PreviewSourceFormat.Cvbs or PreviewSourceFormat.LaserDisc ? null : new RfSwitchTrigger();
+        var trigger = RfSwitchTrigger.Supports(options) ? new RfSwitchTrigger() : null;
         PreviewField? previous = null;
         var videoOnly = options with { AudioTrack = PreviewAudioTrack.None };
         var scanOptions = RealtimePreviewCapabilities.IsSupported(videoOnly) ? videoOnly : options;
