@@ -103,6 +103,8 @@ public static partial class StartupHook
         var details = Part(card, "FormatDetails");
         Press((Button)Part(details, "DetailsToggleButton"));
         var source = (ILiveMediaSource)monitor.GetType().GetField("camera", Members)!.GetValue(monitor)!;
+        encoding.SelectedItem = encoding.Items.Cast<object>().Single(item => Value(item, "Label") == "ZZZZ");
+        await CheckPacketInspectionAsync(card, source, "1280 × 720", "ZZZZ", opaque: true);
         encoding.SelectedItem = encoding.Items.Cast<object>().Single(item => Value(item, "Label") == "mp2v");
         await CheckRecordOnlyCameraAsync(page, monitor, card, source, "1280 × 720");
         encoding.SelectedItem = encoding.Items.Cast<object>().Single(item => Value(item, "Label") == "2vuy");

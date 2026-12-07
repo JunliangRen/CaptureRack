@@ -33,7 +33,7 @@ internal sealed partial class DesktopCameraInspector
         CameraScan.BottomFirst => "DsBottomFirst", _ => "DsFieldUnknown"
     };
 
-    private bool CanInspectSelectedFormat => HasPreview || CameraFormatCheck.SupportsPacketInspection(selected?.PixelCode);
+    private bool CanInspectSelectedFormat => HasPreview || CameraFormatCheck.CanInspectPackets(selected);
 
     private void UpdateFormatDetails()
     {
@@ -55,7 +55,7 @@ internal sealed partial class DesktopCameraInspector
         var negotiated = fmt == null ? (showPreviewEvidence ? PreviewFailure : latest?.Failure) :
             view.DescribeVideo(fmt.Encoding, (int)fmt.Size.Width, (int)fmt.Size.Height, fmt.Interval?.FramesPerSecond, ScanKey(fmt.Scan));
         var received = first == null ? (showPreviewEvidence ? PreviewFailure : sampled?.Failure) :
-            view.DescribeVideoSample(first.Bytes, ScanKey(first.Scan), first.Complete);
+            view.DescribeVideoSample(first.Bytes, ScanKey(first.Scan), first.PictureComplete);
         var livePcm = observedPcm;
         var pcmFormat = DescribePcm(showPreviewEvidence ? livePcm?.Format : latest?.NegotiatedAudio);
         var audioSample = showPreviewEvidence ? livePcm?.FirstSample : sampled?.AudioSample;

@@ -7,6 +7,7 @@ public readonly record struct FrameInterval : IComparable<FrameInterval>
     public uint Denominator { get; }
     public double FramesPerSecond => (double)Denominator / Numerator;
 
+    [System.Text.Json.Serialization.JsonConstructor]
     public FrameInterval(uint numerator, uint denominator)
     {
         ArgumentOutOfRangeException.ThrowIfZero(numerator);

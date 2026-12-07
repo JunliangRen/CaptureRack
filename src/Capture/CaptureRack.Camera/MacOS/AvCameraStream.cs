@@ -8,11 +8,11 @@ namespace CaptureRack.Camera.MacOS;
 
 internal static unsafe partial class AvCameraStream
 {
-    [LibraryImport("CaptureRackAvCamera", EntryPoint = "cr_camera_run_av", StringMarshalling = StringMarshalling.Utf8)]
+    [LibraryImport("CaptureRackAvCamera", EntryPoint = "cr_camera_run_av_v2", StringMarshalling = StringMarshalling.Utf8)]
     private static partial nint Capture(string id, uint index, uint subtype, uint width, uint height,
         uint numerator, uint denominator, nint context, delegate* unmanaged<nint, int> stop,
         delegate* unmanaged<nint, byte*, nuint, int, long, long, int, void> frame,
-        string? audioDevice, int rate, int channels, int bits, delegate* unmanaged<nint, byte*, nuint, long, long, nint, void> pcm);
+        string? audioDevice, int rate, int channels, int bits, delegate* unmanaged<nint, byte*, nuint, long, long, nint, void> pcm, int metadataOnly);
 
     [LibraryImport("CaptureRackAvCamera", EntryPoint = "cr_camera_free")]
     private static partial void Free(nint error);
@@ -20,6 +20,12 @@ internal static unsafe partial class AvCameraStream
     [SupportedOSPlatform("macos")]
     internal static void Run(string id, CameraInspectorMode mode, Action<CameraVideoFormat> negotiated,
         CameraVideoHandler receive, Action dropped, CancellationToken token,
+        PcmInputDevice? audio = null, Action<CaptureSample>? pcm = null, Action<Exception>? audioFailed = null) =>
+        RunPackets(id, mode, negotiated, (s, scan, corrupt, _) => receive(s, scan, corrupt), dropped, token, audio, pcm, audioFailed);
+
+    [SupportedOSPlatform("macos")]
+    internal static void RunPackets(string id, CameraInspectorMode mode, Action<CameraVideoFormat> negotiated,
+        CameraInspectionSample receive, Action dropped, CancellationToken token,
         PcmInputDevice? audio = null, Action<CaptureSample>? pcm = null, Action<Exception>? audioFailed = null, bool inspectPackets = false)
     {
         token.ThrowIfCancellationRequested();
@@ -31,7 +37,7 @@ internal static unsafe partial class AvCameraStream
             var size = state.Format.Size;
             var error = Capture(id, mode.FormatId, mode.PixelCode, size.Width, size.Height,
                 mode.Interval?.Numerator ?? 0, mode.Interval?.Denominator ?? 0, GCHandle.ToIntPtr(handle), &Stop, &Frame,
-                audio?.Id, audio?.Rate ?? 0, audio?.Channels ?? 0, audio?.Bits ?? 0, &Pcm);
+                audio?.Id, audio?.Rate ?? 0, audio?.Channels ?? 0, audio?.Bits ?? 0, &Pcm, state.Format.UnknownLayout ? 1 : 0);
             try
             {
                 state.Failure?.Throw();
@@ -53,14 +59,16 @@ internal static unsafe partial class AvCameraStream
     }
 
     [UnmanagedCallersOnly]
-    private static void Frame(nint context, byte* bytes, nuint length, int scan, long pts, long duration, int isDrop)
+    private static void Frame(nint context, byte* bytes, nuint length, int scan, long pts, long duration, int kind)
     {
         var (state, token) = Context(context);
         if (state.Failure != null || token.IsCancellationRequested) return;
         try
         {
-            if (isDrop != 0) state.Drop();
-            else state.Deliver(new ReadOnlySpan<byte>(bytes, checked((int)length)), (CameraScan)scan, pts, duration);
+            if (kind == 1) state.Drop();
+            else if (kind == 2 && bytes == null) state.Deliver([], (CameraScan)scan, pts, duration, checked((int)length));
+            else if (kind == 0 && (bytes != null || length == 0)) state.Deliver(new ReadOnlySpan<byte>(bytes, checked((int)length)), (CameraScan)scan, pts, duration);
+            else throw new InvalidDataException("Invalid AVFoundation sample callback.");
         }
         catch (Exception ex) { state.Failure = ExceptionDispatchInfo.Capture(ex); }
     }
@@ -78,7 +86,7 @@ internal static unsafe partial class AvCameraStream
         catch (Exception ex) { state.Failure = ExceptionDispatchInfo.Capture(ex); }
     }
 
-    internal sealed class Receiver(CameraInspectorMode mode, Action<CameraVideoFormat> negotiated, CameraVideoHandler receive,
+    internal sealed class Receiver(CameraInspectorMode mode, Action<CameraVideoFormat> negotiated, CameraInspectionSample receive,
         Action dropped, Action<CaptureSample>? pcm = null, Action<Exception>? audioFailed = null, bool inspectPackets = false)
     {
         internal CameraVideoFormat Format { get; private set; } = Describe(mode, inspectPackets);
@@ -100,9 +108,15 @@ internal static unsafe partial class AvCameraStream
 
         private static CameraVideoFormat Describe(CameraInspectorMode mode, bool inspectPackets)
         {
-            if (mode.Size is not { Width: > 0 and <= 8192, Height: > 0 and <= 8192 } size ||
-                (CameraVideoStream.AppleEncoding(mode.PixelCode) ?? CameraVideoStream.PacketEncoding(mode.PixelCode, true, inspectPackets)) is not { } encoding)
+            if (mode.Size is not { Width: > 0 and <= 8192, Height: > 0 and <= 8192 } size)
+                throw new NotSupportedException("Unsupported AVFoundation picture dimensions.");
+            var encoding = CameraVideoStream.AppleEncoding(mode.PixelCode) ?? CameraVideoStream.PacketEncoding(mode.PixelCode, true, inspectPackets);
+            if (encoding == null)
+            {
+                if (inspectPackets && mode.PixelCode != 0)
+                    return new(size, mode.Encoding, mode.Interval, 0, CameraScan.Unknown) { UnknownLayout = true };
                 throw new NotSupportedException("Unsupported AVFoundation picture layout.");
+            }
             bool yuv420 = CameraYuv420.FromEncoding(encoding).HasValue;
             if (yuv420 && ((size.Width | size.Height) & 1) != 0)
                 throw new NotSupportedException("Camera 4:2:0 capture requires even dimensions.");
@@ -123,9 +137,12 @@ internal static unsafe partial class AvCameraStream
             dropped();
         }
 
-        internal void Deliver(ReadOnlySpan<byte> bytes, CameraScan scan, long pts, long duration)
+        internal void Deliver(ReadOnlySpan<byte> bytes, CameraScan scan, long pts, long duration, int? bufferBytes = null)
         {
-            if (!Format.IsComplete(bytes.Length)) throw new InvalidDataException("Incomplete AVFoundation frame.");
+            if (Format.UnknownLayout != bufferBytes.HasValue || bufferBytes < 0 || (bufferBytes.HasValue && !bytes.IsEmpty))
+                throw new InvalidDataException("Unexpected AVFoundation buffer layout.");
+            if (!Format.UnknownLayout && !Format.IsComplete(bytes.Length))
+                throw new InvalidDataException("Incomplete AVFoundation frame.");
             if (!started)
             {
                 Format = Format with { Scan = scan };
@@ -141,7 +158,7 @@ internal static unsafe partial class AvCameraStream
                 gap |= !allowsReordering && pts < previous;
                 previous = pts;
             }
-            receive(new CaptureSample(bytes, gap, start, end), scan, false);
+            receive(new CaptureSample(bytes, gap, start, end), scan, false, bufferBytes);
             gap = false;
         }
     }

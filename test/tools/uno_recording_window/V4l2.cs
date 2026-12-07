@@ -120,7 +120,7 @@ public static partial class StartupHook
             throw new InvalidDataException("The PCM packet size disagreed with its negotiated format.");
     }
 
-    private static async Task CheckIdleCameraDetailsAsync(FrameworkElement details, string size)
+    private static async Task CheckIdleCameraDetailsAsync(FrameworkElement details, string size, bool opaque = false)
     {
         var negotiate = (Button)Part(details, "NegotiateButton");
         var sample = (Button)Part(details, "SampleButton");
@@ -140,7 +140,7 @@ public static partial class StartupHook
         CheckCameraConfiguration(root);
         if (root.GetProperty("Negotiation").GetProperty("Sample").ValueKind != JsonValueKind.Null ||
             root.GetProperty("Negotiation").GetProperty("Negotiated").GetProperty("Size").GetProperty("Width").GetUInt32() == 0 ||
-            !root.GetProperty("Sample").GetProperty("Sample").GetProperty("Complete").GetBoolean() ||
+            root.GetProperty("Sample").GetProperty("Sample").GetProperty("Complete").ValueKind != (opaque ? JsonValueKind.Null : JsonValueKind.True) ||
             root.GetProperty("Preview").ValueKind != JsonValueKind.Null)
             throw new InvalidDataException("Copied camera diagnostics did not match the idle sample.");
     }
@@ -316,6 +316,8 @@ public static partial class StartupHook
             color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == "H264");
             CheckCaptureActions(true, true);
             await CheckPacketInspectionAsync(card, (ILiveMediaSource)input, "720 × 480", "H264");
+            color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == "ZZZZ");
+            await CheckPacketInspectionAsync(card, (ILiveMediaSource)input, "720 × 480", "ZZZZ", opaque: true);
             color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == "YUYV");
             if (previewNotice.Visibility != Visibility.Collapsed || !sampleCheck.IsEnabled || !formatCheck.IsEnabled)
                 throw new InvalidDataException("The preview warning or disabled actions survived a switch to YUYV.");

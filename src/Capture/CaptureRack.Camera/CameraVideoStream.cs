@@ -9,15 +9,18 @@ public enum CameraScan { Unknown, Progressive, TopFirst, BottomFirst }
 
 public sealed record CameraVideoFormat(CameraSize Size, string Encoding, FrameInterval? Interval, int Stride, CameraScan Scan)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UnknownLayout { get; init; }
+
     internal static bool CanRecordMpeg2(CameraSize? size, FrameInterval? interval) =>
         size is { Width: > 0 and <= 8192, Height: > 0 and <= 8192 } && interval is { Numerator: > 0, Denominator: > 0 };
 
-    public bool CanRecord => Encoding == "MPEG2" ? CanRecordMpeg2(Size, Interval) : Interval.HasValue && (Encoding == "MJPG" ||
+    public bool CanRecord => !UnknownLayout && (Encoding == "MPEG2" ? CanRecordMpeg2(Size, Interval) : Interval.HasValue && (Encoding == "MJPG" ||
         CameraPacked422.RowBytes(Encoding, Size.Width) is { } row && Stride == row ||
         CameraYuv420.FromEncoding(Encoding).HasValue && Stride == Size.Width ||
-        PackedRgbLayout.FromEncoding(Encoding) is { } rgb && Stride == (long)Size.Width * rgb.BytesPerPixel);
+        PackedRgbLayout.FromEncoding(Encoding) is { } rgb && Stride == (long)Size.Width * rgb.BytesPerPixel));
 
-    public bool IsComplete(int count) => count > 0 && (Encoding is "MJPG" or "H264" or "HEVC" or "MPEG2" || count == (long)Stride * (Size.Height + (CameraYuv420.FromEncoding(Encoding).HasValue ? Size.Height / 2 : 0)));
+    public bool IsComplete(int count) => !UnknownLayout && count > 0 && (Encoding is "MJPG" or "H264" or "HEVC" or "MPEG2" || count == (long)Stride * (Size.Height + (CameraYuv420.FromEncoding(Encoding).HasValue ? Size.Height / 2 : 0)));
 }
 
 // The payload is owned by the capture backend until receive returns.
@@ -112,15 +115,15 @@ public static class CameraVideoStream
 
     public static void Run(string device, CameraInspectorMode mode, Action<CameraVideoFormat> negotiated,
         CameraVideoHandler receive, Action dropped, CancellationToken cancellation, long? hostOrigin, Action<CameraPropertyAccess>? controlsReady) =>
-        Run(device, mode, negotiated, receive, dropped, hostOrigin, controlsReady, inspectPackets: false, cancellation);
+        Run(device, mode, negotiated, (s, scan, corrupt, _) => receive(s, scan, corrupt), dropped, hostOrigin, controlsReady, inspectPackets: false, cancellation);
 
     internal static void Run(string device, CameraInspectorMode mode, Action<CameraVideoFormat> negotiated,
-        CameraVideoHandler receive, Action dropped, long? hostOrigin, Action<CameraPropertyAccess>? controlsReady,
+        CameraInspectionSample receive, Action dropped, long? hostOrigin, Action<CameraPropertyAccess>? controlsReady,
         bool inspectPackets, CancellationToken cancellation)
     {
         if (OperatingSystem.IsMacOS())
         {
-            AvCameraStream.Run(device, mode, negotiated, receive, dropped, cancellation, inspectPackets: inspectPackets);
+            AvCameraStream.RunPackets(device, mode, negotiated, receive, dropped, cancellation, inspectPackets: inspectPackets);
             return;
         }
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
@@ -128,6 +131,13 @@ public static class CameraVideoStream
         V4l2PackedRows? packed = null;
         V4l2Stream.Run(device, mode.ToV4l2Mode(), format =>
         {
+            if (inspectPackets && LinuxEncoding(mode.PixelCode) == null && PacketEncoding(mode.PixelCode, false, true) == null)
+            {
+                if (mode.PixelCode == 0 || format.FourCc != mode.PixelCode)
+                    throw new InvalidDataException("The camera did not negotiate the selected sample format.");
+                negotiated(new(format.Size, mode.Encoding, format.Interval, 0, LinuxScan(format.Field)) { UnknownLayout = true });
+                return;
+            }
             if (PacketEncoding(mode.PixelCode, false, inspectPackets) is { } encoding)
             {
                 if (format.FourCc != mode.PixelCode || format.Planes.Count != 1)

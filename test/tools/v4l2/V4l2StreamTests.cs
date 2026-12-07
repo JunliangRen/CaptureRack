@@ -30,6 +30,21 @@ public sealed class V4l2StreamTests
         multi ? 0x32314d4eu : 0x56595559u, multi ? "NM12" : "YUYV", []), new(4, 2), new(1001, 30000));
 
     [Theory]
+    [InlineData(1u, 16)]
+    [InlineData(9u, 12)]
+    public void UnknownLayoutCountsOnlyDeliveredBytesAcrossPlanes(uint group, int bytes)
+    {
+        var mode = new CameraInspectorMode(group, 0x5a5a5a5a, 0x5a5a5a5a, "ZZZZ", new(4, 2), new(1001, 30000));
+        var check = CameraFormatCheck.Run("fixture/normal", mode, true, TestContext.Current.CancellationToken);
+        Assert.Null(check.Failure);
+        Assert.True(check.Negotiated!.UnknownLayout);
+        Assert.False(check.Negotiated.CanRecord);
+        Assert.Equal(bytes, check.Sample!.Bytes);
+        Assert.Null(check.Sample.PictureComplete);
+        CheckCleanup();
+    }
+
+    [Theory]
     [InlineData("input-route", true)]
     [InlineData("input-reject", false)]
     [InlineData("input-mismatch", false)]

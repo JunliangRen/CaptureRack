@@ -2013,6 +2013,9 @@
   <data name="V4l2NoDevices" xml:space="preserve">
     <value>V4L2 ビデオキャプチャデバイスが見つかりません。</value>
   </data>
+  <data name="CameraUnknownVideoSample" xml:space="preserve">
+    <value>フレームの完全性は不明</value>
+  </data>
   <data name="CameraInvalidVideoSample" xml:space="preserve">
     <value>映像サンプルが不完全または無効です</value>
   </data>

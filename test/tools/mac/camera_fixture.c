@@ -17,7 +17,8 @@ int fixture_camera_requests(void) { return atomic_load(&requests); }
     "{\"index\":1,\"subtype\":846624121,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}," \
     "{\"index\":2,\"subtype\":1785750887,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}," \
     "{\"index\":3,\"subtype\":1983000880,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}," \
-    "{\"index\":4,\"subtype\":1836069494,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}]"
+    "{\"index\":4,\"subtype\":1836069494,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}," \
+    "{\"index\":5,\"subtype\":1515870810,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}]"
 
 char *cr_camera_catalog(void)
 {
@@ -106,17 +107,18 @@ void fixture_picture_state(int value) { atomic_store(&picture_state, value); }
 int fixture_camera_sessions(void) { return atomic_load(&sessions); }
 void fixture_camera_drop(void) { atomic_store(&drop_requested, 1); }
 
-char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_t width, uint32_t height,
+char *cr_camera_run_av_v2(const char *id, uint32_t index, uint32_t subtype, uint32_t width, uint32_t height,
                     uint32_t numerator, uint32_t denominator, void *context, int (*stop)(void *),
                     void (*frame)(void *, const uint8_t *, size_t, int, int64_t, int64_t, int),
                     const char *audio_id, int rate, int channels, int bits,
-                    void (*pcm)(void *, const uint8_t *, size_t, int64_t, int64_t, const char *))
+                    void (*pcm)(void *, const uint8_t *, size_t, int64_t, int64_t, const char *), int metadataOnly)
 {
     if (atomic_load(&picture_state) == 3) return strdup("Camera disconnected.");
     int jpeg = index == 2 && subtype == 0x6a706567;
     int v210 = index == 3 && subtype == 0x76323130;
     int mpeg2 = index == 4 && subtype == 0x6d703276;
-    if (strcmp(id, "B") || (!jpeg && !v210 && !mpeg2 && (index != 1 || subtype != 0x32767579)) || width != 1280 || height != 720 ||
+    int opaque = index == 5 && subtype == 0x5a5a5a5a;
+    if (metadataOnly != opaque || strcmp(id, "B") || (!opaque && !jpeg && !v210 && !mpeg2 && (index != 1 || subtype != 0x32767579)) || width != 1280 || height != 720 ||
         numerator != 1 || denominator != 25) return strdup("Unexpected camera configuration.");
     if (audio_id && (strcmp(audio_id, "mic-B") || rate != 48000 || channels != 2 || bits != 16))
         return strdup("Unexpected PCM input or format.");
@@ -162,13 +164,13 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
                         }
                     }
                 }
-            } else if (!jpeg && !mpeg2) {
+            } else if (!opaque && !jpeg && !mpeg2) {
                 for (size_t offset = 0; offset < size; offset += 2) {
                     bytes[offset] = 128;
                     bytes[offset + 1] = (uint8_t)(16 + i % 200);
                 }
             }
-            frame(context, bytes, jpeg && state == 2 ? 2 : size, 1, 50000000 + i * 400000, 400000, 0);
+            frame(context, opaque ? NULL : bytes, opaque ? 13 : jpeg && state == 2 ? 2 : size, 1, 50000000 + i * 400000, 400000, opaque ? 2 : 0);
         }
         if (audio_id) {
             if (atomic_exchange(&lose_audio, 0)) {

@@ -11,6 +11,29 @@ public sealed class CameraFormatCheckTests
 
     private static readonly PcmInputDevice Microphone = new("input", "Stereo", 48000, 2, 24);
 
+    [Theory]
+    [InlineData(13, false, null)]
+    [InlineData(13, true, false)]
+    [InlineData(0, false, false)]
+    public void UnknownLayoutPreservesDeliveryWithoutClaimingACompletePicture(int bytes, bool corrupt, bool? complete)
+    {
+        var opaque = Returned with { UnknownLayout = true, Encoding = "MJPG" };
+        var check = CameraFormatCheck.Inspect((format, video, _) =>
+        {
+            format(opaque);
+            video(new([], true, TimeSpan.Zero, TimeSpan.FromTicks(11)), CameraScan.BottomFirst, corrupt, bytes);
+        }, true, Timeout, TestContext.Current.CancellationToken);
+        Assert.False(opaque.CanRecord);
+        Assert.False(opaque.IsComplete(bytes));
+        Assert.Equal(complete == false, check.Failure != null);
+        Assert.Equal(bytes, check.Sample!.Bytes);
+        Assert.Equal(complete, check.Sample.PictureComplete);
+        Assert.True(check.Sample.Discontinuity);
+        Assert.Equal(TimeSpan.FromTicks(11), check.Sample.End);
+        string json = System.Text.Json.JsonSerializer.Serialize(check);
+        Assert.Equal(check, System.Text.Json.JsonSerializer.Deserialize<CameraFormatCheck>(json));
+    }
+
     [Fact]
     public void NegotiatedMpeg2CannotRecordWithInvalidGeometryOrAnUnknownClock()
     {

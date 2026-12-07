@@ -10,6 +10,27 @@ public sealed class AvCameraStreamTests
     private static CameraInspectorMode Mode(uint code = 0x32767579, uint width = 2, uint height = 2) =>
         new(0, 1, code, "", new CameraSize(width, height), new FrameInterval(1, 25));
 
+    [Fact]
+    public void OpaqueInspectionDeliversOnlyMetadataAndNeverOpensLiveCapture()
+    {
+        var mode = Mode(0x5a5a5a5a);
+        int deliveries = 0;
+        var receiver = new AvCameraStream.Receiver(mode, f => Assert.True(f.UnknownLayout), (packet, scan, corrupt, size) =>
+        {
+            Assert.True(packet.Bytes.IsEmpty);
+            Assert.Equal(13, size);
+            Assert.Equal(CameraScan.TopFirst, scan);
+            Assert.Equal(TimeSpan.FromTicks(4), packet.EndTime);
+            Assert.False(corrupt);
+            ++deliveries;
+        }, () => { }, inspectPackets: true);
+        Assert.Throws<InvalidDataException>(() => receiver.Deliver([], CameraScan.TopFirst, 1, 4));
+        Assert.Throws<InvalidDataException>(() => receiver.Deliver([1], CameraScan.TopFirst, 1, 4, 13));
+        receiver.Deliver([], CameraScan.TopFirst, 1, 4, 13);
+        Assert.Equal(1, deliveries);
+        Assert.Throws<NotSupportedException>(() => new AvCameraStream.Receiver(mode, _ => { }, (_, _, _, _) => { }, () => { }));
+    }
+
     [Theory]
     [InlineData(0x4c303038u, "gray", 4, true)]
     [InlineData(0x4c303136u, "gray16le", 8, true)]
@@ -37,7 +58,7 @@ public sealed class AvCameraStreamTests
             Assert.False((format with { Interval = null }).CanRecord);
             Assert.Equal(CameraScan.BottomFirst, format.Scan);
             events.Add("format");
-        }, (sample, scan, corrupt) =>
+        }, (sample, scan, corrupt, _) =>
         {
             Assert.Equal(bytes, sample.Bytes.ToArray());
             Assert.Equal(CameraScan.BottomFirst, scan);
@@ -54,7 +75,7 @@ public sealed class AvCameraStreamTests
     {
         var packets = new List<(long?, long?, bool)>();
         int drops = 0;
-        var receiver = new AvCameraStream.Receiver(Mode(), _ => { }, (sample, _, _) =>
+        var receiver = new AvCameraStream.Receiver(Mode(), _ => { }, (sample, _, _, _) =>
             packets.Add((sample.StartTime?.Ticks, sample.EndTime?.Ticks, sample.Discontinuity)), () => drops++);
         void Send(long pts, long duration) => receiver.Deliver(new byte[8], CameraScan.Unknown, pts, duration);
         Send(long.MinValue, 0);
@@ -79,7 +100,7 @@ public sealed class AvCameraStreamTests
     public void PresentationReorderingAndDriverDropAreIndependent(uint code, bool unexpectedRegression)
     {
         var packets = new List<(long?, bool)>();
-        var receiver = new AvCameraStream.Receiver(Mode(code), _ => { }, (sample, _, _) =>
+        var receiver = new AvCameraStream.Receiver(Mode(code), _ => { }, (sample, _, _, _) =>
             packets.Add((sample.StartTime?.Ticks, sample.Discontinuity)), () => { }, inspectPackets: true);
         void Send(long pts) => receiver.Deliver(new byte[8], CameraScan.Progressive, pts, 400000);
         Send(0);
@@ -98,7 +119,7 @@ public sealed class AvCameraStreamTests
     public void AudioAndVideoKeepTheirRelativeTimestampRegardlessOfDeliveryOrder(bool audioFirst)
     {
         long? startVideo = null, startAudio = null, endAudio = null;
-        var receiver = new AvCameraStream.Receiver(Mode(), _ => { }, (s, _, _) => startVideo = s.StartTime?.Ticks,
+        var receiver = new AvCameraStream.Receiver(Mode(), _ => { }, (s, _, _, _) => startVideo = s.StartTime?.Ticks,
             () => { }, s => (startAudio, endAudio) = (s.StartTime?.Ticks, s.EndTime?.Ticks));
         const long pts = 83_000_000_000;
         if (audioFirst) receiver.DeliverPcm([1, 2], pts + 100000, 400000);
@@ -113,7 +134,7 @@ public sealed class AvCameraStreamTests
     public void RejectsTruncatedPicturesAndChangesInFieldOrderBeforeDelivery()
     {
         int negotiations = 0, deliveries = 0;
-        var receiver = new AvCameraStream.Receiver(Mode(), _ => negotiations++, (_, _, _) => deliveries++, () => { });
+        var receiver = new AvCameraStream.Receiver(Mode(), _ => negotiations++, (_, _, _, _) => deliveries++, () => { });
         Assert.Throws<InvalidDataException>(() => receiver.Deliver(new byte[7], CameraScan.TopFirst, 0, 1));
         Assert.Equal(0, negotiations);
         receiver.Deliver(new byte[8], CameraScan.TopFirst, 0, 1);
@@ -132,7 +153,7 @@ public sealed class AvCameraStreamTests
     [InlineData(0x68766331u, 2u, 2u)]
     public void RejectsInvalidLayoutBeforeOpeningCamera(uint code, uint width, uint height) =>
         Assert.Throws<NotSupportedException>(() => new AvCameraStream.Receiver(
-            Mode(code, width, height), _ => { }, (_, _, _) => { }, () => { }));
+            Mode(code, width, height), _ => { }, (_, _, _, _) => { }, () => { }));
 
     [Theory]
     [InlineData("420f", 16, 235)]

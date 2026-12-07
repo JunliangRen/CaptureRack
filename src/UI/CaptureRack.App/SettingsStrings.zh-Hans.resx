@@ -2014,6 +2014,9 @@
   <data name="V4l2NoDevices" xml:space="preserve">
     <value>未找到 V4L2 视频采集设备。</value>
   </data>
+  <data name="CameraUnknownVideoSample" xml:space="preserve">
+    <value>画面完整性未知</value>
+  </data>
   <data name="CameraInvalidVideoSample" xml:space="preserve">
     <value>视频样本不完整或无效</value>
   </data>

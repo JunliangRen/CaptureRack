@@ -4,13 +4,19 @@
 
 typedef struct {
     size_t length;
-    int frames, drops, order;
+    int frames, drops, order, metadata;
 } SampleCheck;
 
 static void checkFrame(void *context, const uint8_t *bytes, size_t length, int order,
                        int64_t pts, int64_t duration, int drop)
 {
     SampleCheck *check = context;
+    if (drop == 2) {
+        assert(!bytes && length == check->length && order == check->order);
+        assert(pts == 20000000 && duration == 400000);
+        ++check->metadata;
+        return;
+    }
     if (drop) {
         assert(!bytes && !length);
         ++check->drops;
@@ -104,6 +110,14 @@ static void exercise(OSType subtype, size_t bytesPerPixel)
     [sink captureOutput:nil didOutputSampleBuffer:sample fromConnection:nil];
     [sink captureOutput:nil didDropSampleBuffer:sample fromConnection:nil];
     assert(!sink.failure && check.frames == 1 && check.drops == 1);
+    sink.metadataOnly = YES;
+    check.length = 0;
+    if (planes) {
+        for (size_t i = 0; i < planes; ++i)
+            check.length += CVPixelBufferGetBytesPerRowOfPlane(pixels, i) * CVPixelBufferGetHeightOfPlane(pixels, i);
+    } else check.length = CVPixelBufferGetBytesPerRow(pixels) * height;
+    [sink captureOutput:nil didOutputSampleBuffer:sample fromConnection:nil];
+    assert(!sink.failure && check.metadata == 1);
     sink.width++;
     [sink captureOutput:nil didOutputSampleBuffer:sample fromConnection:nil];
     assert(sink.failure && check.frames == 1);
@@ -140,6 +154,9 @@ static void exerciseCompressed(OSType subtype)
     sink.context = &check;
     [sink captureOutput:nil didOutputSampleBuffer:sample fromConnection:nil];
     assert(!sink.failure && check.frames == 1);
+    sink.metadataOnly = YES;
+    [sink captureOutput:nil didOutputSampleBuffer:sample fromConnection:nil];
+    assert(!sink.failure && check.metadata == 1);
     sink.subtype = 'BGRA';
     [sink captureOutput:nil didOutputSampleBuffer:sample fromConnection:nil];
     assert(sink.failure && check.frames == 1);

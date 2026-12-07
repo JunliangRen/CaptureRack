@@ -26,7 +26,7 @@ public sealed class AvCameraAbiTests
             var pause = Marshal.GetDelegateForFunctionPointer<PauseAudio>(NativeLibrary.GetExport(bridge, "fixture_audio_pause"));
 #pragma warning disable CA1416 // This isolated fixture exports the macOS bridge ABI.
             CameraFormatCheck Inspect() => CameraFormatCheck.Inspect((fmt, video, pcm, error, stop) =>
-                AvCameraStream.Run("B", mode, fmt, video, () => { }, stop, mic, pcm, error),
+                AvCameraStream.RunPackets("B", mode, fmt, video, () => { }, stop, mic, pcm, error),
                 mic, true, TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
 #pragma warning restore CA1416
             pause(1);
@@ -46,6 +46,25 @@ public sealed class AvCameraAbiTests
             Assert.Equal(7680, restored.AudioSample?.Bytes);
         }
         finally { NativeLibrary.Free(bridge); }
+    }
+
+    [Fact(Skip = "Requires the isolated Linux camera ABI fixture.", SkipUnless = nameof(Simulated))]
+    public void OpaqueCameraReportsSizeAndTimingAlongsideActualPcm()
+    {
+        var mode = new CameraInspectorMode(0, 5, 0x5a5a5a5a, "ZZZZ", new(1280, 720), new(1, 25));
+        var mic = new CaptureRack.Audio.PcmInputDevice("mic-B", "Microphone", 48000, 2, 16);
+#pragma warning disable CA1416 // The fixture provides the AVFoundation callback ABI.
+        var check = CameraFormatCheck.Inspect((fmt, video, pcm, error, stop) =>
+            AvCameraStream.RunPackets("B", mode, fmt, video, () => { }, stop, mic, pcm, error, inspectPackets: true),
+            mic, true, TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+#pragma warning restore CA1416
+        Assert.Null(check.Failure);
+        Assert.Null(check.AudioFailure);
+        Assert.True(check.Negotiated!.UnknownLayout);
+        Assert.Null(check.Sample!.PictureComplete);
+        Assert.Equal(13, check.Sample.Bytes);
+        Assert.Equal(TimeSpan.Zero, check.Sample.Start);
+        Assert.Equal(1920, check.AudioSample!.Frames);
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 
 public static partial class StartupHook
 {
-    private static async Task CheckPacketInspectionAsync(FrameworkElement card, ILiveMediaSource source, string size, string encoding)
+    private static async Task CheckPacketInspectionAsync(FrameworkElement card, ILiveMediaSource source, string size, string encoding, bool opaque = false)
     {
         var details = Part(card, "FormatDetails");
         if (source.CanStart || source.CanRecord || Part(card, "PreviewUnavailableBanner").Visibility != Visibility.Visible ||
@@ -15,12 +15,13 @@ public static partial class StartupHook
             !((Button)Part(details, "SampleButton")).IsEnabled || !((Button)Part(details, "NegotiateButton")).IsEnabled)
             throw new InvalidDataException("A diagnostic-only camera mode must allow packet inspection.");
 
-        await CheckIdleCameraDetailsAsync(details, size);
+        await CheckIdleCameraDetailsAsync(details, size, opaque);
         using var report = await CopyCameraDiagnosticsAsync((Button)Part(details, "CopyDiagnosticsButton"));
         var sample = report.RootElement.GetProperty("Sample");
         if (source.CanStart || source.CanRecord || sample.GetProperty("Negotiated").GetProperty("Encoding").GetString() != encoding ||
-            sample.GetProperty("Sample").GetProperty("Bytes").GetInt32() != 6)
-            throw new InvalidDataException("Packet inspection must report the six-byte camera payload and keep capture disabled.");
+            sample.GetProperty("Sample").GetProperty("Bytes").GetInt32() != (opaque ? 13 : 6) ||
+            ((TextBlock)Part(details, "SampleText")).Text.Contains("Frame completeness unknown") != opaque)
+            throw new InvalidDataException("Packet inspection must report the native camera payload size and keep capture disabled.");
     }
 
     private static async Task CheckRecordOnlyCameraAsync(FrameworkElement page, FrameworkElement monitor, FrameworkElement card,

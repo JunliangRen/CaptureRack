@@ -42,7 +42,7 @@ public sealed class CameraPackedPixelTests
         {
             Assert.Equal(tag, CameraVideoStream.AppleEncoding(apple));
             var receiver = new AvCameraStream.Receiver(new(0, 0, apple, tag, size, rate), actual => Assert.Equal(format, actual),
-                (sample, _, _) => Assert.Equal(source, sample.Bytes.ToArray()), () => throw new InvalidOperationException());
+                (sample, _, _, _) => Assert.Equal(source, sample.Bytes.ToArray()), () => throw new InvalidOperationException());
             receiver.Deliver(source, CameraScan.Progressive, 0, 400000);
         }
         byte[] bgra = new byte[8];

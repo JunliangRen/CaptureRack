@@ -322,7 +322,10 @@ int ioctl(int fd, unsigned long request, void *value)
                 return write_yuv420(fd, b, frame, multi);
             unsigned char *pixels = mmap(NULL, extent, PROT_READ | PROT_WRITE, MAP_SHARED, fd, b->index * extent);
             if (pixels == MAP_FAILED) return -1;
-            if (pixel_format == V4L2_PIX_FMT_H264) {
+            if (pixel_format == v4l2_fourcc('Z','Z','Z','Z')) {
+                memset(pixels, 0xa5, 13);
+                b->bytesused = 13;
+            } else if (pixel_format == V4L2_PIX_FMT_H264) {
                 const unsigned char packet[] = {0, 0, 0, 1, 9, 0xf0};
                 memcpy(pixels, packet, sizeof(packet));
                 b->bytesused = sizeof(packet);

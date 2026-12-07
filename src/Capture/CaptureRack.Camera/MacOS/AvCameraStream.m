@@ -49,6 +49,7 @@ static size_t packedRowBytes(OSType subtype, size_t width)
 @interface CRCameraOutput : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
 @property(nonatomic) void *context;
 @property(nonatomic) Frame frame;
+@property(nonatomic) BOOL metadataOnly;
 @property(nonatomic) uint32_t subtype;
 @property(nonatomic) uint32_t width;
 @property(nonatomic) uint32_t height;
@@ -84,6 +85,32 @@ static size_t packedRowBytes(OSType subtype, size_t width)
         int64_t pts = ticks(CMSampleBufferGetPresentationTimeStamp(sample));
         int64_t duration = ticks(CMSampleBufferGetDuration(sample));
         int order = scanOrder(format);
+        if (self.metadataOnly) {
+            CMBlockBufferRef block = CMSampleBufferGetDataBuffer(sample);
+            size_t length = 0;
+            if (block) {
+                length = CMBlockBufferGetDataLength(block);
+            } else {
+                CVPixelBufferRef image = CMSampleBufferGetImageBuffer(sample);
+                if (!image || CVPixelBufferGetPixelFormatType(image) != self.subtype ||
+                    CVPixelBufferGetWidth(image) != self.width || CVPixelBufferGetHeight(image) != self.height) {
+                    self.failure = @"The camera sample has no matching native picture buffer.";
+                    return;
+                }
+                size_t planes = CVPixelBufferGetPlaneCount(image);
+                for (size_t i = 0; i < (planes ? planes : 1); ++i) {
+                    size_t stride = planes ? CVPixelBufferGetBytesPerRowOfPlane(image, i) : CVPixelBufferGetBytesPerRow(image);
+                    size_t rows = planes ? CVPixelBufferGetHeightOfPlane(image, i) : CVPixelBufferGetHeight(image);
+                    if (rows && stride > (INT_MAX - length) / rows) {
+                        self.failure = @"Camera sample exceeds the inspection size limit.";
+                        return;
+                    }
+                    length += stride * rows;
+                }
+            }
+            self.frame(self.context, NULL, length, order, pts, duration, 2);
+            return;
+        }
         if (packetizedVideo(self.subtype)) {
             CMBlockBufferRef buffer = CMSampleBufferGetDataBuffer(sample);
             size_t length = buffer ? CMBlockBufferGetDataLength(buffer) : 0;
@@ -190,23 +217,24 @@ static NSString *configure(AVCaptureSession *session, AVCaptureDevice *device, A
 }
 
 // Runs on the managed capture worker. Both callback pointers and context expire when this returns.
-char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_t width, uint32_t height,
+char *cr_camera_run_av_v2(const char *id, uint32_t index, uint32_t subtype, uint32_t width, uint32_t height,
                     uint32_t numerator, uint32_t denominator, void *context, StopCapture stop, Frame frame,
-                       const char *audioID, int rate, int channels, int bits, PcmSample pcm)
+                       const char *audioID, int rate, int channels, int bits, PcmSample pcm, int metadataOnly)
 {
     @autoreleasepool {
         if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo] != AVAuthorizationStatusAuthorized)
             return strdup("Camera access is unavailable.");
         AVCaptureDevice *device = [AVCaptureDevice deviceWithUniqueID:[NSString stringWithUTF8String:id]];
         if (!device || !device.isConnected) return strdup("The selected camera is disconnected.");
-        if (!width || !height || width > 8192 || height > 8192 || denominator > INT_MAX ||
-            (packedRowBytes(subtype, width) == 0 && !packetizedVideo(subtype) && subtype != '420v' && subtype != '420f' && subtype != 'y420' && subtype != 'f420'))
+        if (!subtype || !width || !height || width > 8192 || height > 8192 || denominator > INT_MAX ||
+            (!metadataOnly && packedRowBytes(subtype, width) == 0 && !packetizedVideo(subtype) && subtype != '420v' && subtype != '420f' && subtype != 'y420' && subtype != 'f420'))
             return strdup("Unsupported camera format.");
         AVCaptureSession *session = [AVCaptureSession new];
         AVCaptureVideoDataOutput *output = [AVCaptureVideoDataOutput new];
         CRCameraOutput *sink = [CRCameraOutput new];
         sink.context = context;
         sink.frame = frame;
+        sink.metadataOnly = metadataOnly != 0;
         sink.subtype = subtype;
         sink.width = width;
         sink.height = height;
@@ -273,6 +301,14 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
         failure = sink.failure ?: failure;
         return failure ? strdup(failure.UTF8String) : NULL;
     }
+}
+
+char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_t width, uint32_t height,
+                    uint32_t numerator, uint32_t denominator, void *context, StopCapture stop, Frame frame,
+                       const char *audioID, int rate, int channels, int bits, PcmSample pcm)
+{
+    return cr_camera_run_av_v2(id, index, subtype, width, height, numerator, denominator, context, stop, frame,
+                               audioID, rate, channels, bits, pcm, 0);
 }
 
 char *cr_camera_run(const char *id, uint32_t index, uint32_t subtype, uint32_t width, uint32_t height,

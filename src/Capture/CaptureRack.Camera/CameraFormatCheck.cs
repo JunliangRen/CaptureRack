@@ -9,12 +9,30 @@ using CaptureRack.Camera.MacOS;
 namespace CaptureRack.Camera;
 
 public sealed record CameraSampleEvidence(int Bytes, CameraScan Scan, TimeSpan? Start, TimeSpan? End,
-    bool Discontinuity, bool Complete)
+    bool Discontinuity, [property: JsonIgnore] bool Complete)
 {
+    [JsonConstructor]
+    private CameraSampleEvidence(int bytes, CameraScan scan, TimeSpan? start, TimeSpan? end,
+        bool discontinuity, bool? pictureComplete) : this(bytes, scan, start, end, discontinuity, pictureComplete == true)
+    {
+        UnknownCompleteness = !pictureComplete.HasValue;
+    }
+
+    private bool UnknownCompleteness { get; }
+
+    [JsonPropertyName("Complete")]
+    public bool? PictureComplete => UnknownCompleteness ? null : Complete;
+
     public static CameraSampleEvidence From(CameraVideoFormat format, CaptureSample sample, CameraScan scan, bool corrupt) =>
-        new(sample.Bytes.Length, scan, sample.StartTime, sample.EndTime, sample.Discontinuity,
-            !corrupt && format.IsComplete(sample.Bytes.Length));
+        From(format, sample, scan, corrupt, sample.Bytes.Length);
+
+    internal static CameraSampleEvidence From(CameraVideoFormat format, CaptureSample sample, CameraScan scan, bool corrupt, int bytes) =>
+        new(bytes, scan, sample.StartTime, sample.EndTime, sample.Discontinuity,
+            pictureComplete: corrupt || bytes <= 0 ? false : format.UnknownLayout ? null : format.IsComplete(bytes));
 }
+
+// A metadata-only camera callback reports the buffer size without borrowing pixel memory.
+internal delegate void CameraInspectionSample(CaptureSample sample, CameraScan scan, bool corrupt, int? bufferBytes = null);
 
 public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSampleEvidence? Sample, string? Failure)
 {
@@ -26,10 +44,14 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
     public string? AudioFailure { get; init; }
 
     public static bool SupportsPacketInspection(uint? subtype) =>
-        (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) && CameraVideoStream.PacketEncoding(subtype, OperatingSystem.IsMacOS(), inspectPackets: true) != null;
+        (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) && subtype is > 0;
+
+    public static bool CanInspectPackets(CameraInspectorMode? mode) =>
+        SupportsPacketInspection(mode?.PixelCode) && (!OperatingSystem.IsMacOS() ||
+        mode?.Size is { Width: > 0 and <= 8192, Height: > 0 and <= 8192 });
 
     private static void InspectVideo(string device, CameraInspectorMode mode, Action<CameraVideoFormat> format,
-        CameraVideoHandler receive, long? origin, CancellationToken stop) =>
+        CameraInspectionSample receive, long? origin, CancellationToken stop) =>
         CameraVideoStream.Run(device, mode, format, receive, () => { }, origin, null, inspectPackets: true, stop);
 
     public static CameraFormatCheck Run(string device, CameraInspectorMode mode, bool sample, CancellationToken token) =>
@@ -42,7 +64,7 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
         {
             if (OperatingSystem.IsMacOS())
             {
-                AvCameraStream.Run(device, mode, format, receive, () => { }, stop, audio, pcm, audioError, inspectPackets: true);
+                AvCameraStream.RunPackets(device, mode, format, receive, () => { }, stop, audio, pcm, audioError, inspectPackets: true);
                 return;
             }
             if (!OperatingSystem.IsLinux() || linuxPcm == null) throw new PlatformNotSupportedException();
@@ -69,10 +91,10 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
         }
     }
 
-    internal delegate void InspectInputs(Action<CameraVideoFormat> format, CameraVideoHandler video,
+    internal delegate void InspectInputs(Action<CameraVideoFormat> format, CameraInspectionSample video,
         Action<CaptureSample> pcm, Action<Exception> audioError, CancellationToken stop);
 
-    internal static CameraFormatCheck Inspect(Action<Action<CameraVideoFormat>, CameraVideoHandler, CancellationToken> stream,
+    internal static CameraFormatCheck Inspect(Action<Action<CameraVideoFormat>, CameraInspectionSample, CancellationToken> stream,
         bool sample, TimeSpan timeout, CancellationToken token) =>
         Inspect((format, receive, _, _, stop) => stream(format, receive, stop), null, sample, timeout, token);
 
@@ -101,11 +123,11 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
                 if (stop.IsCancellationRequested || videoDone != 0) return;
                 format = value;
                 if (!sample) Complete(ref videoDone);
-            }, (packet, scan, corrupt) =>
+            }, (packet, scan, corrupt, bufferBytes) =>
             {
                 if (!sample || videoDone != 0 || stop.IsCancellationRequested) return;
                 if (format == null) throw new InvalidDataException("Received a camera sample before its format.");
-                first = CameraSampleEvidence.From(format, packet, scan, corrupt);
+                first = CameraSampleEvidence.From(format, packet, scan, corrupt, bufferBytes ?? packet.Bytes.Length);
                 Complete(ref videoDone);
             }, packet =>
             {
@@ -127,7 +149,7 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
         token.ThrowIfCancellationRequested();
         string missing = deadline.IsCancellationRequested ? "Camera inspection timed out." : "Camera inspection ended before delivery.";
         if (videoDone == 0) failure ??= missing;
-        if (first is { Complete: false }) failure ??= "Incomplete camera sample.";
+        if (first is { PictureComplete: false }) failure ??= "Incomplete camera sample.";
         if (audio != null && audioDone == 0) audioFailure ??= missing;
         return new(format, first, failure) { NegotiatedAudio = negotiatedAudio, AudioSample = firstPcm, AudioFailure = audioFailure };
     }
