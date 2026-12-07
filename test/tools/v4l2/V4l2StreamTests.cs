@@ -41,6 +41,11 @@ public sealed class V4l2StreamTests
         Assert.False(check.Negotiated.CanRecord);
         Assert.Equal(bytes, check.Sample!.Bytes);
         Assert.Null(check.Sample.PictureComplete);
+        var sequence = check.InputVideoSequence!.Value;
+        Assert.Equal(check.VideoPackets!.Samples, sequence.NumberedFrames);
+        Assert.Equal(sequence.NumberedFrames - 1, sequence.ComparableIntervals);
+        Assert.Equal(1, sequence.MissingFrames); // The ioctl fixture skips one number after wrapping at UINT32_MAX.
+        Assert.Null(check.VideoOutputDrops);
         CheckCleanup();
     }
 

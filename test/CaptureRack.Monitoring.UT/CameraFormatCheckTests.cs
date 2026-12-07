@@ -12,11 +12,47 @@ public sealed class CameraFormatCheckTests
     private static readonly PcmInputDevice Microphone = new("input", "Stereo", 48000, 2, 24);
 
     [Theory]
+    [InlineData(true, false, 2, 0, null)]
+    [InlineData(true, true, 2, 0, 0L)]
+    [InlineData(true, true, 0, 2, 2L)]
+    [InlineData(true, true, 0, 0, null)]
+    [InlineData(false, true, 2, 1, null)]
+    public void OutputDropCountRequiresObservationAndBackendSupport(bool sample, bool reportsDrops,
+        int videos, int drops, long? expected)
+    {
+        var check = CameraFormatCheck.Inspect((format, video, _, _, dropped, _) =>
+        {
+            format(Returned);
+            for (int i = 0; i < drops; i++) dropped();
+            for (int i = 0; i < videos; i++) video(new(new byte[4], true), CameraScan.Unknown, false);
+        }, null, sample, Timeout, TestContext.Current.CancellationToken, reportsDrops);
+        Assert.Equal(expected, check.VideoOutputDrops);
+        Assert.Null(check.InputVideoSequence);
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(check);
+        Assert.Equal(expected.HasValue, json.TryGetProperty("VideoOutputDrops", out _));
+        Assert.False(json.TryGetProperty("InputVideoSequence", out _));
+    }
+
+    [Fact]
+    public void InspectionCountsSequenceGapsOnlyBetweenComparableDeliveredFrames()
+    {
+        var check = CameraFormatCheck.Inspect((format, video, _) =>
+        {
+            format(Returned);
+            foreach (uint? number in new uint?[] { uint.MaxValue, 1, 1, null, 20, 22, 19, 3 })
+                video(new(new byte[4], false) { FrameSequence = number }, CameraScan.Unknown, false);
+        }, true, Timeout, TestContext.Current.CancellationToken);
+        Assert.Equal(new CaptureRack.Core.VideoSequenceStats(7, 2, 2, 1, 1), check.InputVideoSequence);
+        Assert.Null(check.VideoOutputDrops);
+        Assert.Equal(8, check.VideoPackets!.Samples);
+    }
+
+    [Theory]
     [InlineData(12, 2)]
     [InlineData(11, null)]
     public void AudioErrorBeforeDeliveryPreservesTheFirstErrorAndFirstObservedPacket(int bytes, int? frames)
     {
-        var result = CameraFormatCheck.Inspect((fmt, video, pcm, error, _) =>
+        var result = CameraFormatCheck.Inspect((fmt, video, pcm, error, _, _) =>
         {
             fmt(Returned);
             video(new(new byte[4], false), CameraScan.Unknown, false);
@@ -64,7 +100,7 @@ public sealed class CameraFormatCheckTests
     public void SampleCheckObservesTwoSecondsOfBothTracksAndExcludesTeardownDelivery()
     {
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
-        var result = CameraFormatCheck.Inspect((format, video, pcm, _, stop) =>
+        var result = CameraFormatCheck.Inspect((format, video, pcm, _, dropped, stop) =>
         {
             format(Returned);
             video(new([], true, TimeSpan.Zero, TimeSpan.FromMilliseconds(40)), CameraScan.TopFirst, false, 4);
@@ -72,9 +108,11 @@ public sealed class CameraFormatCheckTests
             video(new([], false), CameraScan.BottomFirst, false, 9);
             pcm(new(new byte[18], false));
             Assert.True(stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(6)));
+            dropped();
             video(new([], false), CameraScan.Unknown, false, 1536);
             pcm(new(new byte[48], false));
-        }, Microphone, true, TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
+        }, Microphone, true, TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken, reportsVideoOutputDrops: true);
+        Assert.Equal(0L, result.VideoOutputDrops);
         Assert.True(elapsed.Elapsed >= TimeSpan.FromMilliseconds(1900));
         Assert.Equal(2, result.VideoPackets!.Samples);
         Assert.Equal(13, result.VideoPackets.Bytes);
@@ -191,7 +229,7 @@ public sealed class CameraFormatCheckTests
     [InlineData(true, true)]
     public void SelectedInputsMustBothDeliverBeforeTheCheckCompletes(bool sample, bool audioFirst)
     {
-        var check = CameraFormatCheck.Inspect((format, video, pcm, _, stop) =>
+        var check = CameraFormatCheck.Inspect((format, video, pcm, _, _, stop) =>
         {
             void Audio() => pcm(new(new byte[12], true, TimeSpan.Zero, TimeSpan.FromTicks(417)));
             void Video()
@@ -221,7 +259,7 @@ public sealed class CameraFormatCheckTests
     [InlineData(7)]
     public void IncompletePcmDoesNotHideTheVideoOrClaimAConfirmedAudioFormat(int count)
     {
-        var check = CameraFormatCheck.Inspect((format, video, pcm, _, _) =>
+        var check = CameraFormatCheck.Inspect((format, video, pcm, _, _, _) =>
         {
             pcm(new(new byte[count], false));
             format(Returned);
@@ -237,7 +275,7 @@ public sealed class CameraFormatCheckTests
     [Fact]
     public void MicrophoneFailureBeforeVideoPreservesTheFirstErrorAndFinishesOnVideo()
     {
-        var check = CameraFormatCheck.Inspect((format, _, _, fail, stop) =>
+        var check = CameraFormatCheck.Inspect((format, _, _, fail, _, stop) =>
         {
             fail(new IOException("unplugged"));
             fail(new IOException("cleanup"));
@@ -253,7 +291,7 @@ public sealed class CameraFormatCheckTests
     [Fact]
     public void MissingPcmTimesOutWithoutErasingVideoOrAcceptingALatePacket()
     {
-        var check = CameraFormatCheck.Inspect((format, video, pcm, fail, stop) =>
+        var check = CameraFormatCheck.Inspect((format, video, pcm, fail, dropped, stop) =>
         {
             format(Returned);
             video(new(new byte[4], false), CameraScan.TopFirst, false);
@@ -270,7 +308,7 @@ public sealed class CameraFormatCheckTests
     [Fact]
     public void FailedVideoStillReportsDeliveredStereo()
     {
-        var check = CameraFormatCheck.Inspect((_, _, pcm, _, _) =>
+        var check = CameraFormatCheck.Inspect((_, _, pcm, _, _, _) =>
         {
             pcm(new(new byte[18], false));
             throw new IOException("camera disconnected");

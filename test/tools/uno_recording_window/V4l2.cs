@@ -158,6 +158,22 @@ public static partial class StartupHook
             root.GetProperty("Negotiation").TryGetProperty("FirstVideoPacket", out _) ||
             root.GetProperty("Negotiation").TryGetProperty("FirstAudioPacket", out _))
             throw new InvalidDataException("The report mixed negotiated streams and delivered packets: " + inspection);
+        var negotiation = root.GetProperty("Negotiation");
+        if (negotiation.TryGetProperty("InputVideoSequence", out _) || negotiation.TryGetProperty("VideoOutputDrops", out _))
+            throw new InvalidDataException("A negotiation-only report contains sample-window drop evidence.");
+        if (OperatingSystem.IsLinux())
+        {
+            var sequence = inspection.GetProperty("InputVideoSequence");
+            var gaps = sequence.GetProperty("missingFrames");
+            var label = gaps.ValueKind == JsonValueKind.Null ? "Not reported" : gaps.GetInt64().ToString("N0");
+            if (sequence.GetProperty("numberedFrames").GetInt64() != count ||
+                !received.Text.Contains($"Sequence gaps (frames) · {label}") || inspection.TryGetProperty("VideoOutputDrops", out _))
+                throw new InvalidDataException("Manual V4L2 sequence evidence disagreed with the panel: " + received.Text);
+        }
+        else if (OperatingSystem.IsMacOS() &&
+            (!received.Text.Contains($"Video output drop notifications · {inspection.GetProperty("VideoOutputDrops").GetInt64():N0}") ||
+             inspection.TryGetProperty("InputVideoSequence", out _)))
+            throw new InvalidDataException("Manual AVFoundation output drops disagreed with the panel: " + received.Text);
         if (count < 1 || !received.Text.Contains($"Video · {count:N0} packets") ||
             !received.Text.Contains("Driver-reported drops · Not reported") || !received.Text.Contains("First Video packet") ||
             packets.GetProperty("First").GetProperty("Bytes").GetInt32() != inspection.GetProperty("Sample").GetProperty("Bytes").GetInt32() ||

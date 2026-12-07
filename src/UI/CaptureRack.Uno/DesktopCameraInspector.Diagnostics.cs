@@ -65,7 +65,8 @@ internal sealed partial class DesktopCameraInspector
         if (!showPreviewEvidence && sampled?.VideoPackets is { } packets)
         {
             sampleText = view.DescribeInspection(packets.Samples, sampled.AudioPackets?.Samples, null,
-                packets.First, ScanKey(first?.Scan ?? CameraScan.Unknown), first?.PictureComplete, sampled.AudioPackets?.First, audioSample?.Frames);
+                packets.First, ScanKey(first?.Scan ?? CameraScan.Unknown), first?.PictureComplete, sampled.AudioPackets?.First, audioSample?.Frames,
+                sampled.InputVideoSequence, sampled.VideoOutputDrops);
             sampleText = StudioCameraFormatDetails.JoinStreams(sampleText,
                 StudioCameraFormatDetails.JoinStreams(sampled.Failure, AudioProblem(sampled.AudioFailure)));
         }

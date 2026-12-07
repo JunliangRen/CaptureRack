@@ -25,10 +25,12 @@ public sealed class AvCameraAbiTests
         {
             var pause = Marshal.GetDelegateForFunctionPointer<PauseAudio>(NativeLibrary.GetExport(bridge, "fixture_audio_pause"));
 #pragma warning disable CA1416 // This isolated fixture exports the macOS bridge ABI.
-            CameraFormatCheck Inspect() => CameraFormatCheck.Inspect((fmt, video, pcm, error, stop) =>
-                AvCameraStream.RunPackets("B", mode, fmt, video, () => { }, stop, mic, pcm, error),
-                mic, true, TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+            var drop = Marshal.GetDelegateForFunctionPointer<DropFrame>(NativeLibrary.GetExport(bridge, "fixture_camera_drop"));
+            CameraFormatCheck Inspect() => CameraFormatCheck.Inspect((fmt, video, pcm, error, dropped, stop) =>
+                AvCameraStream.RunPackets("B", mode, fmt, video, dropped, stop, mic, pcm, error),
+                mic, true, TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken, reportsVideoOutputDrops: true);
 #pragma warning restore CA1416
+            drop();
             pause(1);
             CameraFormatCheck missing;
             try { missing = Inspect(); }
@@ -38,6 +40,8 @@ public sealed class AvCameraAbiTests
             Assert.Equal("Camera inspection timed out.", missing.AudioFailure);
             Assert.Null(missing.NegotiatedAudio);
             var restored = Inspect();
+            Assert.Equal(1L, missing.VideoOutputDrops);
+            Assert.Equal(0L, restored.VideoOutputDrops);
             Assert.Null(restored.Failure);
             Assert.Null(restored.AudioFailure);
             Assert.True(restored.Sample?.Complete);
@@ -54,8 +58,8 @@ public sealed class AvCameraAbiTests
         var mode = new CameraInspectorMode(0, 5, 0x5a5a5a5a, "ZZZZ", new(1280, 720), new(1, 25));
         var mic = new CaptureRack.Audio.PcmInputDevice("mic-B", "Microphone", 48000, 2, 16);
 #pragma warning disable CA1416 // The fixture provides the AVFoundation callback ABI.
-        var check = CameraFormatCheck.Inspect((fmt, video, pcm, error, stop) =>
-            AvCameraStream.RunPackets("B", mode, fmt, video, () => { }, stop, mic, pcm, error, inspectPackets: true),
+        var check = CameraFormatCheck.Inspect((fmt, video, pcm, error, dropped, stop) =>
+            AvCameraStream.RunPackets("B", mode, fmt, video, dropped, stop, mic, pcm, error, inspectPackets: true),
             mic, true, TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
 #pragma warning restore CA1416
         Assert.Null(check.Failure);

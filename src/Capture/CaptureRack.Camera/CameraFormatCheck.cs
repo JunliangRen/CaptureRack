@@ -56,6 +56,12 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CameraPcmSampleEvidence? FirstAudioPacket => AudioSample;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public VideoSequenceStats? InputVideoSequence { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? VideoOutputDrops { get; init; }
+
     public static bool SupportsPacketInspection(uint? subtype) =>
         (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) && subtype is > 0;
 
@@ -64,27 +70,27 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
         mode?.Size is { Width: > 0 and <= 8192, Height: > 0 and <= 8192 });
 
     private static void InspectVideo(string device, CameraInspectorMode mode, Action<CameraVideoFormat> format,
-        CameraInspectionSample receive, long? origin, CancellationToken stop) =>
-        CameraVideoStream.Run(device, mode, format, receive, () => { }, origin, null, inspectPackets: true, stop);
+        CameraInspectionSample receive, Action dropped, long? origin, CancellationToken stop) =>
+        CameraVideoStream.Run(device, mode, format, receive, dropped, origin, null, inspectPackets: true, stop);
 
     public static CameraFormatCheck Run(string device, CameraInspectorMode mode, bool sample, CancellationToken token) =>
-        Inspect((format, receive, stop) => InspectVideo(device, mode, format, receive, null, stop),
-            sample, TimeSpan.FromSeconds(5), token);
+        Inspect((format, receive, _, _, dropped, stop) => InspectVideo(device, mode, format, receive, dropped, null, stop),
+            null, sample, TimeSpan.FromSeconds(5), token, reportsVideoOutputDrops: OperatingSystem.IsMacOS());
 
     public static CameraFormatCheck Run(string device, CameraInspectorMode mode, bool sample, PcmInputDevice audio,
         Action<PcmInputDevice, long, Action<CaptureSample>, CancellationToken>? linuxPcm, CancellationToken token) =>
-        Inspect((format, receive, pcm, audioError, stop) =>
+        Inspect((format, receive, pcm, audioError, dropped, stop) =>
         {
             if (OperatingSystem.IsMacOS())
             {
-                AvCameraStream.RunPackets(device, mode, format, receive, () => { }, stop, audio, pcm, audioError, inspectPackets: true);
+                AvCameraStream.RunPackets(device, mode, format, receive, dropped, stop, audio, pcm, audioError, inspectPackets: true);
                 return;
             }
             if (!OperatingSystem.IsLinux() || linuxPcm == null) throw new PlatformNotSupportedException();
             long origin = Stopwatch.GetTimestamp();
-            RunLinuxInputs(videoStop => InspectVideo(device, mode, format, receive, origin, videoStop),
+            RunLinuxInputs(videoStop => InspectVideo(device, mode, format, receive, dropped, origin, videoStop),
                 audioStop => linuxPcm(audio, origin, pcm, audioStop), audioError, stop);
-        }, audio, sample, TimeSpan.FromSeconds(5), token);
+        }, audio, sample, TimeSpan.FromSeconds(5), token, reportsVideoOutputDrops: OperatingSystem.IsMacOS());
 
     internal static void RunLinuxInputs(Action<CancellationToken> video, Action<CancellationToken> pcm,
         Action<Exception> audioError, CancellationToken token)
@@ -105,18 +111,19 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
     }
 
     internal delegate void InspectInputs(Action<CameraVideoFormat> format, CameraInspectionSample video,
-        Action<CaptureSample> pcm, Action<Exception> audioError, CancellationToken stop);
+        Action<CaptureSample> pcm, Action<Exception> audioError, Action dropped, CancellationToken stop);
 
     internal static CameraFormatCheck Inspect(Action<Action<CameraVideoFormat>, CameraInspectionSample, CancellationToken> stream,
         bool sample, TimeSpan timeout, CancellationToken token) =>
-        Inspect((format, receive, _, _, stop) => stream(format, receive, stop), null, sample, timeout, token);
+        Inspect((format, receive, _, _, _, stop) => stream(format, receive, stop), null, sample, timeout, token);
 
     internal static CameraFormatCheck Inspect(InspectInputs stream, PcmInputDevice? audio, bool sample,
-        TimeSpan timeout, CancellationToken token)
+        TimeSpan timeout, CancellationToken token, bool reportsVideoOutputDrops = false)
     {
         token.ThrowIfCancellationRequested();
         using var deadline = new CancellationTokenSource(timeout);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+        var observationToken = stop.Token;
         CameraVideoFormat? format = null;
         CameraSampleEvidence? first = null;
         CaptureAudioInfo? negotiatedAudio = null;
@@ -124,6 +131,8 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
         string? failure = null, audioFailure = null;
         int pending = audio == null ? 1 : 2;
         int videoDone = 0, audioDone = 0, observing = 0;
+        long outputDrops = 0;
+        var sequence = sample ? new VideoSequenceCounter() : null;
         var videoPackets = sample ? new CapturePacketCounter() : null;
         var audioPackets = sample && audio != null ? new CapturePacketCounter() : null;
         void BeginObservation()
@@ -140,21 +149,22 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
         {
             stream(value =>
             {
-                if (stop.IsCancellationRequested || videoDone != 0) return;
+                if (observationToken.IsCancellationRequested || videoDone != 0) return;
                 BeginObservation();
                 format = value;
                 if (!sample) Complete(ref videoDone);
             }, (packet, scan, corrupt, bufferBytes) =>
             {
-                if (!sample || stop.IsCancellationRequested) return;
+                if (!sample || observationToken.IsCancellationRequested) return;
                 if (format == null) throw new InvalidDataException("Received a camera sample before its format.");
+                sequence!.Observe(packet.FrameSequence);
                 videoPackets!.Receive(packet, bufferBytes);
                 if (videoDone != 0) return;
                 first = CameraSampleEvidence.From(format, packet, scan, corrupt, bufferBytes ?? packet.Bytes.Length);
                 Complete(ref videoDone);
             }, packet =>
             {
-                if (audio == null || stop.IsCancellationRequested) return;
+                if (audio == null || observationToken.IsCancellationRequested) return;
                 BeginObservation();
                 audioPackets?.Receive(packet);
                 // A source error can precede a real delivery within the sample window.
@@ -169,9 +179,14 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
                 if (deadline.IsCancellationRequested || token.IsCancellationRequested) return;
                 audioFailure ??= error.Message;
                 Complete(ref audioDone);
-            }, stop.Token);
+            }, () =>
+            {
+                if (!sample || observationToken.IsCancellationRequested) return;
+                BeginObservation();
+                Interlocked.Increment(ref outputDrops);
+            }, observationToken);
         }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (observationToken.IsCancellationRequested) { }
         catch (Exception error) { failure = error.Message; }
         token.ThrowIfCancellationRequested();
         string missing = deadline.IsCancellationRequested ? "Camera inspection timed out." : "Camera inspection ended before delivery.";
@@ -183,6 +198,8 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
             NegotiatedAudio = negotiatedAudio,
             AudioSample = firstPcm,
             AudioFailure = audioFailure,
+            InputVideoSequence = sequence?.Snapshot(),
+            VideoOutputDrops = sample && reportsVideoOutputDrops && (first != null || outputDrops > 0) ? outputDrops : null,
             VideoPackets = videoPackets?.Snapshot(),
             AudioPackets = audioPackets?.Snapshot()
         };

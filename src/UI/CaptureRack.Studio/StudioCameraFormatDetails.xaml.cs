@@ -1,4 +1,5 @@
 using CaptureRack.App.Controls;
+using CaptureRack.Core;
 using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -66,12 +67,17 @@ public sealed partial class StudioCameraFormatDetails : UserControl
         $"{bytes:N0} B · {localize(scanKey)}" + (complete == true ? "" : " · " + localize(complete == false ? "CameraInvalidVideoSample" : "CameraUnknownVideoSample"));
 
     internal string DescribeInspection(long videoPackets, long? audioPackets, int? drops,
-        CaptureRack.Core.CapturePacketInfo? video, string scan, bool? complete,
-        CaptureRack.Core.CapturePacketInfo? audio, int? audioFrames)
+        CapturePacketInfo? video, string scan, bool? complete,
+        CapturePacketInfo? audio, int? audioFrames,
+        VideoSequenceStats? sequence = null, long? outputDrops = null)
     {
         var rows = new List<string> { string.Format(localize("CameraPacketCount"), localize("DsVideo"), videoPackets) };
         if (audioPackets.HasValue) rows.Add(string.Format(localize("CameraPacketCount"), localize("DsAudio"), audioPackets));
         rows.Add(string.Format(localize("DsDriverDrops"), drops?.ToString("N0") ?? localize("CameraNotReported")));
+        if (sequence is { } numbers)
+            rows.Add($"{localize("CameraSequenceGaps")} · {numbers.MissingFrames?.ToString("N0") ?? localize("CameraNotReported")}");
+        if (outputDrops.HasValue)
+            rows.Add($"{localize("CameraVideoOutputDrops")} · {outputDrops.Value:N0}");
         if (video != null)
             rows.Add(FirstPacket("DsVideo", DescribeVideoSample(video.Bytes, scan, complete), video));
         if (audio != null)
@@ -83,7 +89,7 @@ public sealed partial class StudioCameraFormatDetails : UserControl
         return string.Join("\n", rows);
     }
 
-    private string FirstPacket(string stream, string detail, CaptureRack.Core.CapturePacketInfo packet)
+    private string FirstPacket(string stream, string detail, CapturePacketInfo packet)
     {
         static string Time(TimeSpan? time) => time?.TotalMilliseconds.ToString("0.####") ?? "—";
         return string.Format(localize("CameraFirstPacket"), localize(stream), detail, Time(packet.Start), Time(packet.End));
