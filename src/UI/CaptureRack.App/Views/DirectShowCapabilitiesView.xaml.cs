@@ -259,10 +259,10 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     {
         if (format.Kind == "audio" && format.SampleRate is { } sampleRate)
         {
-            return Details.DescribeAudio(format.IsPcm ? "PCM" : format.Subtype.ToString(),
+            return Details.Descriptions.DescribeAudio(format.IsPcm ? "PCM" : format.Subtype.ToString(),
                 sampleRate, format.Channels, format.BitsPerSample);
         }
-        return Details.DescribeVideo(Encoding(format), format.Width, format.Height, format.FramesPerSecond, ScanOrder(format));
+        return Details.Descriptions.DescribeVideo(Encoding(format), format.Width, format.Height, format.FramesPerSecond, ScanOrder(format));
     }
 
     private void VideoOptionsChanged(object sender, SelectionChangedEventArgs e)
@@ -385,23 +385,25 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         var video = result.VideoFormat;
         bool known = video.IsMpeg2Video || DirectShowPreviewVideo.Encoding(video) != null;
         bool? complete = first == null || (!known && first.Bytes > 0) ? null : DirectShowPreviewVideo.HasVideoSample(video, first.Bytes);
-        return Details.DescribeInspection(result.Video.Samples, result.Audio?.Samples, result.DriverDroppedFrames,
+        return Details.Descriptions.DescribeInspection(result.Video.Samples, result.Audio?.Samples, result.DriverDroppedFrames,
             first, ScanOrder(video), complete, pcm, formatChecks.Sample?.AudioPacketDetails?.Frames);
     }
 
     private void ShowPreviewEvidence(DirectShowFormat selected)
     {
         var evidence = liveSession.Preview?.ReadPreviewEvidence() ?? stoppedEvidence;
-        var videoSample = evidence.Video is { } format && evidence.VideoBytes is { } bytes
-            ? Details.DescribeVideoSample(bytes, ScanOrder(format), DirectShowPreviewVideo.HasVideoSample(format, bytes)) : null;
-        var audioSample = evidence.Pcm is { } pcm ? Details.DescribeAudioSample(pcm.Bytes) : null;
+        var format = evidence.Video;
+        var bytes = format == null ? null : evidence.VideoBytes;
+        var sample = Details.Descriptions.DescribeSamples(bytes, format == null ? "DsFieldUnknown" : ScanOrder(format),
+            format != null && bytes.HasValue ? DirectShowPreviewVideo.HasVideoSample(format, bytes.Value) : null,
+            evidence.Pcm?.Bytes);
         Details.ShowEvidence(DescribeSelection(selected, AudioFormat),
             evidence.Video is { } video ? DescribeSelection(video, evidence.Audio) : PreviewFailure,
-            Studio.StudioCameraFormatDetails.JoinStreams(videoSample, audioSample) ?? PreviewFailure, formatChecks.View);
+            sample ?? PreviewFailure, formatChecks.View);
     }
 
     private string DescribeSelection(DirectShowFormat video, DirectShowFormat? audio) =>
-        Studio.StudioCameraFormatDetails.JoinStreams(Describe(video), audio is null ? null : Describe(audio));
+        CameraFormatText.JoinStreams(Describe(video), audio is null ? null : Describe(audio));
 
     private Task RunAsync(Func<CancellationToken, Task> action, bool allowPreview = false)
     {

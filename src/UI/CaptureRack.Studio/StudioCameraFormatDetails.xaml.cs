@@ -1,5 +1,4 @@
 using CaptureRack.App.Controls;
-using CaptureRack.Core;
 using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -15,9 +14,12 @@ public sealed partial class StudioCameraFormatDetails : UserControl
 
     public StudioCameraFormatDetails() => InitializeComponent();
 
+    internal CameraFormatText Descriptions { get; private set; } = new(key => key);
+
     internal void ApplyLanguage(Func<string, string> label)
     {
         localize = label;
+        Descriptions = new(label);
         DetailsHeading.Text = label("DsFormatDetails");
         VideoStreamLabel.Text = label("DsVideoStream");
         AutomationProperties.SetName(VideoStreamPicker, label("DsVideoStream"));
@@ -58,50 +60,6 @@ public sealed partial class StudioCameraFormatDetails : UserControl
             _ => "DsNotTested"
         });
     }
-
-    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(video))]
-    internal static string? JoinStreams(string? video, string? audio) =>
-        video == null ? audio : audio == null ? video : video + "\n" + audio;
-
-    internal string DescribeVideoSample(int bytes, string scanKey, bool? complete) =>
-        $"{bytes:N0} B · {localize(scanKey)}" + (complete == true ? "" : " · " + localize(complete == false ? "CameraInvalidVideoSample" : "CameraUnknownVideoSample"));
-
-    internal string DescribeInspection(long videoPackets, long? audioPackets, int? drops,
-        CapturePacketInfo? video, string scan, bool? complete,
-        CapturePacketInfo? audio, int? audioFrames,
-        VideoSequenceStats? sequence = null, long? outputDrops = null)
-    {
-        var rows = new List<string> { string.Format(localize("CameraPacketCount"), localize("DsVideo"), videoPackets) };
-        if (audioPackets.HasValue) rows.Add(string.Format(localize("CameraPacketCount"), localize("DsAudio"), audioPackets));
-        rows.Add(string.Format(localize("DsDriverDrops"), drops?.ToString("N0") ?? localize("CameraNotReported")));
-        if (sequence is { } numbers)
-            rows.Add($"{localize("CameraSequenceGaps")} · {numbers.MissingFrames?.ToString("N0") ?? localize("CameraNotReported")}");
-        if (outputDrops.HasValue)
-            rows.Add($"{localize("CameraVideoOutputDrops")} · {outputDrops.Value:N0}");
-        if (video != null)
-            rows.Add(FirstPacket("DsVideo", DescribeVideoSample(video.Bytes, scan, complete), video));
-        if (audio != null)
-        {
-            var detail = $"{audio.Bytes:N0} B";
-            if (audioFrames.HasValue) detail += " · " + string.Format(localize("CameraPcmFrames"), audioFrames);
-            rows.Add(FirstPacket("DsAudio", detail, audio));
-        }
-        return string.Join("\n", rows);
-    }
-
-    private string FirstPacket(string stream, string detail, CapturePacketInfo packet)
-    {
-        static string Time(TimeSpan? time) => time?.TotalMilliseconds.ToString("0.####") ?? "—";
-        return string.Format(localize("CameraFirstPacket"), localize(stream), detail, Time(packet.Start), Time(packet.End));
-    }
-
-    internal string DescribeAudioSample(int bytes) => $"{localize("DsAudio")} · {bytes:N0} B";
-
-    internal string DescribeAudio(string codec, int? rate, int? channels, int? bits) =>
-        string.Format(localize("DsAudioDescription"), codec, rate, channels, bits);
-
-    internal string DescribeVideo(string encoding, int? width, int? height, double? fps, string scanKey) =>
-        width == null ? encoding : $"{encoding} · {width} × {height} · {fps:0.###} fps · {localize(scanKey)}";
 
     internal void CopyReport(string json)
     {
