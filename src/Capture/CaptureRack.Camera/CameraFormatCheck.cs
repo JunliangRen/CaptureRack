@@ -43,6 +43,11 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AudioFailure { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CapturePacketStatistics? VideoPackets { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CapturePacketStatistics? AudioPackets { get; init; }
+
     public static bool SupportsPacketInspection(uint? subtype) =>
         (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) && subtype is > 0;
 
@@ -110,10 +115,17 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
         CameraPcmSampleEvidence? firstPcm = null;
         string? failure = null, audioFailure = null;
         int pending = audio == null ? 1 : 2;
-        int videoDone = 0, audioDone = 0;
+        int videoDone = 0, audioDone = 0, observing = 0;
+        var videoPackets = sample ? new CapturePacketCounter() : null;
+        var audioPackets = sample && audio != null ? new CapturePacketCounter() : null;
+        void BeginObservation()
+        {
+            if (sample && Interlocked.Exchange(ref observing, 1) == 0)
+                deadline.CancelAfter(timeout < CapturePacketCounter.InspectionDuration ? timeout : CapturePacketCounter.InspectionDuration);
+        }
         void Complete(ref int track)
         {
-            if (Interlocked.Exchange(ref track, 1) == 0 && Interlocked.Decrement(ref pending) == 0)
+            if (Interlocked.Exchange(ref track, 1) == 0 && Interlocked.Decrement(ref pending) == 0 && !sample)
                 stop.Cancel();
         }
         try
@@ -121,17 +133,23 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
             stream(value =>
             {
                 if (stop.IsCancellationRequested || videoDone != 0) return;
+                BeginObservation();
                 format = value;
                 if (!sample) Complete(ref videoDone);
             }, (packet, scan, corrupt, bufferBytes) =>
             {
-                if (!sample || videoDone != 0 || stop.IsCancellationRequested) return;
+                if (!sample || stop.IsCancellationRequested) return;
                 if (format == null) throw new InvalidDataException("Received a camera sample before its format.");
+                videoPackets!.Receive(packet, bufferBytes);
+                if (videoDone != 0) return;
                 first = CameraSampleEvidence.From(format, packet, scan, corrupt, bufferBytes ?? packet.Bytes.Length);
                 Complete(ref videoDone);
             }, packet =>
             {
-                if (audio == null || audioDone != 0 || stop.IsCancellationRequested) return;
+                if (audio == null || stop.IsCancellationRequested) return;
+                BeginObservation();
+                audioPackets?.Receive(packet);
+                if (audioDone != 0) return;
                 var evidence = CameraPcmSampleEvidence.From(audio, packet);
                 if (sample) firstPcm = evidence;
                 if (evidence.Frames.HasValue) negotiatedAudio = audio.Format;
@@ -151,6 +169,13 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
         if (videoDone == 0) failure ??= missing;
         if (first is { PictureComplete: false }) failure ??= "Incomplete camera sample.";
         if (audio != null && audioDone == 0) audioFailure ??= missing;
-        return new(format, first, failure) { NegotiatedAudio = negotiatedAudio, AudioSample = firstPcm, AudioFailure = audioFailure };
+        return new(format, first, failure)
+        {
+            NegotiatedAudio = negotiatedAudio,
+            AudioSample = firstPcm,
+            AudioFailure = audioFailure,
+            VideoPackets = videoPackets?.Snapshot(),
+            AudioPackets = audioPackets?.Snapshot()
+        };
     }
 }

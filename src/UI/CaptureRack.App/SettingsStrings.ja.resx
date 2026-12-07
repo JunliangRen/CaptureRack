@@ -1438,7 +1438,7 @@
     <value>形式を確認</value>
   </data>
   <data name="DsSample" xml:space="preserve">
-    <value>サンプルを取得</value>
+    <value>サンプルをテスト（2 秒）</value>
   </data>
   <data name="DsDriverReported" xml:space="preserve">
     <value>ドライバーが報告した形式</value>
@@ -1493,6 +1493,18 @@
   </data>
   <data name="DsFieldUnknown" xml:space="preserve">
     <value>フィールド順序不明</value>
+  </data>
+  <data name="CameraPacketCount" xml:space="preserve">
+    <value>{0} · {1:N0} パケット</value>
+  </data>
+  <data name="CameraNotReported" xml:space="preserve">
+    <value>未報告</value>
+  </data>
+  <data name="CameraPcmFrames" xml:space="preserve">
+    <value>{0:N0} PCM フレーム</value>
+  </data>
+  <data name="CameraFirstPacket" xml:space="preserve">
+    <value>最初の{0}パケット · {1} · {2}–{3} ms</value>
   </data>
   <data name="DsSamples" xml:space="preserve">
     <value>{0} · {1:N0} サンプル</value>

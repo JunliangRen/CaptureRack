@@ -14,7 +14,15 @@ public sealed record DirectShowCaptureRequest(string Device, int VideoFormat, in
 }
 public sealed record DirectShowStreamStats(long Samples, long Bytes, long TimestampedSamples,
     long DiscontinuitiesAfterFirst, long TimestampRegressions, long? FirstStart100ns, long? LastStart100ns, long? LastEnd100ns,
-    int? MinSampleBytes, int? MaxSampleBytes);
+    int? MinSampleBytes, int? MaxSampleBytes)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal CapturePacketInfo? First { get; init; }
+
+    internal static DirectShowStreamStats From(CapturePacketStatistics s) => new(s.Samples, s.Bytes, s.TimestampedSamples,
+        s.DiscontinuitiesAfterFirst, s.TimestampRegressions, s.FirstStart100ns, s.LastStart100ns, s.LastEnd100ns,
+        s.MinSampleBytes, s.MaxSampleBytes) { First = s.First };
+}
 public sealed record DirectShowCaptureResult(DirectShowDevice Device, DirectShowFormat VideoFormat, DirectShowFormat? AudioFormat,
     DirectShowStreamStats Video, DirectShowStreamStats? Audio, int? DriverDroppedFrames, string StopReason, string? Error)
 {
@@ -102,7 +110,7 @@ public sealed unsafe class DirectShowBackend : ICaptureBackend<DirectShowDevice,
                     stage = step;
             }, (activeVideo, activeAudio) => (video, audio) = (activeVideo, activeAudio), null, null, null);
             var failure = result.Error is { } error ? DirectShowDiagnosticFailure.FromCaptureError(error) : null;
-            return new(video, audio, result, failure);
+            return new(video, audio, result, failure) { FirstVideoPacket = result.Video.First, FirstAudioPacket = result.Audio?.First };
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
@@ -160,8 +168,8 @@ public sealed unsafe class DirectShowBackend : ICaptureBackend<DirectShowDevice,
             string? error = null;
             void ReportFailure(string message) => Interlocked.CompareExchange(ref error, message, null);
 
-            var videoStats = new StreamCounter();
-            var audioStats = audio is null ? null : new StreamCounter();
+            var videoStats = new CapturePacketCounter();
+            var audioStats = audio is null ? null : new CapturePacketCounter();
             videoSink = new DirectShowSink(video.MediaType, sample => videoStats.Receive(sample) && (onVideo?.Invoke(sample) ?? true), ReportFailure);
             audioSink = audio is null ? null : new DirectShowSink(audio.MediaType,
                 sample => audioStats!.Receive(sample) && (onAudio?.Invoke(sample) ?? true), ReportFailure);
@@ -187,7 +195,8 @@ public sealed unsafe class DirectShowBackend : ICaptureBackend<DirectShowDevice,
             var reason = request.Duration == TimeSpan.Zero ? "negotiated" : "duration";
             var dropped = (int?)null;
             DirectShowCaptureResult Snapshot(string stopReason) => new(device, videoFormat, audioFormat,
-                videoStats.Snapshot(), audioStats?.Snapshot(), dropped, stopReason, Volatile.Read(ref error));
+                DirectShowStreamStats.From(videoStats.Snapshot()), audioStats == null ? null : DirectShowStreamStats.From(audioStats.Snapshot()),
+                dropped, stopReason, Volatile.Read(ref error));
             try
             {
                 if (cancellation.IsCancellationRequested)
@@ -266,41 +275,4 @@ public sealed unsafe class DirectShowBackend : ICaptureBackend<DirectShowDevice,
             throw new PlatformNotSupportedException("DirectShow probing requires a 64-bit Windows process.");
     }
 
-    private sealed class StreamCounter
-    {
-        private readonly object gate = new();
-        private long samples, bytes, timestamped, discontinuities, regressions;
-        private long? firstStart, lastStart, lastEnd;
-        private int? minSize, maxSize;
-
-        public bool Receive(CaptureSample sample)
-        {
-            lock (gate)
-            {
-                if (samples != 0 && sample.Discontinuity)
-                    discontinuities++;
-                samples++;
-                var length = sample.Bytes.Length;
-                bytes += length;
-                minSize = Math.Min(minSize ?? length, length);
-                maxSize = Math.Max(maxSize ?? length, length);
-                if (sample.StartTime is { } startTime)
-                {
-                    timestamped++;
-                    if (startTime.Ticks < lastStart)
-                        regressions++;
-                    firstStart ??= startTime.Ticks;
-                    lastStart = startTime.Ticks;
-                    lastEnd = sample.EndTime?.Ticks;
-                }
-            }
-            return true;
-        }
-
-        public DirectShowStreamStats Snapshot()
-        {
-            lock (gate)
-                return new(samples, bytes, timestamped, discontinuities, regressions, firstStart, lastStart, lastEnd, minSize, maxSize);
-        }
-    }
 }

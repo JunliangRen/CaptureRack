@@ -375,12 +375,20 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
         }
         Details.ShowEvidence(DescribeSelection(video, audio), negotiated is null ? null :
             DescribeSelection(negotiated.VideoFormat, negotiated.AudioFormat), sampled is null ? null :
-            string.Join("\n", new[]
-            {
-                string.Format(L("DsSamples"), L("DsVideo"), sampled.Video.Samples),
-                sampled.Audio is { } stats ? string.Format(L("DsSamples"), L("DsAudio"), stats.Samples) : null,
-                sampled.DriverDroppedFrames is { } drops ? string.Format(L("DsDriverDrops"), drops) : null
-            }.OfType<string>()));
+            DescribeManualSample(sampled));
+    }
+
+    private string DescribeManualSample(DirectShowCaptureResult result)
+    {
+        var first = formatChecks.Sample?.FirstVideoPacket;
+        var pcm = formatChecks.Sample?.FirstAudioPacket;
+        var video = result.VideoFormat;
+        bool known = video.IsMpeg2Video || DirectShowPreviewVideo.Encoding(video) != null;
+        bool? complete = first == null || (!known && first.Bytes > 0) ? null : DirectShowPreviewVideo.HasVideoSample(video, first.Bytes);
+        int? frames = result.AudioFormat is { IsPcm: true, BlockAlign: > 0 } af && pcm is { Bytes: > 0 } &&
+            pcm.Bytes % af.BlockAlign == 0 ? pcm.Bytes / af.BlockAlign : null;
+        return Details.DescribeInspection(result.Video.Samples, result.Audio?.Samples, result.DriverDroppedFrames,
+            first, ScanOrder(video), complete, pcm, frames);
     }
 
     private void ShowPreviewEvidence(DirectShowFormat selected)

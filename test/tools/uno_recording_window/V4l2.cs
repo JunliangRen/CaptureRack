@@ -114,6 +114,16 @@ public static partial class StartupHook
             throw new InvalidDataException("Independent video and PCM evidence disagreed with the requested inspection: " + check);
         if (expectAudio && (format.GetProperty("Channels").GetInt32() != 2 || format.GetProperty("SampleRateHz").GetInt32() != 48000))
             throw new InvalidDataException("The selected microphone did not negotiate stereo 48 kHz.");
+        if (sample)
+        {
+            var audioPackets = check.GetProperty("AudioPackets");
+            var count = audioPackets.GetProperty("Samples").GetInt64();
+            var text = ((TextBlock)Part(details, "SampleText")).Text;
+            if ((count > 0) != expectAudio || !text.Contains($"Audio · {count:N0} packets") ||
+                text.Contains("First Audio packet") != expectAudio ||
+                (expectAudio && audioPackets.GetProperty("First").GetProperty("Bytes").GetInt32() != pcm.GetProperty("Bytes").GetInt32()))
+                throw new InvalidDataException("The manual PCM panel disagreed with the observed packets: " + text);
+        }
         if (sample && expectAudio &&
             (pcm.GetProperty("Frames").GetInt32() <= 0 || pcm.GetProperty("Bytes").GetInt32() !=
                 pcm.GetProperty("Frames").GetInt32() * 2 * (format.GetProperty("BitDepth").GetInt32() / 8)))
@@ -138,6 +148,14 @@ public static partial class StartupHook
         await Until(() => ((TextBlock)Part(details, "CopyDiagnosticsLabel")).Text == "Copied", "camera diagnostic copy feedback");
         var root = report.RootElement;
         CheckCameraConfiguration(root);
+        var inspection = root.GetProperty("Sample");
+        var packets = inspection.GetProperty("VideoPackets");
+        var count = packets.GetProperty("Samples").GetInt64();
+        if (count < 1 || !received.Text.Contains($"Video · {count:N0} packets") ||
+            !received.Text.Contains("Driver-reported drops · Not reported") || !received.Text.Contains("First Video packet") ||
+            packets.GetProperty("First").GetProperty("Bytes").GetInt32() != inspection.GetProperty("Sample").GetProperty("Bytes").GetInt32() ||
+            inspection.TryGetProperty("AudioPackets", out _) != received.Text.Contains("Audio · "))
+            throw new InvalidDataException("The manual video panel disagreed with the captured samples: " + received.Text);
         if (root.GetProperty("Negotiation").GetProperty("Sample").ValueKind != JsonValueKind.Null ||
             root.GetProperty("Negotiation").GetProperty("Negotiated").GetProperty("Size").GetProperty("Width").GetUInt32() == 0 ||
             root.GetProperty("Sample").GetProperty("Sample").GetProperty("Complete").ValueKind != (opaque ? JsonValueKind.Null : JsonValueKind.True) ||

@@ -35,4 +35,8 @@ public sealed record DirectShowDiagnosticFailure(string Stage, string? HResult, 
 }
 
 public sealed record DirectShowDiagnosticCheck(DirectShowFormat? NegotiatedVideo, DirectShowFormat? NegotiatedAudio,
-    DirectShowCaptureResult? Result, DirectShowDiagnosticFailure? Failure);
+    DirectShowCaptureResult? Result, DirectShowDiagnosticFailure? Failure)
+{
+    public CaptureRack.Core.CapturePacketInfo? FirstVideoPacket { get; init; }
+    public CaptureRack.Core.CapturePacketInfo? FirstAudioPacket { get; init; }
+}

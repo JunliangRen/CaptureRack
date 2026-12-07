@@ -23,7 +23,15 @@ public sealed partial class DirectShowCapabilitiesView
         var pcm = new DirectShowFormat(8, "audio", "Audio", "audio", Guid.Empty, Guid.Empty, Guid.Empty)
         { SampleRate = 48000, BitsPerSample = 16, Channels = 2, BlockAlign = 4, WaveFormatTag = 1 };
         DirectShowStreamStats stats = new(2, 8, 0, 0, 0, null, null, null, 4, 4);
-        var old = new DirectShowCaptureResult(device, video, null, stats with { Samples = 37 }, null, null, "sampled", null);
+        var old = new DirectShowCaptureResult(device, video, pcm, stats with { Samples = 37 }, stats with { Samples = 49 }, 3, "sampled", null);
+        int frameBytes = checked(video.Width!.Value * video.Height!.Value * 2);
+        var check = JsonSerializer.SerializeToElement(new
+        {
+            Result = old,
+            FirstVideoPacket = new { Bytes = frameBytes, Start = TimeSpan.FromMilliseconds(1), End = TimeSpan.FromMilliseconds(41) },
+            FirstAudioPacket = new { Bytes = 16, Start = TimeSpan.FromMilliseconds(6), End = TimeSpan.FromMilliseconds(7) }
+        }).Deserialize<DirectShowDiagnosticCheck>()!;
+        formatChecks.SetResult(true, check);
         negotiated = sampled = old;
         RenderEvidence();
         var rows = new Dictionary<string, object>();
@@ -32,11 +40,15 @@ public sealed partial class DirectShowCapabilitiesView
             actual = new[] { Details.NegotiatedText.Text, Details.SampleText.Text }, expected = new[] { negotiatedText, sampleText }
         };
         string VideoCount(long n) => string.Format(L("DsSamples"), L("DsVideo"), n);
-        Row("manual", Describe(video), VideoCount(37));
+        string manualText = typeof(DirectShowDiagnosticCheck).GetProperty("FirstVideoPacket") == null
+            ? string.Join("\n", VideoCount(37), string.Format(L("DsSamples"), L("DsAudio"), 49), string.Format(L("DsDriverDrops"), 3))
+            : string.Join("\n", "Video · 37 packets", "Audio · 49 packets", "Driver-reported drops · 3",
+                $"First Video packet · {frameBytes:N0} B · {L(ScanOrder(video))} · 1–41 ms",
+                "First Audio packet · 16 B · 4 PCM frames · 6–7 ms");
+        Row("manual", DescribeSelection(video, pcm), manualText);
         using var advance = new SemaphoreSlim(0);
         using var delivered = new SemaphoreSlim(0);
         using var feed = new PreviewFeed();
-        int frameBytes = checked(video.Width!.Value * video.Height!.Value * 2);
         evidenceGraph = (_, formats, onVideo, onAudio, stop, _, _) =>
         {
             void Next()
@@ -99,7 +111,7 @@ public sealed partial class DirectShowCapabilitiesView
             Row("empty", Describe(video), L("CameraNoSample"));
             var lastReport = previewDiagnostic;
             await VerifyAsync(false); // The fixture camera is absent from the real worker's device catalog.
-            Row("manualAgain", L("DsNotTested"), VideoCount(37));
+            Row("manualAgain", L("DsNotTested"), manualText);
             if (lastReport is null || lastReport != previewDiagnostic)
                 throw new InvalidDataException("Manual inspection replaced the finished preview report.");
             var picker = SourceCard.ResolutionPicker;

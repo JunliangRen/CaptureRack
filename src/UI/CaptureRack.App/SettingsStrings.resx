@@ -1438,7 +1438,7 @@
     <value>Check format</value>
   </data>
   <data name="DsSample" xml:space="preserve">
-    <value>Test samples</value>
+    <value>Test samples (2 s)</value>
   </data>
   <data name="DsDriverReported" xml:space="preserve">
     <value>Reported by driver</value>
@@ -1493,6 +1493,18 @@
   </data>
   <data name="DsFieldUnknown" xml:space="preserve">
     <value>Field order unspecified</value>
+  </data>
+  <data name="CameraPacketCount" xml:space="preserve">
+    <value>{0} · {1:N0} packets</value>
+  </data>
+  <data name="CameraNotReported" xml:space="preserve">
+    <value>Not reported</value>
+  </data>
+  <data name="CameraPcmFrames" xml:space="preserve">
+    <value>{0:N0} PCM frames</value>
+  </data>
+  <data name="CameraFirstPacket" xml:space="preserve">
+    <value>First {0} packet · {1} · {2}–{3} ms</value>
   </data>
   <data name="DsSamples" xml:space="preserve">
     <value>{0} · {1:N0} samples</value>

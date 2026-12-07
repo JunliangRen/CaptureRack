@@ -12,6 +12,24 @@ public sealed class DirectShowLiveSessionTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     [Fact]
+    public void SampleWorkerTransportsFirstPacketDetailsWithoutChangingExistingStreamReport()
+    {
+        var counter = new CapturePacketCounter();
+        counter.Receive(new(new byte[16], true, TimeSpan.Zero, TimeSpan.FromTicks(12)));
+        var stats = DirectShowStreamStats.From(counter.Snapshot());
+        var json = JsonSerializer.SerializeToElement(stats);
+        Assert.Equal(10, json.EnumerateObject().Count());
+        Assert.Equal(16, json.GetProperty("Bytes").GetInt64());
+        Assert.Equal(1, json.GetProperty("TimestampedSamples").GetInt64());
+        Assert.False(json.TryGetProperty("First", out _));
+        var packet = new CapturePacketInfo(16, TimeSpan.Zero, TimeSpan.FromTicks(12), true);
+        var check = new DirectShowDiagnosticCheck(null, null, null, null) { FirstAudioPacket = stats.First };
+        var copy = JsonSerializer.SerializeToElement(check).Deserialize<DirectShowDiagnosticCheck>();
+        Assert.Equal(packet, copy!.FirstAudioPacket);
+        Assert.Null(copy.FirstVideoPacket);
+    }
+
+    [Fact]
     public async Task TwoClipsShareOneReceiverAndEachReportIsPublishedBeforeStopCompletes()
     {
         var token = TestContext.Current.CancellationToken;

@@ -20,12 +20,12 @@ internal static class DirectShowInspectionWorker
                     backend.DescribeDeviceForDiagnostics(device, request.IncludeControls),
                 DirectShowInspectionOperation.DiagnosticCheck when request.Device is { } device && request.Video is { } video =>
                     backend.CheckCaptureForDiagnostics(new(device, video.Index, request.Audio?.Index,
-                        TimeSpan.FromSeconds(request.Sample ? 2 : 0)) { ExpectedVideo = video, ExpectedAudio = request.Audio, InputRoute = request.InputRoute },
+                        request.Sample ? Core.CapturePacketCounter.InspectionDuration : TimeSpan.Zero) { ExpectedVideo = video, ExpectedAudio = request.Audio, InputRoute = request.InputRoute },
                         CancellationToken.None),
                 DirectShowInspectionOperation.Negotiate or DirectShowInspectionOperation.Sample when
                     request.Device is { } device && request.Video is { } video =>
                     backend.Run(new DirectShowCaptureRequest(device, video.Index, request.Audio?.Index,
-                        TimeSpan.FromSeconds(request.Operation == DirectShowInspectionOperation.Sample ? 2 : 0))
+                        request.Operation == DirectShowInspectionOperation.Sample ? Core.CapturePacketCounter.InspectionDuration : TimeSpan.Zero)
                     {
                         ExpectedVideo = video,
                         InputRoute = request.InputRoute,

@@ -11,6 +11,50 @@ public sealed class CameraFormatCheckTests
 
     private static readonly PcmInputDevice Microphone = new("input", "Stereo", 48000, 2, 24);
 
+    [Fact]
+    public void SampleCheckObservesTwoSecondsOfBothTracksAndExcludesTeardownDelivery()
+    {
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        var result = CameraFormatCheck.Inspect((format, video, pcm, _, stop) =>
+        {
+            format(Returned);
+            video(new([], true, TimeSpan.Zero, TimeSpan.FromMilliseconds(40)), CameraScan.TopFirst, false, 4);
+            pcm(new(new byte[12], true));
+            video(new([], false), CameraScan.BottomFirst, false, 9);
+            pcm(new(new byte[18], false));
+            Assert.True(stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(6)));
+            video(new([], false), CameraScan.Unknown, false, 1536);
+            pcm(new(new byte[48], false));
+        }, Microphone, true, TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
+        Assert.True(elapsed.Elapsed >= TimeSpan.FromMilliseconds(1900));
+        Assert.Equal(2, result.VideoPackets!.Samples);
+        Assert.Equal(13, result.VideoPackets.Bytes);
+        Assert.Equal(4, result.Sample!.Bytes);
+        Assert.Equal(result.Sample.Start, result.VideoPackets.First!.Start);
+        Assert.Equal(CameraScan.TopFirst, result.Sample.Scan);
+        Assert.Equal(2, result.AudioPackets!.Samples);
+        Assert.Equal(30, result.AudioPackets.Bytes);
+        Assert.Equal(12, result.AudioPackets.First!.Bytes);
+        Assert.Equal(2, result.AudioSample!.Frames);
+        Assert.Null(result.Failure);
+        Assert.Null(result.AudioFailure);
+    }
+
+    [Fact]
+    public void SilentVideoAndNoMicrophoneReportZeroAndOmitUnselectedTrack()
+    {
+        var result = CameraFormatCheck.Inspect((format, _, stop) =>
+        {
+            format(Returned);
+            stop.WaitHandle.WaitOne();
+        }, true, TimeSpan.FromMilliseconds(30), TestContext.Current.CancellationToken);
+        Assert.Equal(0, result.VideoPackets!.Samples);
+        Assert.Null(result.VideoPackets.First);
+        Assert.Null(result.AudioPackets);
+        Assert.Null(result.AudioFailure);
+        Assert.NotNull(result.Failure);
+    }
+
     [Theory]
     [InlineData(13, false, null)]
     [InlineData(13, true, false)]
@@ -109,7 +153,7 @@ public sealed class CameraFormatCheckTests
             if (audioFirst) Audio(); else Video();
             Assert.False(stop.IsCancellationRequested);
             if (audioFirst) Video(); else Audio();
-            Assert.True(stop.IsCancellationRequested);
+            Assert.Equal(!sample, stop.IsCancellationRequested);
             pcm(new([], false));
         }, Microphone, sample, Timeout, TestContext.Current.CancellationToken);
         Assert.Null(check.Failure);
@@ -117,6 +161,8 @@ public sealed class CameraFormatCheckTests
         Assert.Equal(Returned, check.Negotiated);
         Assert.Equal(Microphone.Format, check.NegotiatedAudio);
         Assert.Equal(sample, check.Sample != null);
+        Assert.Equal(sample ? 1L : (long?)null, check.VideoPackets?.Samples);
+        Assert.Equal(sample ? 2L : (long?)null, check.AudioPackets?.Samples);
         Assert.Equal(sample ? new CameraPcmSampleEvidence(12, 2, TimeSpan.Zero, TimeSpan.FromTicks(417), true) : null, check.AudioSample);
     }
 
