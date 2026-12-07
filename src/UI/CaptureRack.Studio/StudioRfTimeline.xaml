@@ -7,5 +7,5 @@
                    TextTrimming="CharacterEllipsis" />
         <ContentPresenter x:Name="DetailSlot" Grid.Column="1" VerticalAlignment="Center" />
     </Grid>
-    <Slider x:Name="RfSeek" Minimum="0" Maximum="1" StepFrequency="0.01" />
+    <Slider x:Name="RfSeek" Minimum="0" Maximum="1" StepFrequency="0.01" SmallChange="1" LargeChange="10" />
 </StackPanel>

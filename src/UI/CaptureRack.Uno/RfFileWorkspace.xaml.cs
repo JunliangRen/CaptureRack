@@ -236,8 +236,6 @@ public sealed partial class RfFileWorkspace : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(DecodedPicture, "Decoded RF picture");
         OpenButton.Click += Open_Click;
         Progress.IsEnabled = false;
-        Progress.StepFrequency = 1;
-        Progress.IsThumbToolTipEnabled = false;
         Progress.ValueChanged += Seek_Changed;
         Timeline.ShowFile(null, StudioLabels.Get);
         FileTransport.SetClock(0, null);
@@ -533,10 +531,7 @@ public sealed partial class RfFileWorkspace : UserControl
         try
         {
             SampleRate.Value = source.RateMsps;
-            Progress.Maximum = source.Samples;
-            Progress.SmallChange = Math.Max(1, source.Rate / 100);
-            Progress.LargeChange = source.Rate;
-            Progress.Value = position;
+            Timeline.ShowPosition(source, position, force: true);
         }
         finally { updating = false; }
         fileError = null;
@@ -589,9 +584,9 @@ public sealed partial class RfFileWorkspace : UserControl
 
     private void Seek_Changed(object sender, RangeBaseValueChangedEventArgs args)
     {
-        if (updating || closed || working || file == null) return;
+        if (Timeline.UpdatingPosition || updating || closed || working || file == null) return;
         inspections.Cancel();
-        pendingSeek = Math.Clamp((long)Math.Round(args.NewValue), 0, file.Samples);
+        pendingSeek = file.SampleAt(args.NewValue);
         ShowPosition(pendingSeek.Value);
         Timeline.RequestSeek();
     }
@@ -849,10 +844,8 @@ public sealed partial class RfFileWorkspace : UserControl
     {
         if (file == null || position == displayedPosition) return;
         displayedPosition = position;
-        updating = true;
-        try { Progress.Value = position; }
-        finally { updating = false; }
-        var text = FileTransport.SetClock((double)position / file.Rate, (double)file.Samples / file.Rate);
+        Timeline.ShowPosition(file, position, force: true);
+        var text = FileTransport.SetClock(file.SecondsAt(position), file.DurationSeconds);
         if (fullscreen || externalPreview != null) FullCommands.UpdateClockText(text);
         if (SampleNumbers.IsOpen) UpdateSampleNumbers();
     }

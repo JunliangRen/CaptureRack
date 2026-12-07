@@ -50,11 +50,14 @@ public static partial class StartupHook
         StudioWindowContract.CheckRfTimeline(bar, Path.GetFileName(tone), "00:00:00.0 / 00:00:00.0", true);
         StudioWindowContract.CheckPlaceholder(placeholder, true, false, "RF / Audio monitoring active",
             "Select a video decoder (CVBS, VHS, Betamax, or LD) in the toolbar to view decoded video.", "Play");
+        var toneSession = (RfFileMonitorSession)workspace.GetType().GetField("session", Members)!.GetValue(workspace)!;
+        await StudioWindowContract.CheckRfSliderAsync(Control<Slider>("Progress"), () => toneSession.Snapshot.Position, Until, Evidence);
+        await Until(() => Control<Button>("PlayButton").IsEnabled, "completed sample inspection");
         ChooseLayout(workspace, "Spectrum");
         Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.Spectrum;
         await StudioWindowContract.CheckRfSpectrumPanelsAsync(Control<Canvas>("ScopeFft"), Control<Canvas>("InstrumentFft"),
             () => ChooseLayout(workspace, "Focus"), () => ChooseLayout(workspace, "Spectrum"),
-            position => Control<Slider>("Progress").Value = position, Until);
+            position => Control<Slider>("Progress").Value = position / 20_000_000d, Until);
         var evidence = new List<object>();
         foreach (bool pal in new[] { false, true })
         {
@@ -117,6 +120,8 @@ public static partial class StartupHook
             await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PlayButton")), "Play") && Control<Button>("PlayButton").IsEnabled, "pause decoded preview");
             StudioWindowContract.CheckPlaceholder(placeholder, false, false);
             var progress = Control<Slider>("Progress");
+            long SliderSample() => (long)Math.Round(progress.Value * source.Rate);
+            void SeekTo(long sample) => progress.Value = sample / (double)source.Rate;
             var status = Control<TextBlock>("DecoderStatus");
             var play = Control<Button>("PlayButton");
             var owner = workspace.GetType().GetField("session", Members)!;
@@ -124,17 +129,17 @@ public static partial class StartupHook
             long FieldSample() => long.Parse(status.Text.Split("sample ")[^1]);
             if (pal && real != null)
             {
-                progress.Value = source.Samples / 4;
-                await Until(() => play.IsEnabled && (long)progress.Value == source.Samples / 4 &&
+                SeekTo(source.Samples / 4);
+                await Until(() => play.IsEnabled && SliderSample() == source.Samples / 4 &&
                     (status.Text == "No locked field at this position" ? picture.Source == null && trace.Points.Count == 0
                         : status.Text.StartsWith("Field pair", StringComparison.Ordinal) && picture.Source != null &&
                           trace.Points.Count > 100), "picture and trace reflect the PAL lead-in");
             }
             long target = source.Samples / 2;
-            progress.Value = source.Samples / 5;
-            progress.Value = target;
+            SeekTo(source.Samples / 5);
+            SeekTo(target);
             await Until(() => play.IsEnabled && status.Text.StartsWith("Field pair · sample ", StringComparison.Ordinal)
-                && (long)progress.Value == target && picture.Source != null, "latest paused seek");
+                && SliderSample() == target && picture.Source != null, "latest paused seek");
             long anchor = FieldSample();
             var crop = Control<CheckBox>("Crop480");
             var bounds = Control<Border>("PictureBounds");
@@ -159,7 +164,7 @@ public static partial class StartupHook
             {
                 await Until(() => play.IsEnabled && workspace.GetType().GetProperty("InspectionPending", Members)!.GetValue(workspace) is false,
                     "paused decode after changing settings");
-                if ((long)progress.Value != target || owner.GetValue(workspace) != session)
+                if (SliderSample() != target || owner.GetValue(workspace) != session)
                     throw new InvalidOperationException("Changing decoder settings replaced the file or moved its playhead.");
             }
             if (real == null)
@@ -202,8 +207,8 @@ public static partial class StartupHook
             File.WriteAllText(Path.Combine(Evidence, standard.ToLowerInvariant() + ".json"), JsonSerializer.Serialize(new { anchor, rows }));
             Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.ChromaV;
             optionsButton.Flyout.Hide();
-            if (Math.Abs(anchor - progress.Value) > source.Rate / 10 || trace.Points.Count < 100)
-                throw new InvalidOperationException($"Stale paused field {anchor} at {progress.Value} or waveform ({trace.Points.Count} points)");
+            if (Math.Abs(anchor - SliderSample()) > source.Rate / 10 || trace.Points.Count < 100)
+                throw new InvalidOperationException($"Stale paused field {anchor} at {SliderSample()} or waveform ({trace.Points.Count} points)");
             var transportBounds = ScopeBounds(progress);
             Press(Control<Button>("NextField"));
             Press((Button)Part(lumaCard, "ScopeParadeBtn"));
@@ -213,7 +218,7 @@ public static partial class StartupHook
             var steppedBounds = ScopeBounds(progress);
             if (Math.Abs(steppedBounds.X - transportBounds.X) > .1 || Math.Abs(steppedBounds.Width - transportBounds.Width) > .1)
                 throw new InvalidDataException("Field inspection moved or shortened the seek slider.");
-            if ((long)progress.Value != next || HasPeak(Control<TextBlock>("LeftLevel")))
+            if (SliderSample() != next || HasPeak(Control<TextBlock>("LeftLevel")))
                 throw new InvalidOperationException("Field did not own its playhead or inspection produced audio");
             void VerifyFieldPixels(bool full)
             {
@@ -274,7 +279,7 @@ public static partial class StartupHook
                     "repaint selected field view");
                 var selected = workspace.GetType().GetField("held", Members)!.GetValue(workspace)!;
                 if ((int)selected.GetType().GetProperty("Mode")!.GetValue(selected)! != fieldView.SelectedIndex ||
-                    owner.GetValue(workspace) != session || (long)progress.Value != anchor)
+                    owner.GetValue(workspace) != session || SliderSample() != anchor)
                     throw new InvalidDataException("Field view changed the file or playhead.");
             }
             ChooseLayout(workspace, "Split");
@@ -303,7 +308,7 @@ public static partial class StartupHook
             Press((Button)Part(lumaCard, "ScopeLumaBtn"));
             await Until(() => luma.Source is WriteableBitmap && !HashWaveform().SequenceEqual(paradeHash),
                 "luma and RGB parade paint different pixels on the same field");
-            if (owner.GetValue(workspace) != session || (long)progress.Value != anchor)
+            if (owner.GetValue(workspace) != session || SliderSample() != anchor)
                 throw new InvalidDataException("Changing the decoded scope moved its source sample.");
             Press(fullScreen);
             await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PreviewFullscreenButton")), "Exit full screen"), "enter full screen");
@@ -334,22 +339,22 @@ public static partial class StartupHook
                     root.IsLoaded && image.ActualWidth > 0 && !ReferenceEquals(root.XamlRoot, workspace.XamlRoot) &&
                     image.Source != null && ReferenceEquals(image.Source, picture.Source), "detached held RF field");
                 Press((Button)Part(commands, "StepForwardButton"));
-                await Until(() => (long)progress.Value > anchor && play.IsEnabled && ReferenceEquals(image.Source, picture.Source),
+                await Until(() => SliderSample() > anchor && play.IsEnabled && ReferenceEquals(image.Source, picture.Source),
                     "advance held field from secondary display");
                 Press((Button)Part(commands, "StepBackButton"));
-                await Until(() => (long)progress.Value == anchor && play.IsEnabled && ReferenceEquals(image.Source, picture.Source),
+                await Until(() => SliderSample() == anchor && play.IsEnabled && ReferenceEquals(image.Source, picture.Source),
                     "restore held field from secondary display");
                 Press((Button)Part(commands, "ExitButton"));
                 await Until(() => externalField.GetValue(workspace) == null, "close secondary RF preview");
             }
             else Press(exit);
             await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PreviewFullscreenButton")), "Full screen preview"), "exit full screen");
-            if (owner.GetValue(workspace) != session || (long)progress.Value != anchor)
+            if (owner.GetValue(workspace) != session || SliderSample() != anchor)
                 throw new InvalidOperationException("Layout or fullscreen replaced the reader or moved its playhead");
             CheckGuides();
             evidence.Add(new { standard, source = real == null ? "generated CVBS" : "recorded S-VHS",
                 active = active.PixelHeight, full = raster.PixelHeight, frames = liveFrames, waveform = trace.Points.Count,
-                target, anchor, next, returned = (long)progress.Value, decodedScopeWidth = ((WriteableBitmap)luma.Source).PixelWidth,
+                target, anchor, next, returned = SliderSample(), decodedScopeWidth = ((WriteableBitmap)luma.Source).PixelWidth,
                 sessionPreserved = owner.GetValue(workspace) == session });
             var decodedFrameSlot = workspace.GetType().GetField("decodedFrame", Members)!;
             object? DisplayedPair() => decodedFrameSlot.GetValue(workspace) is { } frame
@@ -367,7 +372,7 @@ public static partial class StartupHook
                     await Until(() => reset.Visibility == Visibility.Visible && play.IsEnabled, "temporary hold from stacked view");
                 }
                 await HoldStackedView();
-                progress.Value = target;
+                SeekTo(target);
                 await Until(() => fieldView.SelectedIndex == 1 && RenderedMode() == 1 &&
                     reset.Visibility == Visibility.Collapsed && play.IsEnabled, "seek restores stacked view");
                 await HoldStackedView();
@@ -402,7 +407,7 @@ public static partial class StartupHook
             await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PlayButton")), "Play") && Control<Button>("PlayButton").IsEnabled, "pause before file change");
             if (!pal)
             {
-                long paused = (long)progress.Value;
+                long paused = SliderSample();
                 async Task CheckPopup(string name)
                 {
                     var box = Control<ComboBox>(name);
@@ -434,7 +439,7 @@ public static partial class StartupHook
                 var delay = Control<NumberBox>("Ac3Delay");
                 delay.Value = 240;
                 if (delay.Visibility != Visibility.Visible || Settings().LaserDiscAc3PresentationDelay != TimeSpan.FromMilliseconds(240) ||
-                    Settings().AudioTrack != PreviewAudioTrack.LaserDiscAc3Rf || owner.GetValue(workspace) != session || (long)progress.Value != paused)
+                    Settings().AudioTrack != PreviewAudioTrack.LaserDiscAc3Rf || owner.GetValue(workspace) != session || SliderSample() != paused)
                     throw new InvalidOperationException("Setting the LaserDisc AC-3 RF delay changed the file session or failed to reach the decoder.");
                 Control<ComboBox>("Profile").SelectedIndex = 1;
                 if (delay.Visibility != Visibility.Collapsed) throw new InvalidOperationException("AC-3 RF delay shown for PCM.");
@@ -602,7 +607,7 @@ public static partial class StartupHook
         if (gapSessionField.GetValue(workspace) != gapSession || !(beforeGap < duringGap && duringGap < recovered))
             throw new InvalidDataException("The RF reader did not advance continuously across the dropout.");
         File.WriteAllText(Path.Combine(Evidence, "rf-dropout.json"), JsonSerializer.Serialize(new { beforeGap, duringGap, recovered }));
-        await StudioWindowContract.SeekPlayingVideoAsync(sample => Control<Slider>("Progress").Value = sample,
+        await StudioWindowContract.SeekPlayingVideoAsync(sample => Control<Slider>("Progress").Value = sample / (double)gapSession.File.Rate,
             () => gapSession.Snapshot.Position, () => gapSessionField.GetValue(workspace) == gapSession && gapSession.Snapshot.IsPlaying,
             () => gapPicture.Source, () => gapTrace.Points.Count > 0, Until);
         await StudioWindowContract.CheckRfNonVideoSwitchesAsync(Control<ComboBox>("Family"), () => Control<ComboBox>("Profile"),
@@ -610,11 +615,11 @@ public static partial class StartupHook
             () => gapPicture.Source != null, () => gapWaveform.Source == null && gapVector.Source == null,
             () => gapSessionField.GetValue(workspace) == gapSession && gapSession.Snapshot.IsPlaying, Until);
         var gapPlay = Control<Button>("PlayButton");
-        await StudioWindowContract.SeekPlayingVideoToEndAsync(gapSession.File.Samples, sample => Control<Slider>("Progress").Value = sample,
+        await StudioWindowContract.SeekPlayingVideoToEndAsync(gapSession.File.Samples, sample => Control<Slider>("Progress").Value = sample / (double)gapSession.File.Rate,
             () => Press(gapPlay), () => gapSession.Snapshot.Position,
             () => !gapSession.Snapshot.IsPlaying && gapPlay.IsEnabled,
             () => gapPicture.Source != null, () => gapTrace.Points.Count > 0, Until);
-        Control<Slider>("Progress").Value = 120_000_000;
+        Control<Slider>("Progress").Value = 120_000_000d / gapSession.File.Rate;
         var heldField = workspace.GetType().GetField("held", Members)!;
         await Until(() => gapSession.Snapshot.Position == gapSession.File.Samples && !gapSession.Snapshot.IsPlaying &&
             heldField.GetValue(workspace) != null, "last decoded field at end of file");
@@ -644,7 +649,7 @@ public static partial class StartupHook
             var waiting = Control<FrameworkElement>("WaitingStatusOverlay");
             var trace = Control<Polyline>("SpectrumTrace");
             Press(Control<Button>("PlayButton"));
-            await StudioWindowContract.SeekPlayingHiFiAsync(sample => Control<Slider>("Progress").Value = sample,
+            await StudioWindowContract.SeekPlayingHiFiAsync(sample => Control<Slider>("Progress").Value = sample / (double)reader.File.Rate,
                 () => reader.Snapshot.Position, () => gapSessionField.GetValue(workspace) == reader && reader.Snapshot.IsPlaying,
                 () => waiting.Visibility == Visibility.Collapsed && HasPeak(left) && HasPeak(right) && trace.Points.Count > 0,
                 () => waiting.Visibility == Visibility.Visible && !HasPeak(left) && !HasPeak(right) && trace.Points.Count == 0, Until);

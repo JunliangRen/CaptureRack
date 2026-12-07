@@ -1,4 +1,5 @@
 using CaptureRack.App;
+using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -65,6 +66,22 @@ public sealed partial class StudioRfTimeline : StackPanel
     {
         get => DetailSlot.Content as Microsoft.UI.Xaml.UIElement;
         set => DetailSlot.Content = value;
+    }
+
+    internal bool UpdatingPosition { get; private set; }
+
+    internal void ShowPosition(RfPlaybackFile? file, long sample, bool force)
+    {
+        double maximum = file?.DurationSeconds ?? 1;
+        double seconds = file?.SecondsAt(sample) ?? 0;
+        UpdatingPosition = true;
+        try
+        {
+            if (RfSeek.Maximum != maximum) RfSeek.Maximum = maximum;
+            if (force || (!PointerDown && !SeekPending && Math.Abs(RfSeek.Value - seconds) >= 0.01))
+                RfSeek.Value = seconds;
+        }
+        finally { UpdatingPosition = false; }
     }
 
     internal Slider Seek => RfSeek;

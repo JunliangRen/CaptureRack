@@ -288,6 +288,14 @@ def verify_rf_file(ui):
     mouse("mousemove", "--window", ui.app, round(slider_left + .66 * (slider_right - slider_left)),
           (slider_top + slider_bottom) // 2, "click", 1)
     moved = carrier("rf-second-carrier", .5)
+    # Match the measured native slider at the displayed clock, including Page Up.
+    clock = "RfPlaybackTime.00:00:{:04.1f} / 00:00:40.0"
+    mouse("key", "Home")
+    ui.bounds(clock.format(0))
+    mouse("key", "Right")
+    ui.bounds(clock.format(1))
+    mouse("key", "Prior", "Left")
+    ui.bounds(clock.format(0))
     mouse("key", "End")
     ui.click_control("RfAction.Replay")
     replay = carrier("rf-replayed", .25)

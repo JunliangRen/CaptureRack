@@ -425,7 +425,6 @@ public sealed partial class MainWindow
     private const bool inspectingField = false;
 #endif
     private long playbackPosition;
-    private bool updatingSeek;
     private readonly RfFileOpenRequest fileOpen = new();
     private bool rfWasPlayback;
     private CancellationTokenSource? playbackSegment;
@@ -451,18 +450,8 @@ public sealed partial class MainWindow
 
     private void UpdateRfPlaybackPosition(RfPlaybackFile? file, bool force = false)
     {
-        double max = file is null ? 1 : (double)file.Samples / file.Rate;
-        double value = file is null ? 0 : (double)playbackPosition / file.Rate;
-        updatingSeek = true;
-        try
-        {
-            if (RfSeek.Maximum != max)
-                RfSeek.Maximum = max;
-            if (force || (!Timeline.PointerDown && !Timeline.SeekPending && Math.Abs(RfSeek.Value - value) >= 0.01))
-                RfSeek.Value = value;
-        }
-        finally { updatingSeek = false; }
-        var timeText = RfPlaybackBar.SetClock(RfSeek.Value, file == null ? null : max);
+        Timeline.ShowPosition(file, playbackPosition, force);
+        var timeText = RfPlaybackBar.SetClock(RfSeek.Value, file?.DurationSeconds);
         if (previewFullscreen && !recordingClock.IsRunning)
             fullscreenWindow?.UpdateClockText(timeText);
     }
@@ -627,8 +616,8 @@ public sealed partial class MainWindow
 
     private void RfSeek_Changed(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs args)
     {
-        if (updatingSeek || !rfInspector.IsPlayback || rfInspector.PlaybackFile is not { } file) return;
-        playbackPosition = Math.Clamp((long)Math.Round(args.NewValue * file.Rate), 0, file.Samples);
+        if (Timeline.UpdatingPosition || !rfInspector.IsPlayback || rfInspector.PlaybackFile is not { } file) return;
+        playbackPosition = file.SampleAt(args.NewValue);
         RfPlaybackBar.SetClock(args.NewValue, RfSeek.Maximum);
         if (!rfSession.PreviewActive)
         {

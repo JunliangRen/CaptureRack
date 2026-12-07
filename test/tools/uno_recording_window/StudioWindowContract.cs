@@ -363,6 +363,25 @@ internal static class StudioWindowContract
             throw new InvalidDataException($"RF timeline: '{name.Text}', '{clock.Text}', seek '{seekName}', enabled {seek.IsEnabled}.");
     }
 
+    internal static async Task CheckRfSliderAsync(Slider slider, Func<long> position,
+        Func<Func<bool>, string, Task> until, string evidence)
+    {
+        const int rate = 20_000_000;
+        const int samples = 131072;
+        File.WriteAllText(Path.Combine(evidence, "rf-slider.json"), System.Text.Json.JsonSerializer.Serialize(new
+        {
+            slider.Minimum, slider.Maximum, slider.StepFrequency, slider.SmallChange, slider.LargeChange
+        }));
+        if (slider.Minimum != 0 || slider.Maximum != samples / (double)rate || Math.Abs(slider.StepFrequency - .01) > 1e-8 ||
+            slider.SmallChange != 1 || slider.LargeChange != 10)
+            throw new InvalidDataException($"Unexpected RF slider range or increments. See {evidence}/rf-slider.json.");
+        foreach (int sample in new[] { 1, samples - 1, samples, 0 })
+        {
+            slider.Value = sample / (double)rate;
+            await until(() => position() == sample, $"RF slider reached sample {sample}");
+        }
+    }
+
     internal static string WriteRfSpectrumFixture(string directory)
     {
         var path = Path.Combine(directory, "tone_20.000msps.s16");

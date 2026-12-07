@@ -16,6 +16,40 @@ public sealed partial class MainWindow
     [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
     private static partial int PostWindowMessage(nint window, uint message, nuint wParam, nint lParam);
 
+    [LibraryImport("user32.dll", EntryPoint = "GetFocus")]
+    private static partial nint FocusedWindow();
+
+    [LibraryImport("user32.dll", EntryPoint = "GetAncestor")]
+    private static partial nint WindowAncestor(nint window, uint flags);
+
+    private async Task CheckRfSliderKeysAsync(string evidence, Func<Func<bool>, string, Task> until)
+    {
+        string path = Path.Combine(evidence, "keys_0.001msps.s16");
+        File.WriteAllBytes(path, new byte[80_000]); // 40 seconds at 1 kHz
+        await OpenRfPlaybackPathAsync(path);
+        if (!RfSeek.Focus(FocusState.Keyboard))
+            throw new InvalidOperationException("The RF slider could not take keyboard focus.");
+        nint window = FocusedWindow();
+        if (window == 0 || WindowAncestor(window, 2) != WinRT.Interop.WindowNative.GetWindowHandle(this))
+            throw new InvalidOperationException("The focused HWND does not belong to the RF fixture.");
+        var positions = new List<long>();
+        int released = 0;
+        var keyUp = new Microsoft.UI.Xaml.Input.KeyEventHandler((_, args) => released = (int)args.Key);
+        RfSeek.AddHandler(UIElement.KeyUpEvent, keyUp, true);
+        foreach (var (key, scan) in new[] { (0x27, 0x4d), (0x21, 0x49), (0x23, 0x4f), (0x24, 0x47) })
+        {
+            released = 0;
+            int down = 1 | (scan << 16) | (1 << 24);
+            if (PostWindowMessage(window, 0x0100, (nuint)key, down) == 0 ||
+                PostWindowMessage(window, 0x0101, (nuint)key, down | unchecked((int)0xc0000000)) == 0)
+                throw new InvalidOperationException("Could not deliver the key to the focused RF window.");
+            await until(() => released == key, $"RF slider released key {key:X2}");
+            positions.Add(playbackPosition);
+        }
+        RfSeek.RemoveHandler(UIElement.KeyUpEvent, keyUp);
+        File.WriteAllText(Path.Combine(evidence, "rf-slider-keys.json"), JsonSerializer.Serialize(positions));
+    }
+
     // Post the same cancellable close request as the title-bar button.
     private void RequestFixtureClose() =>
         PostWindowMessage(WinRT.Interop.WindowNative.GetWindowHandle(this), 0x0010, 0, 0);
@@ -186,9 +220,11 @@ public sealed partial class MainWindow
             (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();
             await StudioWindowContract.CheckRfFilePickerAsync(panel.SourceCard.FilePicker, evidence, OpenRfPlaybackPathAsync, L("RfOpenFile"), L("RfOpeningFile"));
             await StudioWindowContract.CheckRfMeterFilesAsync(RootShell, evidence, OpenRfPlaybackPathAsync, Press, Until);
+            await CheckRfSliderKeysAsync(evidence, Until);
             var path = StudioWindowContract.WriteRfSpectrumFixture(evidence);
             await OpenRfPlaybackPathAsync(path);
             StudioWindowContract.CheckRfTimeline(RfPlaybackBar, Path.GetFileName(path), "00:00:00.0 / 00:00:00.0", true);
+            await StudioWindowContract.CheckRfSliderAsync(RfSeek, () => playbackPosition, Until, evidence);
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
                 L("RfNoVideoModeTitle"), L("RfNoVideoModeHint"), L("RfPlay"));
             Press(LayoutFocusBtn);

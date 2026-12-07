@@ -14,6 +14,43 @@ public sealed class RfFileMonitorTests : IDisposable
     public static bool HasMediaTools => FfmpegTools.FindTool("ffmpeg") is not null && FfmpegTools.FindTool("ffprobe") is not null;
 
     [Theory]
+    [InlineData(1, 13, 12)]
+    [InlineData(1_024_000, 1_024_007, 1_024_006)]
+    [InlineData(20_000_000, 131072, 1)]
+    [InlineData(125_123_456, 45_044_444_167, 45_044_444_165)]
+    public void TimelineRoundTripsSamplePositionsAndTheExactFileEnd(int rate, long samples, long position)
+    {
+        var file = new RfPlaybackFile("capture.s16", samples, rate, false);
+        Assert.Equal(position / (double)rate, file.SecondsAt(position));
+        Assert.Equal(position, file.SampleAt(file.SecondsAt(position)));
+        Assert.Equal(samples / (double)rate, file.DurationSeconds);
+        Assert.Equal(samples, file.SampleAt(file.DurationSeconds));
+    }
+
+    [Theory]
+    [InlineData(double.NaN, 0)]
+    [InlineData(-1, 0)]
+    [InlineData(0, 0)]
+    [InlineData(.25, 0)]
+    [InlineData(.75, 2)]
+    [InlineData(1.25, 2)]
+    [InlineData(10, 9)]
+    [InlineData(double.PositiveInfinity, 9)]
+    public void TimelineClampsAndUsesNativeNearestEvenRounding(double seconds, long sample)
+    {
+        var file = new RfPlaybackFile("capture.s16", 9, 2, false);
+        Assert.Equal(sample, file.SampleAt(seconds));
+    }
+
+    [Fact]
+    public void TimelineReachesTheLastSampleEvenWhenTheDoubleEndpointRoundsUp()
+    {
+        var file = new RfPlaybackFile("capture.s16", long.MaxValue, 1, false);
+        Assert.Equal(long.MaxValue, file.SampleAt(file.DurationSeconds));
+        Assert.True(file.SampleAt(Math.BitDecrement(file.DurationSeconds)) < file.Samples);
+    }
+
+    [Theory]
     [InlineData("0.000001", 1)]
     [InlineData("0.000999", 999)]
     [InlineData("1.024", 1_024_000)]

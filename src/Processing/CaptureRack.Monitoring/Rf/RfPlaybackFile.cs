@@ -13,6 +13,17 @@ public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool Is
     public const double MaximumRateMsps = int.MaxValue / 1_000_000d;
     public static readonly string[] Extensions = [".flac", ".ldf", ".s16", ".raw", ".cu8"];
     public double RateMsps => Rate / 1_000_000d;
+    public double DurationSeconds => SecondsAt(Samples);
+    public double SecondsAt(long sample) => (double)sample / Rate;
+
+    public long SampleAt(double seconds)
+    {
+        if (!(seconds > 0)) return 0;
+        if (seconds >= DurationSeconds) return Samples;
+        double sample = Math.Round(seconds * Rate);
+        return sample >= Samples ? Samples : (long)sample;
+    }
+
     public bool SupportsHifi => !IsIq && Rate is 8_000_000 or 8_192_000 or 10_000_000;
     public bool SupportsVideo => !IsIq && Rate is 20_000_000 or 40_000_000;
 
