@@ -83,6 +83,7 @@ internal static unsafe partial class AvCameraStream
     {
         internal CameraVideoFormat Format { get; private set; } = Describe(mode, inspectPackets);
         internal volatile ExceptionDispatchInfo? Failure;
+        private readonly bool allowsReordering = CameraVideoStream.AllowsReorderedPictures(mode.PixelCode, apple: true);
         private bool started, gap;
         private long? origin, previous;
 
@@ -137,7 +138,7 @@ internal static unsafe partial class AvCameraStream
             {
                 start = Offset(pts);
                 if (duration > 0) end = start + TimeSpan.FromTicks(duration);
-                gap |= pts < previous;
+                gap |= !allowsReordering && pts < previous;
                 previous = pts;
             }
             receive(new CaptureSample(bytes, gap, start, end), scan, false);

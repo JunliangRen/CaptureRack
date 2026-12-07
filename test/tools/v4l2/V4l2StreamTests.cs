@@ -167,6 +167,29 @@ public sealed class V4l2StreamTests
     }
 
     [Theory]
+    [InlineData(0x3247504du, false)]
+    [InlineData(0x34363248u, false)]
+    [InlineData(0x43564548u, false)]
+    [InlineData(0x47504a4du, true)]
+    [InlineData(0x56595559u, true)]
+    public void ReorderedTimestampSequenceGapAndDriverErrorAreIndependent(uint code, bool unexpectedRegression)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        stop.CancelAfter(TimeSpan.FromSeconds(5));
+        var packets = new List<(long?, bool)>();
+        var mode = Mode(false);
+        mode = mode with { Format = mode.Format with { FourCc = code } };
+        V4l2Stream.Run("fixture/reordered-clock", mode, _ => { }, (sample, _, _, _, _) =>
+        {
+            packets.Add((sample.StartTime?.Ticks, sample.Discontinuity));
+            if (packets.Count == 6) stop.Cancel();
+        }, stop.Token);
+        Assert.Equal([(0L, false), (999990L, false), (333330L, unexpectedRegression),
+            (666660L, true), (1333320L, true), (1666650L, false)], packets);
+        CheckCleanup();
+    }
+
+    [Theory]
     [InlineData(false, "normal", "NV12")]
     [InlineData(false, "legacy-range", "420f")]
     [InlineData(true, "normal", "420f")]

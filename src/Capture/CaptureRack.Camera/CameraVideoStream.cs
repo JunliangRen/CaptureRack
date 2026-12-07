@@ -34,6 +34,10 @@ public static class CameraVideoStream
         _ => null
     };
 
+    // Inter-frame streams can arrive in decoding order with nonmonotonic presentation timestamps.
+    internal static bool AllowsReorderedPictures(uint subtype, bool apple) =>
+        PacketEncoding(subtype, apple, inspectPackets: true) is "MPEG2" or "H264" or "HEVC";
+
     public static bool SupportsRecordOnly(CameraInspectorMode? mode, bool apple) =>
         mode != null && PacketEncoding(mode.PixelCode, apple) == "MPEG2" && CameraVideoFormat.CanRecordMpeg2(mode.Size, mode.Interval);
 

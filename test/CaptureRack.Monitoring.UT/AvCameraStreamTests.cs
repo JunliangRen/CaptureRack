@@ -71,6 +71,28 @@ public sealed class AvCameraStreamTests
     }
 
     [Theory]
+    [InlineData(0x6d703276u, false)]
+    [InlineData(0x61766331u, false)]
+    [InlineData(0x68766331u, false)]
+    [InlineData(0x6a706567u, true)]
+    [InlineData(0x32767579u, true)]
+    public void PresentationReorderingAndDriverDropAreIndependent(uint code, bool unexpectedRegression)
+    {
+        var packets = new List<(long?, bool)>();
+        var receiver = new AvCameraStream.Receiver(Mode(code), _ => { }, (sample, _, _) =>
+            packets.Add((sample.StartTime?.Ticks, sample.Discontinuity)), () => { }, inspectPackets: true);
+        void Send(long pts) => receiver.Deliver(new byte[8], CameraScan.Progressive, pts, 400000);
+        Send(0);
+        Send(1200000);
+        Send(400000);
+        receiver.Drop();
+        Send(800000);
+        Send(1600000);
+        Assert.Equal([(0L, false), (1200000L, false), (400000L, unexpectedRegression),
+            (800000L, true), (1600000L, false)], packets);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AudioAndVideoKeepTheirRelativeTimestampRegardlessOfDeliveryOrder(bool audioFirst)

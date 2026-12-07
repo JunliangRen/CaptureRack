@@ -268,17 +268,29 @@ public sealed class DirectShowRecordingTests
             Assert.True(unixQc.Status == QcStatus.Passed, unixQc.Summary);
             Assert.Equal(qc.DecodedVideoFrames, unixQc.DecodedVideoFrames);
             Assert.Equal(qc.DecodedAudioSampleFrames, unixQc.DecodedAudioSampleFrames);
-            // Each writer timestamps its first delivery relative to its own start. Compare decoded
-            // duration, byte count and checksum in delivery order within each stream.
-            static string[] Payloads(string file, string stream) => File.ReadLines(file)
-                .Where(line => line.StartsWith(stream, StringComparison.Ordinal))
-                .Select(line => string.Join(",", line.Split(',').Skip(3))).ToArray();
-            foreach (string stream in new[] { "0,", "1," })
+            // FFmpeg may split PCM at different packet boundaries. Hash the whole decoded stream.
+            var expectedAudio = System.Security.Cryptography.SHA256.HashData(Enumerable.Repeat(pcm, 10).SelectMany(block => block).ToArray());
+            foreach (var clip in paths)
             {
-                var reference = Payloads(qc.FrameMd5!, stream);
-                Assert.NotEmpty(reference);
-                Assert.Equal(reference, Payloads(unixQc.FrameMd5!, stream));
+                var hash = new System.Diagnostics.ProcessStartInfo(tools.FfmpegPath)
+                {
+                    UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true
+                };
+                foreach (string arg in new[] { "-v", "error", "-i", clip, "-map", "0:a:0", "-c:a", "pcm_s24le",
+                    "-f", "hash", "-hash", "sha256", "pipe:1" })
+                    hash.ArgumentList.Add(arg);
+                using var decode = System.Diagnostics.Process.Start(hash)!;
+                var output = await decode.StandardOutput.ReadToEndAsync(cancellation);
+                await decode.WaitForExitAsync(cancellation);
+                Assert.Equal(0, decode.ExitCode);
+                Assert.Equal("SHA256=" + Convert.ToHexStringLower(expectedAudio), output.Trim());
             }
+            static string[] PictureHashes(string file) => [.. File.ReadLines(file)
+                .Where(line => line.StartsWith("0,", StringComparison.Ordinal))
+                .Select(line => line[(line.LastIndexOf(',') + 1)..].Trim())];
+            var pictures = PictureHashes(qc.FrameMd5!);
+            Assert.Equal(10, pictures.Length);
+            Assert.Equal(pictures, PictureHashes(unixQc.FrameMd5!));
         }
         finally { folder.Delete(recursive: true); }
     }

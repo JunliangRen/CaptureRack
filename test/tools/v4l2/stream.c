@@ -302,6 +302,13 @@ int ioctl(int fd, unsigned long request, void *value)
         b->sequence = UINT32_MAX + frame + (frame >= 2 ? 1 : 0);
         b->flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC | (frame == 3 ? V4L2_BUF_FLAG_ERROR : 0);
         b->field = V4L2_FIELD_NONE;
+        if (!strcmp(scenario, "reordered-clock")) {
+            static const unsigned display[] = { 0, 3, 1, 2, 4, 5 };
+            if (frame >= sizeof(display) / sizeof(display[0])) return fail(EINVAL);
+            b->timestamp.tv_usec = display[frame] * 33333;
+            b->sequence = frame + (frame >= 3);
+            b->flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC | (frame == 4 ? V4L2_BUF_FLAG_ERROR : 0);
+        }
         if (window_source) {
             struct timespec now;
             if (clock_gettime(CLOCK_MONOTONIC, &now)) return -1;

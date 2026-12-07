@@ -112,7 +112,8 @@ public static unsafe partial class V4l2Stream
                 started = true;
                 controlsReady?.Invoke((change, token) => V4l2Controls.Access(fd, change, token));
                 negotiated(format);
-                Pump(fd, type, maps, planes, planePointer, receive, hostOrigin, cancellation);
+                Pump(fd, type, maps, planes, planePointer, receive, hostOrigin,
+                    CameraVideoStream.AllowsReorderedPictures(format.FourCc, apple: false), cancellation);
             }
         }
         catch (Exception error) { captureError = error; throw; }
@@ -179,7 +180,7 @@ public static unsafe partial class V4l2Stream
     }
 
     private static void Pump(SafeFileHandle fd, uint type, Mapping[,] maps, Span<Plane> planes, Plane* pointer,
-        CameraFrameHandler receive, long? hostOrigin, CancellationToken cancellation)
+        CameraFrameHandler receive, long? hostOrigin, bool allowsReordering, CancellationToken cancellation)
     {
         var poll = new PollFd { Fd = fd.DangerousGetHandle().ToInt32(), Events = 1 };
         Span<int> lengths = stackalloc int[planes.Length];
@@ -231,7 +232,7 @@ public static unsafe partial class V4l2Stream
                 : (buffer.Flags & 0xe000) == 0x2000 ? Stopwatch.GetElapsedTime(0, host).Ticks
                 : time - Stopwatch.GetElapsedTime(host).Ticks;
             bool gap = (previous.HasValue && buffer.Sequence != unchecked(previous.Value + 1)) ||
-                (buffer.Flags & 0x40) != 0 || time < previousTime;
+                (buffer.Flags & 0x40) != 0 || (!allowsReordering && time < previousTime);
             receive(new CaptureSample(payload, gap, TimeSpan.FromTicks(checked(time - origin.Value))) { FrameSequence = buffer.Sequence },
                 lengths, buffer.Sequence, buffer.Flags, buffer.Field);
             previous = buffer.Sequence;
