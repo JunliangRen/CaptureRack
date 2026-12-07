@@ -12,6 +12,25 @@ public sealed class CameraFormatCheckTests
     private static readonly PcmInputDevice Microphone = new("input", "Stereo", 48000, 2, 24);
 
     [Theory]
+    [InlineData(0x34363248u, 0x61766331u, "H264")]
+    [InlineData(0x43564548u, 0x68766331u, "HEVC")]
+    [InlineData(0x3247504du, 0x6d703276u, "MPEG2")]
+    public void BothProvidersInspectPacketsIndependentlyOfPreviewAndRecording(uint linux, uint apple, string encoding)
+    {
+        Assert.Equal(encoding, CameraFormatCheck.PacketEncoding(linux, false));
+        Assert.Equal(encoding, CameraFormatCheck.PacketEncoding(apple, true));
+        Assert.Null(CameraFormatCheck.PacketEncoding(linux, true));
+        Assert.Null(CameraFormatCheck.PacketEncoding(apple, false));
+        Assert.Null(CameraVideoStream.AppleEncoding(apple));
+        Assert.Null(CameraVideoStream.LinuxEncoding(linux));
+        var format = Returned with { Stride = 0, Encoding = encoding };
+        Assert.False(format.CanRecord);
+        Assert.False(CameraSampleEvidence.From(format, new([], false), CameraScan.Progressive, false).Complete);
+        Assert.False(CameraSampleEvidence.From(format, new(new byte[7], false), CameraScan.TopFirst, true).Complete);
+        Assert.True(CameraSampleEvidence.From(format, new(new byte[7], false), CameraScan.TopFirst, false).Complete);
+    }
+
+    [Theory]
     [InlineData(16, 1, 8, 4)]
     [InlineData(24, 2, 12, 2)]
     [InlineData(32, 8, 32, 1)]

@@ -8,6 +8,22 @@ using Microsoft.UI.Xaml.Controls;
 public static partial class StartupHook
 {
     // Unix fixture cameras have picture decoders. Exercise the same mounted card with a record-only provider.
+    private static async Task CheckPacketInspectionAsync(FrameworkElement card, ILiveMediaSource source, string size, string encoding)
+    {
+        var details = Part(card, "FormatDetails");
+        if (source.CanStart || source.CanRecord || Part(card, "PreviewUnavailableBanner").Visibility != Visibility.Visible ||
+            ((TextBlock)Part(card, "PreviewUnavailable")).Text != "Live preview is unavailable for this format. You can still test sample delivery." ||
+            !((Button)Part(details, "SampleButton")).IsEnabled || !((Button)Part(details, "NegotiateButton")).IsEnabled)
+            throw new InvalidDataException("A diagnostic-only camera mode must allow packet inspection.");
+
+        await CheckIdleCameraDetailsAsync(details, size);
+        using var report = await CopyCameraDiagnosticsAsync((Button)Part(details, "CopyDiagnosticsButton"));
+        var sample = report.RootElement.GetProperty("Sample");
+        if (source.CanStart || source.CanRecord || sample.GetProperty("Negotiated").GetProperty("Encoding").GetString() != encoding ||
+            sample.GetProperty("Sample").GetProperty("Bytes").GetInt32() != 6)
+            throw new InvalidDataException("Packet inspection must report the six-byte camera payload and keep capture disabled.");
+    }
+
     private static void CheckRecordOnlyCameraHint(FrameworkElement card, ILiveMediaSource source)
     {
         var apply = card.GetType().GetMethod("ApplyAvailability", Members)!;

@@ -314,9 +314,8 @@ public static partial class StartupHook
             var sampleCheck = (Button)Part(details, "SampleButton");
             var formatCheck = (Button)Part(details, "NegotiateButton");
             color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == "H264");
-            if (previewNotice.Visibility != Visibility.Visible || sampleCheck.IsEnabled || formatCheck.IsEnabled ||
-                ((TextBlock)Part(card, "PreviewUnavailable")).Text != "Live preview is unavailable for this format.")
-                throw new InvalidDataException("The H264 camera profile advertised an unavailable preview or sample test.");
+            CheckCaptureActions(true, true);
+            await CheckPacketInspectionAsync(card, (ILiveMediaSource)input, "720 × 480", "H264");
             color.SelectedItem = color.Items.Cast<object>().Single(o => Label(o) == "YUYV");
             if (previewNotice.Visibility != Visibility.Collapsed || !sampleCheck.IsEnabled || !formatCheck.IsEnabled)
                 throw new InvalidDataException("The preview warning or disabled actions survived a switch to YUYV.");

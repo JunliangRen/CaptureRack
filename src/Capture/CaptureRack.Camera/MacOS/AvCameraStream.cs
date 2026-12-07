@@ -20,11 +20,11 @@ internal static unsafe partial class AvCameraStream
     [SupportedOSPlatform("macos")]
     internal static void Run(string id, CameraInspectorMode mode, Action<CameraVideoFormat> negotiated,
         CameraVideoHandler receive, Action dropped, CancellationToken token,
-        PcmInputDevice? audio = null, Action<CaptureSample>? pcm = null, Action<Exception>? audioFailed = null)
+        PcmInputDevice? audio = null, Action<CaptureSample>? pcm = null, Action<Exception>? audioFailed = null, bool inspectPackets = false)
     {
         token.ThrowIfCancellationRequested();
         if (audio != null && (pcm == null || audioFailed == null)) throw new ArgumentException("Missing PCM callbacks.");
-        var state = new Receiver(mode, negotiated, receive, dropped, pcm, audioFailed);
+        var state = new Receiver(mode, negotiated, receive, dropped, pcm, audioFailed, inspectPackets);
         var handle = GCHandle.Alloc((state, token));
         try
         {
@@ -79,9 +79,9 @@ internal static unsafe partial class AvCameraStream
     }
 
     internal sealed class Receiver(CameraInspectorMode mode, Action<CameraVideoFormat> negotiated, CameraVideoHandler receive,
-        Action dropped, Action<CaptureSample>? pcm = null, Action<Exception>? audioFailed = null)
+        Action dropped, Action<CaptureSample>? pcm = null, Action<Exception>? audioFailed = null, bool inspectPackets = false)
     {
-        internal CameraVideoFormat Format { get; private set; } = Describe(mode);
+        internal CameraVideoFormat Format { get; private set; } = Describe(mode, inspectPackets);
         internal volatile ExceptionDispatchInfo? Failure;
         private bool started, gap;
         private long? origin, previous;
@@ -97,17 +97,17 @@ internal static unsafe partial class AvCameraStream
             pcm?.Invoke(new CaptureSample(bytes, false, start, start + TimeSpan.FromTicks(duration)));
         }
 
-        private static CameraVideoFormat Describe(CameraInspectorMode mode)
+        private static CameraVideoFormat Describe(CameraInspectorMode mode, bool inspectPackets)
         {
             if (mode.Size is not { Width: > 0 and <= 8192, Height: > 0 and <= 8192 } size ||
-                CameraVideoStream.AppleEncoding(mode.PixelCode) is not { } encoding)
+                (CameraVideoStream.AppleEncoding(mode.PixelCode) ?? (inspectPackets ? CameraFormatCheck.PacketEncoding(mode.PixelCode, true) : null)) is not { } encoding)
                 throw new NotSupportedException("Unsupported AVFoundation picture layout.");
             bool yuv420 = CameraYuv420.FromEncoding(encoding).HasValue;
             if (yuv420 && ((size.Width | size.Height) & 1) != 0)
                 throw new NotSupportedException("Camera 4:2:0 capture requires even dimensions.");
             var stride = encoding switch
             {
-                "MJPG" => 0u,
+                "MJPG" or "H264" or "HEVC" or "MPEG2" => 0u,
                 _ when yuv420 => size.Width,
                 _ when PackedRgbLayout.FromEncoding(encoding) is { } rgb => size.Width * (uint)rgb.BytesPerPixel,
                 _ => checked((uint)(CameraPacked422.RowBytes(encoding, size.Width) ??

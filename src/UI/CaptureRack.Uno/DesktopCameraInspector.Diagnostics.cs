@@ -33,13 +33,15 @@ internal sealed partial class DesktopCameraInspector
         CameraScan.BottomFirst => "DsBottomFirst", _ => "DsFieldUnknown"
     };
 
+    private bool CanInspectSelectedFormat => HasPreview || CameraFormatCheck.SupportsPacketInspection(selected?.PixelCode);
+
     private void UpdateFormatDetails()
     {
         var view = Card.FormatDetails;
         if (disposed) return;
         var previewSupported = HasPreview;
         Card.ApplyAvailability(Activity, Card.DevicePicker.SelectedItem is CameraInspectorDevice,
-            new(selected != null, previewSupported, SupportsRecording, CanInspect: previewSupported));
+            new(selected != null, previewSupported, SupportsRecording, CanInspect: CanInspectSelectedFormat));
         if (selected == null) return;
         bool showPreviewEvidence = formatChecks.View != CameraEvidenceView.Manual;
         var latest = formatChecks.Latest;
@@ -69,7 +71,7 @@ internal sealed partial class DesktopCameraInspector
 
     private async Task VerifyFormatAsync(bool sample)
     {
-        if (disposed || !Activity.CanChangeSource || !HasPreview || selected is not { } mode ||
+        if (disposed || !Activity.CanChangeSource || !CanInspectSelectedFormat || selected is not { } mode ||
             Card.DevicePicker.SelectedItem is not CameraInspectorDevice device) return;
         await queries.RunAsync(async token =>
         {

@@ -16,7 +16,8 @@ int fixture_camera_requests(void) { return atomic_load(&requests); }
     "\"formats\":[{\"index\":0,\"subtype\":846624121,\"width\":720,\"height\":480,\"ranges\":[[[1001,30000],[1001,30000]]]}," \
     "{\"index\":1,\"subtype\":846624121,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}," \
     "{\"index\":2,\"subtype\":1785750887,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}," \
-    "{\"index\":3,\"subtype\":1983000880,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}]"
+    "{\"index\":3,\"subtype\":1983000880,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}," \
+    "{\"index\":4,\"subtype\":1836069494,\"width\":1280,\"height\":720,\"ranges\":[[[1,25],[1,25]]]}]"
 
 char *cr_camera_catalog(void)
 {
@@ -114,7 +115,8 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
     if (atomic_load(&picture_state) == 3) return strdup("Camera disconnected.");
     int jpeg = index == 2 && subtype == 0x6a706567;
     int v210 = index == 3 && subtype == 0x76323130;
-    if (strcmp(id, "B") || (!jpeg && !v210 && (index != 1 || subtype != 0x32767579)) || width != 1280 || height != 720 ||
+    int mpeg2 = index == 4 && subtype == 0x6d703276;
+    if (strcmp(id, "B") || (!jpeg && !v210 && !mpeg2 && (index != 1 || subtype != 0x32767579)) || width != 1280 || height != 720 ||
         numerator != 1 || denominator != 25) return strdup("Unexpected camera configuration.");
     if (audio_id && (strcmp(audio_id, "mic-B") || rate != 48000 || channels != 2 || bits != 16))
         return strdup("Unexpected PCM input or format.");
@@ -124,7 +126,7 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
         stereo[i * 2 + 1] = (int16_t)(8192 - i);
     }
     size_t pitch = v210 ? ((width + 47) / 48) * 128 : width * 2;
-    size_t size = pitch * height;
+    size_t size = mpeg2 ? 6 : pitch * height;
     uint8_t *bytes = malloc(size);
     if (!bytes) return strdup("Camera fixture allocation failed.");
     if (jpeg) {
@@ -160,6 +162,9 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
                         }
                     }
                 }
+            } else if (mpeg2) {
+                const uint8_t packet[] = {0, 0, 1, 0, 0, 8};
+                memcpy(bytes, packet, sizeof(packet));
             } else if (!jpeg) {
                 for (size_t offset = 0; offset < size; offset += 2) {
                     bytes[offset] = 128;

@@ -14,7 +14,7 @@ public sealed record CameraVideoFormat(CameraSize Size, string Encoding, FrameIn
         CameraYuv420.FromEncoding(Encoding).HasValue && Stride == Size.Width ||
         PackedRgbLayout.FromEncoding(Encoding) is { } rgb && Stride == (long)Size.Width * rgb.BytesPerPixel);
 
-    public bool IsComplete(int count) => count > 0 && (Encoding == "MJPG" || count == (long)Stride * (Size.Height + (CameraYuv420.FromEncoding(Encoding).HasValue ? Size.Height / 2 : 0)));
+    public bool IsComplete(int count) => count > 0 && (Encoding is "MJPG" or "H264" or "HEVC" or "MPEG2" || count == (long)Stride * (Size.Height + (CameraYuv420.FromEncoding(Encoding).HasValue ? Size.Height / 2 : 0)));
 }
 
 // The payload is owned by the capture backend until receive returns.
@@ -75,7 +75,7 @@ public static class CameraVideoStream
         Action<CaptureSample> pcm, Action<Exception> audioFailed) =>
         AvCameraStream.Run(device, mode, negotiated, receive, dropped, cancellation, audio, pcm, audioFailed);
 
-    private static CameraScan LinuxScan(uint field) => field switch
+    internal static CameraScan LinuxScan(uint field) => field switch
     {
         1 => CameraScan.Progressive,
         8 => CameraScan.TopFirst,

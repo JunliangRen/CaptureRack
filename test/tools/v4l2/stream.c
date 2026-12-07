@@ -315,7 +315,11 @@ int ioctl(int fd, unsigned long request, void *value)
                 return write_yuv420(fd, b, frame, multi);
             unsigned char *pixels = mmap(NULL, extent, PROT_READ | PROT_WRITE, MAP_SHARED, fd, b->index * extent);
             if (pixels == MAP_FAILED) return -1;
-            if (pixel_format == V4L2_PIX_FMT_MJPEG) {
+            if (pixel_format == V4L2_PIX_FMT_H264) {
+                const unsigned char packet[] = {0, 0, 0, 1, 9, 0xf0};
+                memcpy(pixels, packet, sizeof(packet));
+                b->bytesused = sizeof(packet);
+            } else if (pixel_format == V4L2_PIX_FMT_MJPEG) {
                 FILE *jpeg = fopen(getenv("CAPTURERACK_TEST_JPEG"), "rb");
                 if (!jpeg) { munmap(pixels, extent); return -1; }
                 b->bytesused = fread(pixels, 1, extent, jpeg);

@@ -6,6 +6,11 @@
 typedef int (*StopCapture)(void *);
 typedef void (*Frame)(void *, const uint8_t *, size_t, int, int64_t, int64_t, int);
 
+static BOOL packetizedVideo(uint32_t subtype)
+{
+    return subtype == 'jpeg' || subtype == 'dmb1' || subtype == 'avc1' || subtype == 'hvc1' || subtype == 'mp2v';
+}
+
 static int64_t ticks(CMTime time)
 {
     if (!CMTIME_IS_NUMERIC(time)) return INT64_MIN;
@@ -79,17 +84,17 @@ static size_t packedRowBytes(OSType subtype, size_t width)
         int64_t pts = ticks(CMSampleBufferGetPresentationTimeStamp(sample));
         int64_t duration = ticks(CMSampleBufferGetDuration(sample));
         int order = scanOrder(format);
-        if (self.subtype == 'jpeg' || self.subtype == 'dmb1') {
+        if (packetizedVideo(self.subtype)) {
             CMBlockBufferRef buffer = CMSampleBufferGetDataBuffer(sample);
             size_t length = buffer ? CMBlockBufferGetDataLength(buffer) : 0;
-            if (!length || length > INT_MAX) { self.failure = @"Invalid camera JPEG size."; return; }
+            if (!length || length > INT_MAX) { self.failure = @"Invalid compressed camera sample size."; return; }
             size_t contiguous = 0;
             char *data = NULL;
             if (CMBlockBufferGetDataPointer(buffer, 0, &contiguous, NULL, &data) || !data || contiguous != length) {
                 self.scratch.length = length;
                 data = self.scratch.mutableBytes;
                 if (CMBlockBufferCopyDataBytes(buffer, 0, length, data)) {
-                    self.failure = @"Could not read a complete camera JPEG.";
+                    self.failure = @"Could not read the compressed camera sample.";
                     return;
                 }
             }
@@ -195,7 +200,7 @@ char *cr_camera_run_av(const char *id, uint32_t index, uint32_t subtype, uint32_
         AVCaptureDevice *device = [AVCaptureDevice deviceWithUniqueID:[NSString stringWithUTF8String:id]];
         if (!device || !device.isConnected) return strdup("The selected camera is disconnected.");
         if (!width || !height || width > 8192 || height > 8192 || denominator > INT_MAX ||
-            (packedRowBytes(subtype, width) == 0 && subtype != 'jpeg' && subtype != 'dmb1' && subtype != '420v' && subtype != '420f' && subtype != 'y420' && subtype != 'f420'))
+            (packedRowBytes(subtype, width) == 0 && !packetizedVideo(subtype) && subtype != '420v' && subtype != '420f' && subtype != 'y420' && subtype != 'f420'))
             return strdup("Unsupported camera format.");
         AVCaptureSession *session = [AVCaptureSession new];
         AVCaptureVideoDataOutput *output = [AVCaptureVideoDataOutput new];

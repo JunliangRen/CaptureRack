@@ -112,7 +112,7 @@ static void exercise(OSType subtype, size_t bytesPerPixel)
     CFRelease(pixels);
 }
 
-static void exerciseJpeg(void)
+static void exerciseCompressed(OSType subtype)
 {
     CMBlockBufferRef buffer = NULL;
     assert(CMBlockBufferCreateEmpty(NULL, 2, 0, &buffer) == 0);
@@ -125,14 +125,14 @@ static void exerciseJpeg(void)
             (__bridge NSString *)kCMFormatDescriptionFieldDetail_TemporalBottomFirst
     };
     CMVideoFormatDescriptionRef format = NULL;
-    assert(CMVideoFormatDescriptionCreate(NULL, 'jpeg', 16, 8, (__bridge CFDictionaryRef)extensions, &format) == 0);
+    assert(CMVideoFormatDescriptionCreate(NULL, subtype, 16, 8, (__bridge CFDictionaryRef)extensions, &format) == 0);
     CMSampleTimingInfo timing = { CMTimeMake(1, 25), CMTimeMake(2, 1), kCMTimeInvalid };
     size_t length = sizeof(a) + sizeof(b);
     CMSampleBufferRef sample = NULL;
     assert(CMSampleBufferCreateReady(NULL, buffer, format, 1, 1, &timing, 1, &length, &sample) == 0);
     SampleCheck check = { .length = length, .order = 3 };
     CRCameraOutput *sink = [CRCameraOutput new];
-    sink.subtype = 'jpeg';
+    sink.subtype = subtype;
     sink.width = 16;
     sink.height = 8;
     sink.scratch = [NSMutableData data];
@@ -140,6 +140,9 @@ static void exerciseJpeg(void)
     sink.context = &check;
     [sink captureOutput:nil didOutputSampleBuffer:sample fromConnection:nil];
     assert(!sink.failure && check.frames == 1);
+    sink.subtype = 'BGRA';
+    [sink captureOutput:nil didOutputSampleBuffer:sample fromConnection:nil];
+    assert(sink.failure && check.frames == 1);
     CFRelease(sample);
     CFRelease(format);
     CFRelease(buffer);
@@ -215,7 +218,11 @@ int main(void)
         exercise(kCVPixelFormatType_32RGBA, 4);
         exercise(kCVPixelFormatType_32BGRA, 4);
         exercise(kCVPixelFormatType_32ABGR, 4);
-        exerciseJpeg();
+        exerciseCompressed('jpeg');
+        exerciseCompressed('dmb1');
+        exerciseCompressed('avc1');
+        exerciseCompressed('hvc1');
+        exerciseCompressed('mp2v');
         exercisePcm(16, 1);
         exercisePcm(24, 2);
         exercisePcm(32, 4);
