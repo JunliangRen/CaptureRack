@@ -683,12 +683,17 @@ public static partial class StartupHook
         var rf = (FrameworkElement)page.FindName("RfContent");
         if (StudioWindowContract.FindVisible(monitor, "InspectorPanel") == null)
             Press((Button)Header(page).FindName("ToggleInspectorButton"));
-        await Until(() => StudioWindowContract.FindVisible(monitor, "InspectorNoticeText") != null,
-            "test signal inspector warning");
-        var monitorWarning = StudioWindowContract.ReadInspectorWarning(monitor, detail);
+        static async Task<object> ReadWarningAsync(FrameworkElement root, string expected)
+        {
+            object? warning = null;
+            await Until(() => StudioWindowContract.FindVisible(root, "InspectorPanel") != null &&
+                (warning = StudioWindowContract.TryReadInspectorWarning(root, expected)) != null,
+                "render inspector warning text, icon and border: " + expected);
+            return warning!;
+        }
+        var monitorWarning = await ReadWarningAsync(monitor, detail);
         await ChooseSourceAsync(page, "RfFile");
-        await Until(() => StudioWindowContract.FindVisible(rf, "InspectorNoticeText") != null, "RF inspector warning");
-        var rfWarning = StudioWindowContract.ReadInspectorWarning(rf, detail);
+        var rfWarning = await ReadWarningAsync(rf, detail);
         Press((Button)Header(page).FindName("OpenSettingsButton"));
         Directory.Move(prefs, Path.Combine(Evidence, "obstacle"));
         theme.SelectedIndex = theme.SelectedIndex == 1 ? 2 : 1;
@@ -708,14 +713,11 @@ public static partial class StartupHook
             throw new InvalidDataException("The monitor output warning did not identify its own failure.");
         async Task CheckRecoveredInspectorAsync(FrameworkElement root)
         {
-            await Until(() =>
-            {
-                if (StudioWindowContract.FindVisible(root, "InspectorPanel") == null) return false;
-                var text = StudioWindowContract.FindVisible(root, "InspectorNoticeText") as TextBlock;
-                return remainingWarning != null ? text?.Text == remainingWarning :
-                    StudioWindowContract.FindVisible(root, "InspectorNotice") == null;
-            }, "render the recovered inspector and current audio output status");
-            if (remainingWarning != null) StudioWindowContract.ReadInspectorWarning(root, remainingWarning);
+            if (remainingWarning != null)
+                await ReadWarningAsync(root, remainingWarning);
+            else
+                await Until(() => StudioWindowContract.FindVisible(root, "InspectorPanel") != null &&
+                    StudioWindowContract.FindVisible(root, "InspectorNotice") == null, "clear the recovered inspector warning");
         }
         Press((Button)Part(panel, "BackButton"));
         await CheckRecoveredInspectorAsync(rf);

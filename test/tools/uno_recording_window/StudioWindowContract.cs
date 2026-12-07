@@ -418,12 +418,16 @@ internal static class StudioWindowContract
         reset();
     }
 
-    internal static object ReadInspectorWarning(FrameworkElement root, string expected)
+    internal static object ReadInspectorWarning(FrameworkElement root, string expected) =>
+        TryReadInspectorWarning(root, expected) ??
+        throw new InvalidDataException("The capture inspector did not display the expected settings warning: " + expected);
+
+    internal static object? TryReadInspectorWarning(FrameworkElement root, string expected)
     {
         if (FindVisible(root, "InspectorNotice") is not Border border ||
             FindVisible(border, "InspectorNoticeText") is not TextBlock text || text.Text != expected ||
             FindVisible(border, "InspectorNoticeIcon") is not FontIcon icon || icon.Glyph != "\uE7BA")
-            throw new InvalidDataException("The capture inspector did not display the settings warning.");
+            return null;
         static string Color(Microsoft.UI.Xaml.Media.Brush brush) =>
             ((Microsoft.UI.Xaml.Media.SolidColorBrush)brush).Color.ToString();
         return new { glyph = icon.Glyph, fill = Color(border.Background), stroke = Color(border.BorderBrush),
