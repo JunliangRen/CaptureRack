@@ -178,6 +178,8 @@ public sealed partial class DirectShowCapabilitiesView
 
     private async Task CheckDeliveredPcmReport(DirectShowDevice device, DirectShowFormat video)
     {
+        // Capture-only packets keep the compare independent of asynchronous preview decode scheduling.
+        video = video with { FourCc = "MPG2" };
         var pcm = new DirectShowFormat(7, "audio", "Audio", "audio", Guid.Empty, Guid.Empty, Guid.Empty)
         { SampleRate = 48000, BitsPerSample = 24, Channels = 2, BlockAlign = 8, WaveFormatTag = 1 };
         var snapshots = new Dictionary<string, JsonElement>();
@@ -185,7 +187,7 @@ public sealed partial class DirectShowCapabilitiesView
         DirectShowPreviewSession? session = null;
         void Snapshot(string key, string state = "active") =>
             snapshots.Add(key, JsonSerializer.SerializeToElement(SnapshotPreview(session!, state), DiagnosticJsonOptions));
-        session = new(feed, (_, formats, _, audio, _, _, _) =>
+        session = new(feed, (_, formats, onVideo, audio, _, _, _) =>
         {
             formats(video, null);
             Snapshot("videoOnly");
@@ -193,6 +195,9 @@ public sealed partial class DirectShowCapabilitiesView
             Snapshot("negotiated");
             audio(new(new byte[16], true, TimeSpan.FromMilliseconds(6), TimeSpan.FromMilliseconds(7)));
             Snapshot("first");
+            onVideo(new(new byte[1], true, TimeSpan.FromMilliseconds(11), TimeSpan.FromMilliseconds(51)));
+            Snapshot("firstVideo");
+            onVideo(new(new byte[12], false));
             audio(new(new byte[32], false));
             Snapshot("later");
             DirectShowStreamStats empty = new(0, 0, 0, 0, 0, null, null, null, null, null);

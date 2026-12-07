@@ -3,12 +3,42 @@ using CaptureRack.DirectShow.Windows.Capture;
 using Xunit;
 using CaptureRack.QualityControl;
 using System.Text.Json;
+using CaptureRack.Core;
 using CaptureRack.Recording;
 
 namespace CaptureRack.UT;
 
 public sealed class DirectShowRecordingTests
 {
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(16, false)]
+    public void FirstVideoDeliveryBelongsToNegotiatedFormatAndSurvivesStop(int bytes, bool timed)
+    {
+        var session = new DirectShowSampleSession();
+        var format = Video(width: 4);
+        var pcm = Audio();
+        TimeSpan? start = timed ? TimeSpan.FromTicks(21) : null;
+        TimeSpan? end = timed ? TimeSpan.FromTicks(43) : null;
+        var expected = new CapturePacketInfo(bytes, start, end, true);
+        session.ReceiveVideo(new(new byte[2], false));
+        Assert.Null(session.ReadPreviewEvidence().VideoPacket);
+        session.SetFormats(format, pcm);
+        session.ReceiveVideo(new(new byte[bytes], true, start, end));
+        session.ReceiveVideo(new(new byte[16], false));
+        session.SetFormats(format, null);
+        Assert.Equal(expected, session.ReadPreviewEvidence().VideoPacket);
+        session.SetFormats(format with { Width = 6 }, null);
+        Assert.Null(session.ReadPreviewEvidence().VideoPacket);
+        var replacement = new CapturePacketInfo(5, null, null, false);
+        session.ReceiveVideo(new(new byte[5], false));
+        session.End(null);
+        session.ReceiveVideo(new(new byte[10], true));
+        Assert.Equal(replacement, session.ReadPreviewEvidence().VideoPacket);
+        while (session.Frames.TryRead(out var frame)) frame.Dispose();
+    }
+
     [Fact]
     public void PreviewReportsOnlyTheFirstDeliveredPcmPacketForTheNegotiatedAudioFormat()
     {

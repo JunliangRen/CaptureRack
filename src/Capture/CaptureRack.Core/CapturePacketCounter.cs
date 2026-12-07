@@ -1,6 +1,10 @@
 namespace CaptureRack.Core;
 
-public sealed record CapturePacketInfo(int Bytes, TimeSpan? Start, TimeSpan? End, bool Discontinuity);
+public sealed record CapturePacketInfo(int Bytes, TimeSpan? Start, TimeSpan? End, bool Discontinuity)
+{
+    public static CapturePacketInfo From(CaptureSample sample, int? bufferBytes = null) =>
+        new(bufferBytes ?? sample.Bytes.Length, sample.StartTime, sample.EndTime, sample.Discontinuity);
+}
 
 public sealed record CapturePacketStatistics(long Samples, long Bytes, long TimestampedSamples,
     long DiscontinuitiesAfterFirst, long TimestampRegressions, long? FirstStart100ns, long? LastStart100ns, long? LastEnd100ns,
@@ -25,7 +29,7 @@ public sealed class CapturePacketCounter
             if (samples != 0 && sample.Discontinuity)
                 discontinuities++;
             samples++;
-            first ??= new(length, sample.StartTime, sample.EndTime, sample.Discontinuity);
+            first ??= CapturePacketInfo.From(sample, length);
             bytes += length;
             minSize = Math.Min(minSize ?? length, length);
             maxSize = Math.Max(maxSize ?? length, length);

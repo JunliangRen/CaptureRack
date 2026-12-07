@@ -216,6 +216,11 @@ public static partial class StartupHook
 
     private static void CheckCameraReport(JsonElement preview, string state, bool unreadable, bool audio, bool audioFailed = false)
     {
+        var packet = preview.GetProperty("FirstVideoPacket");
+        var previous = preview.GetProperty("FirstSample");
+        foreach (var name in new[] { "Bytes", "Start", "End", "Discontinuity" })
+            if (!JsonElement.DeepEquals(packet.GetProperty(name), previous.GetProperty(name)))
+                throw new InvalidDataException($"First video packet {name} changed in the {state} report: {preview}");
         var pcm = preview.GetProperty("NegotiatedAudio");
         if (preview.TryGetProperty("FirstAudioSample", out var first) != audio ||
             (audio && (first.GetProperty("Frames").GetInt32() <= 0 || first.GetProperty("Bytes").GetInt32() !=

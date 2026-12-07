@@ -23,6 +23,8 @@ public sealed record CameraSampleEvidence(int Bytes, CameraScan Scan, TimeSpan? 
     [JsonPropertyName("Complete")]
     public bool? PictureComplete => UnknownCompleteness ? null : Complete;
 
+    public CapturePacketInfo ToPacketInfo() => new(Bytes, Start, End, Discontinuity);
+
     public static CameraSampleEvidence From(CameraVideoFormat format, CaptureSample sample, CameraScan scan, bool corrupt) =>
         From(format, sample, scan, corrupt, sample.Bytes.Length);
 
@@ -49,8 +51,7 @@ public sealed record CameraFormatCheck(CameraVideoFormat? Negotiated, CameraSamp
     public CapturePacketStatistics? AudioPackets { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public CapturePacketInfo? FirstVideoPacket => VideoPackets?.First ?? (Sample is { } first
-        ? new(first.Bytes, first.Start, first.End, first.Discontinuity) : null);
+    public CapturePacketInfo? FirstVideoPacket => VideoPackets?.First ?? Sample?.ToPacketInfo();
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CameraPcmSampleEvidence? FirstAudioPacket => AudioSample;

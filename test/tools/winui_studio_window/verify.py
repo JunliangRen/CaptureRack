@@ -270,7 +270,14 @@ if __name__ == "__main__":
             return json.loads((evidence / side / "camera-pcm.json").read_bytes())
         before, after = pcm_report("before"), pcm_report("after")
         expected = {"Bytes": 16, "Frames": 2, "Start": "00:00:00.0060000", "End": "00:00:00.0070000", "Discontinuity": True}
-        for key in ("first", "later", "stopped"):
+        first_video = {"Bytes": 1, "Start": "00:00:00.0110000", "End": "00:00:00.0510000", "Discontinuity": True}
+        for key in ("videoOnly", "negotiated", "first"):
+            assert "FirstVideoPacket" not in after[key], key
+        for key in ("firstVideo", "later", "stopped"):
+            assert after[key].pop("FirstVideoPacket") == first_video, key
+            if "FirstVideoPacket" in before[key]:
+                assert before[key].pop("FirstVideoPacket") == first_video, key
+        for key in ("first", "firstVideo", "later", "stopped"):
             assert after[key].pop("FirstAudioSample") == expected, key
             if "FirstAudioSample" in before[key]:
                 assert before[key].pop("FirstAudioSample") == expected, key

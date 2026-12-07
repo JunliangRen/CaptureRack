@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CaptureRack.Core;
 using CaptureRack.Monitoring.Session;
 using Xunit;
 
@@ -6,6 +7,24 @@ namespace CaptureRack.Monitoring.UT;
 
 public sealed class CameraDiagnosticReportTests
 {
+    [Theory]
+    [InlineData(false, 0, false)]
+    [InlineData(true, 0, true)]
+    [InlineData(true, 17, false)]
+    public void ActiveAndStoppedPreviewExportTheSameOptionalVideoPacket(bool delivered, int bytes, bool timed)
+    {
+        var first = new CapturePacketInfo(bytes, timed ? TimeSpan.Zero : null, null, true);
+        var report = new CameraPreviewDiagnostic<object, object, string>("active", null, null, 0, 0, 0, null)
+        { FirstVideoPacket = delivered ? first : null };
+        foreach (var snapshot in new[] { report, report with { State = "cancelled" } })
+        {
+            var json = JsonSerializer.SerializeToElement(snapshot);
+            Assert.False(json.TryGetProperty("FirstAudioSample", out _));
+            Assert.Equal(delivered, json.TryGetProperty("FirstVideoPacket", out var packet));
+            if (delivered) Assert.Equal(first, packet.Deserialize<CapturePacketInfo>());
+        }
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, true)]

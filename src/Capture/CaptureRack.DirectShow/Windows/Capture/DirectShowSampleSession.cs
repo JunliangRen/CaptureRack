@@ -8,7 +8,10 @@ using CaptureRack.Recording;
 namespace CaptureRack.DirectShow.Windows.Capture;
 
 internal readonly record struct DirectShowPreviewEvidence(DirectShowFormat? Video, DirectShowFormat? Audio,
-    int? VideoBytes, CameraPcmSampleEvidence? Pcm);
+    CapturePacketInfo? VideoPacket, CameraPcmSampleEvidence? Pcm)
+{
+    public int? VideoBytes => VideoPacket?.Bytes;
+}
 
 // A negotiated graph supplies borrowed samples. The attached writer sees each sample
 // before the independently bounded preview queue chooses its latest frame.
@@ -17,12 +20,12 @@ public sealed class DirectShowSampleSession
     private readonly Channel<RawFrame> frames;
     private DirectShowFormat? videoFormat, audioFormat;
     private CameraPcmSampleEvidence? firstAudioSample;
-    private int? firstVideoBytes;
+    private CapturePacketInfo? firstVideoPacket;
     internal event Action? EvidenceChanged;
 
     internal DirectShowPreviewEvidence ReadPreviewEvidence()
     {
-        lock (recordingGate) return new(videoFormat, audioFormat, firstVideoBytes, firstAudioSample);
+        lock (recordingGate) return new(videoFormat, audioFormat, firstVideoPacket, firstAudioSample);
     }
     private readonly Lock recordingGate = new();
     private DirectShowRecording? recording;
@@ -87,7 +90,7 @@ public sealed class DirectShowSampleSession
         lock (recordingGate)
         {
             if (videoFormat == video && audioFormat == audio) return;
-            if (videoFormat != video) firstVideoBytes = null;
+            if (videoFormat != video) firstVideoPacket = null;
             if (audioFormat != audio) firstAudioSample = null;
             Volatile.Write(ref audioFormat, audio);
             Volatile.Write(ref videoFormat, video);
@@ -101,8 +104,8 @@ public sealed class DirectShowSampleSession
         lock (recordingGate)
         {
             recording?.Accept(true, sample);
-            first = !ended && videoFormat != null && firstVideoBytes == null;
-            if (first) firstVideoBytes = sample.Bytes.Length;
+            first = !ended && videoFormat != null && firstVideoPacket == null;
+            if (first) firstVideoPacket = CapturePacketInfo.From(sample);
         }
         Interlocked.Increment(ref received);
         if (first) EvidenceChanged?.Invoke();

@@ -21,7 +21,7 @@ public sealed partial class DirectShowCapabilitiesView
     {
         var evidence = session.ReadPreviewEvidence();
         return new(state, evidence.Video, evidence.Audio, session.Received, session.Decoded, session.Unreadable, failure)
-        { FirstAudioSample = evidence.Pcm };
+        { FirstAudioSample = evidence.Pcm, FirstVideoPacket = evidence.VideoPacket };
     }
 
     private async void CopyDiagnosticsClicked(object sender, RoutedEventArgs e)

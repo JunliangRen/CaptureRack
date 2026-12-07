@@ -123,9 +123,14 @@ internal sealed partial class DesktopCameraInspector
             var mode = selected;
             var audio = pcmInput;
             var livePcm = observedPcm;
+            var firstVideo = observedSample;
             var preview = previewState == null ? null : new CameraReport(previewState, observedFormat, livePcm?.Format, ReceivedUnits,
-                DecodedFrames, Interlocked.Read(ref unreadable), Redact(PreviewFailure), observedSample, inputSequence.Snapshot())
-            { FirstAudioSample = livePcm?.FirstSample, AudioFailure = Redact(pcmFailure?.Message) };
+                DecodedFrames, Interlocked.Read(ref unreadable), Redact(PreviewFailure), firstVideo, inputSequence.Snapshot())
+            {
+                FirstAudioSample = livePcm?.FirstSample,
+                FirstVideoPacket = firstVideo?.ToPacketInfo(),
+                AudioFailure = Redact(pcmFailure?.Message)
+            };
             var live = liveProperties;
             CameraProperty[]? controls = null;
             string? controlsFailure = null;

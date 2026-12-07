@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using CaptureRack.Camera;
+using CaptureRack.Core;
 
 namespace CaptureRack.Monitoring.Session;
 
@@ -10,4 +11,7 @@ public record CameraPreviewDiagnostic<TVideo, TAudio, TFailure>(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CameraPcmSampleEvidence? FirstAudioSample { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CapturePacketInfo? FirstVideoPacket { get; init; }
 }
