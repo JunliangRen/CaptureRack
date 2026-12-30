@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CaptureRack.DirectShow.Windows.Capture;
 using CaptureRack.Audio;
+using CaptureRack.Recording;
 using CaptureRack.DeckLink;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -38,6 +39,24 @@ public sealed partial class DirectShowCapabilitiesView
         var metrics = new Dictionary<string, object>();
         void Measure(string key) => metrics[key] = BuildLiveTelemetry(3, label => label, System.Globalization.CultureInfo.InvariantCulture);
         Measure("idle");
+        var names = new Dictionary<string, string?>();
+        void InspectNames(string phase)
+        {
+            var original = previewEncoding;
+            try
+            {
+                foreach (var output in Enum.GetValues<RecordingOutput>())
+                {
+                    foreach (var audio in Enum.GetValues<RecordingAudioCodec>())
+                    {
+                        previewEncoding = () => new RecordingEncoding(output, AudioCodec: audio);
+                        names[$"{phase}/{output}/{audio}"] = BuildFilenamePreview(" Tape/01 ");
+                    }
+                }
+            }
+            finally { previewEncoding = original; }
+        }
+        InspectNames("idle");
         void Row(string key, string negotiatedText, string sampleText) => rows[key] = new
         {
             actual = new[] { Details.NegotiatedText.Text, Details.SampleText.Text }, expected = new[] { negotiatedText, sampleText }
@@ -90,6 +109,7 @@ public sealed partial class DirectShowCapabilitiesView
                 int expected = key switch { "firstVideo" or "firstAudio" => 1, "later" => 2, _ => 0 };
                 for (int i = 0; i < 500 && DecodedFrames < expected; i++) await Task.Delay(10);
                 Measure(key);
+                InspectNames(key);
                 advance.Release();
             }
             var waitingSample = L("CameraWaitingSample");
@@ -103,6 +123,9 @@ public sealed partial class DirectShowCapabilitiesView
             await Observe("later", negotiatedText, both);
             await running;
             Measure("stopped");
+            InspectNames("stopped");
+            File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_CHECK")!, "camera-names.json"),
+                JsonSerializer.Serialize(names));
             File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_CHECK")!, "camera-metrics.json"),
                 JsonSerializer.Serialize(metrics));
             Row("stopped", negotiatedText, VideoCount(2) + "\n" + string.Format(L("DsSamples"), L("DsAudio"), 2));

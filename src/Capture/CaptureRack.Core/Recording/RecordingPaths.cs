@@ -17,13 +17,8 @@ public static class RecordingPaths
     public static string? PrepareCameraOutputFolder(string path) => PrepareOutputFolder(path);
 
     public static string BuildDirectShowPreviewName(string? rawLabel, string? videoTag, int? audioBitsPerSample,
-        IReadOnlyList<string>? outputExtensions)
-    {
-        var prefix = BuildPrefix(rawLabel, localTime: null, "CaptureRack");
-        var video = string.IsNullOrWhiteSpace(videoTag) ? "Video" : videoTag;
-        var audio = audioBitsPerSample is > 0 ? $"_{audioBitsPerSample}bit-PCM" : "";
-        return $"{prefix}_DirectShow_{video}{audio}{PreviewExtensions(outputExtensions)}";
-    }
+        IReadOnlyList<string>? outputExtensions) =>
+        CameraClipNaming.Input("DirectShow", videoTag, audioBitsPerSample, outputExtensions).Preview(rawLabel);
 
     public static string PreviewExtensions(IReadOnlyList<string>? outputExtensions)
     {
@@ -89,11 +84,8 @@ public static class RecordingPaths
 
     public static string CameraClipName(string? label, DateTime? localTime, string backend, string pixelEncoding, RecordingOutput output)
     {
-        var extensions = output == RecordingOutput.Native
-            ? RecordingEncoding.ContainerExtensionsFor(pixelEncoding == "MJPG", pixelEncoding == "MPEG2")
-            : RecordingEncoding.ContainerExtensionsFor(false, output == RecordingOutput.Mpeg2);
-        string extension = localTime.HasValue ? ".mkv" : PreviewExtensions(extensions);
-        return $"{BuildPrefix(label, localTime)}_{backend}_{pixelEncoding}{extension}";
+        var naming = CameraClipNaming.FromPixelFormat(backend, pixelEncoding, output);
+        return localTime is { } time ? naming.StagingName(label, time) : naming.Preview(label);
     }
 
     private static string MovName(string prefix, string videoTag, string audioTag) => $"{prefix}_{videoTag}_{audioTag}.mov";

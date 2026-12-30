@@ -289,6 +289,11 @@ if __name__ == "__main__":
                     assert live[key]["actual"] == live[key]["expected"], (side, key, live[key])
             else:
                 assert stopped in (live["stopped"]["expected"], live["later"]["expected"]), (side, stopped)
+        names = json.loads((evidence / "after" / "camera-names.json").read_bytes())
+        assert names == json.loads((evidence / "before" / "camera-names.json").read_bytes())
+        assert names["firstAudio/Ffv1/Flac8"] == "Tape_01_CaptureRack_YYYYMMDD_HHmmss_DirectShow_Encoded_FFV1_FLAC8.mov (.mov / .mp4 / .mkv)"
+        assert "_fff_DirectShow_" in names["negotiated/Native/Pcm"]
+        assert "_16bit-PCM." in names["negotiated/Native/Pcm"]
         metrics = json.loads((evidence / "after" / "camera-metrics.json").read_bytes())
         assert metrics == json.loads((evidence / "before" / "camera-metrics.json").read_bytes())
         for stage, count in (("idle", None), ("opening", None), ("negotiated", "0"), ("firstVideo", "1"),

@@ -88,20 +88,11 @@ public sealed partial class DirectShowCapabilitiesView
                 RenderEvidence();
                 return;
             }
-            var prefix = RecordingPaths.BuildPrefix(recordingLabel(), DateTime.Now);
-            var videoTag = video.IsMpeg2Video ? "MPEG2" : DirectShowPreviewVideo.Encoding(video) ?? "Video";
-            var audioTag = audio is null ? "" : $"_{audio.BitsPerSample}bit-PCM";
+            var label = recordingLabel();
+            var time = DateTime.Now;
             var encoding = recordingEncoding();
-            var filename = encoding.IsSoftware
-                ? $"{prefix}_DirectShow_{encoding.FileTagForAudioChannels(audio?.Channels ?? 0)}"
-                : $"{prefix}_DirectShow_{videoTag}{audioTag}";
-            var extensions = encoding.IsSoftware ? encoding.OutputExtensions : DirectShowRecording.OutputExtensions(video);
-            var stem = Path.Combine(folder, filename);
-            var unique = stem;
-            for (var suffix = 2; extensions.Any(ext => File.Exists(unique + ext)) ||
-                File.Exists(unique + ".mkv.partial") || File.Exists(unique + ".mkv.partial.mkv"); suffix++)
-                unique = $"{stem}_{suffix}";
-            var path = unique + ".mkv";
+            var naming = ClipNaming(video, audio, encoding);
+            var path = naming.AvailablePath(folder, label, time);
 
             savedMediaPath = savedReportPath = null;
             var generation = ++recordGeneration;
@@ -126,8 +117,7 @@ public sealed partial class DirectShowCapabilitiesView
                     });
             }, () =>
             {
-                recordingDetail = string.Format(L("DsRecordActive"), unique,
-                    string.Join(" → ", extensions.Select(ext => ext[1..].ToUpperInvariant())));
+                recordingDetail = string.Format(L("DsRecordActive"), Path.ChangeExtension(path, null), naming.ContainerOrder);
                 UpdateRecordingControls();
                 RenderEvidence();
             }, PresentClip);
@@ -139,22 +129,11 @@ public sealed partial class DirectShowCapabilitiesView
         }
     }
 
-    private void PresentClip(DirectShowLiveSession.ClipResult result)
+    private void PresentClip(CameraClipResult result)
     {
         savedMediaPath = result.PublishedPath;
         savedReportPath = result.ReportPath;
-        if (result.Error is { } error)
-        {
-            recordingDetail = result.PartialPath is { } partial
-                ? string.Format(L("DsRecordPartial"), partial, error.Message)
-                : string.Format(L("DsRecordError"), error.Message);
-        }
-        else
-        {
-            recordingDetail = result.ReportError is { } reportError
-                ? string.Format(L("DsReportWriteFailed"), savedMediaPath, reportError)
-                : string.Format(L("DsRecordSaved"), savedMediaPath);
-        }
+        recordingDetail = result.Detail(L);
         if (result.PublishedPath is { } published)
             RecordingPublished?.Invoke(published, null);
         RenderEvidence();

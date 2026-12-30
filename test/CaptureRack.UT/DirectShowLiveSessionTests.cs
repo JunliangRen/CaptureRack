@@ -2,6 +2,7 @@ using System.Text.Json;
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
 using CaptureRack.DirectShow.Windows.Capture;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.QualityControl;
 using Xunit;
 
@@ -100,7 +101,7 @@ public sealed class DirectShowLiveSessionTests
             await session.RunPreviewAsync(graph.Request, feed, () => Assert.Fail(), (_, _, _) => Assert.Fail());
             for (int count = 2; count <= 3; count++)
             {
-                DirectShowLiveSession.ClipResult? result = null;
+                CameraClipResult? result = null;
                 var path = Path.Combine(folder.FullName, $"clip-{count}.mkv");
                 var clip = session.RecordAsync(path, default, "fixture", new(), null,
                     () => Assert.NotNull(session.Recording), value => result = value);
@@ -156,7 +157,7 @@ public sealed class DirectShowLiveSessionTests
             await graph.WaitDecoded(1, token);
             var notificationError = new InvalidOperationException("Start notification failed.");
             DirectShowRecording? writer = null;
-            DirectShowLiveSession.ClipResult? failed = null;
+            CameraClipResult? failed = null;
             await session.RecordAsync(Path.Combine(folder.FullName, "first.mkv"), default, null, new(), null,
                 () =>
                 {
@@ -186,7 +187,7 @@ public sealed class DirectShowLiveSessionTests
             await graph.WaitDecoded(before + 1, token);
 
             var nextPath = Path.Combine(folder.FullName, "next.mkv");
-            DirectShowLiveSession.ClipResult? next = null;
+            CameraClipResult? next = null;
             var clip = session.RecordAsync(nextPath, default, null, new(), null, () => { }, result => next = result);
             graph.SendFrame();
             graph.SendFrame();
@@ -221,7 +222,7 @@ public sealed class DirectShowLiveSessionTests
         {
             await graph.Ready.Task.WaitAsync(Timeout, token);
             graph.SendFrame();
-            DirectShowLiveSession.ClipResult? result = null;
+            CameraClipResult? result = null;
             var path = Path.Combine(folder.FullName, "failure.mkv");
             var clip = graph.Session.RecordAsync(path, default, null, new(), null, () => { }, value => result = value);
             graph.SendFrame();
@@ -259,7 +260,7 @@ public sealed class DirectShowLiveSessionTests
         {
             await graph.Ready.Task.WaitAsync(Timeout, token);
             graph.SendFrame();
-            DirectShowLiveSession.ClipResult? result = null;
+            CameraClipResult? result = null;
             var clip = session.RecordAsync(Path.Combine(folder.FullName, "close.mkv"), default, null,
                 new(), null, () => { }, value => result = value);
             graph.SendFrame();

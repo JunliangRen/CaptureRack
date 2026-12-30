@@ -55,20 +55,16 @@ public sealed partial class DirectShowCapabilitiesView
         }
     }
 
-    public string? BuildFilenamePreview(string label)
+    private static CameraClipNaming ClipNaming(DirectShowFormat video, DirectShowFormat? audio, RecordingEncoding encoding)
     {
-        if (ActiveVideo is not { } video)
-            return null;
-        if (previewEncoding() is { IsSoftware: true } encoding)
-        {
-            var prefix = RecordingPaths.DisplayPrefix(label);
-            var tag = encoding.FileTagForAudioChannels(RecordingAudioChannels);
-            return $"{prefix}_DirectShow_{tag}{RecordingPaths.PreviewExtensions(encoding.OutputExtensions)}";
-        }
-        var videoTag = video.IsMpeg2Video ? "MPEG2" : DirectShowPreviewVideo.Encoding(video) ?? "Video";
-        var extensions = DirectShowRecording.OutputExtensions(video);
-        return RecordingPaths.BuildDirectShowPreviewName(label, videoTag, ActiveAudio?.BitsPerSample, extensions);
+        if (encoding.IsSoftware)
+            return CameraClipNaming.Encoded("DirectShow", encoding, audio?.Channels ?? 0);
+        var tag = video.IsMpeg2Video ? "MPEG2" : DirectShowPreviewVideo.Encoding(video);
+        return CameraClipNaming.Input("DirectShow", tag, audio?.BitsPerSample, DirectShowRecording.OutputExtensions(video));
     }
+
+    public string? BuildFilenamePreview(string label) =>
+        ActiveVideo is { } video ? ClipNaming(video, ActiveAudio, previewEncoding()).Preview(label) : null;
 
     public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long previewSkippedFrames,
         Func<string, string> localize, IFormatProvider formatProvider) =>

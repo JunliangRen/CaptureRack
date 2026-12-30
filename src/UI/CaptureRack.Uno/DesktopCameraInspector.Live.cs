@@ -26,6 +26,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     private Func<string> directory = () => "";
     private Func<string> label = () => "";
     private Func<RecordingEncoding> encoding = () => new();
+    private Func<RecordingEncoding> previewEncoding = () => new();
 
     public event Action<string, QcCaptureLog?>? RecordingPublished;
     public event EventHandler? StateChanged;
@@ -60,7 +61,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         var tag = actual?.Encoding ?? (OperatingSystem.IsMacOS()
             ? CameraVideoStream.AppleEncoding(selected?.PixelCode) : CameraVideoStream.LinuxEncoding(selected?.PixelCode));
         if (tag == null && RecordOnly) tag = "MPEG2";
-        return tag == null ? null : RecordingPaths.CameraClipName(label, null, BackendName, tag, encoding().Output);
+        return tag == null ? null : CameraClipNaming.FromPixelFormat(BackendName, tag, previewEncoding().Output).Preview(label);
     }
 
     public void Bind(Func<string, string> translate) => Localize();
@@ -86,7 +87,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     public void SetRecordingTarget(Func<string> directory, Func<string> label, Func<RecordingEncoding> encoding,
         Func<RecordingEncoding> output)
     {
-        (this.directory, this.label, this.encoding) = (directory, label, encoding);
+        (this.directory, this.label, this.encoding, previewEncoding) = (directory, label, encoding, output);
         UpdateRecordingFeedback();
     }
     public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long previewSkippedFrames, Func<string, string> localize, IFormatProvider formatProvider)
@@ -258,7 +259,8 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             }
             string backend = BackendName;
             var profile = encoding();
-            string path = Path.Combine(folder, RecordingPaths.CameraClipName(label(), DateTime.Now, backend, fmt.Encoding, profile.Output));
+            var naming = CameraClipNaming.FromPixelFormat(backend, fmt.Encoding, profile.Output);
+            string path = naming.AvailablePath(folder, label(), DateTime.Now);
             var target = CameraPacketRecording.StartPackedVideo(path, backend, node.Name, fmt.Encoding,
                 checked((int)fmt.Size.Width), checked((int)fmt.Size.Height),
                 (long)Math.Round(TimeSpan.TicksPerSecond * ((double)rate.Numerator / rate.Denominator)),
@@ -275,7 +277,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             rejected = null;
             finalization = ObserveWriterAsync(target, profile);
         }
-        catch (Exception ex) { RecordingDetail = ex.Message; }
+        catch (Exception ex) { RecordingDetail = string.Format(StudioLabels.Get("DsRecordError"), ex.Message); }
         StateChanged?.Invoke(this, EventArgs.Empty);
         return Task.CompletedTask;
     }
@@ -285,17 +287,20 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         await Task.Yield();
         try
         {
-            SavedPath = await target.Completion;
-            var report = profile.IsSoftware ? SavedPath + ".encoding.json" : NativeCaptureReport.PathFor(SavedPath);
-            RecordingReportPath = File.Exists(report) ? report : null;
-            RecordingDetail = target.ReportError ?? SavedPath;
-            RecordingPublished?.Invoke(SavedPath, null);
-        }
-        catch (Exception ex)
-        {
-            string report = profile.IsSoftware ? target.PartialPath + ".checkpoint.json" : NativeCaptureReport.PathFor(target.PartialPath);
-            RecordingReportPath = File.Exists(report) ? report : null;
-            RecordingDetail = File.Exists(target.PartialPath) ? ex.Message + Environment.NewLine + target.PartialPath : ex.Message;
+            string? published = null;
+            Exception? failure = null;
+            try { published = await target.Completion; }
+            catch (Exception ex) { failure = ex; }
+
+            var result = CameraClipResult.Resolve(profile, published, target.PartialPath, target.ReportError, failure);
+            SavedPath = result.PublishedPath;
+            RecordingReportPath = result.ReportPath;
+            RecordingDetail = result.Detail(StudioLabels.Get);
+            if (published != null)
+            {
+                try { RecordingPublished?.Invoke(published, null); }
+                catch (Exception ex) { RecordingDetail += Environment.NewLine + ex.Message; }
+            }
         }
         finally
         {

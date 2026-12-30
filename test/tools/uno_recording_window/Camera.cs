@@ -74,6 +74,9 @@ public static partial class StartupHook
             await Until(() => record.IsEnabled && !source.IsFinalizing && source.SavedPath is { } path &&
                 File.Exists(path) && !clips.Contains(path), "MPEG-2 file publication");
             ClipFilenameCheck.Verify(template, source.SavedPath!);
+            if (source.RecordingDetail != $"Recording saved · {source.SavedPath}" ||
+                source.RecordingReportPath != source.SavedPath + (i == 2 ? ".encoding.json" : ".recording.json"))
+                throw new InvalidDataException($"Unexpected camera result: {source.RecordingDetail} / {source.RecordingReportPath}");
             await CheckCameraReportButtonAsync(card, source.RecordingReportPath!);
             clips.Add(source.SavedPath!);
         }
@@ -94,7 +97,8 @@ public static partial class StartupHook
         output.Text = occupied;
         Press(record);
         await Until(() => !source.IsRecording && source.RecordingDetail != null, "occupied camera output");
-        if (!source.IsCapturing || File.ReadAllText(occupied) != "retain")
+        if (source.RecordingDetail?.StartsWith("Recording failed · ", StringComparison.Ordinal) != true ||
+            !source.IsCapturing || File.ReadAllText(occupied) != "retain")
             throw new InvalidDataException("A failed recording disturbed preview or the existing file.");
         string folder = Path.Combine(Evidence, "new camera folder", "clips");
         output.Text = folder;

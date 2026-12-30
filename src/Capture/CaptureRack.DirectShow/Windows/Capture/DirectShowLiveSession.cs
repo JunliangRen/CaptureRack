@@ -1,5 +1,6 @@
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;
 
@@ -54,7 +55,7 @@ internal sealed class DirectShowLiveSession(
 
     internal async Task RecordAsync(string path, (string?, string?) tools, string? device,
         RecordingEncoding encoding, Action<NativeContainerAttempt>? progress, Action started,
-        Action<ClipResult> ended)
+        Action<CameraClipResult> ended)
     {
         if (!CanRecord || clip is not null || Preview is not { } active)
             throw new InvalidOperationException("The DirectShow recording cannot start in the current preview state.");
@@ -85,31 +86,9 @@ internal sealed class DirectShowLiveSession(
             var finished = Recording;
             Recording = null;
             clip = null;
-            ended(DescribeClip(finished, published, encoding, failure));
+            ended(CameraClipResult.Resolve(encoding, published, finished?.PartialPath, finished?.ReportError, failure));
         }
     }
-
-    private static ClipResult DescribeClip(DirectShowRecording? finished, string? published, RecordingEncoding encoding, Exception? failure)
-    {
-        string? report = null;
-        var partial = finished?.PartialPath;
-        if (finished is { ReportError: null })
-        {
-            if (published is not null)
-            {
-                var pathToReport = encoding.IsSoftware ? published + ".encoding.json" : NativeCaptureReport.PathFor(published);
-                if (File.Exists(pathToReport)) report = pathToReport;
-            }
-            else
-            {
-                report = new[] { finished.PartialPath + ".checkpoint.json", NativeCaptureReport.PathFor(finished.PartialPath) }
-                    .FirstOrDefault(File.Exists);
-            }
-        }
-        return new(published, report, File.Exists(partial) ? partial : null, finished?.ReportError, failure);
-    }
-
-    internal sealed record ClipResult(string? PublishedPath, string? ReportPath, string? PartialPath, string? ReportError, Exception? Error);
 
     internal Task StopRecordingAsync()
     {
