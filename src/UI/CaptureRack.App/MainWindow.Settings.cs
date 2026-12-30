@@ -73,7 +73,7 @@ public sealed partial class MainWindow
         activeModule = moduleRegistry.Resolve(settings.CaptureBackendId);
         var language = SettingsLanguage.Resolve(settings.LanguageOverride, CultureInfo.CurrentUICulture.Name);
         ApplyThemeSelection(settings.Theme);
-        layoutSelection.Restore(settings);
+        LayoutSelection.Restore(settings);
         inspectorState = new(settings.InspectorPinned);
         showSafeArea = settings.ShowSafeArea;
         showNtsc480Guide = settings.ShowNtsc480Guide;
@@ -121,7 +121,7 @@ public sealed partial class MainWindow
 
     private void SyncSettingsPageSelections()
     {
-        SettingsPage.SyncSelections(activeTheme, settingsCulture.Name, layoutSelection.DefaultTag, MonitorOptions);
+        SettingsPage.SyncSelections(activeTheme, settingsCulture.Name, LayoutSelection.DefaultTag, MonitorOptions);
     }
 
     private void OnThemeSelectionChanged(string theme)
@@ -174,8 +174,8 @@ public sealed partial class MainWindow
             CustomEncoding = recording.IsSoftware ? null : OutputStorageCard.SoftwarePreference,
             LanguageOverride = settingsCulture.Name,
             Theme = activeTheme,
-            WorkspaceLayout = layoutSelection.DefaultTag,
-            SplitPreviewRatio = layoutSelection.SavedRatio,
+            WorkspaceLayout = LayoutSelection.DefaultTag,
+            SplitPreviewRatio = LayoutSelection.SavedRatio,
             InspectorPinned = inspectorState.Pinned,
             ShowSafeArea = showSafeArea,
             ShowNtsc480Guide = showNtsc480Guide,
@@ -321,7 +321,7 @@ public sealed partial class MainWindow
             plannedInspectorView.Bind(activeModule.Descriptor, L);
         }
 
-        SettingsPage.ApplyLanguage(L, activeTheme, language, layoutSelection.DefaultTag, MonitorOptions);
+        SettingsPage.ApplyLanguage(L, activeTheme, language, LayoutSelection.DefaultTag, MonitorOptions);
 
         RefreshAudioOutputs();
         ApplySignalAndMonitorLanguage();

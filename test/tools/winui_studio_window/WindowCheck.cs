@@ -569,7 +569,7 @@ public sealed partial class MainWindow
             })
             {
                 Press(button);
-                await Until(() => workspaceLayout == mode && StudioWindowContract.FindVisible(RootShell, expected) != null,
+                await Until(() => EffectiveWorkspaceLayout == mode && StudioWindowContract.FindVisible(RootShell, expected) != null,
                     "arrange " + mode);
                 RootShell.UpdateLayout();
                 if (mode == WorkspaceLayoutMode.Spectrum)

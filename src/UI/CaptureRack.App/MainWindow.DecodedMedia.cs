@@ -34,8 +34,8 @@ public sealed partial class MainWindow
     private WorkspacePresentation ActivePresentation => new(ActiveWorkspaceCapabilities, IsRfActive, HasLiveCapture);
 
     private WorkspaceLayoutMode EffectiveWorkspaceLayout => IsRfActive
-        ? WorkspacePresentation.ResolveRfLayout(workspaceLayout)
-        : ActivePresentation.ResolveLayout(workspaceLayout);
+        ? WorkspacePresentation.ResolveRfLayout(LayoutSelection.Mode)
+        : ActivePresentation.ResolveLayout(LayoutSelection.Mode);
 
     private void DecodedMediaStateChanged(object? sender, EventArgs e)
     {

@@ -1,3 +1,4 @@
+using CaptureRack.App.Views;
 using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -8,23 +9,23 @@ public sealed partial class StudioLayoutStrip : UserControl
 {
     public StudioLayoutStrip() => InitializeComponent();
 
-    private event Action<WorkspaceLayoutMode>? Selected;
+    private StudioLayoutSelection? Selection { get; set; }
 
-    internal static void Bind(StudioLayoutSelection selection, global::CaptureRack.App.Views.SettingsView settings, params StudioCapturePage[] pages)
+    internal static void Bind(StudioLayoutSelection selection, SettingsView settings, params StudioCapturePage[] pages)
     {
         settings.DefaultLayoutChanged += (_, tag) =>
             selection.Select(tag == "Focus" ? WorkspaceLayoutMode.Focus : WorkspaceLayoutMode.Split);
         foreach (var page in pages)
         {
-            page.StageGrid.Toolbar.LayoutSegmentTrack.Selected += selection.Select;
+            page.StageGrid.Toolbar.LayoutSegmentTrack.Selection = selection;
             page.StageGrid.Viewport.RatioCommitted += selection.CommitRatio;
         }
     }
 
-    private void Choose(object sender, RoutedEventArgs args)
+    private void Choose(object sender, RoutedEventArgs _)
     {
         if (sender is Button { Tag: string tag } && Enum.TryParse<WorkspaceLayoutMode>(tag, out var mode))
-            Selected?.Invoke(mode);
+            Selection?.Select(mode);
     }
 
     internal void ApplyLanguage(Func<string, string> label)

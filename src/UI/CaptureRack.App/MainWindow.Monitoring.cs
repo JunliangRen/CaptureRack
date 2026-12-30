@@ -181,7 +181,7 @@ public sealed partial class MainWindow
     private void UpdateMeterBallistics() => StereoMeter.StepBallistics();
 
     private SplitSecondaryInstrument GetDisplayedSecondaryInstrument() =>
-        ActivePresentation.Arrange(workspaceLayout, splitSecondary).SelectedInstrument;
+        ActivePresentation.Arrange(LayoutSelection.Mode, splitSecondary).SelectedInstrument;
 
     private void UpdateSecondaryInstrumentHeader(SplitSecondaryInstrument instrument) =>
         InstrumentDeck.ShowCaption(InstrumentCaption.For(instrument, visibleAudio, audioMonitorRoute,

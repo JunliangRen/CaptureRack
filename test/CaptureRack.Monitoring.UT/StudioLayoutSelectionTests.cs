@@ -62,7 +62,7 @@ public sealed class StudioLayoutSelectionTests
         selection.Selected += () => Assert.Fail("Dragging must not change tabs.");
         var writes = new List<Profile>();
         selection.SaveRequested += () => writes.Add(new Profile
-            { WorkspaceLayout = selection.DefaultTag, SplitPreviewRatio = selection.SavedRatio });
+        { WorkspaceLayout = selection.DefaultTag, SplitPreviewRatio = selection.SavedRatio });
         selection.CommitRatio(value);
         Assert.Equal(display, selection.Ratio);
         var restored = new StudioLayoutSelection();

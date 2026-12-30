@@ -153,8 +153,7 @@ public sealed partial class MainWindow : Window
 
     private readonly StudioPageNavigation pageNavigation = new();
     private ActiveAppPage activePage => pageNavigation.Current;
-    private readonly StudioLayoutSelection layoutSelection = new();
-    private WorkspaceLayoutMode workspaceLayout => layoutSelection.Mode;
+    private StudioLayoutSelection LayoutSelection { get; } = new();
     private SplitSecondaryInstrument splitSecondary = SplitSecondaryInstrument.Vector;
     private Border InspectorPanel => WorkspacePage.InspectorPanel;
     private TextBlock InputHeading => WorkspacePage.InputHeading;
@@ -204,7 +203,7 @@ public sealed partial class MainWindow : Window
             Workspace = new()
             {
                 Capabilities = () => ActiveWorkspaceCapabilities,
-                SelectLayout = layoutSelection.Select,
+                SelectLayout = LayoutSelection.Select,
                 InputReserved = command => AnyDropdownOpen() || Studio.StudioShortcuts.UsesFocusedInput(command, RootShell.XamlRoot),
                 CanMute = () => (HasLiveCapture || RfHasAudio) && ActiveWorkspaceCapabilities.SupportsLocalAudioMonitor,
                 ToggleSpeaker = ToggleAudioMonitor,
@@ -247,10 +246,10 @@ public sealed partial class MainWindow : Window
         OutputPath.TextChanged += OutputPath_TextChanged;
         OutputStorageCard.EncodingChanged += RecordingOutputChanged;
         RecordingLabelBox.TextChanged += RecordingLabelBox_TextChanged;
-        Studio.StudioLayoutStrip.Bind(layoutSelection, SettingsPage, CapturePage);
-        layoutSelection.Selected += ApplyWorkspaceLayout;
-        layoutSelection.Selected += SyncSettingsPageSelections;
-        layoutSelection.SaveRequested += SettingsChanged;
+        Studio.StudioLayoutStrip.Bind(LayoutSelection, SettingsPage, CapturePage);
+        LayoutSelection.Selected += ApplyWorkspaceLayout;
+        LayoutSelection.Selected += SyncSettingsPageSelections;
+        LayoutSelection.SaveRequested += SettingsChanged;
         TitleBarGrid.SourceSelected += SelectSourceFromRack;
         SourceRackFlyout.Opening += SourceRackFlyout_Opening;
         TitleBarGrid.BindInspector(windowCommands, CapturePage);
@@ -758,10 +757,10 @@ public sealed partial class MainWindow : Window
 
     private void ApplyWorkspaceLayout()
     {
-        var arrangement = ActivePresentation.Arrange(workspaceLayout, splitSecondary);
+        var arrangement = ActivePresentation.Arrange(LayoutSelection.Mode, splitSecondary);
         RfMeterRack.Visibility = IsRfActive ? Visibility.Visible : Visibility.Collapsed;
         bool revealScope = arrangement.ShowsRfOscilloscope && RfStage.Visibility != Visibility.Visible;
-        StageGrid.ApplyLayout(arrangement, layoutSelection.Ratio);
+        StageGrid.ApplyLayout(arrangement, LayoutSelection.Ratio);
         if (revealScope) RfStage.RefreshSignal();
         if (arrangement.ShowsInstruments) RefreshSecondaryInstrument(arrangement.PanelInstrument);
 
