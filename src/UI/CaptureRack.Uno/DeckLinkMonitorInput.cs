@@ -78,12 +78,12 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
         Func<RecordingEncoding> outputProfile) => (outputFolder, tapeLabel, recordingEncoding) = (directory, label, encoding);
 
     public double? EstimateSoftwareRate(RecordingEncoding encoding) =>
-        RecordingEncodingRules.EstimateSoftwareBytesPerSecond(encoding.Output, encoding.VideoKbps, (uint)RecordingAudioChannels,
-            (uint)inspector.SelectedAudioFormat, encoding.AudioCodec, Mode?.Width, Mode?.Height, Mode?.FramesPerSecond);
-    internal RecordingCapacity NativeCapacity(ulong available) => Mode is { } mode
-        ? RecordingCapacity.AtRate(available, DeckLinkCapture.EstimateRecordingBytesPerSecond(mode,
-            inspector.SelectedVideoFormat, inspector.SelectedAudioFormat, (uint)RecordingAudioChannels))
-        : RecordingCapacity.MissingVideoMode(available, inspector.SelectedMode is { Id: null });
+        DeckLinkClip.EstimateSoftwareRate(encoding, Mode, inspector.SelectedAudioFormat, (uint)RecordingAudioChannels);
+
+    internal RecordingCapacity NativeCapacity(ulong available) =>
+        DeckLinkClip.NativeCapacity(available, Mode, inspector.SelectedMode is { Id: null },
+            inspector.SelectedVideoFormat, inspector.SelectedAudioFormat, (uint)RecordingAudioChannels);
+
     public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long skipped, Func<string, string> translate, IFormatProvider culture) =>
         stats is { } s ? VideoTelemetry.Format(s.VideoFrames, s.NoInputFrames, s.MissingVideoFrames, skipped, s.AudioPackets, translate, culture)
         : VideoTelemetry.IdleMetrics(translate);

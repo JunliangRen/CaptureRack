@@ -425,33 +425,22 @@ public sealed partial class MainWindow
         if (IsRfActive && rfInspector.Selection is { Ddd: not null } rf)
             return rf.Capacity(availableBytes);
         if (SupportsSoftwareOutput && SelectedRecordingOutput != RecordingOutput.Native)
-            return RecordingCapacity.ForSoftware(availableBytes, SoftwareRecordingBytesPerSecond(video));
+        {
+            var (encoding, valid) = ReadEncodingSelection();
+            if (IsTestSignalActive)
+                return TestSignalRecording.EstimateCapacity(availableBytes, encoding, valid, RecordingAudioChannels);
+            if (!valid)
+                return RecordingCapacity.ForSoftware(availableBytes, null);
+            var rate = IsDirectShowActive ? directShowCapabilitiesView.EstimateSoftwareRate(encoding)
+                : DeckLinkClip.EstimateSoftwareRate(encoding, video, RecordingAudioFormat, (uint)Math.Max(0, RecordingAudioChannels));
+            return RecordingCapacity.ForSoftware(availableBytes, rate);
+        }
         if (!HasLiveCapture || LiveMediaSource is not null)
             return RecordingCapacity.FreeSpaceOnly(availableBytes);
-        if (video is null)
-            return RecordingCapacity.MissingVideoMode(availableBytes, mode is { Id: null });
-        return RecordingCapacity.AtRate(availableBytes,
-            DeckLinkCapture.EstimateRecordingBytesPerSecond(video, RecordingVideoFormat, RecordingAudioFormat, ActiveDeckLinkAudioChannels));
-    }
-
-    private double? SoftwareRecordingBytesPerSecond(VideoMode? selectedMode)
-    {
-        var (encoding, bitrateValid) = ReadEncodingSelection();
-        if (!bitrateValid)
-            return null;
-        int? estW = null, estH = null;
-        double? estFps = null;
-        if (IsDirectShowActive)
-            return directShowCapabilitiesView.EstimateSoftwareRate(encoding);
-        if (selectedMode is not null)
-        {
-            estW = selectedMode.Width;
-            estH = selectedMode.Height;
-            estFps = selectedMode.FrameDuration > 0 ? (double)selectedMode.TimeScale / selectedMode.FrameDuration : null;
-        }
-        var audioChannels = (uint)Math.Max(0, RecordingAudioChannels);
-        return RecordingEncodingRules.EstimateSoftwareBytesPerSecond(encoding.Output, encoding.VideoKbps,
-            audioChannels, (uint)RecordingAudioFormat, encoding.AudioCodec, estW, estH, estFps);
+        if (IsTestSignalActive && video != null)
+            return TestSignalRecording.EstimateCapacity(availableBytes, new(), true, RecordingAudioChannels);
+        return DeckLinkClip.NativeCapacity(availableBytes, video, mode is { Id: null },
+            RecordingVideoFormat, RecordingAudioFormat, ActiveDeckLinkAudioChannels);
     }
 
     private void RenderApiVersion()

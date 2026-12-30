@@ -31,6 +31,16 @@ public sealed class DeckLinkClip
         uint channels, RecordingEncoding encoding) =>
         RecordingPaths.VideoClipName(label, null, encoding, (int)channels, VideoTag(pixel), AudioTag(audio, channels));
 
+    public static RecordingCapacity NativeCapacity(ulong available, VideoMode? mode, bool automatic,
+        CapturePixelFormat pixel, CaptureAudioFormat audio, uint channels) =>
+        mode == null
+            ? RecordingCapacity.MissingVideoMode(available, automatic)
+            : RecordingCapacity.AtRate(available, DeckLinkCapture.EstimateRecordingBytesPerSecond(mode, pixel, audio, channels));
+
+    public static double? EstimateSoftwareRate(RecordingEncoding encoding, VideoMode? mode, CaptureAudioFormat audio, uint channels) =>
+        RecordingEncodingRules.EstimateSoftwareBytesPerSecond(encoding.Output, encoding.VideoKbps, channels,
+            (uint)audio, encoding.AudioCodec, mode?.Width, mode?.Height, mode is { FrameDuration: > 0 } ? mode.FramesPerSecond : null);
+
     public static string BuildPath(string directory, string label, DateTime localTime, CapturePixelFormat pixel,
         CaptureAudioFormat audio, uint channels, RecordingEncoding encoding) =>
         encoding.IsSoftware
