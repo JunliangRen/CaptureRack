@@ -7,15 +7,15 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($Architecture -eq 'x64') {
     $target = 'win64'
-    $sha256 = 'dbbd7275987024a34bfad96b3c3cc148a47bea604ff7100705d8f14ab1cabfb8'
+    $sha256 = 'cd04d08dba2fc0a76337deb05c1f017c7655e033ab1e7463c7b4c67e00885bd4'
 } else {
     $target = 'winarm64'
-    $sha256 = '4bcef4da66aa8258dc38697bb472f189e31bc17902f69157b8c99b0ff01f3172'
+    $sha256 = '3e465aa810d251ce0063ac897ddb6e519aacb9678eb1935a593ea73c415ebab2'
 }
 
-$asset = "ffmpeg-n8.1.3-41-ga8029b6528-$target-gpl-8.1.zip"
+$asset = "ffmpeg-n8.1.4-54-gc9f829d653-$target-gpl-8.1.zip"
 $archive = Join-Path $env:RUNNER_TEMP $asset
-Invoke-WebRequest "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-26-12-56/$asset" -OutFile $archive
+Invoke-WebRequest "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-29-12-42/$asset" -OutFile $archive
 if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $sha256) { throw "FFmpeg digest mismatch" }
 $unpacked = Join-Path $env:RUNNER_TEMP 'capturerack-ffmpeg'
 Expand-Archive -LiteralPath $archive -DestinationPath $unpacked
