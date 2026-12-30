@@ -57,6 +57,14 @@ class SharedMonitorOwnership(unittest.TestCase):
         for host in HOSTS:
             self.assertFalse(list(ET.parse(UI / host).iter(control)), host)
 
+    def test_pause_and_step_use_the_shared_inspection_worker(self):
+        for source in ("CaptureRack.App/MainWindow.Rf.cs", "CaptureRack.Uno/RfFileWorkspace.Inspection.cs"):
+            code = (UI / source).read_text(encoding="utf-8")
+            self.assertIn(".ResolveAsync(", code, source)
+            self.assertIn(".RenderAsync(", code, source)
+            for duplicate in ("new RfFieldRenderer(", "RfFieldInspection.Locate(", ".WithinPair(", ".RenderInspection("):
+                self.assertNotIn(duplicate, code, source)
+
     def test_decoder_controls_and_events_have_one_owner(self):
         tree = ET.parse(UI / "CaptureRack.Studio/StudioRfDecoderToolbar.xaml")
         for name in ("StudioRfSelectors", "StudioRfOptionsButton", "StudioRfDecoderMenu"):

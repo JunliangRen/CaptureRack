@@ -580,7 +580,7 @@ public sealed partial class MainWindow
                     captions.Add(PreviewDetail.Text);
                 }
                 File.WriteAllText(Path.Combine(evidence, system + ".json"), JsonSerializer.Serialize(new { anchor, rows, fullscreen, captions }));
-                await StudioWindowContract.CheckRfFieldHoldAsync(fieldView, RfPlaybackBar.RfStepForward, RfFieldHoldButton,
+                await StudioWindowContract.CheckRfFieldHoldAsync(fieldView, RfStepBack, RfStepForward, RfFieldHoldButton, () => playbackPosition,
                     () => (previewFrame?.SourceTag as RfPreviewDecoder.FieldPair)?.FieldMode ?? -1, Press, Until);
             }
             // The generated PAL source is still paused on the calibrated field. Exercise the

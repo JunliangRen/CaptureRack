@@ -96,7 +96,7 @@ internal static class StudioWindowContract
             throw new InvalidDataException($"QC stages: {string.Join(" | ", seen)}; expected {string.Join(" | ", expected)}.");
     }
 
-    internal static async Task CheckRfFieldHoldAsync(ComboBox picker, Button next, Button reset,
+    internal static async Task CheckRfFieldHoldAsync(ComboBox picker, Button previous, Button next, Button reset, Func<long> position,
         Func<int> renderedMode, Action<Button> press, Func<Func<bool>, string, Task> until)
     {
         async Task Select(int mode)
@@ -111,6 +111,18 @@ internal static class StudioWindowContract
             press(next);
             await until(() => picker.SelectedIndex is 2 or 3 && picker.SelectedIndex == renderedMode() &&
                 reset.Visibility == Visibility.Visible && reset.IsEnabled, "stepping updates the selector and held frame");
+            if (mode == 0)
+            {
+                int firstMode = renderedMode();
+                long firstSample = position();
+                await until(() => next.IsEnabled, "ready to search the adjacent pair");
+                press(next);
+                await until(() => position() > firstSample && renderedMode() == 5 - firstMode &&
+                    picker.SelectedIndex == renderedMode() && previous.IsEnabled, "field step across a pair boundary");
+                press(previous);
+                await until(() => position() == firstSample && renderedMode() == firstMode &&
+                    picker.SelectedIndex == firstMode && reset.IsEnabled, "return to the original field sample");
+            }
             press(reset);
             await until(() => picker.SelectedIndex == mode && renderedMode() == mode &&
                 reset.Visibility == Visibility.Collapsed, "restoring RF field view " + mode);

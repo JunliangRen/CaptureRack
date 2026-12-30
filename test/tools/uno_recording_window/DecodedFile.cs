@@ -397,7 +397,8 @@ public static partial class StartupHook
                 ? frame.GetType().GetProperty("SourceTag")!.GetValue(frame) : null;
             int RenderedMode() => DisplayedPair() is { } pair ? (int)pair.GetType().GetProperty("FieldMode")!.GetValue(pair)! : -1;
             var reset = Control<Button>("WholeFrame");
-            await StudioWindowContract.CheckRfFieldHoldAsync(fieldView, Control<Button>("NextField"), reset, RenderedMode, Press, Until);
+            await StudioWindowContract.CheckRfFieldHoldAsync(fieldView, Control<Button>("PreviousField"), Control<Button>("NextField"),
+                reset, () => session.Snapshot.Position, RenderedMode, Press, Until);
             if (real == null)
             {
                 async Task HoldStackedView()

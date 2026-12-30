@@ -1,6 +1,5 @@
 using CaptureRack.Monitoring.Session;
 using CaptureRack.App;
-using CaptureRack.Core;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Rf;
 using Microsoft.UI.Xaml;
@@ -60,40 +59,22 @@ public sealed partial class RfFileWorkspace
         var scope = scopeSelection;
         try
         {
-            var result = await Task.Run(() =>
-            {
-                string? ffmpeg = active.File.ContainerRate == 0 ? null : FfmpegTools.FindTool("ffmpeg");
-                var cursor = selection ?? RfFieldInspection.Locate(active.File, options, target, ffmpeg, token);
-                if (selection == null && cursor != null && fieldView != 0)
-                    cursor = cursor with { Mode = fieldView };
-                bool moved = false;
-                if (forward is bool direction && cursor?.Step(active.File, options, direction, ffmpeg, token) is { } adjacent)
-                {
-                    cursor = adjacent;
-                    moved = true;
-                }
-                token.ThrowIfCancellationRequested();
-                PreviewFrame? frame = null;
-                VideoScopes? scopes = null;
-                long presented = 0;
-                if (cursor != null)
-                {
-                    var renderer = new RfFieldRenderer();
-                    using var feed = renderer.ScopeFeed;
-                    renderer.RenderInspection(cursor, full, filter, renderScopes, scope.Mode, scope.Ire);
-                    feed.TryTakeLatest(ref frame);
-                    presented = feed.PresentedSequence;
-                    if (renderScopes) scopes = feed.Scopes;
-                }
-                return (cursor, frame, scopes, moved, presented);
-            }, token);
+            var (next, moved) = await request.ResolveAsync(active.File, options, target, fieldView, selection, forward);
             if (!request.IsCurrent || active != FileReader || !CanInspect) return;
-            if (result is not ({ } next, { } picture, _, _, _))
+            if (next == null)
             {
                 ClearInspection("No locked field at this position");
                 return;
             }
-            if (result.moved) await active.SeekAsync(next.Position(active.File));
+            using var feed = await request.RenderAsync(next, full, filter, renderScopes ? scope : null);
+            if (!request.IsCurrent || active != FileReader || !CanInspect) return;
+            PreviewFrame? picture = null;
+            if (!feed.TryTakeLatest(ref picture) || picture == null)
+            {
+                ClearInspection("No locked field at this position");
+                return;
+            }
+            if (moved) await active.SeekAsync(next.Position(active.File));
             if (!request.IsCurrent || active != FileReader || !CanInspect) return;
             held = next;
             if (fieldView != SelectedFieldMode)
@@ -101,7 +82,7 @@ public sealed partial class RfFileWorkspace
                 await InspectAsync(next with { Mode = SelectedFieldMode });
                 return;
             }
-            if (result.moved)
+            if (moved)
             {
                 SetFileDecoderError(null);
                 DecoderToolbar.EnterTemporaryFieldHold(next.Mode);
@@ -112,9 +93,9 @@ public sealed partial class RfFileWorkspace
                 await InspectAsync(next);
                 return;
             }
-            if (result.scopes != null) PaintVideoScopes(result.scopes);
+            if (renderScopes) feed.VisitScopes(PaintVideoScopes);
             decodedFrame = picture;
-            PictureHud.ShowFrame(picture, result.presented, StudioLabels.Get, StudioLabels.Culture);
+            PictureHud.ShowFrame(picture, feed.PresentedSequence, StudioLabels.Get, StudioLabels.Culture);
             PictureHud.Visibility = Visibility.Visible;
             MonitorOptions.Scan.Observe(picture.IsInterlaced);
             if (IdlePreview.Visibility == Visibility.Visible) IdlePreview.SetStatus(false, false);
