@@ -181,6 +181,25 @@ internal sealed class LiveEncodedRecording : IDisposable
         }
     }
 
+    // Only the owner of a clean, never-fed recording may release its CreateNew reservation.
+    // An encoder or disk failure must still leave the partial available for diagnosis.
+    internal void DiscardUnstarted()
+    {
+        if (finished || videoPackets != 0 || audioPackets != 0)
+            throw new InvalidOperationException("Cannot discard a started recording.");
+        CheckHealth();
+        if (encoder.HasExited)
+            throw Failure();
+        if (Volatile.Read(ref interruption) is { } reason)
+            throw new IOException($"{reason} Recording prefix: {partial}.");
+        finished = true;
+        AbortEncoder();
+        encoder.StandardInput.BaseStream.Close();
+        if (writing.GetAwaiter().GetResult() != 0 || new FileInfo(partial).Length != 0)
+            throw new IOException($"Unexpected output from an empty recording. Recording prefix: {partial}.");
+        File.Delete(partial);
+    }
+
     internal IOException DrainFailure(string first, Exception failure)
     {
         var detail = failure.Message;

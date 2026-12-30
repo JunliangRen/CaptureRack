@@ -55,7 +55,7 @@ public sealed class TestSignalRecording
         timeline.ObserveSignal(TimeSpan.Zero, noInput);
         writer = new(capacity, CaptureAudioFormat.Pcm16, file.Encoder?.CaptureDiagnostics);
         Completion = writer.Start(() => file.Encoder is { } encoder
-            ? WriteEncoded(file, encoder)
+            ? WriteEncoded(encoder)
             : WriteMovie(file.Staging, file.Stream!));
     }
 
@@ -185,9 +185,8 @@ public sealed class TestSignalRecording
         return new(Path, CaptureLog(timing));
     }
 
-    private TestSignalRecordedClip WriteEncoded(Destination file, LiveEncodedRecording encoder)
+    private TestSignalRecordedClip WriteEncoded(LiveEncodedRecording encoder)
     {
-        bool discardEmpty = false;
         try
         {
             var audioTiming = new AudioTimestampTracker();
@@ -196,9 +195,9 @@ public sealed class TestSignalRecording
                 ObserveWritten(packet);
                 audioTiming.Observe(packet.AudioTime, packet.AudioFrames, packet.Signal);
             });
-            if (audioPackets == 0 && captureError is null)
+            if (VideoFrames == 0 && audioPackets == 0 && captureError is null)
             {
-                discardEmpty = true;
+                encoder.DiscardUnstarted();
                 throw new InvalidOperationException("No recording was saved because the capture did not deliver video or PCM.");
             }
             if (captureError is { } error)
@@ -218,10 +217,7 @@ public sealed class TestSignalRecording
         finally
         {
             PublishedPath = encoder.PublishedPath;
-            if (discardEmpty)
-                file.DiscardUnstarted();
-            else
-                encoder.Dispose();
+            encoder.Dispose();
         }
     }
 
@@ -250,12 +246,12 @@ public sealed class TestSignalRecording
         // Called only if a concurrent start or stop wins before this destination receives a single packet.
         internal void DiscardUnstarted()
         {
-            Stream?.Dispose();
             if (Encoder is { } encoder)
             {
-                encoder.AbortEncoder();
-                encoder.Dispose();
+                using (encoder) encoder.DiscardUnstarted();
+                return;
             }
+            Stream?.Dispose();
             File.Delete(Staging);
         }
     }

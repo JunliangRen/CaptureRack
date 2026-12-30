@@ -507,6 +507,87 @@ public sealed class LiveEncodingTests
 
     [Fact]
     [Trait("Category", "FFmpegIntegration")]
+    public void EmptyTestSignalEncodeOnlyReleasesItsOwnReservationAndAllowsImmediateRetry()
+    {
+        Assert.SkipWhen(QcReports.FindTools() is not (not null, not null), "Requires FFmpeg and FFprobe.");
+        var folder = Directory.CreateTempSubdirectory("capturerack-empty-signal-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "signal.mkv");
+            var recorder = new PreviewRecorder();
+            using var feed = new PreviewFeed();
+            using var input = new TestSignal.Session(TestSignalScenario.Normal, feed, recorder);
+            input.Emit(0);
+            void Start() => recorder.Start(path, encoding: new(RecordingOutput.Ffv1, AudioCodec: RecordingAudioCodec.Pcm));
+
+            Start();
+            var checkpoint = path + ".partial.mkv.checkpoint.json";
+            File.WriteAllText(checkpoint, "other report");
+            Assert.Contains("no video frames", Assert.Throws<IOException>(() => recorder.Finish()).Message);
+            Assert.Equal(checkpoint, Assert.Single(folder.GetFiles()).FullName);
+            Assert.Equal("other report", File.ReadAllText(checkpoint));
+            File.Delete(checkpoint);
+
+            Start();
+            input.Emit(1);
+            var clip = recorder.Finish().Recording;
+            Assert.NotNull(clip);
+            Assert.Equal(1, clip.VideoFrames);
+            Assert.True(clip.AudioSampleFrames > 0);
+            Assert.True(File.Exists(clip.Path));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [Trait("Category", "FFmpegIntegration")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void InterruptedOrPcmOnlyTestSignalEncodeRetainsThePartial(bool interrupted)
+    {
+        Assert.SkipWhen(QcReports.FindTools().FfmpegPath is null, "Requires FFmpeg.");
+        var folder = Directory.CreateTempSubdirectory("capturerack-preserve-signal-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "signal.mkv");
+            var partial = path + ".partial.mkv";
+            var recorder = new PreviewRecorder();
+            using var feed = new PreviewFeed();
+            using var input = new TestSignal.Session(TestSignalScenario.TimingFaults, feed, recorder);
+            input.Emit(29);
+            void Start() => recorder.Start(path, encoding: new(RecordingOutput.Ffv1, AudioCodec: RecordingAudioCodec.Pcm));
+            Start();
+            if (!interrupted) input.Emit(30); // No video at this tick, but a complete PCM packet.
+            Assert.Throws<IOException>(() => recorder.Finish(interrupted ? "Interrupted before delivery" : null));
+            Assert.True(File.Exists(partial));
+            Assert.False(File.Exists(path));
+            var prior = File.ReadAllBytes(partial);
+            Assert.Throws<IOException>(Start);
+            Assert.Equal(prior, File.ReadAllBytes(partial));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Category", "FFmpegIntegration")]
+    public void EmptyHardwareEncoderKeepsItsPartial()
+    {
+        Assert.SkipWhen(QcReports.FindTools().FfmpegPath is null, "Requires FFmpeg.");
+        var folder = Directory.CreateTempSubdirectory("capturerack-empty-hardware-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "hardware.mkv");
+            var mode = new VideoMode(0, "Synthetic 25p", 128, 96, 1, 25, 0x70726f67);
+            using (var recorder = new MovRecording(path, mode, CapturePixelFormat.Uyvy, CaptureAudioFormat.Pcm16,
+                new(RecordingOutput.Ffv1)))
+                Assert.Throws<IOException>(() => recorder.Finish());
+            Assert.True(File.Exists(path + ".partial.mkv"));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
+    [Trait("Category", "FFmpegIntegration")]
     public async Task DeckLinkInterruptedRecordingLeavesAnExplicitlyMarkedPartial()
     {
         if (QcReports.FindTools() is not (string, string ffprobe))

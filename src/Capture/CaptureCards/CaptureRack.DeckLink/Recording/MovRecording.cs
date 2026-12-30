@@ -262,6 +262,8 @@ internal sealed class MovRecording : IDisposable
         using (live)
         {
             var (videoFrames, audioSamples) = signalWriter!.DrainEncoded(live);
+            if (videoFrames == 0 && audioSamples == 0 && Volatile.Read(ref interruption) is null)
+                live.DiscardUnstarted();
             return FinishEncoded(live, format, videoFrames, audioSamples);
         }
     }

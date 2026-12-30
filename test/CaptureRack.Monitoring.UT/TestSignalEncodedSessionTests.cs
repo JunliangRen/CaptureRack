@@ -373,6 +373,53 @@ public sealed class TestSignalEncodedSessionTests : IDisposable
         Assert.Empty(directory.GetFiles());
     }
 
+    [Fact(Skip = "The live encoder requires FFmpeg.", SkipUnless = nameof(HasMediaTools))]
+    public async Task EarlyEncoderExitIsNotAnEmptyStop()
+    {
+        var path = Path.Combine(directory.FullName, "exit.mkv");
+        var file = TestSignalRecording.OpenEncoded(path, TestSignalScenario.Normal);
+        var encoder = file.Encoder!;
+        var recording = new TestSignalRecording(file, TestSignalScenario.Normal, TimeSpan.Zero, false, 16);
+        try
+        {
+            encoder.AbortEncoder();
+            await encoder.OutputEnded.WaitAsync(Timeout, Cancellation);
+        }
+        finally
+        {
+            var error = await Assert.ThrowsAsync<IOException>(() =>
+                recording.Complete().WaitAsync(Timeout, CancellationToken.None));
+            Assert.Contains(file.Staging, error.Message);
+            Assert.True(File.Exists(file.Staging));
+            Assert.Null(recording.PublishedPath);
+        }
+    }
+
+    [Theory(Skip = "The live encoder requires FFmpeg.", SkipUnless = nameof(HasMediaTools))]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InterruptedOrPcmOnlyEncodeKeepsThePartial(bool interrupted)
+    {
+        const TestSignalScenario scenario = TestSignalScenario.TimingFaults;
+        var path = Path.Combine(directory.FullName, "interrupted.mkv");
+        var destination = TestSignalRecording.OpenEncoded(path, scenario);
+        var recording = new TestSignalRecording(destination, scenario, TimeSpan.Zero, false, 16);
+        if (!interrupted)
+        {
+            var source = new TestSignalGenerator(scenario);
+            source.Render(30);
+            Assert.False(source.HasVideo);
+            recording.Offer(source);
+        }
+        await Assert.ThrowsAsync<IOException>(() =>
+            recording.Complete(interrupted ? "Interrupted before delivery" : null).WaitAsync(Timeout, Cancellation));
+        Assert.Equal(0, recording.VideoFrames);
+        Assert.Equal(!interrupted, recording.AudioSampleFrames > 0);
+        Assert.Null(recording.PublishedPath);
+        Assert.True(File.Exists(destination.Staging));
+        Assert.Throws<IOException>(() => TestSignalRecording.OpenEncoded(path, scenario));
+    }
+
     [Theory(Skip = "FFmpeg and FFprobe are required.", SkipUnless = nameof(HasMediaTools))]
     [InlineData(RecordingOutput.Ffv1, RecordingAudioCodec.Flac8, "ffv1", "flac", false)]
     [InlineData(RecordingOutput.ProRes422Lt, RecordingAudioCodec.Aac320, "prores", "aac", false)]
