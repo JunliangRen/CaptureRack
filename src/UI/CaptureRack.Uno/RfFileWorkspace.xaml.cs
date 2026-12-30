@@ -266,7 +266,10 @@ public sealed partial class RfFileWorkspace : UserControl
         UpdateCommands();
     }
 
-    internal bool CanOpenFile => !receiverMode && !closed && !working && !stepping && !seeking && pendingSeek == null;
+    private RfPlaybackAvailability PlaybackAvailability =>
+        new(!receiverMode, closed || working, stepping, seeking || pendingSeek != null);
+
+    internal bool CanOpenFile => PlaybackAvailability.CanOpen;
 
     internal void SetPresented(bool visible)
     {
@@ -593,13 +596,13 @@ public sealed partial class RfFileWorkspace : UserControl
             PreviewStop = PreviewStopState.Available
         }.Evaluate();
         SetSourceAvailability(commands, playing);
-        var transport = new RfPlaybackControls(playing, file?.IsAtEnd(state?.Position) == true,
-            !CanOpenFile, stepping, DecoderToolbar.IsTemporaryFieldHold, HasDecodedVideo && held != null, HasDecodedVideo && playing);
-        FilePicker.ShowCommand(fileOpen.IsOpening, CanOpenFile, StudioLabels.Get);
-        FileTransport.SetControls(transport, CanOpenFile && commands.PreviewOrPlayback.Enabled, held?.Mode == 2, StudioLabels.Get);
-        WholeFrame.IsEnabled = transport.ShowHold;
+        var availability = PlaybackAvailability;
+        var transport = availability.Transport(file, state?.Position, playing,
+            HasDecodedVideo, HasDecodedVideo && held != null, DecoderToolbar.IsTemporaryFieldHold);
+        FilePicker.ShowCommand(fileOpen.IsOpening, availability.CanOpen, StudioLabels.Get);
+        FileTransport.SetControls(transport, availability.CanOpen && commands.PreviewOrPlayback.Enabled,
+            availability.CanSeek(file), held?.Mode == 2, StudioLabels.Get);
         SampleRate.IsEnabled = commands.Idle && file != null;
-        Progress.IsEnabled = !working && !stepping && !closed && file != null;
         SourceKind.IsEnabled = RefreshReceivers.IsEnabled = CanSwitchSource && !discovering;
         UpdateFullscreenControls();
         UpdatePlaceholder();

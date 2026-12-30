@@ -254,29 +254,26 @@ public sealed partial class MainWindow
 
 #endif
 
-    private bool CanStepRfField
+    private RfPlaybackAvailability PlaybackAvailability =>
+        new(rfInspector.IsPlayback, fileOpen.IsOpening || rfSession.RecordingActive, inspectingField);
+
+    private RfPlaybackControls PlaybackControls
     {
         get
         {
 #if REALTIME_RF
-            bool held = heldOptions is not null && heldPair is not null && !rfSession.PreviewActive && rfInspector.IsPlayback;
+            bool held = heldOptions is not null && heldPair is not null;
 #else
             bool held = false;
 #endif
-            return held && !inspectingField && !fileOpen.IsOpening;
+            return PlaybackAvailability.Transport(rfInspector.PlaybackFile, playbackPosition, rfSession.PreviewActive,
+                RfHasVideoOutput, held, rfInspector.PreviewOptions.IsTemporaryFieldHold);
         }
     }
 
-    private bool CanPauseAndStepRfField =>
-        rfInspector.IsPlayback && rfSession.PreviewActive && RfHasVideoOutput && !inspectingField && !fileOpen.IsOpening;
-
-    private void UpdateRfPlaybackActions()
-    {
-        var state = new RfPlaybackControls(rfSession.PreviewActive,
-            rfInspector.IsPlayback && rfInspector.PlaybackFile?.IsAtEnd(playbackPosition) == true, fileOpen.IsOpening, inspectingField,
-            rfInspector.IsPlayback && rfInspector.PreviewOptions.IsTemporaryFieldHold, CanStepRfField, CanPauseAndStepRfField);
-        RfPlaybackBar.SetControls(state, workspaceCommands.PreviewOrPlayback.Enabled, rfInspector.PreviewOptions.FieldMode == 2, L);
-    }
+    private void UpdateRfPlaybackActions() =>
+        RfPlaybackBar.SetControls(PlaybackControls, workspaceCommands.PreviewOrPlayback.Enabled,
+            PlaybackAvailability.CanSeek(rfInspector.PlaybackFile), rfInspector.PreviewOptions.FieldMode == 2, L);
 
     private void DiscardRfInspection()
     {
@@ -437,7 +434,6 @@ public sealed partial class MainWindow
         var file = rfInspector.PlaybackFile;
         rfInspector.UpdatePlaybackPicker(fileOpen.IsOpening, CanOpenRfPlayback);
 
-        RfSeek.IsEnabled = file is not null && !fileOpen.IsOpening && !inspectingField;
         UpdateRfPlaybackActions();
         Timeline.ShowFile(file?.Path, L);
         UpdateRfPlaybackPosition(file, force: true);
@@ -510,7 +506,7 @@ public sealed partial class MainWindow
         activePage == ActiveAppPage.Capture && IsRfActive && rfInspector.IsPlayback && !AnyDropdownOpen() &&
         !Studio.StudioShortcuts.UsesFocusedInput(command, RootShell.XamlRoot);
 
-    private bool CanOpenRfPlayback => rfInspector.IsPlayback && !inspectingField && !fileOpen.IsOpening && !rfSession.RecordingActive;
+    private bool CanOpenRfPlayback => PlaybackAvailability.CanOpen;
 
     private Task OpenRfPlaybackFileAsync() => OpenRfPlaybackAsync(async () =>
     {
@@ -642,7 +638,7 @@ public sealed partial class MainWindow
             var stepDirection = pendingFieldStepDirection;
             pendingFieldStepDirection = 0;
 #if REALTIME_RF
-            if (stepDirection != 0 && !closing && !fileOpen.IsOpening && CanStepRfField)
+            if (stepDirection != 0 && !closing && PlaybackControls is { Playing: false, StepEnabled: true })
                 StepRfFieldAsync(stepDirection > 0);
 #endif
         }

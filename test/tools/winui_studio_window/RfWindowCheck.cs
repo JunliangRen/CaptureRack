@@ -344,12 +344,27 @@ public sealed partial class MainWindow
         {
             await Until(() => settingsReady && CanOpenRfPlayback, "RF file source");
             var statuses = new Dictionary<string, string>();
+            var commands = new Dictionary<string, object>();
             var statusText = (TextBlock)FooterRightCluster.FindName("StatusTitleText");
+            void TraceCommands(string phase)
+            {
+                commands.Add(phase, new
+                {
+                    open = CanOpenRfPlayback, seek = RfSeek.IsEnabled, play = RfPlayPauseButton.IsEnabled,
+                    previous = RfStepBack.IsEnabled, next = RfStepForward.IsEnabled,
+                    reset = RfFieldHoldButton.Visibility == Visibility.Visible && RfFieldHoldButton.IsEnabled
+                });
+                File.WriteAllText(Path.Combine(evidence, "rf-commands.json"), JsonSerializer.Serialize(commands));
+            }
+
             void TraceStatus(string phase)
             {
                 if (statusText.Text != L(statusTitle) || SignalStatus.Title != statusText.Text)
                     throw new InvalidDataException("Stale RF footer title at " + phase);
                 statuses.Add(phase, $"{statusTitle}/{SignalStatus.Severity}");
+                // Pausing during acquisition may or may not have produced a field yet.
+                // Check the step buttons at a deterministic paused position instead.
+                if (phase is not ("opening" or "paused")) TraceCommands(phase);
                 File.WriteAllText(Path.Combine(evidence, "rf-status.json"), JsonSerializer.Serialize(statuses));
             }
             TraceStatus("empty");
@@ -567,6 +582,7 @@ public sealed partial class MainWindow
             // The generated PAL source is still paused on the calibrated field. Exercise the
             // normal transport and both window transitions without needing a private tape.
             await Until(() => RfPlayPauseButton.IsEnabled, "ready to resume held PAL frame");
+            TraceCommands("held");
             Press(RfPlayPauseButton);
             await Until(() => rfSession.PreviewActive && PreviewFullscreenButton.IsEnabled, "resumed PAL preview");
             TraceStatus("playing");

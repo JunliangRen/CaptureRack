@@ -1250,7 +1250,7 @@ public sealed partial class MainWindow : Window
                 return true;
 #if REALTIME_RF
             case StudioShortcut.PreviousField or StudioShortcut.NextField when CanHandleRfPlaybackShortcut(command) &&
-                (CanStepRfField || CanPauseAndStepRfField):
+                PlaybackControls.StepEnabled:
                 TriggerRfFieldStep(forward: command == StudioShortcut.NextField);
                 return true;
 #endif

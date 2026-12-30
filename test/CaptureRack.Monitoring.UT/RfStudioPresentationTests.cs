@@ -106,6 +106,54 @@ public sealed class RfStudioPresentationTests
     }
 
     [Theory]
+    [InlineData(false, false, false, false, false, false)]
+    [InlineData(true, false, false, false, true, true)]
+    [InlineData(true, true, false, false, false, false)]
+    [InlineData(true, false, true, false, false, false)]
+    [InlineData(true, false, false, true, false, true)]
+    [InlineData(true, true, false, true, false, false)]
+    [InlineData(true, false, true, true, false, false)]
+    public void OnlyAnOutstandingSeekAdmitsAnotherTargetWhileBusy(bool fileMode, bool busy, bool inspecting,
+        bool seeking, bool open, bool seek)
+    {
+        var availability = new RfPlaybackAvailability(fileMode, busy, inspecting, seeking);
+        Assert.Equal(open, availability.CanOpen);
+        Assert.False(availability.CanSeek(null));
+        Assert.Equal(seek, availability.CanSeek(new RfPlaybackFile("file.s16", 100, 40_000_000, false)));
+        var controls = availability.Transport(null, null, false, false, false, false);
+        Assert.Equal("RfPlay", controls.ActionLabel);
+        Assert.False(controls.StepEnabled);
+        Assert.False(controls.ShowHold);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedTransportPreservesDesktopFileActions(bool uno)
+    {
+        var file = new RfPlaybackFile("held.s16", 100, 40_000_000, false);
+        for (int flags = 0; flags < (uno ? 256 : 128); flags++)
+        {
+            bool playing = (flags & 1) != 0, video = (flags & 2) != 0;
+            bool opening = (flags & 4) != 0, inspecting = (flags & 8) != 0;
+            bool hasPicture = (flags & 16) != 0, temporary = (flags & 32) != 0;
+            bool end = (flags & 64) != 0, seeking = uno && (flags & 128) != 0;
+            var available = new RfPlaybackAvailability(true, opening, inspecting, seeking);
+            var transport = available.Transport(file, end ? file.Samples : 50, playing,
+                video, hasPicture && (!uno || video), temporary);
+
+            // Compare the effective actions with each host's original toolbar and shortcut predicates.
+            bool step = uno
+                ? !opening && !inspecting && !seeking && video && (playing || hasPicture)
+                : !opening && !inspecting && (playing ? video : hasPicture);
+            Assert.Equal(playing ? "RfPause" : end ? "RfReplay" : "RfPlay", transport.ActionLabel);
+            Assert.Equal(step, transport.StepEnabled);
+            Assert.Equal(temporary && !playing && step, transport.ShowHold);
+            Assert.Equal(inspecting, transport.Inspecting);
+        }
+    }
+
+    [Theory]
     [InlineData(null, false)]
     [InlineData(0L, false)]
     [InlineData(99L, false)]
