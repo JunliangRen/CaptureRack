@@ -11,6 +11,9 @@ internal static class StudioShortcuts
 {
     internal static void Install(UIElement root, Func<StudioShortcut, bool> invoke)
     {
+        // A window-wide accelerator must not create a tooltip over every child control.
+        root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+
         void Add(VirtualKey key, StudioShortcut command, VirtualKeyModifiers modifiers = VirtualKeyModifiers.None)
         {
             var binding = new KeyboardAccelerator { Key = key, Modifiers = modifiers };

@@ -5,8 +5,7 @@
     xmlns:studio="using:CaptureRack.Studio"
     xmlns:views="using:CaptureRack.App.Views"
     Title="CaptureRack">
-    <studio:StudioShellView x:Name="RootShell" Background="Transparent" SizeChanged="Viewport_SizeChanged"
-          KeyboardAcceleratorPlacementMode="Hidden">
+    <studio:StudioShellView x:Name="RootShell" Background="Transparent" SizeChanged="Viewport_SizeChanged">
         <!-- Custom Studio Title Bar -->
         <studio:StudioHeader x:Name="TitleBarGrid" />
 

@@ -15,6 +15,18 @@ using Windows.Foundation;
 // Both acceptance hosts inspect the rendered control tree through this same fixture.
 internal static class StudioWindowContract
 {
+    internal static void CheckRootShortcuts(UIElement root, bool hasSettingsBack)
+    {
+        if (root.KeyboardAcceleratorPlacementMode != KeyboardAcceleratorPlacementMode.Hidden ||
+            ToolTipService.GetToolTip(root) != null)
+            throw new InvalidDataException("A window shortcut can obscure the hovered control's own tooltip.");
+        var keys = root.KeyboardAccelerators.Select(binding => (binding.Key, binding.Modifiers)).ToArray();
+        if (keys.Length != (hasSettingsBack ? 16 : 15) || keys.Distinct().Count() != keys.Length ||
+            root.KeyboardAccelerators.Any(binding => !binding.IsEnabled) ||
+            keys.Contains((Windows.System.VirtualKey.Left, Windows.System.VirtualKeyModifiers.Menu)) != hasSettingsBack)
+            throw new InvalidDataException("Window shortcuts changed while hiding their automatic tooltips.");
+    }
+
     internal static bool ShowsArrangedScopeRasters(Image waveform, Image vector)
     {
         if (waveform.ActualWidth <= 0 || waveform.ActualHeight <= 0 || vector.ActualWidth <= 0 || vector.ActualHeight <= 0)

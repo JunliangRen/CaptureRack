@@ -317,6 +317,7 @@ public sealed partial class MainWindow
                         [RootShell.ActualWidth, StageGrid.ActualWidth, (double)InspectorPanel.Visibility,
                          CaptureFooter.ActualHeight, StartButton.ActualWidth, RecordButton.ActualWidth];
                 }
+                StudioWindowContract.CheckRootShortcuts(RootShell, hasSettingsBack: false);
                 var bindings = RootShell.KeyboardAccelerators.Select(key => new
                 {
                     key = key.Key.ToString(), modifiers = key.Modifiers.ToString(), key.IsEnabled

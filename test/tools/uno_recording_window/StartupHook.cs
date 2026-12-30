@@ -866,6 +866,7 @@ public static partial class StartupHook
         {
             var page = (FrameworkElement)window.Content!;
             await Until(() => page.ActualHeight > 0, "initial layout");
+            StudioWindowContract.CheckRootShortcuts(page, hasSettingsBack: true);
             Navigate(page, "CaptureModeButton");
             if (Environment.GetEnvironmentVariable("CAPTURERACK_CLOSE_QC_FILE") is { } closeFile)
             {

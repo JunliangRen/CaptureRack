@@ -13,14 +13,6 @@ public sealed partial class MainPage
 
     private void InstallMonitorShortcuts()
     {
-        var back = new KeyboardAccelerator { Key = VirtualKey.Left, Modifiers = VirtualKeyModifiers.Menu };
-        back.Invoked += (_, args) =>
-        {
-            if (closing || SettingsPage.Visibility != Visibility.Visible) return;
-            CloseSettings();
-            args.Handled = true;
-        };
-        KeyboardAccelerators.Add(back);
         workspaceShortcuts = new StudioWorkspaceShortcuts
         {
             Capabilities = () => rfSelected ? RfContent.ShortcutCapabilities : MonitorContent.CurrentCapabilities,
@@ -35,6 +27,15 @@ public sealed partial class MainPage
             InvokeTransport = command => rfSelected ? RfContent.RunShortcut(command) : MonitorContent.RunShortcut(command)
         };
         Studio.StudioShortcuts.Install(this, RunStudioShortcut);
+
+        var back = new KeyboardAccelerator { Key = VirtualKey.Left, Modifiers = VirtualKeyModifiers.Menu };
+        back.Invoked += (_, args) =>
+        {
+            if (closing || SettingsPage.Visibility != Visibility.Visible) return;
+            CloseSettings();
+            args.Handled = true;
+        };
+        KeyboardAccelerators.Add(back);
     }
 
     private bool RunStudioShortcut(StudioShortcut command)
