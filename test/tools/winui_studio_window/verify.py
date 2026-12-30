@@ -190,7 +190,10 @@ if __name__ == "__main__":
             os.environ["CAPTURERACK_STUDIO_RF_HISTORY"] = "0" if args.compare_rf_history else "1"
             if not args.compare_rf_history:
                 os.environ["CAPTURERACK_RF_REPORT_ACTION"] = "1" if args.compare_rf_clips else "0"
+        os.environ.pop("CAPTURERACK_STUDIO_RF_CREATE_FOLDER", None)
         before = exercise(baseline, evidence / "before", True, rf=True)
+        if args.compare_rf_clips:
+            os.environ["CAPTURERACK_STUDIO_RF_CREATE_FOLDER"] = "1"
         if args.compare_rf_history:
             os.environ["CAPTURERACK_STUDIO_RF_HISTORY"] = "1"
         if args.compare_rf_report_action:
@@ -210,7 +213,7 @@ if __name__ == "__main__":
                 [clip] = (evidence / revision).glob("native_*_IQ_1.024msps.flac")
                 verify_iq_flac(clip, fixture=True, require_report=args.compare_rf_clips or revision == "after")
                 if check_clips:
-                    clips = list((evidence / revision / "receiver").glob("*_IQ_*.flac"))
+                    clips = list((evidence / revision / "receiver").rglob("*_IQ_*.flac"))
                     assert len(clips) == 2
                     for clip in clips:
                         verify_iq_flac(clip, fixture=True)

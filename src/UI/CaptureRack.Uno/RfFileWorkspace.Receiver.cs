@@ -283,7 +283,7 @@ public sealed partial class RfFileWorkspace
         if (closed || !receiverMode || !presented) { folderSpace.Clear(); spaceClock.Stop(); return; }
         spaceClock.Start();
         string folder = IqFolder.Text.Trim();
-        if (!Path.IsPathFullyQualified(folder))
+        if (!RecordingPaths.IsOutputFolder(folder))
         {
             folderSpace.Clear();
             measuredFolder = folder;
@@ -378,7 +378,7 @@ public sealed partial class RfFileWorkspace
             if (!closed) UpdateReceiverCommands();
             return;
         }
-        if (!Path.IsPathFullyQualified(IqFolder.Text.Trim()) || SelectedRecording is not { } request) return;
+        if (!RecordingPaths.IsOutputFolder(IqFolder.Text.Trim()) || SelectedRecording is not { } request) return;
         try
         {
             rfHistory.ClearSelection();
@@ -473,7 +473,7 @@ public sealed partial class RfFileWorkspace
             PreviewStop = PreviewStopState.Available,
             SourceReady = ReceiverReady,
             PreviewReady = receiver?.Latest != null,
-            OutputDirectoryReady = Path.IsPathFullyQualified(IqFolder.Text.Trim()),
+            OutputDirectoryReady = RecordingPaths.IsOutputFolder(IqFolder.Text.Trim()),
             FinalizingRecording = recording != null && directReadings == null && !recording.Ready.IsCompletedSuccessfully
         }.Evaluate();
         bool idle = commands.Idle;

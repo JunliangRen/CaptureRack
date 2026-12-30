@@ -88,7 +88,7 @@ public sealed class RfCaptureSessionTests
         async Task<RfRampQc> Take(string name)
         {
             var firstReading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var recording = session.RecordAsync(false, Ramp, Path.Combine(directory.FullName, name),
+            var recording = session.RecordAsync(false, Ramp, Path.Combine(directory.FullName, "new", "child", name),
                 null, () => null, m => firstReading.TrySetResult());
             await receiver.AdvanceUntil(Task.WhenAny(firstReading.Task, recording));
             if (recording.IsCompleted) await recording;
@@ -222,6 +222,22 @@ public sealed class RfCaptureSessionTests
         finally { folder.Delete(true); }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DirectCaptureRejectsRelativeFoldersBeforeOpeningTheReceiver(bool ramp)
+    {
+        int calls = 0;
+        var session = new RfCaptureSession(_ => throw new InvalidOperationException(),
+            (_, _, _, _, _, _) => { calls++; return null; });
+        var request = Ramp with { TestRamp = ramp };
+        await Assert.ThrowsAsync<ArgumentException>(() => session.RecordAsync(false, request,
+            Path.Combine("relative", "clip"), null, () => null, _ => { }));
+        await session.HistoryIdle.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        Assert.False(session.RecordingActive);
+        Assert.Equal(0, calls);
+    }
+
     [Fact]
     public async Task FileModeRejectsRecordingEvenWhenCalledOutsideTheView()
     {
@@ -252,7 +268,7 @@ public sealed class RfCaptureSessionTests
             Interlocked.Increment(ref releases);
             return null;
         });
-        Task Record() => session.RecordAsync(false, Ramp, "unused", null, () => null, _ => { });
+        Task Record() => session.RecordAsync(false, Ramp, Path.Combine(Path.GetTempPath(), "unused"), null, () => null, _ => { });
         var recording = Record();
         Task close;
         try
@@ -356,12 +372,12 @@ public sealed class RfCaptureSessionTests
     [Fact]
     public async Task FailedVerificationDoesNotPoisonSubsequentFile()
     {
-        var first = new RfRampQc("first", false, null, new(1, 0, 1021));
-        var second = first with { FinalPath = "second" };
+        var first = new RfRampQc(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()), false, null, new(1, 0, 1021));
+        var second = first with { FinalPath = first.FinalPath + "-second" };
         var results = new List<(RfRampQc File, Task Result)>();
         var session = new RfCaptureSession(qc => qc == first
             ? Task.FromException(new InvalidDataException("Invalid first ramp")) : Task.CompletedTask,
-            (_, prefix, _, _, _, _) => prefix == "first" ? first : second);
+            (_, prefix, _, _, _, _) => prefix == first.FinalPath ? first : second);
         session.VerificationQueued += (qc, _, result) => results.Add((qc, result));
         foreach (var file in new[] { first, second })
             await session.RecordAsync(false, Ramp, file.FinalPath, null, () => null, _ => { });

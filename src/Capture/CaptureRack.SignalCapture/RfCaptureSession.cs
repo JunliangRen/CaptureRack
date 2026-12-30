@@ -99,16 +99,20 @@ public sealed class RfCaptureSession
             {
                 var clip = new RfReceiverClip(prefix + request.Suffix) { Progress = report };
                 if (live == null)
-                    clip.BeginDirect(write, prefix, ffmpeg, vga, checks, createDirectory: false, token);
+                    clip.BeginDirect(write, prefix, ffmpeg, vga, checks, createDirectory: true, token);
                 else
-                    clip.BeginAttached(live, prefix, ffmpeg, checks, createDirectory: false, detach: null, token);
+                    clip.BeginAttached(live, prefix, ffmpeg, checks, createDirectory: true, detach: null, token);
                 TrackHistory(ClipHistory.ObserveAsync(clip, request.Rtl != null));
                 await clip.Completion;
                 return;
             }
-            var qc = await Task.Run(() => live is null
-                ? write(prefix, ffmpeg, vga, report, null, null, token)
-                : live.Record(prefix, ffmpeg, token, report));
+            var qc = await Task.Run(() =>
+            {
+                RfReceiverClip.PrepareOutput(prefix + request.Suffix);
+                return live is null
+                    ? write(prefix, ffmpeg, vga, report, null, null, token)
+                    : live.Record(prefix, ffmpeg, token, report);
+            });
             if (qc is not null)
             {
                 var check = new RfRampCheck(checks, qc, verify);

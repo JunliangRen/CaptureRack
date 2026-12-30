@@ -1,4 +1,5 @@
 using CaptureRack.Monitoring.Rf;
+using CaptureRack.Recording;
 
 namespace CaptureRack.SignalCapture;
 
@@ -192,13 +193,19 @@ public class RfReceiverClip
             detach, verification, createDirectory);
     }
 
+    internal static void PrepareOutput(string path)
+    {
+        if (System.IO.Path.GetDirectoryName(path) is not { } folder || RecordingPaths.PrepareOutputFolder(folder) == null)
+            throw new ArgumentException("An absolute RF output folder is required.", nameof(path));
+    }
+
     internal void Begin(Func<RfRampQc?> write, Action detach, RfRampVerificationQueue verification, bool createDirectory = false)
     {
         Completion = Task.Run(async () =>
         {
             try
             {
-                if (createDirectory) Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Path))!);
+                if (createDirectory) PrepareOutput(Path);
                 var qc = write();
                 if (!Detached.Task.IsCompleted) detach();
                 if (qc != null)

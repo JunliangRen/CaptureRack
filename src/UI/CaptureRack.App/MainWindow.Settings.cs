@@ -30,9 +30,8 @@ public sealed partial class MainWindow
     private readonly RecordingFolderProbe<(ulong AvailableBytes, ulong TotalBytes)> storageProbe = new(WindowsDiskSpace.Query);
     private string? checkedFolder;
     private (ulong AvailableBytes, ulong TotalBytes)? diskSpace;
-    private string? verifiedOutputFolder;
-    private bool verifiedOutputFolderExists;
-    private int outputFolderCheckVersion;
+    private readonly RecordingFolderProbe<(ulong AvailableBytes, ulong TotalBytes)> rfStorageProbe = new(RecordingFolderSpace.QueryVolume);
+    private bool checkedRfFolder;
     private readonly SettingsWriteQueue<CaptureSettings> settingsWrites;
     private string activeTheme = "System";
 
@@ -111,61 +110,12 @@ public sealed partial class MainWindow
         ApplySettingsLanguage(language, settings.DeckLink.VideoFormat, settings.DeckLink.AudioFormat, settings.DeckLink.AudioChannels);
         RestoreRecordingEncoding(settings.RecordingEncoding);
         OutputPath.Text = settings.OutputFolder ?? "";
-        _ = VerifyOutputFolderAsync();
         RecordingLabelBox.Text = settings.RecordingLabel ?? "";
         UpdateRecordingFilenamePreview();
         if (result.Error == null && settings.LanguageOverride != language)
             EnqueueSettingsSave(settings with { LanguageOverride = language });
         settingsReady = true;
         loading = false;
-    }
-
-    private bool IsOutputFolderReady()
-    {
-        var directory = OutputPath.Text.Trim();
-        if (directory.Length == 0 || !Path.IsPathFullyQualified(directory))
-            return false;
-        if (string.Equals(verifiedOutputFolder, directory, StringComparison.Ordinal))
-            return verifiedOutputFolderExists;
-        _ = VerifyOutputFolderAsync();
-        return true;
-    }
-
-    private async Task VerifyOutputFolderAsync()
-    {
-        if (closing)
-            return;
-        var directory = OutputPath.Text.Trim();
-        if (directory.Length == 0 || !Path.IsPathFullyQualified(directory))
-        {
-            verifiedOutputFolder = directory;
-            verifiedOutputFolderExists = false;
-            return;
-        }
-        if (string.Equals(verifiedOutputFolder, directory, StringComparison.Ordinal))
-            return;
-
-        var version = ++outputFolderCheckVersion;
-        bool exists;
-        try
-        {
-            exists = await Task.Run(() => Directory.Exists(directory));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            exists = false;
-        }
-        if (closing || version != outputFolderCheckVersion)
-            return;
-        if (!string.Equals(directory, OutputPath.Text.Trim(), StringComparison.Ordinal))
-            return;
-
-        var changed = !string.Equals(verifiedOutputFolder, directory, StringComparison.Ordinal) ||
-            verifiedOutputFolderExists != exists;
-        verifiedOutputFolder = directory;
-        verifiedOutputFolderExists = exists;
-        if (changed && settingsReady)
-            UpdateControls();
     }
 
     private void ApplyThemeSelection(string? theme)
@@ -268,7 +218,7 @@ public sealed partial class MainWindow
             EnqueueSettingsSave(updated);
         }
         UpdateConfigurationStatus();
-        if (!closing && !string.Equals(checkedFolder, OutputPath.Text.Trim(), StringComparison.Ordinal))
+        if (!closing && (checkedRfFolder != IsRfActive || !string.Equals(checkedFolder, OutputPath.Text.Trim(), StringComparison.Ordinal)))
             _ = RefreshStorageAsync();
     }
 
@@ -480,32 +430,32 @@ public sealed partial class MainWindow
     private Task RefreshStorageAsync()
     {
         var directory = OutputPath.Text.Trim();
+        bool rf = IsRfActive;
         if (!settingsReady || closing || directory.Length == 0)
         {
             storageProbe.Clear();
+            rfStorageProbe.Clear();
             return Task.CompletedTask;
         }
-        return storageProbe.RefreshAsync(directory, (path, result) =>
+        // RF may target a new folder. Estimate space on its nearest existing parent without creating anything.
+        var probe = rf ? rfStorageProbe : storageProbe;
+        return probe.RefreshAsync(directory, (path, result) =>
         {
-            if (closing || path != OutputPath.Text.Trim()) return;
+            if (closing || rf != IsRfActive || path != OutputPath.Text.Trim()) return;
+            checkedRfFolder = rf;
             checkedFolder = path;
             diskSpace = result;
-            bool previouslyAvailable = verifiedOutputFolder == path && verifiedOutputFolderExists;
-            verifiedOutputFolder = path;
-            verifiedOutputFolderExists = result.HasValue;
-            if (previouslyAvailable != verifiedOutputFolderExists)
-                UpdateControls();
-            else
-                UpdateConfigurationStatus();
+            UpdateConfigurationStatus();
         });
     }
 
     private void ShowStorageStatus(VideoMode? selectedMode, Views.DeckLinkModeOption? mode)
     {
         var directory = OutputPath.Text.Trim();
-        var capacity = directory == checkedFolder && diskSpace is { } space
+        var measured = checkedRfFolder == IsRfActive ? checkedFolder : null;
+        var capacity = directory == measured && diskSpace is { } space
             ? GetRecordingCapacity(space.AvailableBytes, selectedMode, mode) : (RecordingCapacity?)null;
-        OutputStorageCard.ShowStorage(FooterRightCluster, directory, checkedFolder, capacity, diskSpace?.TotalBytes ?? 0, L, settingsCulture);
+        OutputStorageCard.ShowStorage(FooterRightCluster, directory, measured, capacity, diskSpace?.TotalBytes ?? 0, L, settingsCulture);
     }
 
     private RecordingCapacity GetRecordingCapacity(ulong availableBytes, VideoMode? video, Views.DeckLinkModeOption? mode)

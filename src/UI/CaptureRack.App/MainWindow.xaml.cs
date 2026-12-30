@@ -1004,7 +1004,6 @@ public sealed partial class MainWindow : Window
 
     private void OutputPath_TextChanged(object sender, TextChangedEventArgs e)
     {
-        _ = VerifyOutputFolderAsync();
         LiveMediaInspector?.NotifyOutputFolderChanged();
         UpdateRecordingFilenamePreview();
         UpdateControls();
@@ -1180,15 +1179,10 @@ public sealed partial class MainWindow : Window
             if (rfSession.RecordingActive) { rfSession.StopRecording(); UpdateControls(); }
             else if (rfInspector.Selection is { } selected)
             {
-                var directory = OutputPath.Text.Trim();
-                var exists = Path.IsPathFullyQualified(directory) && await Task.Run(() => Directory.Exists(directory));
-                if (closing || !IsRfActive || rfInspector.IsPlayback || rfSession.RecordingActive)
-                    return;
-                verifiedOutputFolder = directory;
-                verifiedOutputFolderExists = exists;
-                if (!exists)
+                if (closing || finishingMediaForClose) return;
+                if (!RecordingPaths.IsOutputFolder(OutputPath.Text.Trim()))
                 {
-                    SetStatus("ChooseOutput", "ExistingOutput", InfoBarSeverity.Warning);
+                    SetStatus("ChooseOutput", "RfReadyHint", InfoBarSeverity.Warning);
                     UpdateControls();
                     if (!IsInspectorOpen)
                         ToggleInspector();
@@ -2180,7 +2174,7 @@ public sealed partial class MainWindow : Window
             InvalidBitrate = HasInvalidSoftwareBitrate,
             HasOutputPath = !string.IsNullOrWhiteSpace(OutputPath.Text),
             OutputDirectoryReady = input == WorkspaceInputKind.RfReceiver && !finishingMediaForClose && !closing &&
-                !rfSession.RecordingActive && qcStop is null && IsOutputFolderReady()
+                !rfSession.RecordingActive && qcStop is null && RecordingPaths.IsOutputFolder(OutputPath.Text.Trim())
         };
     }
 

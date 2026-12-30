@@ -451,7 +451,8 @@ public static partial class StartupHook
             await ReadClipboardAsync(text => text.Split(Environment.NewLine)[0] == $"Source: {device.Label}");
             await Until(() => glyph.Glyph == "\uE8C8", "RF copy confirmation reset");
         }
-        Control<TextBox>("IqFolder").Text = Evidence;
+        var destination = Path.Combine(Evidence, "new", "clips");
+        Control<TextBox>("IqFolder").Text = destination;
         await Until(() => Control<TextBlock>("CapacityStatus").Text.Contains("GiB"), "recording capacity");
         var rate = Control<ComboBox>("DddRate");
         rate.SelectedIndex = 2;
@@ -461,11 +462,13 @@ public static partial class StartupHook
         await Until(() => StudioWindowContract.RfChipValues(workspace).FirstOrDefault() == "40 MSPS", "restored 40 MSPS output");
         Control<CheckBox>("DddRamp").IsChecked = true;
         var output = Part(workspace, "ReceiverOutput");
-        CheckStorageMeters(output, Part(workspace, "StatusFooter"), Evidence, true);
+        CheckStorageMeters(output, Part(workspace, "StatusFooter"), destination, true);
         ((TextBox)Part(output, "RecordingLabelBox")).Text = "Side:03";
         await Until(() => ((TextBlock)Part(output, "RecordingFilenamePreview")).Text ==
             "Side_03_CaptureRack_YYYYMMDD_HHmmss_fff_TestData_DdD_40.000msps.flac", "labeled RF filename preview");
+        if (Directory.Exists(destination)) throw new InvalidDataException("RF folder created before recording.");
         var direct = await CheckDirectRfRecordingAsync(page, workspace, preview, record, 40_000_000, ramp: true);
+        if (Path.GetDirectoryName(direct) != destination) throw new InvalidDataException("Unexpected RF output path.");
         Press(preview);
         await Until(() =>
         {

@@ -216,7 +216,7 @@ public sealed class WorkspaceCommandTests
             (media with { SourceCanRecord = false, SupportsRecording = false }, "DsRecordUnsupported"),
             (rf with { SourceReady = false }, "RfReadyHint"),
             (rf with { PreviewReady = false }, "WaitingPreview"),
-            (rf with { OutputDirectoryReady = false, SourceReady = false }, "ExistingOutput")
+            (rf with { OutputDirectoryReady = false, SourceReady = false }, "ChooseOutput")
         })
             Assert.Equal(new WorkspaceCommand(false, reason), state.Evaluate().Recording);
 

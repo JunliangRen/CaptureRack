@@ -10,6 +10,8 @@ public sealed class RecordingPathTests
     [InlineData("relative")]
     public void CameraRecordingRequiresAnAbsoluteFolder(string path)
     {
+        Assert.False(RecordingPaths.IsOutputFolder(path));
+        Assert.Null(RecordingPaths.PrepareOutputFolder(path));
         Assert.False(RecordingPaths.IsCameraOutputFolder(path));
         Assert.Null(RecordingPaths.PrepareCameraOutputFolder(path));
     }
@@ -21,6 +23,9 @@ public sealed class RecordingPathTests
         try
         {
             string folder = Path.Combine(root.FullName, "卷 01", "camera");
+            Assert.True(RecordingPaths.IsOutputFolder(folder));
+            Assert.False(RecordingPaths.IsOutputFolder(folder + '\0'));
+            Assert.Null(RecordingPaths.PrepareOutputFolder(folder + '\0'));
             Assert.True(RecordingPaths.IsCameraOutputFolder(folder));
             Assert.False(Directory.Exists(folder));
             Assert.Equal(folder, RecordingPaths.PrepareCameraOutputFolder(folder));

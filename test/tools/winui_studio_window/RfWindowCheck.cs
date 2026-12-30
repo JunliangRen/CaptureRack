@@ -159,7 +159,9 @@ public sealed partial class MainWindow
         var choices = panel.SourceCard.DeviceBox;
         var file = choices.SelectedItem;
         var originalFolder = OutputPath.Text;
-        var folder = Directory.CreateDirectory(Path.Combine(evidence, "receiver")).FullName;
+        var create = Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_RF_CREATE_FOLDER") == "1";
+        var folder = Path.Combine(evidence, "receiver");
+        if (!create) Directory.CreateDirectory(folder);
         OutputPath.Text = folder;
         choices.SelectedItem = choices.Items.Cast<SignalCapture.RfDeviceChoice>().Single(device => device.Rtl != null);
         var tuning = panel.CaptureTuningCard;
@@ -173,10 +175,17 @@ public sealed partial class MainWindow
                 press(StartButton);
                 await until(() => rfSession.PreviewActive && displayedRfMeasurement?.Frames > 0, "RTL receiver preview");
             }
+            if (create)
+            {
+                OutputPath.Text = Path.Combine(folder, $"take-{i}", "clips");
+                await until(() => checkedFolder == OutputPath.Text && diskSpace.HasValue, "capacity before creating RF folder");
+                if (Directory.Exists(OutputPath.Text)) throw new InvalidDataException("Folder created before recording.");
+            }
             await until(() => RecordButton.IsEnabled, "record command ready");
             press(RecordButton);
             await until(() => rfWriterActive && RecordButton.IsEnabled, "RTL writer received samples");
             var path = RfFile.Text;
+            if (Path.GetDirectoryName(path) != OutputPath.Text) throw new InvalidDataException("Unexpected RF output path.");
             press(RecordButton);
             await until(() => !rfSession.RecordingActive && !rfWriterActive && File.Exists(path + ".json"), "RTL clip saved");
             if (expectHistory)

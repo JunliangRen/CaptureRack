@@ -222,7 +222,7 @@ public sealed class RtlIqTests : IDisposable
         var stages = new ConcurrentQueue<RfClipStage>();
         session.ClipHistory.Changed += entry => stages.Enqueue(entry.Stage);
         var levels = new RfReceiverReadings(input.HardwareRate);
-        string prefix = Path.Combine(output.FullName, "native");
+        string prefix = Path.Combine(output.FullName, "new", "child", "native");
         var recording = session.RecordAsync(false, input, prefix, null, () => 4, levels.Report);
         try
         {

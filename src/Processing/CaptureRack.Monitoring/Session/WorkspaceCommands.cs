@@ -88,7 +88,8 @@ public readonly record struct WorkspaceCommandState
         {
             if (checkingFile) recordReason = "TooltipWaitForQc";
             else if (InvalidBitrate) recordReason = "EncodingBadBitrate";
-            else if (!HasOutputPath || (rf && !OutputDirectoryReady)) recordReason = "ExistingOutput";
+            else if (rf && !OutputDirectoryReady) recordReason = "ChooseOutput";
+            else if (!rf && !HasOutputPath) recordReason = "ExistingOutput";
             else if (rf) recordReason = !SourceReady ? "RfReadyHint" : PreviewActive ? "WaitingPreview" : null;
             else if (!PreviewActive) recordReason = "PreviewBeforeRecording";
             else if (Input == WorkspaceInputKind.Media) recordReason = SupportsRecording ? "WaitingFirstFrame" : "DsRecordUnsupported";

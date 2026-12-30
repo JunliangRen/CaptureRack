@@ -46,14 +46,21 @@ public sealed class RfReceiverClipTests : IDisposable
                 await Task.Delay(20, Stop);
                 send([0, 0], 2);
                 Assert.Equal(i == 1 ? 1 : 5, (monitor?.Latest ?? meter.Latest)?.Frames);
-                string prefix = Path.Combine(folder.FullName, $"segment-{i}");
+                if (i == 1)
+                {
+                    await CheckDirectoryConflict(session, monitor, input);
+                    entries.Clear();
+                }
+                string target = Path.Combine(folder.FullName, $"take-{i}", "clips");
+                Assert.False(Directory.Exists(target));
+                string prefix = Path.Combine(target, $"segment-{i}");
                 var attached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 void OnChanged(RfClipEntry entry)
                 {
                     if (entry.Stage == RfClipStage.Recording) attached.TrySetResult();
                 }
                 history.Changed += OnChanged;
-                var clip = monitor?.StartClip(prefix);
+                var clip = monitor?.StartClip(prefix, createDirectory: true);
                 var recording = clip == null
                     ? session.RecordAsync(false, input, prefix, null, () => null, _ => { })
                     : history.ObserveAsync(clip, iq);
@@ -85,6 +92,31 @@ public sealed class RfReceiverClipTests : IDisposable
             await session.StopForCloseAsync().WaitAsync(Timeout, CancellationToken.None);
             await preview.WaitAsync(Timeout, CancellationToken.None);
         }
+    }
+
+    private async Task CheckDirectoryConflict(RfCaptureSession session, RfReceiverMonitor? monitor, RfRecording input)
+    {
+        string conflict = Path.Combine(folder.FullName, "occupied");
+        await File.WriteAllTextAsync(conflict, "prior", Stop);
+        string rejected = Path.Combine(conflict, "segment");
+        if (monitor == null)
+        {
+            await Assert.ThrowsAnyAsync<IOException>(() => session.RecordAsync(false, input, rejected, null,
+                () => null, _ => { }).WaitAsync(Timeout, Stop));
+            await session.HistoryIdle.WaitAsync(Timeout, Stop);
+            Assert.True(session.PreviewActive);
+            Assert.False(session.RecordingActive);
+            Assert.Equal(RfClipStage.Failed, session.ClipHistory.Latest?.Stage);
+            Assert.Null(session.ClipHistory.Latest?.Report);
+        }
+        else
+        {
+            var failed = monitor.StartClip(rejected, createDirectory: true);
+            await Assert.ThrowsAnyAsync<IOException>(() => failed.Completion.WaitAsync(Timeout, Stop));
+            Assert.False(monitor.Completion.IsCompleted);
+            Assert.False(failed.OwnsMedia);
+        }
+        Assert.Equal("prior", await File.ReadAllTextAsync(conflict, Stop));
     }
 
     [Fact]
