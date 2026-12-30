@@ -1,5 +1,6 @@
 using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -8,6 +9,27 @@ namespace CaptureRack.Studio;
 public sealed partial class StudioHeader : Grid
 {
     public StudioHeader() => InitializeComponent();
+
+    internal void BindNavigation(Action<ActiveAppPage> selectWorkspace, Action toggleSettings)
+    {
+        Navigation.Capture.Click += (_, _) => selectWorkspace(ActiveAppPage.Capture);
+        Navigation.QualityControl.Click += (_, _) => selectWorkspace(ActiveAppPage.QcCenter);
+        OpenSettingsButton.Click += (_, _) => toggleSettings();
+    }
+
+    internal void ApplyLanguage(Func<string, string> localize, params StudioCapturePage[] pages)
+    {
+        Navigation.SetLabels(localize("CaptureModeTab"), localize("QcCenterTab"));
+        var settings = localize("Settings");
+        AutomationProperties.SetName(OpenSettingsButton, settings);
+        ToolTipService.SetToolTip(OpenSettingsButton, settings);
+        ToolTipService.SetToolTip(ToggleInspectorButton, localize("Capture"));
+        foreach (var page in pages)
+        {
+            ToolTipService.SetToolTip(page.Workbench.PinInspectorButton, localize("PinInspector"));
+            ToolTipService.SetToolTip(page.Workbench.CloseInspectorButton, localize("CloseInspector"));
+        }
+    }
 
     internal void ShowPage(ActiveAppPage page)
     {
@@ -24,10 +46,32 @@ public sealed partial class StudioHeader : Grid
         if (!ReferenceEquals(QuickSourceDot.Fill, brush)) QuickSourceDot.Fill = brush;
     }
 
-    internal SourceRackRow SourceRow(string id, string icon, string name, string subtitle, string? badge, bool writing, bool selected)
+    private StudioSourceRack? rack;
+
+    internal void ShowSources(IReadOnlyList<StudioSource> sources, string selectedId, bool writing, bool canSwitch,
+        Func<string, string> localize, Func<StudioSource, bool>? nativeAvailable = null, bool refresh = false)
     {
+        if (SourceRackList.IsEnabled != canSwitch)
+        {
+            SourceRackList.IsEnabled = canSwitch;
+            SourceRackLockNotice.Visibility = canSwitch ? Visibility.Collapsed : Visibility.Visible;
+        }
+        if (!refresh && rack?.Current.Source.Id == selectedId && rack.Current.Writing == writing) return;
+
+        rack = StudioSourceRack.Create(sources, selectedId, writing, localize, nativeAvailable);
+        ConfigurationSummary.Text = rack.Current.Name;
+        QuickSourceIcon.Glyph = rack.Current.Source.Icon;
+        AutomationProperties.SetName(QuickSourceButton, rack.AccessibleName);
+        SourceRackHeading.Text = localize("SourceRackHeading");
+        SourceRackLockNotice.Text = localize("SourceRackLockedNotice");
+        SourceRackList.ItemsSource = rack.Items.Select(SourceRow).ToArray();
+    }
+
+    private SourceRackRow SourceRow(StudioSourceItem item)
+    {
+        var (source, name, subtitle, badge, writing, selected) = item;
         Brush Brush(string key) => CaptureRack.App.StudioBrushes.Resolve(this, key);
-        return new(id, icon, name, subtitle, badge ?? "", badge == null ? Visibility.Collapsed : Visibility.Visible,
+        return new(source.Id, source.Icon, name, subtitle, badge ?? "", badge == null ? Visibility.Collapsed : Visibility.Visible,
             Brush(writing ? "StudioRecSoftBrush" : "StudioCardBrush"), Brush(writing ? "StudioRecTextBrush" : "StudioTextMutedBrush"),
             Brush(selected ? "StudioAccentSoftBrush" : "StudioPanelSecondaryBrush"),
             Brush(selected ? "StudioAccentBrush" : "StudioHairlineBrush"), Brush(selected ? "StudioAccentBrush" : "StudioTextSecondaryBrush"));
@@ -48,12 +92,6 @@ public sealed partial class StudioHeader : Grid
     internal void SetInspectorOpen(bool open) => ToggleInspectorButton.Background = open
         ? CaptureRack.App.StudioBrushes.Resolve(this, "StudioSegmentActiveBrush")
         : CaptureRack.App.StudioBrushes.Transparent;
-
-    internal void SetRackAvailability(bool canSwitch)
-    {
-        SourceRackList.IsEnabled = canSwitch;
-        SourceRackLockNotice.Visibility = canSwitch ? Visibility.Collapsed : Visibility.Visible;
-    }
 
     internal event Action<string>? SourceSelected;
 

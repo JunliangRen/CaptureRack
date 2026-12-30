@@ -15,6 +15,31 @@ using Windows.Foundation;
 // Both acceptance hosts inspect the rendered control tree through this same fixture.
 internal static class StudioWindowContract
 {
+    internal static void CheckTestSignalRack(FrameworkElement header, Func<string, string> label, bool writing)
+    {
+        var trigger = (Button)header.FindName("QuickSourceButton");
+        var title = label("BackendTestSignalName");
+        var list = (ItemsControl)header.FindName("SourceRackList");
+        if (((TextBlock)header.FindName("ConfigurationSummary")).Text != title ||
+            ((FontIcon)header.FindName("QuickSourceIcon")).Glyph != StudioSourceCatalog.TestSignal.Icon ||
+            Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(trigger) != $"{label("Capture")} \u00B7 {title}" ||
+            ((TextBlock)header.FindName("SourceRackHeading")).Text != label("SourceRackHeading") ||
+            list.IsEnabled || ((TextBlock)header.FindName("SourceRackLockNotice")).Visibility != Visibility.Visible)
+            throw new InvalidDataException("The test-signal header, accessible name or preview lock changed.");
+        var rows = ((System.Collections.IEnumerable)list.ItemsSource).Cast<object>().ToArray();
+        if (rows.Length != 6) throw new InvalidDataException("The source menu lost a workspace.");
+        string Read(object row, string key) => row.GetType().GetProperty(key)!.GetValue(row)!.ToString()!;
+        foreach (var source in StudioSourceCatalog.All.Where(s => s.Support != StudioSourceSupport.Native))
+        {
+            var row = rows.Single(r => Read(r, "BackendId") == source.Id);
+            var badge = source == StudioSourceCatalog.Audio ? label("SourceStatusPlanned") :
+                source == StudioSourceCatalog.TestSignal && writing ? label("RecordingClock") : "";
+            if (Read(row, "Name") != label(source.Name) || Read(row, "Subtitle") != label(source.Description) ||
+                Read(row, "BadgeText") != badge || Read(row, "BadgeVisibility") != (badge == "" ? "Collapsed" : "Visible"))
+                throw new InvalidDataException($"Incorrect source row for {source.Id} while writing={writing}.");
+        }
+    }
+
     internal static void CheckRootShortcuts(UIElement root, bool hasSettingsBack)
     {
         if (root.KeyboardAcceleratorPlacementMode != KeyboardAcceleratorPlacementMode.Hidden ||
@@ -1307,6 +1332,58 @@ internal static class StudioWindowContract
         writer.Write(0); writer.Write(pixels.Length);
         writer.Write(0); writer.Write(0); writer.Write(0); writer.Write(0);
         writer.Write(pixels);
+    }
+
+    internal static async Task StopFromSettingsAsync(FrameworkElement root, Action<Button> press,
+        Func<Func<bool>, string, Task> until, Func<Task> stop)
+    {
+        FrameworkElement? Visible(string name) => FindVisible(root, name);
+        var record = (Button?)Visible("RecordButton") ?? throw new InvalidDataException("No recording command.");
+        press((Button)Visible("OpenSettingsButton")!);
+        await until(() => Visible("BackButton") != null && ReferenceEquals(record, Visible("RecordButton")) &&
+            record.IsEnabled && Visible("RecordingElapsed") != null, "stop available in Settings");
+        await stop();
+        await until(() => Visible("RecordingElapsed") == null && Visible("BackButton") != null &&
+            ReferenceEquals(record, Visible("RecordButton")), "recording finished in Settings without losing preview");
+        press((Button)Visible("CaptureModeButton")!);
+        await until(() => Visible("LayoutFocusBtn") != null, "return from Settings after stop");
+    }
+
+    internal static async Task CheckRecordingNavigationAsync(FrameworkElement root, FrameworkElement header,
+        FrameworkElement output, Func<string, string> label, Action<Button> press, Func<Func<bool>, string, Task> until)
+    {
+        FrameworkElement? Visible(string name) => FindVisible(root, name);
+        void Go(string name)
+        {
+            if (Visible(name) is not Button { IsEnabled: true } button)
+                throw new InvalidDataException($"Cannot use {name} during recording.");
+            press(button);
+        }
+
+        var clock = (TextBlock?)Visible("RecordingElapsed") ?? throw new InvalidDataException("Missing recording clock.");
+        var stop = (Button?)Visible("RecordButton") ?? throw new InvalidDataException("Missing stop command.");
+        foreach (var (command, marker) in new[] { ("QcModeButton", "CheckFileButton"), ("OpenSettingsButton", "BackButton") })
+        {
+            Go(command);
+            await until(() => Visible(marker) != null, $"recording navigation to {marker}");
+            var tick = clock.Text;
+            await until(() => ReferenceEquals(Visible("RecordingElapsed"), clock) && clock.Text != tick,
+                $"same recording clock advancing on {marker}");
+            CheckTestSignalRack(header, label, true);
+            CheckDestination(output, false, label);
+            if (!ReferenceEquals(Visible("RecordButton"), stop) || !stop.IsEnabled ||
+                new[] { "RecordingOutputPicker", "VideoCodecPicker", "AudioCodecPicker" }.Any(name =>
+                    ((Control)output.FindName(name)).IsEnabled))
+                throw new InvalidDataException("Navigation changed the stop command or unlocked the encoding.");
+            if (command == "QcModeButton" && (Visible("CheckFileButton") is not Button { IsEnabled: false } ||
+                Visible("RecoverMkvButton") is not Button { IsEnabled: false }))
+                throw new InvalidDataException("Manual QC or recovery unlocked during recording.");
+        }
+        Go("OpenSettingsButton");
+        await until(() => Visible("CheckFileButton") != null, "return from settings to QC during recording");
+        Go("CaptureModeButton");
+        await until(() => Visible("LayoutFocusBtn") != null, "return to the same monitor during recording");
+        CheckCaptureActions(root, true);
     }
 
     internal static async Task CheckRecordingTransitionAsync(Border pill, ProgressRing spinner, TextBlock label,

@@ -11,7 +11,6 @@ using CaptureRack.Recording;
 using CaptureRack.Recording.Windows;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage;
 
@@ -239,7 +238,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private void OpenSettings_Click(object sender, RoutedEventArgs e)
+    private void ToggleSettings()
     {
         if (activePage == ActiveAppPage.Settings)
             TryBackFromSettings();
@@ -298,8 +297,6 @@ public sealed partial class MainWindow
     {
         settingsCulture = CultureInfo.GetCultureInfo(language);
         BindRecordingOutput();
-        AutomationProperties.SetName(OpenSettingsButton, L("Settings"));
-        ToolTipService.SetToolTip(OpenSettingsButton, L("Settings"));
 
         InputHeading.Text = L("Capture");
         OutputStorageCard.ApplyDestinationLanguage(L);
@@ -354,10 +351,6 @@ public sealed partial class MainWindow
 
     private void UpdateConfigurationStatus()
     {
-        QuickSourceIcon.Glyph = activeModule.Descriptor.IconGlyph;
-        var modeName = L(activeModule.Descriptor.DisplayNameKey);
-        ConfigurationSummary.Text = modeName;
-        AutomationProperties.SetName(QuickSourceButton, $"{L("Capture")} · {modeName}");
         if (!IsDeckLinkActive)
         {
             TitleBarGrid.ShowSourceIndicator(IsRfActive ? ResolveRfDotBrushKey() :

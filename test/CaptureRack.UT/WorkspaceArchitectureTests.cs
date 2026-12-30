@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using CaptureRack.App;
 using CaptureRack.Core;
 using CaptureRack.Monitoring.Rf;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.DeckLink;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;
@@ -667,6 +668,14 @@ public sealed class WorkspaceArchitectureTests
         Assert.Contains("atiming:3:84", warnings);
         Assert.Contains("QcWarnClipping", warnings);
         Assert.Contains("fields:3", warnings);
+    }
+
+    [Fact]
+    public void SharedSourceMenuMatchesEveryRegisteredNativeModuleInOrder()
+    {
+        var modules = new WorkspaceModuleRegistry().Modules.Select(m => m.Descriptor);
+        Assert.Equal(modules.Select(m => (m.BackendId, m.DisplayNameKey, m.SubtitleKey, m.IconGlyph, m.IsImplementedInUi)),
+            StudioSourceCatalog.All.Select(s => (s.Id, s.Name, s.Description, s.Icon, s.Support != StudioSourceSupport.Planned)));
     }
 
     [Fact]

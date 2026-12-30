@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 
-def exercise(checkout, output, background, *, rf=False, card=None, firewire=False, media_device=None, media_baseline=False, media_rf_close=False, camera_report=False, create_camera_folder=False):
+def exercise(checkout, output, background, *, locked_navigation=False, rf=False, card=None, firewire=False, media_device=None, media_baseline=False, media_rf_close=False, camera_report=False, create_camera_folder=False):
     output.mkdir()
     firewire = firewire or os.environ.get('CAPTURERACK_WINDOW_FIREWIRE') == '1'
     if not rf and not card and not firewire and not media_device:
@@ -56,6 +56,7 @@ def exercise(checkout, output, background, *, rf=False, card=None, firewire=Fals
         subprocess.run(["dotnet", "publish", checkout / "src/CaptureRack.Probe", "-c", "Release",
                         "-p:Platform=x64", "-r", "win-x64", "--self-contained", "-o", output / "Probe"], check=True)
     env = dict(os.environ, CAPTURERACK_STUDIO_CHECK=str(output),
+               CAPTURERACK_LOCKED_NAVIGATION="1" if locked_navigation else "0",
                CAPTURERACK_EXPECT_BACKGROUND="1" if background else "0",
                CAPTURERACK_RF_CLOCK_BASELINE="1" if output.name == "before" else "0",
                CAPTURERACK_STUDIO_RF="1" if rf else "0")
@@ -169,6 +170,7 @@ if __name__ == "__main__":
     parser.add_argument("--firewire", action="store_true", help="compare native DV, TS188 and TS192 recording and preview")
     parser.add_argument("--encoding-restart", action="store_true", help="compare against a baseline that lost software settings in native mode")
     parser.add_argument("--camera-report", action="store_true", help="compare the exported DirectShow v1 diagnostic report")
+    parser.add_argument("--baseline-locked-navigation", action="store_true", help="baseline disabled QC and settings while recording")
     parser.add_argument("--baseline-background-qc", action="store_true", help="baseline already finalizes QC in the background")
     parser.add_argument("--uno-scopes", type=Path, help="compare native RF planes against a generated-CVBS Uno window run")
     args = parser.parse_args()
@@ -246,7 +248,8 @@ if __name__ == "__main__":
                 assert {key: scope("after")[key] for key in ("anchor", "rows")} == uno, standard + " native/Uno field or Y/U/V waveform differs"
         print("Native RF geometry, paused field and waveform parity verified.")
         sys.exit(0)
-    compare(exercise(baseline, evidence / "before", args.baseline_background_qc, camera_report=args.camera_report),
+    compare(exercise(baseline, evidence / "before", args.baseline_background_qc, camera_report=args.camera_report,
+                     locked_navigation=args.baseline_locked_navigation),
             exercise(candidate, evidence / "after", True, camera_report=args.camera_report))
     if args.encoding_restart:
         for name in ("before", "after"):

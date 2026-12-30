@@ -19,8 +19,7 @@ public sealed partial class MainWindow
 
     private void ApplyWorkspaceLanguage()
     {
-        Navigation.SetLabels(L("CaptureModeTab"), L("QcCenterTab"));
-        SourceRackHeading.Text = L("SourceRackHeading");
+        TitleBarGrid.ApplyLanguage(L, CapturePage);
         LayoutSegmentTrack.ApplyLanguage(L);
 
         LumaCard.ApplyLanguage(L);
@@ -28,9 +27,6 @@ public sealed partial class MainWindow
 
         SplitRightSwitcher.ApplyLanguage(L);
         EventsToolbar.ApplyLanguage(L);
-        ToolTipService.SetToolTip(ToggleInspectorButton, L("Capture"));
-        ToolTipService.SetToolTip(PinInspectorButton, L("PinInspector"));
-        ToolTipService.SetToolTip(CloseInspectorButton, L("CloseInspector"));
 
         AutomationProperties.SetName(PreviewImage, L("PreviewImage"));
         UpdatePreviewFullscreenIcon();

@@ -6,6 +6,40 @@ namespace CaptureRack.Monitoring.UT;
 public class StudioPageNavigationTests
 {
     [Theory]
+    [InlineData(WorkspaceInputKind.Capture, true)]
+    [InlineData(WorkspaceInputKind.Media, true)]
+    [InlineData(WorkspaceInputKind.RfReceiver, true)]
+    [InlineData(WorkspaceInputKind.RfReceiver, false)]
+    public void RecordingKeepsItsStopCommandAndLocksEditsAcrossPages(WorkspaceInputKind input, bool preview)
+    {
+        StudioPageNavigation pages = new();
+        var state = new WorkspaceCommandState
+        {
+            Input = input,
+            SettingsReady = true,
+            PreviewActive = preview,
+            RecordingActive = true,
+            PreviewStop = PreviewStopState.Available,
+            SupportsRecording = true,
+            BackgroundQcPending = true
+        };
+        foreach (var page in new[] { ActiveAppPage.Capture, ActiveAppPage.QcCenter, ActiveAppPage.Settings })
+        {
+            pages.Select(page);
+            Assert.Equal(page, pages.Current);
+            Assert.True(pages.ShowsCaptureFooter(state.RecordingActive));
+            Assert.False(state.CanSwitchSource);
+            var commands = state.Evaluate();
+            Assert.True(commands.Recording.Enabled);
+            Assert.False(commands.PreviewOrPlayback.Enabled);
+            Assert.False(commands.CanChooseOutput);
+            Assert.False(commands.CanCheckFile);
+            Assert.True(commands.ShowQcActivity);
+        }
+        Assert.Equal(ActiveAppPage.QcCenter, pages.Workspace);
+    }
+
+    [Theory]
     [InlineData(ActiveAppPage.Capture, true, true)]
     [InlineData(ActiveAppPage.Capture, false, true)]
     [InlineData(ActiveAppPage.QcCenter, true, true)]

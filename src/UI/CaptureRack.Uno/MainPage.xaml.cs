@@ -73,7 +73,7 @@ public sealed partial class MainPage : Page
         RfContent.RfSettingsChanged += MonitorContent.RememberRfSettings;
         RfContent.ReceiverKindChanged += UpdateMonitorPresentation;
         StudioHeader.SourceRackFlyout.Opening += (_, _) => UpdateSourceHeader();
-        StudioSettingsButton.Click += OpenSettings_Click;
+        StudioHeader.BindNavigation(page => ShowWorkspace(page == ActiveAppPage.Capture), ToggleSettings);
         RfContent.Footer.FooterStorageButton.Visibility = Visibility.Collapsed;
         foreach (var footer in new[] { MonitorContent.Footer, RfContent.Footer })
         {
@@ -81,8 +81,6 @@ public sealed partial class MainPage : Page
             footer.QcModeButtonRequested += (_, _) => ShowWorkspace(false);
             footer.CancelQcButtonRequested += (_, _) => CancelActiveQc();
         }
-        Navigation.Capture.Click += SelectWorkspace_Click;
-        Navigation.QualityControl.Click += SelectWorkspace_Click;
         var layout = MonitorContent.LayoutSelection;
         RfContent.BindLayout(layout);
         Studio.StudioLayoutStrip.Bind(layout, SettingsPage, MonitorContent.CapturePage, RfContent.CapturePage);
@@ -224,8 +222,7 @@ public sealed partial class MainPage : Page
             ShowSettingsNotice();
             RefreshToolchain();
             StudioHeader.ShowPage(pageNavigation.Current);
-            Navigation.SetLabels(StudioLabels.Get("CaptureModeTab"), StudioLabels.Get("QcCenterTab"));
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StudioSettingsButton, StudioLabels.Get("Settings"));
+            StudioHeader.ApplyLanguage(StudioLabels.Get, MonitorContent.CapturePage, RfContent.CapturePage);
             UpdateSourceHeader();
             var selected = Reports.DisplayedEntry?.Id;
             reports.TransformAll(entry => entry.Relocalize(StudioLabels.Get, StudioLabels.Culture));
@@ -270,7 +267,7 @@ public sealed partial class MainPage : Page
         ApplyAppearance();
     }
 
-    private async void OpenSettings_Click(object sender, RoutedEventArgs e)
+    private async void ToggleSettings()
     {
         if (pageNavigation.Current == ActiveAppPage.Settings)
         {
@@ -408,9 +405,6 @@ public sealed partial class MainPage : Page
         clipChecks.Add((opening, check));
     }
 
-    private void SelectWorkspace_Click(object sender, RoutedEventArgs e)
-        => ShowWorkspace(sender == Navigation.Capture);
-
     private void ShowWorkspace(bool capture)
     {
         pageNavigation.Select(capture ? ActiveAppPage.Capture : ActiveAppPage.QcCenter);
@@ -473,7 +467,6 @@ public sealed partial class MainPage : Page
 
     private void UpdateSourceHeader()
     {
-        var header = StudioHeader;
         string Label(string key) => StudioLabels.Get(key);
         var selected = selectedSource;
         bool showDeckLink = UnixDeckLinkAvailable && selected == StudioSourceCatalog.DeckLink;
@@ -493,27 +486,8 @@ public sealed partial class MainPage : Page
                 null, planned ? "PlannedBackendStageNotice" : "StudioNativeSourceHint", "StudioReturnTestSignal");
             SourceInfoInspector.Bind(selected, Label, status, planned ? "PlannedInspectorHint" : "StudioNativeSourceHint");
         }
-        UpdateSourceIndicator();
-        header.ConfigurationSummary.Text = Label(selected.Name);
-        header.QuickSourceIcon.Glyph = selected.Icon;
-        header.SourceRackHeading.Text = Label("SourceRackHeading");
-        header.SourceRackLockNotice.Text = Label("SourceRackLockedNotice");
-        header.SourceRackList.ItemsSource = Sources.Select(source =>
-        {
-            var active = source.Id == selected.Id;
-            bool writing = active && (rfSelected ? RfContent.WritingClip : MonitorContent.WritingClip);
-            var badge = writing ? "RecordingClock" : source.Support switch
-            {
-                StudioSourceSupport.Native when source == StudioSourceCatalog.DeckLink && UnixDeckLinkAvailable => null,
-                StudioSourceSupport.Native when source == DesktopCamera => null,
-                StudioSourceSupport.Native when IsMediaInput(source) => null,
-                StudioSourceSupport.Native => "StudioNativeSource",
-                StudioSourceSupport.Planned => "SourceStatusPlanned",
-                _ => null
-            };
-            return header.SourceRow(source.Id, source.Icon, Label(source.Name), Label(source.Description),
-                badge == null ? null : Label(badge), writing, active);
-        }).ToArray();
+        ShowSources(refresh: true);
+        ShowSourceDot();
         MonitorContent.ApplyLayoutLanguage();
         RfContent.ApplyLayoutLanguage();
         foreach (var workbench in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench })
@@ -532,10 +506,23 @@ public sealed partial class MainPage : Page
         MonitorContent.SetPresented(!rf);
         RfContent.SetPresented(SourceHasMonitor && rf);
         UpdateSourceAvailability();
-        UpdateSourceIndicator();
+        ShowSourceDot();
     }
 
-    private void UpdateSourceIndicator() => StudioHeader.ShowSourceIndicator(
+    private static bool NativeSourceAvailable(StudioSource source) =>
+        source == StudioSourceCatalog.DeckLink && UnixDeckLinkAvailable || source == DesktopCamera || IsMediaInput(source);
+
+    private void ShowSources(bool refresh = false) =>
+        StudioHeader.ShowSources(Sources, selectedSource.Id, rfSelected ? RfContent.WritingClip : MonitorContent.CapturingToFile,
+            CanSwitchSource, StudioLabels.Get, NativeSourceAvailable, refresh);
+
+    private void UpdateSourceIndicator()
+    {
+        ShowSources();
+        ShowSourceDot();
+    }
+
+    private void ShowSourceDot() => StudioHeader.ShowSourceIndicator(
         rfSelected ? RfContent.SourceDot :
         selectedSource == StudioSourceCatalog.DeckLink && !DeckLinkReady ? "StudioTextMutedBrush" :
         SourceHasMonitor ? MonitorContent.SourceDot : "StudioInfoBrush");
@@ -546,7 +533,7 @@ public sealed partial class MainPage : Page
     private void UpdateSourceAvailability()
     {
         UpdateFileQcAvailability();
-        StudioHeader.SetRackAvailability(CanSwitchSource);
+        ShowSources();
         RefreshCaptureFooter();
     }
 

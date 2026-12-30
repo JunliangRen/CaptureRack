@@ -51,6 +51,7 @@ public sealed partial class MonitorWorkspace : UserControl
     internal event Action<Task<TestSignalRecording>>? RecordingStarted;
     internal event Action? SourceAvailabilityChanged;
     internal bool WritingClip => (recording != null || camera?.IsRecording == true) && !ChangingRecording;
+    internal bool CapturingToFile => WritingClip && camera?.IsFinalizing != true;
     internal bool SessionActive { get; private set; }
     internal bool CanSwitchSource => Scenario.IsEnabled;
     internal bool CanCheckFile { get; private set; }
@@ -230,7 +231,7 @@ public sealed partial class MonitorWorkspace : UserControl
         bool writing = recording != null || camera?.IsRecording == true;
         MonitorViewport.MonitorPicture.ShowRecording(writing, presented);
         ClipClock.AnimateRecording(writing && presented && !fullscreen);
-        CapturePage.ShowRecordingSweep(WritingClip && camera?.IsFinalizing != true, presented && !fullscreen);
+        CapturePage.ShowRecordingSweep(CapturingToFile, presented && !fullscreen);
     }
 
     internal void SetPresented(bool visible)

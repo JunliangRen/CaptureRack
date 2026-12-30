@@ -55,15 +55,10 @@ public sealed partial class MainWindow : Window
     private TextBlock RecordingElapsed => RecordingClock.RecordingElapsed;
     private ColumnDefinition TitleBarRightInset => TitleBarGrid.TitleBarRightInset;
     private Studio.StudioNavigation Navigation => TitleBarGrid.Navigation;
-    private Button QuickSourceButton => TitleBarGrid.QuickSourceButton;
-    private FontIcon QuickSourceIcon => TitleBarGrid.QuickSourceIcon;
     private TextBlock ConfigurationSummary => TitleBarGrid.ConfigurationSummary;
     private Flyout SourceRackFlyout => TitleBarGrid.SourceRackFlyout;
-    private TextBlock SourceRackHeading => TitleBarGrid.SourceRackHeading;
-    private ItemsControl SourceRackList => TitleBarGrid.SourceRackList;
     private Border TitleBarDragRegion => TitleBarGrid.TitleBarDragRegion;
     private StackPanel TitleBarActions => TitleBarGrid.TitleBarActions;
-    private Button ToggleInspectorButton => TitleBarGrid.ToggleInspectorButton;
     private Button OpenSettingsButton => TitleBarGrid.OpenSettingsButton;
     private Button LayoutFocusBtn => LayoutSegmentTrack.LayoutFocusBtn;
     private Button LayoutSplitBtn => LayoutSegmentTrack.LayoutSplitBtn;
@@ -158,7 +153,6 @@ public sealed partial class MainWindow : Window
     private Border InspectorPanel => WorkspacePage.InspectorPanel;
     private TextBlock InputHeading => WorkspacePage.InputHeading;
     private Button PinInspectorButton => WorkspacePage.PinInspectorButton;
-    private Button CloseInspectorButton => WorkspacePage.CloseInspectorButton;
     private ScrollView InspectorScroller => WorkspacePage.InspectorScroller;
     private StudioInspectorState inspectorState = new();
     private bool IsInspectorOpen => inspectorState.IsOpen(lastWindowWidth);
@@ -253,9 +247,7 @@ public sealed partial class MainWindow : Window
         TitleBarGrid.SourceSelected += SelectSourceFromRack;
         SourceRackFlyout.Opening += SourceRackFlyout_Opening;
         TitleBarGrid.BindInspector(windowCommands, CapturePage);
-        OpenSettingsButton.Click += OpenSettings_Click;
-        Navigation.Capture.Click += CaptureModeButton_Click;
-        Navigation.QualityControl.Click += QcModeButton_Click;
+        TitleBarGrid.BindNavigation(NavigateToPage, ToggleSettings);
         InitializeRfSeekInput();
         Activated += MainWindow_Activated;
         Closed += OnWindowClosed;
@@ -644,26 +636,14 @@ public sealed partial class MainWindow : Window
         UpdateRecordingFilenamePreview();
     }
 
-    private bool rackShowsRecording;
     private bool CapturingToFile => (rfSession.RecordingActive && !rfSession.RecordingStopping) && rfWriterActive ||
         recordingSession && !recordingTransition || LiveMediaSource is { IsRecording: true, IsFinalizing: false };
 
-    private void RenderSourceRackList()
-    {
-        TitleBarGrid.SourceRackLockNotice.Text = L("SourceRackLockedNotice");
-        TitleBarGrid.SetRackAvailability(CanSwitchWorkspaceSource);
+    private void RenderSourceRackList() => ShowSources(refresh: true);
 
-        rackShowsRecording = CapturingToFile;
-        SourceRackList.ItemsSource = moduleRegistry.Modules.Select(module =>
-        {
-            var source = module.Descriptor;
-            var selected = source.BackendId == activeModule.Descriptor.BackendId;
-            bool writing = selected && rackShowsRecording;
-            string? badge = writing ? L("RecordingClock") : source.IsImplementedInUi ? null : L("SourceStatusPlanned");
-            return TitleBarGrid.SourceRow(source.BackendId, source.IconGlyph, L(source.DisplayNameKey), L(source.SubtitleKey),
-                badge, writing, selected);
-        }).ToArray();
-    }
+    private void ShowSources(bool refresh = false) =>
+        TitleBarGrid.ShowSources(StudioSourceCatalog.All, activeModule.Descriptor.BackendId, CapturingToFile,
+            CanSwitchWorkspaceSource, L, refresh: refresh);
 
     private void Viewport_SizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -709,15 +689,13 @@ public sealed partial class MainWindow : Window
         UpdateInspectorLayout();
     }
 
-    private void CaptureModeButton_Click(object sender, RoutedEventArgs e) => NavigateToPage(ActiveAppPage.Capture);
-
     private void QcModeButton_Click(object sender, RoutedEventArgs e) => NavigateToPage(ActiveAppPage.QcCenter);
 
     private void QcResultsButton_Click(object sender, RoutedEventArgs e) => NavigateToPage(ActiveAppPage.QcCenter);
 
     private void NavigateToPage(ActiveAppPage target)
     {
-        if (activePage == target || IsCaptureRecording)
+        if (activePage == target)
             return;
 
         if (target != ActiveAppPage.Capture && previewFullscreen)
@@ -746,14 +724,7 @@ public sealed partial class MainWindow : Window
         UpdateWheelFallbackState();
     }
 
-    private void UpdateNavigationStyles()
-    {
-        var locked = IsCaptureRecording;
-        Navigation.QualityControl.IsEnabled = OpenSettingsButton.IsEnabled = !locked;
-        ToolTipService.SetToolTip(Navigation.QualityControl, locked ? L("NavigationLockedRecording") : null);
-        ToolTipService.SetToolTip(OpenSettingsButton, locked ? L("NavigationLockedRecording") : L("Settings"));
-        TitleBarGrid.ShowPage(activePage);
-    }
+    private void UpdateNavigationStyles() => TitleBarGrid.ShowPage(activePage);
 
     private void ApplyWorkspaceLayout()
     {
@@ -2114,8 +2085,7 @@ public sealed partial class MainWindow : Window
     private void UpdateControls()
     {
         UpdateSpeakerStatus();
-        if (rackShowsRecording != CapturingToFile) RenderSourceRackList();
-        else if (SourceRackList.IsEnabled != CanSwitchWorkspaceSource) TitleBarGrid.SetRackAvailability(CanSwitchWorkspaceSource);
+        ShowSources();
         UpdateRecordingEncodingControls();
         var media = LiveMediaSource;
         var state = ReadCommandState(media);

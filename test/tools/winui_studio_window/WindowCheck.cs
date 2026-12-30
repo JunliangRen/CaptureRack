@@ -615,8 +615,10 @@ public sealed partial class MainWindow
             {
                 useShortcut = i == 1;
                 var expectedFilename = RecordingFilenamePreview.Text;
+                StudioWindowContract.CheckTestSignalRack(TitleBarGrid, L, false);
                 StudioWindowContract.CheckDestination(OutputStorageCard, true, L);
                 await CheckTransition("StartingRecording", () => Until(() => recordingSession && !recordingTransition, "start segment " + i));
+                StudioWindowContract.CheckTestSignalRack(TitleBarGrid, L, true);
                 StudioWindowContract.CheckDestination(OutputStorageCard, false, L);
                 if (InvokeStudioShortcut(CaptureRack.Monitoring.Session.StudioShortcut.Preview))
                     throw new InvalidOperationException("Preview shortcut accepted during recording.");
@@ -658,12 +660,30 @@ public sealed partial class MainWindow
                 StudioWindowContract.CheckCaptureActions(RootShell, true);
                 if (QcCenterPage.CanCheckFile || ((Button)QcCenterPage.FindName("RecoverMkvButton")).IsEnabled)
                     throw new InvalidDataException("Recording enabled a manual QC or recovery command.");
-                if (Button("QcModeButton").IsEnabled) throw new InvalidOperationException("QC navigation unlocked during recording.");
+                bool lockedNavigation = Environment.GetEnvironmentVariable("CAPTURERACK_LOCKED_NAVIGATION") == "1";
+                if (lockedNavigation)
+                {
+                    if (Button("QcModeButton").IsEnabled || OpenSettingsButton.IsEnabled)
+                        throw new InvalidOperationException("Expected the old navigation lock.");
+                }
+                else if (i == 1)
+                {
+                    var profile = ReadRecordingEncoding();
+                    await StudioWindowContract.CheckRecordingNavigationAsync(RootShell, TitleBarGrid, OutputStorageCard,
+                        L, button => Press(button.Name), Until);
+                    if (!recordingSession || !ReferenceEquals(receiver, captureTask) || profile != ReadRecordingEncoding())
+                        throw new InvalidDataException("Navigation changed the capture session or recording profile.");
+                }
                 await Task.Delay(i == 0 ? 1700 : 600);
                 clips.Add(statusFilePath!);
                 ClipFilenameCheck.Verify(expectedFilename, clips[i]);
-                await CheckTransition(Path.GetExtension(clips[i]) == ".mkv" ? "StopRecording" : "FinalizingMov",
+                Task StopClip() => CheckTransition(Path.GetExtension(clips[i]) == ".mkv" ? "StopRecording" : "FinalizingMov",
                     () => Until(() => !recordingSession && !recordingTransition && RecordButton.IsEnabled, "finish segment " + i));
+                if (i == 0 && !lockedNavigation)
+                    await StudioWindowContract.StopFromSettingsAsync(RootShell, button => Press(button.Name), Until, StopClip);
+                else
+                    await StopClip();
+                StudioWindowContract.CheckTestSignalRack(TitleBarGrid, L, false);
                 StudioWindowContract.CheckDestination(OutputStorageCard, true, L);
                 if (Environment.GetEnvironmentVariable("CAPTURERACK_EXPECT_BACKGROUND") == "1" &&
                     (statusTitle != "RecordingSaved" || statusMessage?.Invoke() != statusFilePath))

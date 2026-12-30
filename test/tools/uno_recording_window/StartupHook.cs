@@ -18,14 +18,17 @@ public static partial class StartupHook
         Descendants(owner).OfType<FrameworkElement>().FirstOrDefault(e => e.Name == name) ??
         throw new InvalidOperationException($"Missing {owner.Name}.{name}");
 
-    private static void CheckDestination(FrameworkElement card, bool editable)
+    private static Func<string, string> Labels(FrameworkElement card)
     {
         var assembly = card.GetType().Assembly;
         var labels = new System.Resources.ResourceManager("CaptureRack.Studio.Labels", assembly);
         var culture = (System.Globalization.CultureInfo)assembly.GetType("CaptureRack.Uno.StudioLabels", true)!
             .GetProperty("Culture", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
-        StudioWindowContract.CheckDestination(card, editable, key => labels.GetString(key, culture)!);
+        return key => labels.GetString(key, culture)!;
     }
+
+    private static void CheckDestination(FrameworkElement card, bool editable) =>
+        StudioWindowContract.CheckDestination(card, editable, Labels(card));
 
     private static RecordedClipQcQueue RecordingQc(FrameworkElement page) =>
         (RecordedClipQcQueue)page.GetType().GetField("recordedQc", Members)!.GetValue(page)!;
@@ -74,6 +77,7 @@ public static partial class StartupHook
             throw new InvalidDataException("Fullscreen preflight resolved a hidden recording command.");
         Press(preview);
         await Until(() => record.IsEnabled, "recordable test signal");
+        StudioWindowContract.CheckTestSignalRack(Header(page), Labels(monitor), false);
         Press(record);
         await Until(() =>
         {
@@ -84,6 +88,7 @@ public static partial class StartupHook
             throw new InvalidOperationException($"Fullscreen recording did not start: {detail}; footer={footer.Text}, " +
                 $"stage={stageLabel.Text}, enabled={record.IsEnabled}, sourceReady={session?.CanStartRecording}.");
         }, "recording before fullscreen");
+        StudioWindowContract.CheckTestSignalRack(Header(page), Labels(monitor), true);
         Press((Button)Part(picture, "PreviewFullscreenButton"));
         await Until(() => toolbar.Visibility == Visibility.Collapsed && stageLabel.Text == "视频已锁定", "fullscreen lock");
         StudioWindowContract.CheckCommandHint(Part(monitor, "CaptureCommands"), "StartButton",
@@ -106,6 +111,7 @@ public static partial class StartupHook
         await Until(() => toolbar.Visibility == Visibility.Visible && Writing() && record.IsEnabled, "return to recording");
         Press(record);
         await Until(() => !Writing() && preview.IsEnabled && record.IsEnabled, "finalized recording after relock");
+        StudioWindowContract.CheckTestSignalRack(Header(page), Labels(monitor), false);
         Press(preview);
         await Until(() => stageLabel.Text == "待机", "idle after fullscreen recovery");
         CheckLayers(false);
@@ -1185,16 +1191,11 @@ public static partial class StartupHook
                             throw new InvalidDataException("The queued file must remain in background QC during the second clip.");
                         if (File.Exists(Path.ChangeExtension(files[0], ".capture.json")))
                             throw new InvalidOperationException("QC gate did not hold the first clip.");
-                        Navigate(page, "QcModeButton");
-                        if (checkButton.IsEnabled || recoverButton.IsEnabled || !(Part(qcPanel, "QcHistoryList") is Control { IsEnabled: true }))
-                            throw new InvalidDataException("Recording QC commands and history availability were incorrect.");
-                        var elapsed = (TextBlock)Part(Part(workspace, "ClipClock"), "RecordingElapsed");
-                        var tick = elapsed.Text;
-                        await Until(() => ReferenceEquals(StudioWindowContract.FindVisible(page, "RecordingElapsed"), elapsed) &&
-                            elapsed.Text != tick, "same recording clock advancing in QC");
-                        if (!ReferenceEquals(clip, Field<TestSignalRecording>("recording")) || !record.IsEnabled)
-                            throw new InvalidDataException("Opening QC replaced the recording or disabled its stop command.");
-                        Navigate(page, "CaptureModeButton");
+                        await StudioWindowContract.CheckRecordingNavigationAsync(page, Header(page), outputCard,
+                            Labels(outputCard), Press, Until);
+                        if (!ReferenceEquals(clip, Field<TestSignalRecording>("recording")) ||
+                            Part(qcPanel, "QcHistoryList") is not Control { IsEnabled: true })
+                            throw new InvalidDataException("Navigation changed the recording or disabled history.");
                         release.TrySetResult();
                     }
                     ChooseLayout(workspace, index == 0 ? "Scopes" : "Spectrum");
@@ -1208,7 +1209,12 @@ public static partial class StartupHook
                         await clip.Completion;
                         throw new InvalidOperationException("The recording ended before the stop command.");
                     }
-                    await CheckTransition("Stop recording", () => Until(() => record.IsEnabled && Field<TestSignalRecording>("recording") is null, "finalization"));
+                    Task StopClip() => CheckTransition("Stop recording", () =>
+                        Until(() => record.IsEnabled && Field<TestSignalRecording>("recording") is null, "finalization"));
+                    if (index == 0)
+                        await StudioWindowContract.StopFromSettingsAsync(page, Press, Until, StopClip);
+                    else
+                        await StopClip();
                     CheckDestination(outputCard, true);
                     files.Add((await clip.Completion).Path);
                     if (index == 0)
