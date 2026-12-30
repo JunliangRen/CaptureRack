@@ -172,9 +172,9 @@ internal sealed class StudioRecordingQc(Action<Action> present, Action<QcSession
         return row;
     }
 
-    internal void Failed(QcSessionHistoryEntry active, Exception error, string? publishedPath)
+    internal void Failed(QcSessionHistoryEntry active, Exception error, string? retainedPath)
     {
-        var path = publishedPath ?? active.FilePath;
+        var path = retainedPath ?? active.FilePath;
         Show(active with
         {
             FilePath = path,

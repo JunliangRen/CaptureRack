@@ -33,6 +33,7 @@ public sealed class TestSignalEncodedSessionTests : IDisposable
         await Until(() => encoded.VideoFrames >= 6);
         var clip = await session.StopRecordingAsync().WaitAsync(Timeout, Cancellation);
         Assert.True(File.Exists(clip.Path));
+        Assert.Equal(clip.Path, encoded.RetainedPath);
         Assert.Equal(Path.GetFileNameWithoutExtension(requested), Path.GetFileNameWithoutExtension(clip.Path));
         Assert.Equal(8, clip.Capture.Expected.AudioChannels);
         Assert.Equal(16, clip.Capture.Expected.AudioBits);
@@ -100,6 +101,7 @@ public sealed class TestSignalEncodedSessionTests : IDisposable
         var error = await Assert.ThrowsAsync<IOException>(() => handle.Completion.WaitAsync(Timeout, Cancellation));
         var prefix = requested + ".partial.mkv";
         Assert.Contains("queue filled", error.Message);
+        Assert.Equal(prefix, handle.RetainedPath);
         Assert.Contains(prefix, error.Message);
         Assert.True(new FileInfo(prefix).Length > 0);
         Assert.False(File.Exists(requested));
@@ -288,6 +290,7 @@ public sealed class TestSignalEncodedSessionTests : IDisposable
         await Until(() => encoded.VideoFrames >= 3);
         var error = await Assert.ThrowsAsync<IOException>(() => session.StopRecordingAsync().WaitAsync(Timeout, Cancellation));
         var saved = Assert.IsType<string>(encoded.PublishedPath);
+        Assert.Equal(saved, encoded.RetainedPath);
         Assert.True(File.Exists(saved));
         Assert.Contains(saved, error.Message);
         Assert.Equal("earlier report", await File.ReadAllTextAsync(saved + ".encoding.json", Cancellation));
@@ -371,6 +374,7 @@ public sealed class TestSignalEncodedSessionTests : IDisposable
         var recording = new TestSignalRecording(destination, TestSignalScenario.Normal, TimeSpan.Zero, false, 16);
         await Assert.ThrowsAsync<InvalidOperationException>(() => recording.Complete().WaitAsync(Timeout, Cancellation));
         Assert.Empty(directory.GetFiles());
+        Assert.Null(recording.RetainedPath);
     }
 
     [Fact(Skip = "The live encoder requires FFmpeg.", SkipUnless = nameof(HasMediaTools))]

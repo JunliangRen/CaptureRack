@@ -23,6 +23,7 @@ internal sealed class LiveEncodedRecording : IDisposable
     private readonly Timer watchdog;
     private long writeStarted;
     private bool finished;
+    private bool discarded;
     private bool checkpointCreated;
     private bool interruptedCheckpointPending;
     private string? interruption;
@@ -36,6 +37,9 @@ internal sealed class LiveEncodedRecording : IDisposable
     private readonly List<NativeContainerAttempt> containerAttempts = [];
     internal string? PublishedPath { get; private set; }
     internal string PartialPath => partial;
+    // Read on the writer after shutdown. A completed remux may have chosen a different
+    // extension even when publishing its encoding report subsequently failed.
+    internal string? RetainedPath => PublishedPath ?? (!discarded && File.Exists(partial) ? partial : null);
     internal Task OutputEnded => writing;
 
     internal void RecordInterruption(string reason) =>
@@ -198,6 +202,7 @@ internal sealed class LiveEncodedRecording : IDisposable
         if (writing.GetAwaiter().GetResult() != 0 || new FileInfo(partial).Length != 0)
             throw new IOException($"Unexpected output from an empty recording. Recording prefix: {partial}.");
         File.Delete(partial);
+        discarded = true;
     }
 
     internal IOException DrainFailure(string first, Exception failure)

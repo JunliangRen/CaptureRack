@@ -120,9 +120,11 @@ public sealed class StudioRecordingQcTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TwoPublishedClipsReserveReportsAndFinishInOrderAcrossClose(bool worker)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task TwoPublishedClipsReserveReportsAndFinishInOrderAcrossClose(bool worker, bool showWhileRecording)
     {
         var token = TestContext.Current.CancellationToken;
         var queue = new RecordedClipQcQueue();
@@ -141,8 +143,10 @@ public sealed class StudioRecordingQcTests : IDisposable
         await File.WriteAllBytesAsync(two, DvStreamTests.MakeFrame(4, 2), token);
 
         _ = queue.EnqueueOnWorker("held.mov", () => release.Task);
-        var first = presenter.PublishedAsync(one, null);
-        var second = presenter.PublishedAsync(two, null);
+        var openedOne = showWhileRecording ? presenter.Started(one) : null;
+        var first = presenter.PublishedAsync(one, null, openedOne);
+        var openedTwo = showWhileRecording ? presenter.Started(two) : null;
+        var second = presenter.PublishedAsync(two, null, openedTwo);
         var closing = queue.Completion;
         try
         {
@@ -150,7 +154,7 @@ public sealed class StudioRecordingQcTests : IDisposable
             Assert.True(await queue.UsesReportPathsAsync(one));
             Assert.True(await queue.UsesReportPathsAsync(two));
             Assert.False(closing.IsCompleted);
-            Assert.Equal(2, callbacks.Count);
+            Assert.Equal(showWhileRecording ? 4 : 2, callbacks.Count);
             Assert.Empty(updates);
         }
         finally { release.TrySetResult(); }
@@ -160,9 +164,16 @@ public sealed class StudioRecordingQcTests : IDisposable
         Assert.False(await queue.UsesReportPathsAsync(one));
         Assert.False(await queue.UsesReportPathsAsync(two));
         while (callbacks.TryDequeue(out var apply)) apply();
+        if (showWhileRecording)
+        {
+            Assert.Equal(openedOne, updates[0]);
+            Assert.Equal(openedTwo, updates[2]);
+            Assert.NotEqual(openedOne!.Id, openedTwo!.Id);
+        }
+        var published = updates.Where(row => row.TitleKey != "RecordingActive").ToArray();
         Assert.Equal(["ClipQcQueued", "ClipQcQueued", "QcChecking", "DvCheckPassed", "QcChecking", "DvCheckPassed"],
-            updates.Select(row => row.TitleKey));
-        Assert.Equal([one, two, one, one, two, two], updates.Select(row => row.FilePath));
+            published.Select(row => row.TitleKey));
+        Assert.Equal([one, two, one, one, two, two], published.Select(row => row.FilePath));
         Assert.Equal(2, history.Entries.Count);
         foreach (var row in history.Entries)
         {
@@ -202,6 +213,9 @@ public sealed class StudioRecordingQcTests : IDisposable
     [Theory]
     [InlineData(null)]
     [InlineData("saved.mov")]
+    [InlineData("after-remux.mp4")]
+    [InlineData("signal.mkv.partial.mkv")]
+    [InlineData(".capturerack-movie.partial")]
     public void RecordingFailureRetainsClipIdentityAndTheLastKnownPath(string? published)
     {
         var history = new QcSessionHistory();
@@ -216,6 +230,37 @@ public sealed class StudioRecordingQcTests : IDisposable
         Assert.Equal((saved ?? active.FilePath, published ?? "target.mkv"), (failed.FilePath, failed.FileName));
         Assert.Equal(("RecordingFailed", "checkpoint conflict", TelemetrySeverity.Danger),
             (failed.TitleKey, failed.Summary, failed.Severity));
+        Assert.Equal(saved ?? active.FilePath, failed.ReportFiles.ResolveArtifact("video"));
+        Assert.Equal(folder.FullName, failed.ReportFiles.ResolveArtifact("folder"));
+        Assert.Null(failed.MovResult);
+        Assert.Null(failed.ReportFiles.CaptureLog);
+    }
+
+    [Fact]
+    public void DelayedFailureKeepsItsOwnMediaAndDoesNotReplaceANewerSelection()
+    {
+        var history = new QcSessionHistory();
+        var callbacks = new Queue<Action>();
+        var rendered = new List<QcSessionHistoryEntry>();
+        var presenter = new StudioRecordingQc(callbacks.Enqueue, row =>
+        {
+            if (history.RecordBackground(row, rendered.LastOrDefault()?.Id, false))
+                rendered.Add(row);
+        }, key => key, () => CultureInfo.InvariantCulture, (_, _) => throw new InvalidOperationException("Unexpected QC"));
+        var first = presenter.Started("first.mkv");
+        var second = presenter.Started("second.mkv");
+        callbacks.Dequeue()();
+        callbacks.Dequeue()();
+        Assert.Equal(first, Assert.Single(rendered));
+        rendered.Add(second); // The operator selects clip two before the failure arrives.
+        presenter.Failed(first, new IOException("report conflict"), "first.mp4");
+        Assert.Single(callbacks)();
+        Assert.Equal(2, history.Entries.Count);
+        Assert.Equal([first, second], rendered);
+        Assert.Equal(second, history.Find(second.Id));
+        var result = Assert.IsType<QcSessionHistoryEntry>(history.Find(first.Id));
+        Assert.Equal((first.CheckedAt, "first.mp4", "RecordingFailed", "report conflict"),
+            (result.CheckedAt, result.FilePath, result.TitleKey, result.Summary));
     }
 
     [Fact]

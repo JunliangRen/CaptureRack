@@ -149,6 +149,7 @@ public sealed class DeckLinkStreamTests
         Task Finish() => session.FinishAsync(null, () => Assert.True(session.IsTransitioning), async (path, log) =>
         {
             Assert.True(File.Exists(path));
+            Assert.Equal(path, session.Active?.RetainedPath);
             Assert.Equal(1, log.Expected.VideoFrames);
             Assert.Equal(disconnect, log.CaptureError != null);
             files++;
@@ -170,6 +171,7 @@ public sealed class DeckLinkStreamTests
             });
             Assert.True(session.IsTransitioning);
             Assert.False(session.IsRecording);
+            Assert.Null(session.Active);
             var duplicate = session.StartAsync(() => throw new InvalidOperationException("duplicate open"));
             var close = session.DrainAsync(Finish);
             Assert.False(close.IsCompleted);
@@ -187,6 +189,7 @@ public sealed class DeckLinkStreamTests
             await secondClose.WaitAsync(token);
             Assert.False(session.IsTransitioning);
             Assert.False(session.IsRecording);
+            Assert.Null(session.Active);
             Assert.Equal(1, files);
         }
         finally

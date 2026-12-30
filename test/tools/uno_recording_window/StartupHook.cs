@@ -1289,6 +1289,10 @@ public static partial class StartupHook
                 Button("RecordButton");
                 await Until(() => conflicting.Completion.IsFaulted && record.IsEnabled, "late report conflict");
                 var savedWithReportError = conflicting.PublishedPath ?? throw new InvalidOperationException("Lost published clip path.");
+                var displayedFile = (TextBlock)Part(storageFooter, "StatusFileName");
+                if (displayedFile.Visibility != Visibility.Visible || displayedFile.Text != Path.GetFileName(savedWithReportError) ||
+                    !Equals(ToolTipService.GetToolTip(displayedFile), savedWithReportError))
+                    throw new InvalidDataException("The failed clip footer lost the actual media path.");
                 Navigate(page, "QcModeButton");
                 await Until(() => ClipEntries(page).Any(row =>
                     Equals(row.GetType().GetProperty("FilePath")!.GetValue(row), savedWithReportError) &&

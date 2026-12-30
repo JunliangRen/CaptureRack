@@ -7,7 +7,8 @@ namespace CaptureRack.DeckLink;
 public sealed class DeckLinkClipSession
 {
     private readonly RecordingSession<DeckLinkClip> session = new();
-    public bool IsRecording => session.Active != null;
+    public DeckLinkClip? Active => session.Active;
+    public bool IsRecording => Active != null;
     public bool IsTransitioning => session.IsTransitioning;
     public Task WhenIdle => session.WhenIdle;
 

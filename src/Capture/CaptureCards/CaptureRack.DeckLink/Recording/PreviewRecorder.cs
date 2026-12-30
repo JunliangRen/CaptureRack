@@ -70,7 +70,10 @@ public sealed class PreviewRecorder
         return current?.ReadAudioLevels();
     }
 
-    public DateTimeOffset Start(string path, CaptureAudioFormat? outputAudioFormat = null, RecordingEncoding? encoding = null)
+    public DateTimeOffset Start(string path, CaptureAudioFormat? outputAudioFormat = null, RecordingEncoding? encoding = null) =>
+        StartClip(path, outputAudioFormat, encoding).Started;
+
+    internal (DateTimeOffset Started, MovRecording Writer) StartClip(string path, CaptureAudioFormat? outputAudioFormat, RecordingEncoding? encoding)
     {
         lock (gate)
         {
@@ -79,7 +82,7 @@ public sealed class PreviewRecorder
                 throw new InvalidOperationException("A recording is already running.");
 
             recording = input.AttachRecording(path, outputAudioFormat, encoding);
-            return DateTimeOffset.UtcNow;
+            return (DateTimeOffset.UtcNow, recording);
         }
     }
 

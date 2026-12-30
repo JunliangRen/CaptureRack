@@ -344,7 +344,8 @@ public sealed class TestSignalRecordingTests : IDisposable
         var recording = session.StartRecording(path, 4, file => new ControlledFile(file, () => throw new IOException("disk full")));
         var error = await Assert.ThrowsAsync<IOException>(() => recording.Completion.WaitAsync(Timeout, Cancellation));
         Assert.Contains("disk full", error.Message);
-        Assert.Contains(Assert.Single(directory.GetFiles("*.partial")).FullName, error.Message);
+        Assert.Equal(Assert.Single(directory.GetFiles("*.partial")).FullName, recording.RetainedPath);
+        Assert.Contains(recording.RetainedPath!, error.Message);
         Assert.False(File.Exists(path));
         Assert.True(session.CanStartRecording);
         var next = session.StartRecording(Path.Combine(directory.FullName, "recovery.mov"));
@@ -397,6 +398,7 @@ public sealed class TestSignalRecordingTests : IDisposable
         await File.WriteAllBytesAsync(path, sentinel, Cancellation);
         var error = await Assert.ThrowsAsync<IOException>(() => session.StopRecordingAsync().WaitAsync(Timeout, Cancellation));
         var retained = Assert.Single(directory.GetFiles("*.partial"));
+        Assert.Equal(retained.FullName, recording.RetainedPath);
         Assert.Contains(retained.FullName, error.Message);
         Assert.True(retained.Length > TestSignalGenerator.RowBytes * TestSignalGenerator.Height);
         Assert.Equal(sentinel, await File.ReadAllBytesAsync(path, Cancellation));

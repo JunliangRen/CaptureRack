@@ -12,11 +12,14 @@ public sealed class DeckLinkClip
     private readonly DateTimeOffset started;
     private readonly (string Device, string Driver, string Video, string Audio) source;
 
-    private DeckLinkClip(PreviewRecorder recorder, string path, DateTimeOffset started,
+    private DeckLinkClip(PreviewRecorder recorder, string path, (DateTimeOffset Started, MovRecording Writer) opened,
         (string Device, string Driver, string Video, string Audio) source) =>
-        (this.recorder, TargetPath, this.started, this.source) = (recorder, path, started, source);
+        (this.recorder, TargetPath, started, Writer, this.source) = (recorder, path, opened.Started, opened.Writer, source);
 
     public string TargetPath { get; }
+    internal MovRecording Writer { get; }
+    /// <summary>After finish, the published media or a retained partial, if any.</summary>
+    public string? RetainedPath { get; private set; }
 
     public static string VideoTag(CapturePixelFormat format) =>
         format == CapturePixelFormat.Uyvy ? "8bit-Uncompressed" : "10bit-Uncompressed";
@@ -52,15 +55,23 @@ public sealed class DeckLinkClip
         (string Device, string Driver, string Video, string Audio) source)
     {
         var path = BuildPath(directory, label, localTime, pixel, audio, channels, encoding);
-        return new(recorder, path, recorder.Start(path, audio, encoding), source);
+        return new(recorder, path, recorder.StartClip(path, audio, encoding), source);
     }
 
     public (string Path, QcCaptureLog Capture) Finish(DateTimeOffset stopped, string? error = null)
     {
         if (Interlocked.Exchange(ref finished, 1) != 0)
             throw new InvalidOperationException("This clip has already been finalized.");
-        var stats = recorder.Finish(error);
+        CaptureStats stats;
+        try { stats = recorder.Finish(error); }
+        catch
+        {
+            // Use this clip's writer even if disconnect detached it before the UI stopped.
+            RetainedPath = Writer.RetainedPath;
+            throw;
+        }
+        RetainedPath = stats.Recording!.Path;
         var capture = CaptureQcLog.Create(stats, started, stopped, source.Device, source.Driver, source.Video, source.Audio, error);
-        return (stats.Recording!.Path, capture);
+        return (RetainedPath, capture);
     }
 }

@@ -41,6 +41,8 @@ public sealed class TestSignalRecording
     public string Path { get; }
     /// <summary>After completion, identifies saved media even if publishing its encoding report failed.</summary>
     public string? PublishedPath { get; private set; }
+    /// <summary>After completion, the published clip or a retained partial, if any.</summary>
+    public string? RetainedPath { get; private set; }
     public Task<TestSignalRecordedClip> Completion { get; }
     public long VideoFrames => Interlocked.Read(ref videoFrames);
     public long AudioSampleFrames => Interlocked.Read(ref audioSampleFrames);
@@ -174,14 +176,16 @@ public sealed class TestSignalRecording
                 }
                 throw;
             }
+            RetainedPath = File.Exists(staging) ? staging : null;
             throw new IOException($"Could not finish the MOV: {ex.Message} Partial data: '{staging}'.", ex);
         }
         try { File.Move(staging, Path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            RetainedPath = File.Exists(staging) ? staging : null;
             throw new IOException($"The finalized MOV is at '{staging}'. Could not publish '{Path}': {ex.Message}", ex);
         }
-        PublishedPath = Path;
+        RetainedPath = PublishedPath = Path;
         return new(Path, CaptureLog(timing));
     }
 
@@ -218,6 +222,7 @@ public sealed class TestSignalRecording
         {
             PublishedPath = encoder.PublishedPath;
             encoder.Dispose();
+            RetainedPath = encoder.RetainedPath;
         }
     }
 

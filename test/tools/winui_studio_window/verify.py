@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 
-def exercise(checkout, output, background, *, locked_navigation=False, rf=False, card=None, firewire=False, media_device=None, media_baseline=False, media_rf_close=False, camera_report=False, create_camera_folder=False, movie_overrun=False, encoder_overrun=False):
+def exercise(checkout, output, background, *, locked_navigation=False, rf=False, card=None, firewire=False, media_device=None, media_baseline=False, media_rf_close=False, camera_report=False, create_camera_folder=False, movie_overrun=False, encoder_overrun=False, report_conflict=False):
     output.mkdir()
     firewire = firewire or os.environ.get('CAPTURERACK_WINDOW_FIREWIRE') == '1'
     if not rf and not card and not firewire and not media_device:
@@ -68,6 +68,7 @@ def exercise(checkout, output, background, *, locked_navigation=False, rf=False,
         env["CAPTURERACK_WINDOW_MEDIA_QC"] = media_device
         env["CAPTURERACK_MEDIA_QC_BASELINE"] = "1" if media_baseline else "0"
         env["CAPTURERACK_MEDIA_QC_RF_CLOSE"] = "1" if media_rf_close else "0"
+    env["CAPTURERACK_CHECK_REPORT_CONFLICT"] = "1" if report_conflict else "0"
     env["CAPTURERACK_CHECK_ENCODER_OVERRUN"] = "1" if encoder_overrun else "0"
     env["CAPTURERACK_CHECK_MOV_OVERRUN"] = "1" if movie_overrun else "0"
     if firewire:
@@ -178,13 +179,14 @@ if __name__ == "__main__":
     parser.add_argument("--encoding-restart", action="store_true", help="compare against a baseline that lost software settings in native mode")
     parser.add_argument("--camera-report", action="store_true", help="compare the exported DirectShow v1 diagnostic report")
     parser.add_argument("--baseline-locked-navigation", action="store_true", help="baseline disabled QC and settings while recording")
+    parser.add_argument("--report-conflict", action="store_true", help="reserve the encoding report after remux and verify the retained media")
     parser.add_argument("--encoder-overrun", action="store_true", help="stall FFV1 and recover the accepted video and PCM before normal clips")
     parser.add_argument("--movie-overrun", action="store_true", help="stall the candidate MOV writer before the normal clip comparison")
     parser.add_argument("--baseline-background-qc", action="store_true", help="baseline already finalizes QC in the background")
     parser.add_argument("--uno-scopes", type=Path, help="compare native RF planes against a generated-CVBS Uno window run")
     args = parser.parse_args()
-    if (args.movie_overrun or args.encoder_overrun) and (args.rf or args.firewire):
-        parser.error("writer overrun checks require the test signal")
+    if (args.movie_overrun or args.encoder_overrun or args.report_conflict) and (args.rf or args.firewire):
+        parser.error("writer checks require the test signal")
     check_clips = args.compare_rf_clips or args.compare_rf_history or args.compare_rf_report_action
     if check_clips and not (args.rf and args.rtl_iq_fixture):
         parser.error("RF recording comparisons need --rf and --rtl-iq-fixture")
@@ -262,7 +264,28 @@ if __name__ == "__main__":
     compare(exercise(baseline, evidence / "before", args.baseline_background_qc, camera_report=args.camera_report,
                      locked_navigation=args.baseline_locked_navigation),
             exercise(candidate, evidence / "after", True, camera_report=args.camera_report, movie_overrun=args.movie_overrun,
-                     encoder_overrun=args.encoder_overrun))
+                     encoder_overrun=args.encoder_overrun, report_conflict=args.report_conflict))
+    if args.report_conflict:
+        folder = evidence / "after"
+        case = json.loads((folder / "report-conflict.json").read_bytes())
+        saved, target = Path(case["saved"]), Path(case["target"])
+        assert saved.parent == target.parent == folder / "report-conflict"
+        assert Path(str(saved) + ".encoding.json").read_text() == "prior report"
+        checkpoint = json.loads(Path(str(target) + ".partial.mkv.checkpoint.json").read_bytes())
+        assert checkpoint["videoFramesToEncoder"] > 0
+        streams = json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-count_frames", "-show_streams", "-of", "json", saved
+        ]))["streams"]
+        assert [s["codec_name"] for s in streams] == ["ffv1", "pcm_s16le"], streams
+        assert int(streams[0]["nb_read_frames"]) == checkpoint["videoFramesToEncoder"]
+        # Remuxing PCM may split each input packet. Compare decoded sample frames
+        # against the exact 48 kHz generator clock at both ends of this clip.
+        frames = json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "frame=nb_samples", "-of", "json", saved
+        ]))["frames"]
+        first = case["firstTick"]
+        end = first + checkpoint["audioPacketsToEncoder"]
+        assert sum(f["nb_samples"] for f in frames) == (end * 48000 * 1001 // 30000 - first * 48000 * 1001 // 30000)
     if args.encoder_overrun:
         folder = evidence / "after"
         [checkpoint] = folder.glob("*.partial.mkv.checkpoint.json")

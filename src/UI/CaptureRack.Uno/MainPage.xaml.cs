@@ -382,7 +382,7 @@ public sealed partial class MainPage : Page
             try { clip = await handle.Completion; }
             catch (Exception ex)
             {
-                recordingQc.Failed(entry, ex, handle.PublishedPath);
+                recordingQc.Failed(entry, ex, handle.RetainedPath);
                 return;
             }
             await recordingQc.PublishedAsync(clip.Path, clip.Capture, entry);

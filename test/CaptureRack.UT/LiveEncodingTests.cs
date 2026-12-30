@@ -505,6 +505,82 @@ public sealed class LiveEncodingTests
         finally { folder.Delete(recursive: true); }
     }
 
+    [Theory]
+    [Trait("Category", "FFmpegIntegration")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReportConflictKeepsTheActualTestSignalFileAcrossSubsequentRecordings(bool forceMatroska)
+    {
+        Assert.SkipWhen(QcReports.FindTools() is not (not null, not null), "Requires FFmpeg and FFprobe.");
+        var folder = Directory.CreateTempSubdirectory("capturerack-signal-conflict-");
+        try
+        {
+            using var feed = new PreviewFeed();
+            var recorder = new PreviewRecorder();
+            using var input = new TestSignal.Session(TestSignalScenario.Normal, feed, recorder);
+            input.Emit(0);
+            DeckLinkClip Open(string label) => DeckLinkClip.Start(recorder, folder.FullName, label, DateTime.Now,
+                TestSignal.PixelFormat, TestSignal.AudioFormat, 2, new(RecordingOutput.Ffv1, AudioCodec: RecordingAudioCodec.Pcm),
+                ("Test signal", "Built-in", "Video", "PCM"));
+
+            var clip = Open("conflict");
+            if (forceMatroska)
+                foreach (var ext in new[] { ".mov", ".mp4" })
+                    File.WriteAllText(Path.ChangeExtension(clip.TargetPath, ext), "unrelated");
+            string? selected = null;
+            clip.Writer.ContainerAttempted += attempt =>
+            {
+                if (attempt.Status != NativeContainerStatus.Selected) return;
+                selected = Path.ChangeExtension(clip.TargetPath, attempt.Container.ToLowerInvariant());
+                File.WriteAllText(selected + ".encoding.json", "prior report");
+            };
+            for (var i = 1; i <= 5; i++) input.Emit(i);
+            var failure = Assert.Throws<IOException>(() => clip.Finish(DateTimeOffset.UtcNow));
+            Assert.NotNull(selected);
+            Assert.Equal(forceMatroska, selected == clip.TargetPath);
+            Assert.Equal(selected, clip.RetainedPath);
+            Assert.Contains(selected, failure.Message);
+            Assert.True(File.Exists(selected));
+            Assert.True(File.Exists(clip.TargetPath + ".partial.mkv.checkpoint.json"));
+            Assert.Equal("prior report", File.ReadAllText(selected + ".encoding.json"));
+            Assert.True(input.Snapshot().CanStartRecording);
+
+            var next = Open("next");
+            input.Emit(6);
+            var (saved, capture) = next.Finish(DateTimeOffset.UtcNow);
+            Assert.Equal(saved, next.RetainedPath);
+            Assert.Equal(1, capture.Expected.VideoFrames);
+            Assert.True(File.Exists(saved + ".encoding.json"));
+            Assert.NotEqual(saved, selected);
+            Assert.Equal(selected, clip.RetainedPath);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void TestSignalMoviePublishConflictKeepsTheFinalizedStagingPath()
+    {
+        var folder = Directory.CreateTempSubdirectory("capturerack-signal-mov-conflict-");
+        try
+        {
+            using var feed = new PreviewFeed();
+            var recorder = new PreviewRecorder();
+            using var input = new TestSignal.Session(TestSignalScenario.Normal, feed, recorder);
+            input.Emit(0);
+            var clip = DeckLinkClip.Start(recorder, folder.FullName, "collision", DateTime.Now,
+                TestSignal.PixelFormat, TestSignal.AudioFormat, 2, new(), ("Test signal", "Built-in", "Video", "PCM"));
+            input.Emit(1);
+            File.WriteAllText(clip.TargetPath, "other movie");
+            var error = Assert.Throws<IOException>(() => clip.Finish(DateTimeOffset.UtcNow));
+            var retained = Assert.Single(folder.GetFiles("*.partial"));
+            Assert.True(retained.Length > 0);
+            Assert.Contains(retained.FullName, error.Message);
+            Assert.Equal(retained.FullName, clip.RetainedPath);
+            Assert.Equal("other movie", File.ReadAllText(clip.TargetPath));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     [Fact]
     [Trait("Category", "FFmpegIntegration")]
     public void EmptyTestSignalEncodeOnlyReleasesItsOwnReservationAndAllowsImmediateRetry()

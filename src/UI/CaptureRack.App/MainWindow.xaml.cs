@@ -1179,6 +1179,7 @@ public sealed partial class MainWindow : Window
             }, opened =>
             {
                 statusFilePath = opened.TargetPath;
+                activeTestClip = IsTestSignalActive ? recordingQc.Started(opened.TargetPath) : null;
                 displayedRecordingSeconds = 0;
                 RecordingElapsed.Text = "00:00:00";
                 recordingClock.Restart();
@@ -1201,8 +1202,10 @@ public sealed partial class MainWindow : Window
 
     private async Task FinishRecordingAsync(string? captureError = null)
     {
-        if (!recordingSession || recordingTransition)
+        if (deckLinkClips.Active is not { } clip || recordingTransition)
             return;
+        var active = activeTestClip;
+        activeTestClip = null;
         try
         {
             await deckLinkClips.FinishAsync(captureError, () =>
@@ -1215,8 +1218,8 @@ public sealed partial class MainWindow : Window
                 UpdateControls();
             }, (published, log) =>
             {
-                OnRecordingPublished(published, log);
-                if (IsTestSignalActive && log.CaptureError is { } error)
+                PublishRecording(published, log, active);
+                if (active != null && log.CaptureError is { } error)
                     SetStatus("RecordingFailed", () => error, InfoBarSeverity.Error);
                 return Task.CompletedTask;
             });
@@ -1224,7 +1227,12 @@ public sealed partial class MainWindow : Window
         catch (Exception ex) when (IsSessionError(ex))
         {
             closeAfterQc = false;
-            if (statusFilePath is { } target && Path.GetExtension(target) == ".mkv" &&
+            if (active != null)
+            {
+                statusFilePath = clip.RetainedPath;
+                recordingQc.Failed(active, ex, statusFilePath);
+            }
+            else if (statusFilePath is { } target && Path.GetExtension(target) == ".mkv" &&
                 !File.Exists(target) && File.Exists(target + ".partial.mkv"))
                 statusFilePath = target + ".partial.mkv";
             SetStatus("RecordingFailed", () => ex.Message, InfoBarSeverity.Error);
@@ -1599,22 +1607,25 @@ public sealed partial class MainWindow : Window
         CloseAfterRecordingIfRequested();
     }
 
+    private QcSessionHistoryEntry? activeTestClip;
     private readonly StudioRecordingQc recordingQc;
     private readonly RecordedClipQcQueue clipChecks = new();
     private int BackgroundQcPendingCount => rfHistory.PendingCount + clipChecks.Count;
     private StudioQcActivity QcActivity => StudioQcActivity.From(foregroundQcKey, qcStop, clipChecks.Count, rfHistory.PendingCount);
     private void RenderQcActivity() => FooterRightCluster.ShowQc(QcActivity, qcHistory.Latest != null, L, settingsCulture);
 
-    private void OnRecordingPublished(string path, QcCaptureLog? log)
+    private void OnRecordingPublished(string path, QcCaptureLog? log) => PublishRecording(path, log, null);
+
+    private void PublishRecording(string path, QcCaptureLog? log, QcSessionHistoryEntry? active)
     {
         statusFilePath = path;
         SetStatus("RecordingSaved", () => path);
-        _ = QueueRecordingQcAsync(path, log);
+        _ = QueueRecordingQcAsync(path, log, active);
     }
 
-    private async Task QueueRecordingQcAsync(string path, QcCaptureLog? log)
+    private async Task QueueRecordingQcAsync(string path, QcCaptureLog? log, QcSessionHistoryEntry? active = null)
     {
-        await recordingQc.PublishedAsync(path, log);
+        await recordingQc.PublishedAsync(path, log, active);
         if (!closing)
             UpdateControls();
     }

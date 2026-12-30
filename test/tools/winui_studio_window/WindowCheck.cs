@@ -600,6 +600,26 @@ public sealed partial class MainWindow
             File.WriteAllText(Path.Combine(evidence, "scope-rasters.json"), JsonSerializer.Serialize(rasters));
             File.WriteAllText(Path.Combine(evidence, "instruments.json"), JsonSerializer.Serialize(instruments));
 
+            bool checkHistory = Environment.GetEnvironmentVariable("CAPTURERACK_CHECK_REPORT_CONFLICT") == "1";
+            QcSessionHistoryEntry? startedRow = null;
+            void CheckOpenedRow()
+            {
+                if (!checkHistory) return;
+                startedRow = qcHistory.Entries.Single(e => e.TitleKey == "RecordingActive");
+                if (startedRow.FilePath != statusFilePath || startedRow != qcHistory.Entries[0])
+                    throw new InvalidDataException("Active history does not belong to the current test signal.");
+            }
+
+            void CheckFinishedRow(string path, string? failure = null)
+            {
+                if (!checkHistory) return;
+                var row = qcHistory.Entries.Single(e => e.FilePath == path);
+                if (startedRow == null || row.Id != startedRow.Id || row.CheckedAt != startedRow.CheckedAt ||
+                    qcHistory.Entries.Any(e => e.TitleKey == "RecordingActive") ||
+                    (failure != null && (row.TitleKey != "RecordingFailed" || row.Summary != failure)))
+                    throw new InvalidDataException("Lost or duplicated the original recording history for " + path);
+            }
+
             async Task StallWriterAsync(string format)
             {
                 // Block the existing writer hook in this fixture only. The real UI must initiate
@@ -618,6 +638,7 @@ public sealed partial class MainWindow
                 {
                     Press("RecordButton");
                     await Until(() => recordingSession && !recordingTransition, $"start stalled {format}");
+                    CheckOpenedRow();
                     await Until(() => recordingSession && recordingTransition, $"automatic {format} stop");
                     var draining = previewFrame;
                     await Until(() => previewFrame != null && !ReferenceEquals(previewFrame, draining) &&
@@ -631,12 +652,64 @@ public sealed partial class MainWindow
                 await Until(() => !recordingSession && !recordingTransition && RecordButton.IsEnabled, $"publish stalled {format}");
             }
 
+            void RestoreWriterProfile(CaptureRack.Recording.RecordingEncoding profile)
+            {
+                // Follow the settings loader. Restoring selectors suppresses their change events.
+                RestoreRecordingEncoding(profile);
+                UpdateRecordingFilenamePreview();
+            }
+
+            if (checkHistory)
+            {
+                var original = ReadRecordingEncoding(savePreference: true);
+                var folder = OutputPath.Text;
+                try
+                {
+                    OutputPath.Text = Directory.CreateDirectory(Path.Combine(evidence, "report-conflict")).FullName;
+                    RestoreWriterProfile(new(CaptureRack.Recording.RecordingOutput.Ffv1,
+                        AudioCodec: CaptureRack.Recording.RecordingAudioCodec.Pcm));
+                    Press("RecordButton");
+                    await Until(() => recordingSession && !recordingTransition, "start report conflict clip");
+                    CheckOpenedRow();
+                    var target = statusFilePath!;
+                    const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                    var writer = typeof(PreviewRecorder).GetField("recording", hidden)!.GetValue(previewRecorder)!;
+                    var callback = typeof(PreviewRecorder).GetField("callback", hidden)!.GetValue(previewRecorder)!;
+                    var baseline = (CaptureStats)callback.GetType().GetField("recordingBaseline", hidden)!.GetValue(callback)!;
+                    Action<CaptureRack.QualityControl.NativeContainerAttempt> reserve = attempt =>
+                    {
+                        if (attempt.Status == CaptureRack.QualityControl.NativeContainerStatus.Selected)
+                            File.WriteAllText(Path.ChangeExtension(target, attempt.Container.ToLowerInvariant()) + ".encoding.json", "prior report");
+                    };
+                    writer.GetType().GetEvent("ContainerAttempted", hidden)!.GetAddMethod(true)!.Invoke(writer, [reserve]);
+                    await Task.Delay(500);
+                    Press("RecordButton");
+                    await Until(() => !recordingSession && !recordingTransition && RecordButton.IsEnabled, "late report conflict");
+                    var saved = statusFilePath!;
+                    var reason = statusMessage?.Invoke();
+                    if (statusTitle != "RecordingFailed" || SignalStatus.Severity != InfoBarSeverity.Error ||
+                        !File.Exists(saved) || reason?.Contains(saved, StringComparison.Ordinal) != true ||
+                        !reason.Contains(".checkpoint.json", StringComparison.Ordinal) ||
+                        !File.Exists(target + ".partial.mkv.checkpoint.json") ||
+                        File.ReadAllText(saved + ".encoding.json") != "prior report" ||
+                        !ReferenceEquals(receiver, captureTask))
+                        throw new InvalidDataException($"Report conflict lost the recording or its diagnostics: {saved} {reason}");
+                    CheckFinishedRow(saved, reason);
+                    File.WriteAllText(Path.Combine(evidence, "report-conflict.json"), JsonSerializer.Serialize(new { saved, target, firstTick = baseline.AudioPackets }));
+                }
+                finally
+                {
+                    OutputPath.Text = folder;
+                    RestoreWriterProfile(original);
+                }
+            }
+
             if (Environment.GetEnvironmentVariable("CAPTURERACK_CHECK_ENCODER_OVERRUN") == "1")
             {
                 var original = ReadRecordingEncoding(savePreference: true);
                 try
                 {
-                    RestoreRecordingEncoding(new(CaptureRack.Recording.RecordingOutput.Ffv1,
+                    RestoreWriterProfile(new(CaptureRack.Recording.RecordingOutput.Ffv1,
                         AudioCodec: CaptureRack.Recording.RecordingAudioCodec.Pcm));
                     await StallWriterAsync("FFV1");
                     var partial = statusFilePath!;
@@ -645,6 +718,7 @@ public sealed partial class MainWindow
                         SignalStatus.Severity != InfoBarSeverity.Error || !partial.EndsWith(".partial.mkv", StringComparison.Ordinal) ||
                         !File.Exists(partial) || !ReferenceEquals(receiver, captureTask))
                         throw new InvalidDataException($"Unexpected encoder overrun status: {statusTitle}, {reason}, {partial}");
+                    CheckFinishedRow(partial, reason);
                     using var checkpoint = JsonDocument.Parse(File.ReadAllBytes(partial + ".checkpoint.json"));
                     var state = checkpoint.RootElement;
                     var frames = state.GetProperty("videoFramesToEncoder").GetInt32();
@@ -657,7 +731,7 @@ public sealed partial class MainWindow
                         Path.Combine(evidence, "recovered-encoder.mkv")) <= 0)
                         throw new InvalidDataException("The interrupted encoder left no recoverable clusters.");
                 }
-                finally { RestoreRecordingEncoding(original); }
+                finally { RestoreWriterProfile(original); }
             }
 
             if (Environment.GetEnvironmentVariable("CAPTURERACK_CHECK_MOV_OVERRUN") == "1")
@@ -672,6 +746,7 @@ public sealed partial class MainWindow
                 await Until(() => previewFrame != null && !ReferenceEquals(previewFrame, held), "picture after MOV overrun");
                 await Until(() => qcHistory.Entries.Any(e => e.FilePath == interrupted && e.MovResult != null) &&
                     BackgroundQcPendingCount == 0, "overrun report");
+                CheckFinishedRow(interrupted);
                 var failedClip = qcHistory.Entries.Single(e => e.FilePath == interrupted);
                 // The worker can own one more pair than the 16 pending in the channel.
                 if (!ReferenceEquals(receiver, captureTask) || failedClip.CaptureLog is not { } saved ||
@@ -689,6 +764,7 @@ public sealed partial class MainWindow
                 var queue = GetType().GetField("clipChecks", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(this)!;
                 queue.GetType().GetMethod("Enqueue")!.Invoke(queue, [Path.Combine(evidence, "gate.mov"), (Func<Task>)(() => hold.Task)]);
             }
+            var identities = new Dictionary<string, Guid>();
             bool useShortcut = false;
             void ToggleClip()
             {
@@ -706,6 +782,7 @@ public sealed partial class MainWindow
                 StudioWindowContract.CheckTestSignalRack(TitleBarGrid, L, false);
                 StudioWindowContract.CheckDestination(OutputStorageCard, true, L);
                 await CheckTransition("StartingRecording", () => Until(() => recordingSession && !recordingTransition, "start segment " + i));
+                CheckOpenedRow();
                 StudioWindowContract.CheckTestSignalRack(TitleBarGrid, L, true);
                 StudioWindowContract.CheckDestination(OutputStorageCard, false, L);
                 if (InvokeStudioShortcut(CaptureRack.Monitoring.Session.StudioShortcut.Preview))
@@ -776,6 +853,8 @@ public sealed partial class MainWindow
                 if (Environment.GetEnvironmentVariable("CAPTURERACK_EXPECT_BACKGROUND") == "1" &&
                     (statusTitle != "RecordingSaved" || statusMessage?.Invoke() != statusFilePath))
                     throw new InvalidOperationException("The stopped clip did not display its published media path.");
+                CheckFinishedRow(clips[i]);
+                if (checkHistory) identities.Add(clips[i], startedRow!.Id);
                 var prior = previewFrame;
                 await Until(() => previewFrame != null && !ReferenceEquals(previewFrame, prior), "picture advances after stop");
                 StudioWindowContract.CheckCaptureActions(RootShell, false);
@@ -785,7 +864,8 @@ public sealed partial class MainWindow
             foreach (var path in clips)
             {
                 var entry = qcHistory.Entries.Single(e => Path.GetFullPath(e.FilePath) == Path.GetFullPath(path));
-                if (entry.MovResult?.Status != CaptureRack.QualityControl.QcStatus.Passed ||
+                if ((checkHistory && identities[path] != entry.Id) ||
+                    entry.MovResult?.Status != CaptureRack.QualityControl.QcStatus.Passed ||
                     entry.CaptureLog!.Expected.VideoFrames != entry.MovResult.DecodedVideoFrames ||
                     entry.CaptureLog.Expected.AudioSampleFrames != entry.MovResult.DecodedAudioSampleFrames ||
                     entry.CaptureLog.MissingVideoFrames != 0)

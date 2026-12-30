@@ -384,9 +384,10 @@ public sealed partial class MonitorWorkspace : UserControl
         }
         if (closed || stopping || ChangingRecording || session is not { } active)
             return;
+        var stoppingClip = Recording;
         try
         {
-            if (Recording != null)
+            if (stoppingClip != null)
             {
                 await testClips.FinishAsync(async current =>
                 {
@@ -424,7 +425,7 @@ public sealed partial class MonitorWorkspace : UserControl
         }
         catch (Exception ex)
         {
-            if (!closed) ShowClipStatus(StudioLabels.Get("RecordingFailed"), ex.Message, severity: InfoBarSeverity.Error);
+            if (!closed) ShowClipStatus(StudioLabels.Get("RecordingFailed"), ex.Message, stoppingClip?.RetainedPath, InfoBarSeverity.Error);
         }
         finally
         {
@@ -439,7 +440,7 @@ public sealed partial class MonitorWorkspace : UserControl
         catch (Exception ex)
         {
             if (closed || !testClips.TryReleaseCompleted(handle)) return;
-            ShowClipStatus(StudioLabels.Get("RecordingFailed"), ex.Message, severity: InfoBarSeverity.Error);
+            ShowClipStatus(StudioLabels.Get("RecordingFailed"), ex.Message, handle.RetainedPath, InfoBarSeverity.Error);
             UpdateCommands();
             return;
         }

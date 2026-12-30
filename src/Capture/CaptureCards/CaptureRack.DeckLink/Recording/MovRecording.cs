@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using CaptureRack.Core;
 using CaptureRack.Monitoring.TestSignals;
+using CaptureRack.QualityControl;
 using CaptureRack.Recording;
 using CaptureRack.Recording.Matroska;
 using CaptureRack.Recording.QuickTime;
@@ -39,6 +40,9 @@ internal sealed class MovRecording : IDisposable
     public long VideoTimeScale => mode.TimeScale;
     internal bool IsSoftware { get; }
     internal bool PairsTestSignal => signalWriter is not null;
+    internal event Action<NativeContainerAttempt>? ContainerAttempted;
+    internal string? RetainedPath => IsSoftware ? liveEncoder!.RetainedPath :
+        finalized && File.Exists(stagingPath) ? stagingPath : null;
     internal int PendingPackets => signalWriter?.PendingPackets ?? encodedPackets?.Reader.Count ?? packets.Count;
 
     public MovRecording(string outputPath, VideoMode mode, CapturePixelFormat format, CaptureAudioFormat audioFormat,
@@ -275,7 +279,7 @@ internal sealed class MovRecording : IDisposable
         var error = Volatile.Read(ref interruption);
         if (error is not null)
             throw live.FinishInterrupted(error);
-        live.Finish();
+        live.Finish(progress: ContainerAttempted);
         return new(live.PublishedPath!, videoFrames, audioSamples, mode, format, audioFormat)
         {
             AudioChannels = audioChannels,
