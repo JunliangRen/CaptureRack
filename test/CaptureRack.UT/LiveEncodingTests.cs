@@ -596,11 +596,86 @@ public sealed class LiveEncodingTests
     }
 
     [Theory]
-    [InlineData(19)] // 634 ms at 30000/1001 fps spans the observed 624 ms stall.
-    [InlineData(64)]
-    [InlineData(65)]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Category", "FFmpegIntegration")]
-    public async Task TestSignalEncoderStallKeepsCompletePairsAndAllowsAnotherClip(int queued)
+    public async Task DetachedTestEncoderKeepsMetersLiveAndReservesTheClip(bool fail)
+    {
+        if (QcReports.FindTools().FfmpegPath is null) return;
+        var folder = Directory.CreateTempSubdirectory("capturerack-detached-encoder-");
+        var token = TestContext.Current.CancellationToken;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            using var feed = new PreviewFeed();
+            var recorder = new PreviewRecorder { ReadAudioFromUi = true };
+            using var session = new TestSignal.Session(TestSignalScenario.Normal, feed, recorder, beforeWrite: () =>
+            {
+                if (!entered.TrySetResult()) return;
+                if (!release.Task.Wait(TimeSpan.FromSeconds(20), token)) throw new TimeoutException();
+                if (fail) throw new InvalidOperationException("Injected encoder failure");
+            });
+            session.Emit(0);
+            var path = Path.Combine(folder.FullName, "first.mkv");
+            var next = Path.Combine(folder.FullName, "second.mkv");
+            var profile = new RecordingEncoding(RecordingOutput.Ffv1, AudioCodec: RecordingAudioCodec.Pcm);
+            recorder.Start(path, encoding: profile);
+            session.Emit(1);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            var finish = Task.Run(() => recorder.Finish(), token);
+            try
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                while (!session.Snapshot(readAudio: false).CanStartRecording)
+                    await Task.Delay(5, deadline.Token);
+                session.Emit(2);
+                await Task.Run(() =>
+                {
+                    Assert.NotNull(recorder.ReadAudioLevels());
+                    Assert.Throws<InvalidOperationException>(() => recorder.Start(next, encoding: profile));
+                    Assert.Throws<InvalidOperationException>(() => recorder.Finish());
+                }, token).WaitAsync(deadline.Token);
+                Assert.False(finish.IsCompleted);
+                Assert.Equal(3, session.Snapshot(readAudio: false).VideoFrames);
+            }
+            finally
+            {
+                release.TrySetResult();
+                await ((Task)finish).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+            }
+            if (fail)
+            {
+                var error = await Assert.ThrowsAsync<InvalidOperationException>(() => finish);
+                Assert.Equal("Injected encoder failure", error.Message);
+                Assert.False(File.Exists(path));
+            }
+            else
+            {
+                var saved = (await finish).Recording!;
+                Assert.Equal(1, saved.VideoFrames);
+                Assert.Equal(1602, saved.AudioSampleFrames);
+                Assert.True(File.Exists(saved.Path));
+            }
+            recorder.Start(next, encoding: profile);
+            session.Emit(3);
+            Assert.Equal(1, recorder.Finish().Recording!.VideoFrames);
+        }
+        finally
+        {
+            release.TrySetResult();
+            folder.Delete(true);
+        }
+    }
+
+    [Theory]
+    [InlineData(19, false)] // 634 ms at 30000/1001 fps spans the observed 624 ms stall.
+    [InlineData(64, false)]
+    [InlineData(65, false)]
+    [InlineData(65, true)]
+    [Trait("Category", "FFmpegIntegration")]
+    public async Task TestSignalEncoderStallKeepsCompletePairsAndAllowsAnotherClip(int queued, bool failDrain)
     {
         if (QcReports.FindTools() is not (string ffmpeg, string ffprobe))
             return;
@@ -613,11 +688,14 @@ public sealed class LiveEncodingTests
             var path = Path.Combine(folder.FullName, "stalled.mkv");
             var recorder = new PreviewRecorder();
             using var feed = new PreviewFeed();
+            int writes = 0;
             using var session = new TestSignal.Session(TestSignalScenario.MultiChannel, feed, recorder, beforeWrite: () =>
             {
                 entered.TrySetResult(Thread.CurrentThread.IsThreadPoolThread);
                 if (!release.Task.Wait(TimeSpan.FromSeconds(30), cancellation))
                     throw new TimeoutException("The test did not release the encoder.");
+                if (failDrain && ++writes == 17)
+                    throw new IOException("Injected drain error");
             });
             session.Emit(0);
             recorder.Start(path, encoding: new(RecordingOutput.ProRes422Lt, AudioCodec: RecordingAudioCodec.Aac320));
@@ -639,9 +717,15 @@ public sealed class LiveEncodingTests
 
             string report;
             string media;
+            var written = failDrain ? 8 : accepted;
             if (overflow)
             {
-                Assert.Contains("queue filled", Assert.Throws<IOException>(() => recorder.Finish()).Message);
+                var reason = $"The recording write queue filled at input frame {accepted + 1}. Recording stopped.";
+                Assert.Equal(reason, session.Snapshot().RecordingError);
+                var failure = Assert.Throws<IOException>(() => recorder.Finish("Later stop"));
+                Assert.StartsWith(reason, failure.Message);
+                Assert.DoesNotContain("Later stop", failure.Message);
+                if (failDrain) Assert.Contains("Injected drain error", failure.Message);
                 Assert.False(File.Exists(path));
                 string partial = path + ".partial.mkv";
                 report = partial + ".checkpoint.json";
@@ -659,16 +743,22 @@ public sealed class LiveEncodingTests
             }
             var count = await Run(ffprobe, "-v", "error", "-select_streams", "v:0", "-count_frames",
                 "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", media);
-            Assert.Equal(accepted.ToString(System.Globalization.CultureInfo.InvariantCulture), count.Trim().TrimEnd(','));
+            Assert.Equal(written.ToString(System.Globalization.CultureInfo.InvariantCulture), count.Trim().TrimEnd(','));
             using var journal = JsonDocument.Parse(await File.ReadAllBytesAsync(report, cancellation));
             var state = journal.RootElement;
             Assert.Equal(accepted - 1, state.GetProperty("queuePeakPackets").GetInt32());
             Assert.Equal(overflow ? 1 : 0, state.GetProperty("queueRejectedPackets").GetInt32());
             Assert.Equal(overflow ? 1 : 0, state.GetProperty("queueRejectedVideoPackets").GetInt32());
             Assert.Equal(queued + 1, state.GetProperty("captureVideoPackets").GetInt32());
-            Assert.Equal(accepted, state.GetProperty("videoFramesToEncoder").GetInt32());
-            Assert.Equal(accepted, state.GetProperty("audioPacketsToEncoder").GetInt32());
-            ValidationEvidence.Save($"signal-encoder-{queued}", state);
+            Assert.Equal(written, state.GetProperty("videoFramesToEncoder").GetInt32());
+            Assert.Equal(written, state.GetProperty("audioPacketsToEncoder").GetInt32());
+            if (overflow)
+            {
+                var error = state.GetProperty("error").GetString();
+                Assert.StartsWith($"The recording write queue filled at input frame {accepted + 1}.", error);
+                if (failDrain) Assert.Contains("Injected drain error", error);
+            }
+            ValidationEvidence.Save($"signal-encoder-{queued}" + (failDrain ? "-failed" : ""), state);
 
             var previous = session.Snapshot().VideoFrames;
             session.Emit(queued + 2);

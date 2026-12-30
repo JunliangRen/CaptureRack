@@ -125,23 +125,19 @@ public sealed class TestSignalRecording
         return Completion;
     }
 
-    private void Drain(Action<TestSignalWriter.Packet> write)
+    private void ObserveWritten(TestSignalWriter.Packet packet)
     {
-        writer.Drain(packet =>
+        elapsed = packet.Elapsed;
+        if (packet.VideoLength > 0)
         {
-            write(packet);
-            elapsed = packet.Elapsed;
-            if (packet.VideoLength > 0)
-            {
-                var noInput = packet.Signal == VideoSignal.NoInput;
-                timeline.Observe(packet.VideoTime, noInput, elapsed);
-                if (noInput)
-                    noInputFrames++;
-                Interlocked.Increment(ref videoFrames);
-            }
-            Interlocked.Add(ref audioSampleFrames, packet.AudioFrames);
-            audioPackets++;
-        });
+            var noInput = packet.Signal == VideoSignal.NoInput;
+            timeline.Observe(packet.VideoTime, noInput, elapsed);
+            if (noInput)
+                noInputFrames++;
+            Interlocked.Increment(ref videoFrames);
+        }
+        Interlocked.Add(ref audioSampleFrames, packet.AudioFrames);
+        audioPackets++;
     }
 
     private TestSignalRecordedClip WriteMovie(string staging, Stream stream)
@@ -153,10 +149,11 @@ public sealed class TestSignalRecording
             using (stream)
             {
                 var movie = new QuickTimeMovie(stream, Format, 16, (uint)channels);
-                Drain(packet =>
+                writer.Drain(packet =>
                 {
                     received = true;
                     packet.WriteTo(movie);
+                    ObserveWritten(packet);
                 });
                 movie.Finish();
                 if (stream is FileStream fileStream)
@@ -193,11 +190,10 @@ public sealed class TestSignalRecording
         bool discardEmpty = false;
         try
         {
-            var clock = new EncodedPacketTimeline();
             var audioTiming = new AudioTimestampTracker();
-            Drain(packet =>
+            writer.DrainEncoded(encoder, packet =>
             {
-                packet.WriteTo(encoder, clock);
+                ObserveWritten(packet);
                 audioTiming.Observe(packet.AudioTime, packet.AudioFrames, packet.Signal);
             });
             if (audioPackets == 0 && captureError is null)
@@ -206,11 +202,7 @@ public sealed class TestSignalRecording
                 throw new InvalidOperationException("No recording was saved because the capture did not deliver video or PCM.");
             }
             if (captureError is { } error)
-            {
-                encoder.RecordInterruption(error);
-                encoder.Finish(publish: false);
-                throw new IOException($"{error} Recording prefix: {encoder.PartialPath}.");
-            }
+                throw encoder.FinishInterrupted(error);
             if (VideoFrames == 0)
                 throw new IOException($"No video was received for the encoded recording. Recording prefix: {encoder.PartialPath}.");
             encoder.Finish(progress: ContainerAttempted);

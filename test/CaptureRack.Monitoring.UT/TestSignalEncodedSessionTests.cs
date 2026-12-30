@@ -120,6 +120,53 @@ public sealed class TestSignalEncodedSessionTests : IDisposable
     }
 
     [Theory(Skip = "The live encoder requires FFmpeg.", SkipUnless = nameof(HasMediaTools))]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RejectedFramePrecedesALaterEncoderFailureInTheErrorAndCheckpoint(bool pcmFailure)
+    {
+        const TestSignalScenario scenario = TestSignalScenario.Normal;
+        var source = new TestSignalGenerator(scenario);
+        var path = Path.Combine(directory.FullName, "two-errors.mkv");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var destination = TestSignalRecording.OpenEncoded(path, scenario, () =>
+        {
+            entered.TrySetResult();
+            if (!release.Task.Wait(Timeout, Cancellation)) throw new TimeoutException();
+            if (++calls == (pcmFailure ? 4 : 3)) throw new IOException("Second write failed");
+        });
+        var clip = new TestSignalRecording(destination, scenario, TimeSpan.Zero, false, 1);
+        try
+        {
+            source.Render(1);
+            clip.Offer(source);
+            await entered.Task.WaitAsync(Timeout, Cancellation);
+            for (var i = 2; i <= 5; ++i)
+            {
+                source.Render(i);
+                clip.Offer(source);
+            }
+        }
+        finally { release.TrySetResult(); }
+
+        var failure = await Assert.ThrowsAsync<IOException>(() => clip.Complete("Later stop").WaitAsync(Timeout, Cancellation));
+        Assert.StartsWith("The recording write queue filled at input frame 3.", failure.Message);
+        Assert.Contains("Second write failed", failure.Message);
+        Assert.Contains(destination.Staging, failure.Message);
+        Assert.DoesNotContain("Later stop", failure.Message);
+        Assert.Null(clip.PublishedPath);
+        Assert.Equal(1, clip.VideoFrames);
+        Assert.Equal(1602, clip.AudioSampleFrames);
+        using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(destination.Staging + ".checkpoint.json", Cancellation));
+        var checkpoint = report.RootElement;
+        Assert.Equal(failure.Message, checkpoint.GetProperty("error").GetString());
+        Assert.Equal(1, checkpoint.GetProperty("queueRejectedPackets").GetInt32());
+        Assert.Equal(pcmFailure ? 2 : 1, checkpoint.GetProperty("videoFramesToEncoder").GetInt32());
+        Assert.Equal(1, checkpoint.GetProperty("audioPacketsToEncoder").GetInt32());
+    }
+
+    [Theory(Skip = "The live encoder requires FFmpeg.", SkipUnless = nameof(HasMediaTools))]
     [InlineData(19, false)] // 634 ms of incoming signal covers the observed 602 ms encoder stall.
     [InlineData(33, false)] // First rejected pair in the Apple Silicon concurrent-QC capture.
     [InlineData(TestSignalMonitorSession.EncodedQueueCapacity, false)]

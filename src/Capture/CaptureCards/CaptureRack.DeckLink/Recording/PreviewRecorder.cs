@@ -11,7 +11,7 @@ public sealed class PreviewRecorder
     private readonly object gate = new();
     private CaptureCallback? callback;
     private MovRecording? recording;
-    private bool finishingTestMovie;
+    private bool finishingTestClip;
     private CaptureStats? savedOnDisconnect;
     private ExceptionDispatchInfo? finishError;
     private AudioMonitorRoute audioMonitorRoute = AudioMonitorRoute.Default;
@@ -75,7 +75,7 @@ public sealed class PreviewRecorder
         lock (gate)
         {
             var input = callback ?? throw new InvalidOperationException("Wait for the preview input to be ready before recording.");
-            if (recording is not null || finishingTestMovie || savedOnDisconnect is not null || finishError is not null)
+            if (recording is not null || finishingTestClip || savedOnDisconnect is not null || finishError is not null)
                 throw new InvalidOperationException("A recording is already running.");
 
             recording = input.AttachRecording(path, outputAudioFormat, encoding);
@@ -99,15 +99,15 @@ public sealed class PreviewRecorder
                 finishError = null;
                 failure.Throw();
             }
-            if (recording is not { PairsTestSignal: true, IsSoftware: false } signal)
+            if (recording is not { PairsTestSignal: true } signal)
                 return FinishAttachedRecording(captureError);
 
             // The UI reads the live meters through this gate. Reserve the clip slot, but
-            // allow those reads while the detached test movie drains to storage.
+            // allow those reads while the detached test clip drains, encodes and publishes.
             movie = signal;
             stats = callback!.DetachRecording();
             recording = null;
-            finishingTestMovie = true;
+            finishingTestClip = true;
         }
         try
         {
@@ -115,7 +115,7 @@ public sealed class PreviewRecorder
         }
         finally
         {
-            lock (gate) finishingTestMovie = false;
+            lock (gate) finishingTestClip = false;
         }
     }
 

@@ -19,6 +19,9 @@ internal sealed class TestSignalWriter
     private readonly LiveEncodingDiagnostics? diagnostics;
     private readonly CaptureAudioFormat format;
     private bool closed;
+    private string? rejection;
+
+    internal string? Rejection => Volatile.Read(ref rejection);
 
     internal TestSignalWriter(int capacity, CaptureAudioFormat format, LiveEncodingDiagnostics? diagnostics)
     {
@@ -75,7 +78,12 @@ internal sealed class TestSignalWriter
                     diagnostics?.ObserveVideo(videoTime, TestSignalGenerator.FrameDuration);
                 var accepted = diagnostics?.TryEnqueue(queue.Writer, packet, packet.Size, videoLength > 0)
                     ?? queue.Writer.TryWrite(packet);
-                if (!accepted) return false;
+                if (!accepted)
+                {
+                    if (diagnostics != null)
+                        Interlocked.CompareExchange(ref rejection, QueueFullError(source.FrameIndex), null);
+                    return false;
+                }
                 bytes = null; // The worker now owns both tracks.
                 Monitor.Pulse(gate);
                 return true;
@@ -91,6 +99,36 @@ internal sealed class TestSignalWriter
     private bool TryTake(out Packet packet) => diagnostics is null
         ? queue.Reader.TryRead(out packet!)
         : diagnostics.TryDequeue(queue.Reader, static item => item.Size, out packet);
+
+    // Keep a single origin for both tracks. Count the pair only after both writes
+    // have returned, including the PCM-only ticks during a simulated video gap.
+    internal (int VideoFrames, long AudioFrames) DrainEncoded(LiveEncodedRecording encoder, Action<Packet>? written = null)
+    {
+        var clock = new EncodedPacketTimeline();
+        int videoFrames = 0;
+        long audioFrames = 0;
+        IOException interrupted;
+        try
+        {
+            Drain(packet =>
+            {
+                packet.WriteTo(encoder, clock);
+                if (packet.VideoLength > 0) videoFrames++;
+                audioFrames += packet.AudioFrames;
+                written?.Invoke(packet);
+            });
+            if (Rejection is not { } reason) return (videoFrames, audioFrames);
+            interrupted = encoder.FinishInterrupted(reason);
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException
+            or InvalidDataException or OverflowException)
+        {
+            // A rejected tick precedes any error draining the already accepted pairs.
+            if (Rejection is not { } first) throw;
+            throw encoder.DrainFailure(first, error);
+        }
+        throw interrupted;
+    }
 
     internal void Drain(Action<Packet> write)
     {

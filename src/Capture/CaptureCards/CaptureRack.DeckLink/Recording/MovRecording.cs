@@ -162,13 +162,12 @@ internal sealed class MovRecording : IDisposable
         CheckWriter();
         if (!signalWriter.TryOffer(source, signal, source.Elapsed))
         {
-            CheckWriter();
-            if (!IsSoftware)
-            {
-                signalWriter.Complete();
-                throw new IOException(TestSignalWriter.QueueFullError(source.FrameIndex));
-            }
-            QueueFull();
+            // A closed worker and a full queue are distinct. Keep the first rejected
+            // generator index even if the encoder also fails before the UI stops.
+            var reason = signalWriter.Rejection;
+            if (reason == null) CheckWriter();
+            signalWriter.Complete();
+            throw new IOException(reason ?? TestSignalWriter.QueueFullError(source.FrameIndex));
         }
     }
 
@@ -262,15 +261,7 @@ internal sealed class MovRecording : IDisposable
     {
         using (live)
         {
-            var timeline = new EncodedPacketTimeline();
-            long audioSamples = 0;
-            int videoFrames = 0;
-            signalWriter!.Drain(packet =>
-            {
-                packet.WriteTo(live, timeline);
-                if (packet.VideoLength > 0) videoFrames++;
-                audioSamples += packet.AudioFrames;
-            });
+            var (videoFrames, audioSamples) = signalWriter!.DrainEncoded(live);
             return FinishEncoded(live, format, videoFrames, audioSamples);
         }
     }
@@ -281,11 +272,7 @@ internal sealed class MovRecording : IDisposable
             throw new IOException("The recording received no video frames.");
         var error = Volatile.Read(ref interruption);
         if (error is not null)
-        {
-            live.RecordInterruption(error);
-            live.Finish(publish: false);
-            throw new IOException($"{error} Recording prefix: {live.PartialPath}.");
-        }
+            throw live.FinishInterrupted(error);
         live.Finish();
         return new(live.PublishedPath!, videoFrames, audioSamples, mode, format, audioFormat)
         {

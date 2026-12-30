@@ -600,7 +600,7 @@ public sealed partial class MainWindow
             File.WriteAllText(Path.Combine(evidence, "scope-rasters.json"), JsonSerializer.Serialize(rasters));
             File.WriteAllText(Path.Combine(evidence, "instruments.json"), JsonSerializer.Serialize(instruments));
 
-            if (Environment.GetEnvironmentVariable("CAPTURERACK_CHECK_MOV_OVERRUN") == "1")
+            async Task StallWriterAsync(string format)
             {
                 // Block the existing writer hook in this fixture only. The real UI must initiate
                 // the stop while the writer is still blocked, without a second button press.
@@ -612,23 +612,57 @@ public sealed partial class MainWindow
                 hook.SetValue(callback, (Action)(() =>
                 {
                     if (!release.Task.Wait(TimeSpan.FromSeconds(20)))
-                        throw new IOException("Timed out waiting for automatic MOV stop.");
+                        throw new IOException($"Timed out waiting for automatic {format} stop.");
                 }));
                 try
                 {
                     Press("RecordButton");
-                    await Until(() => recordingSession && !recordingTransition, "start stalled MOV");
-                    await Until(() => recordingSession && recordingTransition, "automatic MOV stop");
+                    await Until(() => recordingSession && !recordingTransition, $"start stalled {format}");
+                    await Until(() => recordingSession && recordingTransition, $"automatic {format} stop");
                     var draining = previewFrame;
                     await Until(() => previewFrame != null && !ReferenceEquals(previewFrame, draining) &&
-                        previewRecorder?.ReadAudioLevels() != null, "monitor during stalled MOV drain");
+                        previewRecorder?.ReadAudioLevels() != null && !release.Task.IsCompleted && recordingTransition, $"monitor during stalled {format} drain");
                 }
                 finally
                 {
                     release.TrySetResult();
                     hook.SetValue(callback, null);
                 }
-                await Until(() => !recordingSession && !recordingTransition && RecordButton.IsEnabled, "publish stalled MOV");
+                await Until(() => !recordingSession && !recordingTransition && RecordButton.IsEnabled, $"publish stalled {format}");
+            }
+
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_CHECK_ENCODER_OVERRUN") == "1")
+            {
+                var original = ReadRecordingEncoding(savePreference: true);
+                try
+                {
+                    RestoreRecordingEncoding(new(CaptureRack.Recording.RecordingOutput.Ffv1,
+                        AudioCodec: CaptureRack.Recording.RecordingAudioCodec.Pcm));
+                    await StallWriterAsync("FFV1");
+                    var partial = statusFilePath!;
+                    var reason = statusMessage?.Invoke();
+                    if (statusTitle != "RecordingFailed" || reason?.Contains("queue filled at input frame") != true ||
+                        SignalStatus.Severity != InfoBarSeverity.Error || !partial.EndsWith(".partial.mkv", StringComparison.Ordinal) ||
+                        !File.Exists(partial) || !ReferenceEquals(receiver, captureTask))
+                        throw new InvalidDataException($"Unexpected encoder overrun status: {statusTitle}, {reason}, {partial}");
+                    using var checkpoint = JsonDocument.Parse(File.ReadAllBytes(partial + ".checkpoint.json"));
+                    var state = checkpoint.RootElement;
+                    var frames = state.GetProperty("videoFramesToEncoder").GetInt32();
+                    if (frames is not (64 or 65) || frames != state.GetProperty("audioPacketsToEncoder").GetInt32() ||
+                        state.GetProperty("queueRejectedPackets").GetInt32() != 1 ||
+                        state.GetProperty("queuePeakPackets").GetInt32() != 64 ||
+                        state.GetProperty("error").GetString() is not { Length: > 0 } first || !reason.Contains(first, StringComparison.Ordinal))
+                        throw new InvalidDataException("The encoder lost accepted pairs or its original interruption.");
+                    if (await CaptureRack.Recording.LiveMatroskaRecovery.RecoverAsync(partial,
+                        Path.Combine(evidence, "recovered-encoder.mkv")) <= 0)
+                        throw new InvalidDataException("The interrupted encoder left no recoverable clusters.");
+                }
+                finally { RestoreRecordingEncoding(original); }
+            }
+
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_CHECK_MOV_OVERRUN") == "1")
+            {
+                await StallWriterAsync("MOV");
                 var interrupted = statusFilePath!;
                 var reason = statusMessage?.Invoke();
                 if (statusTitle != "RecordingFailed" || reason?.Contains("queue filled at input frame") != true ||

@@ -181,6 +181,28 @@ internal sealed class LiveEncodedRecording : IDisposable
         }
     }
 
+    internal IOException DrainFailure(string first, Exception failure)
+    {
+        var detail = failure.Message;
+        if (failure.InnerException is { } inner && !detail.Contains(inner.Message, StringComparison.Ordinal))
+            detail += " " + inner.Message;
+        var message = detail.StartsWith(first, StringComparison.Ordinal) ? detail : $"{first} {detail}";
+        if (!message.Contains(partial, StringComparison.Ordinal))
+            message += $" Recording prefix: {partial}.";
+        // Finish may already have written a checkpoint with the final error alone.
+        // Refresh it after the output worker exits, using only durable bytes.
+        Volatile.Write(ref interruption, message);
+        interruptedCheckpointPending = true;
+        return new IOException(message, failure);
+    }
+
+    internal IOException FinishInterrupted(string reason)
+    {
+        RecordInterruption(reason);
+        Finish(publish: false);
+        return new IOException($"{reason} Recording prefix: {PartialPath}.");
+    }
+
     internal void Finish(bool publish = true, Action<NativeContainerAttempt>? progress = null)
     {
         if (finished)
