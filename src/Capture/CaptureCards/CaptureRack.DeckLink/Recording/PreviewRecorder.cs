@@ -11,6 +11,7 @@ public sealed class PreviewRecorder
     private readonly object gate = new();
     private CaptureCallback? callback;
     private MovRecording? recording;
+    private bool finishingTestMovie;
     private CaptureStats? savedOnDisconnect;
     private ExceptionDispatchInfo? finishError;
     private AudioMonitorRoute audioMonitorRoute = AudioMonitorRoute.Default;
@@ -74,7 +75,7 @@ public sealed class PreviewRecorder
         lock (gate)
         {
             var input = callback ?? throw new InvalidOperationException("Wait for the preview input to be ready before recording.");
-            if (recording is not null || savedOnDisconnect is not null || finishError is not null)
+            if (recording is not null || finishingTestMovie || savedOnDisconnect is not null || finishError is not null)
                 throw new InvalidOperationException("A recording is already running.");
 
             recording = input.AttachRecording(path, outputAudioFormat, encoding);
@@ -84,6 +85,8 @@ public sealed class PreviewRecorder
 
     public CaptureStats Finish(string? captureError = null)
     {
+        MovRecording movie;
+        CaptureStats stats;
         lock (gate)
         {
             if (savedOnDisconnect is { } saved)
@@ -96,7 +99,23 @@ public sealed class PreviewRecorder
                 finishError = null;
                 failure.Throw();
             }
-            return FinishAttachedRecording(captureError);
+            if (recording is not { PairsTestSignal: true, IsSoftware: false } signal)
+                return FinishAttachedRecording(captureError);
+
+            // The UI reads the live meters through this gate. Reserve the clip slot, but
+            // allow those reads while the detached test movie drains to storage.
+            movie = signal;
+            stats = callback!.DetachRecording();
+            recording = null;
+            finishingTestMovie = true;
+        }
+        try
+        {
+            using (movie) return FinishDetached(movie, stats, captureError);
+        }
+        finally
+        {
+            lock (gate) finishingTestMovie = false;
         }
     }
 
@@ -104,9 +123,21 @@ public sealed class PreviewRecorder
     {
         using var active = recording ?? throw new InvalidOperationException("The recording is no longer active.");
         recording = null;
-        var stats = callback!.DetachRecording();
+        return FinishDetached(active, callback!.DetachRecording(), captureError);
+    }
+
+    private static CaptureStats FinishDetached(MovRecording active, CaptureStats stats, string? captureError)
+    {
         stats.Error ??= captureError;
-        stats.Recording = active.Finish(stats.Error);
-        return stats;
+        try
+        {
+            stats.Recording = active.Finish(stats.Error);
+            return stats;
+        }
+        catch (Exception error) when (stats.RecordingError is { } first && first != error.Message &&
+            error is IOException or InvalidOperationException or UnauthorizedAccessException or OverflowException)
+        {
+            throw new IOException($"{first} {error.Message}", error);
+        }
     }
 }

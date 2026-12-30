@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 
-def exercise(checkout, output, background, *, locked_navigation=False, rf=False, card=None, firewire=False, media_device=None, media_baseline=False, media_rf_close=False, camera_report=False, create_camera_folder=False):
+def exercise(checkout, output, background, *, locked_navigation=False, rf=False, card=None, firewire=False, media_device=None, media_baseline=False, media_rf_close=False, camera_report=False, create_camera_folder=False, movie_overrun=False):
     output.mkdir()
     firewire = firewire or os.environ.get('CAPTURERACK_WINDOW_FIREWIRE') == '1'
     if not rf and not card and not firewire and not media_device:
@@ -68,6 +68,7 @@ def exercise(checkout, output, background, *, locked_navigation=False, rf=False,
         env["CAPTURERACK_WINDOW_MEDIA_QC"] = media_device
         env["CAPTURERACK_MEDIA_QC_BASELINE"] = "1" if media_baseline else "0"
         env["CAPTURERACK_MEDIA_QC_RF_CLOSE"] = "1" if media_rf_close else "0"
+    env["CAPTURERACK_CHECK_MOV_OVERRUN"] = "1" if movie_overrun else "0"
     if firewire:
         env["CAPTURERACK_WINDOW_FIREWIRE"] = "1"
     if card:
@@ -176,9 +177,12 @@ if __name__ == "__main__":
     parser.add_argument("--encoding-restart", action="store_true", help="compare against a baseline that lost software settings in native mode")
     parser.add_argument("--camera-report", action="store_true", help="compare the exported DirectShow v1 diagnostic report")
     parser.add_argument("--baseline-locked-navigation", action="store_true", help="baseline disabled QC and settings while recording")
+    parser.add_argument("--movie-overrun", action="store_true", help="stall the candidate MOV writer before the normal clip comparison")
     parser.add_argument("--baseline-background-qc", action="store_true", help="baseline already finalizes QC in the background")
     parser.add_argument("--uno-scopes", type=Path, help="compare native RF planes against a generated-CVBS Uno window run")
     args = parser.parse_args()
+    if args.movie_overrun and (args.rf or args.firewire):
+        parser.error("--movie-overrun requires the test signal")
     check_clips = args.compare_rf_clips or args.compare_rf_history or args.compare_rf_report_action
     if check_clips and not (args.rf and args.rtl_iq_fixture):
         parser.error("RF recording comparisons need --rf and --rtl-iq-fixture")
@@ -255,7 +259,7 @@ if __name__ == "__main__":
         sys.exit(0)
     compare(exercise(baseline, evidence / "before", args.baseline_background_qc, camera_report=args.camera_report,
                      locked_navigation=args.baseline_locked_navigation),
-            exercise(candidate, evidence / "after", True, camera_report=args.camera_report))
+            exercise(candidate, evidence / "after", True, camera_report=args.camera_report, movie_overrun=args.movie_overrun))
     old = json.loads((evidence / "before/chrome.json").read_bytes())
     new = json.loads((evidence / "after/chrome.json").read_bytes())
     assert len(old) == len(new) == 15

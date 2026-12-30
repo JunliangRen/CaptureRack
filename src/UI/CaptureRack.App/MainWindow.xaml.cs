@@ -1216,6 +1216,8 @@ public sealed partial class MainWindow : Window
             }, (published, log) =>
             {
                 OnRecordingPublished(published, log);
+                if (IsTestSignalActive && log.CaptureError is { } error)
+                    SetStatus("RecordingFailed", () => error, InfoBarSeverity.Error);
                 return Task.CompletedTask;
             });
         }

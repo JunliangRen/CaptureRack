@@ -109,7 +109,7 @@ public sealed class TestSignalRecording
 
         var signal = source.NoInput ? VideoSignal.NoInput : VideoSignal.Present;
         if (!writer.TryOffer(source, signal, source.Elapsed - startElapsed))
-            Complete($"The recording write queue filled at input frame {source.FrameIndex}. Recording stopped.");
+            Complete(TestSignalWriter.QueueFullError(source.FrameIndex));
     }
 
     internal Task<TestSignalRecordedClip> Complete(string? error = null)

@@ -32,6 +32,7 @@ internal sealed partial class CaptureCallback(PreviewFeed? preview, CapturePixel
     private StereoLevels? lastLevels;
     private FrameTimeline? recordingTimeline;
     private CaptureStats? recordingBaseline;
+    private CaptureStats? interruptedMovie;
     private long[] recordingChannelClips = [];
     private bool recordingModeChanged;
     private string? recordingError;
@@ -123,40 +124,46 @@ internal sealed partial class CaptureCallback(PreviewFeed? preview, CapturePixel
         }
     }
 
+    private CaptureStats RecordingStats()
+    {
+        var baseline = recordingBaseline!;
+        var currentClips = audioMonitor?.CopyChannelClips() ?? new long[audioChannels];
+        var deltaClips = new long[currentClips.Length];
+        for (var i = 0; i < currentClips.Length; i++)
+            deltaClips[i] = Math.Max(0, currentClips[i] - (i < recordingChannelClips.Length ? recordingChannelClips[i] : 0));
+        var leftDelta = deltaClips.Length > 0 ? deltaClips[0] : 0;
+        var rightDelta = deltaClips.Length > 1 ? deltaClips[1] : 0;
+        var elapsed = Elapsed - recordingStart;
+        return new CaptureStats
+        {
+            AudioChannels = audioChannels,
+            VideoFrames = stats.VideoFrames - baseline.VideoFrames,
+            NoInputFrames = stats.NoInputFrames - baseline.NoInputFrames,
+            UnreadableNoInputFrames = stats.UnreadableNoInputFrames - baseline.UnreadableNoInputFrames,
+            AudioPackets = stats.AudioPackets - baseline.AudioPackets,
+            MissingVideoFrames = recordingTimeline!.MissingFrames,
+            TimestampRegressions = recordingRegressions,
+            Events = recordingTimeline.Events(),
+            VideoSignalLossCount = recordingTimeline.SignalLossCount,
+            VideoSignalLossDuration = recordingTimeline.SignalLossDuration(elapsed),
+            VideoSignalLosses = recordingTimeline.SignalLosses(elapsed),
+            AudioLevels = new StereoLevels(0, 0, leftDelta, rightDelta, null, null)
+            {
+                ChannelCount = (int)audioChannels,
+                ChannelClips = deltaClips
+            },
+            RecordingModeChanged = recordingModeChanged,
+            Error = stats.Error ?? recordingError
+        };
+    }
+
     internal CaptureStats DetachRecording()
     {
         lock (gate)
         {
             recording = null;
-            var baseline = recordingBaseline!;
-            var currentClips = audioMonitor?.CopyChannelClips() ?? new long[audioChannels];
-            var deltaClips = new long[currentClips.Length];
-            for (var i = 0; i < currentClips.Length; i++)
-                deltaClips[i] = Math.Max(0, currentClips[i] - (i < recordingChannelClips.Length ? recordingChannelClips[i] : 0));
-            var leftDelta = deltaClips.Length > 0 ? deltaClips[0] : 0;
-            var rightDelta = deltaClips.Length > 1 ? deltaClips[1] : 0;
-            var elapsed = Elapsed - recordingStart;
-            var result = new CaptureStats
-            {
-                AudioChannels = audioChannels,
-                VideoFrames = stats.VideoFrames - baseline.VideoFrames,
-                NoInputFrames = stats.NoInputFrames - baseline.NoInputFrames,
-                UnreadableNoInputFrames = stats.UnreadableNoInputFrames - baseline.UnreadableNoInputFrames,
-                AudioPackets = stats.AudioPackets - baseline.AudioPackets,
-                MissingVideoFrames = recordingTimeline!.MissingFrames,
-                TimestampRegressions = recordingRegressions,
-                Events = recordingTimeline.Events(),
-                VideoSignalLossCount = recordingTimeline.SignalLossCount,
-                VideoSignalLossDuration = recordingTimeline.SignalLossDuration(elapsed),
-                VideoSignalLosses = recordingTimeline.SignalLosses(elapsed),
-                AudioLevels = new StereoLevels(0, 0, leftDelta, rightDelta, null, null)
-                {
-                    ChannelCount = (int)audioChannels,
-                    ChannelClips = deltaClips
-                },
-                RecordingModeChanged = recordingModeChanged,
-                Error = stats.Error ?? recordingError
-            };
+            var result = interruptedMovie ?? RecordingStats();
+            interruptedMovie = null;
             recordingBaseline = null;
             recordingTimeline = null;
             recordingChannelClips = [];
@@ -386,10 +393,7 @@ internal sealed partial class CaptureCallback(PreviewFeed? preview, CapturePixel
         {
             try
             {
-                // Managed video and PCM belong to the same tick and remain valid under the callback gate.
-                if (active.PairsTestSignal && testSignal is not null)
-                    active.SubmitTestSignal(testSignal, stats.Signal);
-                else
+                if (!active.PairsTestSignal)
                     active.SubmitAudio(bytes, sampleFrames, time, inputAudioFormat, stats.Signal);
                 ObserveRecordingTimestamp(ref recordingAudioTime, time);
             }

@@ -83,6 +83,26 @@ internal sealed partial class CaptureCallback : IDeckLinkInputCallback
     {
         lock (gate)
         {
+            // Offer the whole tick before counting either stream. The UI may take several
+            // more preview ticks to detach a full writer.
+            if (testSignal is not null && recording is { PairsTestSignal: true } active && recordingError is null)
+            {
+                try
+                {
+                    active.SubmitTestSignal(testSignal, testSignal.NoInput ? VideoSignal.NoInput : VideoSignal.Present);
+                }
+                catch (Exception error) when (IsRecordingIoError(error))
+                {
+                    recordingError = error.Message;
+                    if (!active.IsSoftware)
+                    {
+                        interruptedMovie = RecordingStats();
+                        interruptedMovie.RecordingError = recordingError;
+                        interruptedMovie.RecordingInterruptedUtc = DateTimeOffset.UtcNow;
+                        recordingTimeline = null;
+                    }
+                }
+            }
             if (video is not null)
                 CountVideo(video);
             CountAudio(audio);

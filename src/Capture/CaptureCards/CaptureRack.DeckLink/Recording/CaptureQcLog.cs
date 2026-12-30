@@ -19,7 +19,7 @@ internal static class CaptureQcLog
             (int)saved.AudioFormat, DeckLinkCapture.FormatFourCc((uint)saved.VideoFormat),
             saved.Mode.Width, saved.Mode.Height, (int)saved.AudioChannels);
         return new QcCaptureLog(device, driver, videoSource, audioSource, saved.Mode.Description,
-            started, stopped, expected, stats.VideoFrames, stats.NoInputFrames,
+            started, stats.RecordingInterruptedUtc ?? stopped, expected, stats.VideoFrames, stats.NoInputFrames,
             saved.Timing?.SuspectedMissingVideoFrames ?? stats.MissingVideoFrames, stats.TimestampRegressions,
             stats.AudioPackets, stats.AudioLevels?.LeftClips, stats.AudioLevels?.RightClips,
             stats.Events.Select(item => new QcEvent(item.Elapsed, item.Description)).ToArray())
@@ -27,7 +27,7 @@ internal static class CaptureQcLog
             ChannelClips = stats.AudioLevels?.ChannelClips,
             InputModeChanged = stats.RecordingModeChanged,
             Timing = saved.Timing,
-            CaptureError = captureError ?? stats.Error,
+            CaptureError = stats.RecordingError ?? captureError ?? stats.Error,
             UnreadableNoInputFrames = stats.UnreadableNoInputFrames,
             VideoSignalLossCount = stats.VideoSignalLossCount,
             VideoSignalLossDuration = stats.VideoSignalLossDuration,

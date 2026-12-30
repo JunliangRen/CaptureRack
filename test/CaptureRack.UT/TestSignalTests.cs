@@ -52,7 +52,7 @@ public sealed class TestSignalTests
                     Emit(first + i);
                     Assert.Equal(i, writer.PendingPackets);
                 }
-                Assert.Contains("Storage did not keep up", Assert.Throws<IOException>(() => Emit(first + 17)).Message);
+                Assert.Contains($"queue filled at input frame {first + 17}", Assert.Throws<IOException>(() => Emit(first + 17)).Message);
             }
             finally { release.TrySetResult(); }
 
@@ -82,6 +82,172 @@ public sealed class TestSignalTests
             }
             Assert.Equal(samples, result.AudioSampleFrames);
             Assert.Equal(offset - header + 4L, BinaryPrimitives.ReadInt64BigEndian(bytes.AsSpan(header + 4)));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task FullMovieStopsOnlyTheClipAndFreezesItsReportUntilDetach(bool disconnect, bool failDrain)
+    {
+        var folder = Directory.CreateTempSubdirectory("capturerack-overrun-");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            using var feed = new PreviewFeed();
+            var recorder = new PreviewRecorder();
+            using var session = new TestSignal.Session(TestSignalScenario.TimingFaults, feed, recorder, beforeWrite: () =>
+            {
+                entered.TrySetResult();
+                if (!release.Task.Wait(TimeSpan.FromSeconds(15), token))
+                    throw new TimeoutException("The test did not release the MOV writer.");
+                if (failDrain) throw new IOException("Injected drain error");
+            });
+            DeckLinkClip Start(string label) => DeckLinkClip.Start(recorder, folder.FullName, label, DateTime.Now,
+                TestSignal.PixelFormat, TestSignal.AudioFormat, 2, new(), ("Test signal", "Built-in", "Video", "PCM"));
+
+            session.Emit(0);
+            var clip = Start("first");
+            const string reason = "The recording write queue filled at input frame 18. Recording stopped.";
+            try
+            {
+                session.Emit(1);
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+                for (int i = 2; i <= 17; i++) session.Emit(i);
+                Assert.Null(session.Snapshot().RecordingError);
+                session.Emit(18);
+                Assert.Equal(reason, session.Snapshot().RecordingError);
+            }
+            finally { release.TrySetResult(); }
+
+            var rejectedBy = DateTimeOffset.UtcNow;
+            // Delay the UI stop command across a video gap, loss/relock and a PCM timestamp reset.
+            PreviewFrame? frame = null;
+            for (int i = 19; i <= 80; i++)
+            {
+                session.Emit(i);
+                if (i is not (45 or 80)) continue;
+                Assert.True(feed.TryTakeLatest(ref frame));
+                Assert.Equal(i == 45, frame!.NoInput);
+            }
+            var live = session.Snapshot();
+            Assert.Equal(reason, live.RecordingError);
+            Assert.Null(live.Error);
+            Assert.False(live.CanStartRecording);
+            Assert.Equal(81, live.AudioPackets);
+            Assert.Equal(12, live.NoInputFrames);
+            Assert.Equal(1, live.MissingVideoFrames);
+            Assert.True(live.AudioPeak > 0);
+            if (failDrain)
+            {
+                var failure = Assert.Throws<IOException>(() => clip.Finish(DateTimeOffset.UtcNow));
+                Assert.StartsWith(reason, failure.Message);
+                Assert.Equal("Injected drain error", failure.InnerException?.Message);
+                Assert.False(File.Exists(clip.TargetPath));
+                Assert.True(session.Snapshot().CanStartRecording);
+                return;
+            }
+            if (disconnect) recorder.Disconnect();
+            var (path, log) = clip.Finish(rejectedBy.AddSeconds(2), disconnect ? "Later disconnect" : null);
+            Assert.True(File.Exists(path));
+            Assert.Equal(reason, log.CaptureError);
+            Assert.InRange(log.StoppedUtc, log.StartedUtc, rejectedBy);
+            Assert.Equal(17, log.ValidVideoFrames);
+            Assert.Equal(17, log.AudioPackets);
+            Assert.Equal(17, log.Expected.VideoFrames);
+            Assert.Equal(27227, log.Expected.AudioSampleFrames);
+            Assert.Equal(0, log.NoInputFrames);
+            Assert.Equal(0, log.MissingVideoFrames);
+            Assert.Equal(0, log.TimestampRegressions);
+            Assert.Empty(log.VideoSignalLosses);
+            Assert.Empty(log.RecentEvents);
+            if (disconnect) return;
+
+            Assert.True(session.Snapshot().CanStartRecording);
+            Assert.Null(session.Snapshot().RecordingError);
+            var next = Start("second");
+            for (int i = 81; i <= 90; i++) session.Emit(i);
+            var (secondPath, second) = next.Finish(DateTimeOffset.UtcNow);
+            Assert.True(File.Exists(secondPath));
+            Assert.NotEqual(path, secondPath);
+            Assert.Null(second.CaptureError);
+            Assert.Equal(10, second.ValidVideoFrames);
+            Assert.Equal(10, second.AudioPackets);
+            Assert.Equal(16016, second.Expected.AudioSampleFrames);
+            Assert.Empty(second.RecentEvents);
+
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_TEST_SIGNAL_QC") == "1")
+            {
+                var result = await QcReports.RunAsync(path, log, cancellation: token);
+                Assert.Equal(17, result.DecodedVideoFrames);
+                Assert.Equal(27227, result.DecodedAudioSampleFrames);
+                Assert.Contains(reason, await File.ReadAllTextAsync(result.CaptureLog, token));
+                Assert.Contains(result.Warnings, warning => warning.Contains(reason, StringComparison.Ordinal));
+                var clean = await QcReports.RunAsync(secondPath, second, cancellation: token);
+                Assert.Equal(QcStatus.Passed, clean.Status);
+                Assert.Equal(10, clean.DecodedVideoFrames);
+                Assert.Equal(16016, clean.DecodedAudioSampleFrames);
+            }
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DetachedMovieKeepsMeterReadsLiveButReservesItsSlotUntilTheWriterExits(bool fail)
+    {
+        var folder = Directory.CreateTempSubdirectory("capturerack-drain-");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var token = TestContext.Current.CancellationToken;
+        try
+        {
+            using var feed = new PreviewFeed();
+            var recorder = new PreviewRecorder { ReadAudioFromUi = true };
+            using var session = new TestSignal.Session(TestSignalScenario.Normal, feed, recorder, beforeWrite: () =>
+            {
+                if (!entered.TrySetResult()) return;
+                if (!release.Task.Wait(TimeSpan.FromSeconds(15), token))
+                    throw new TimeoutException("The test did not release the MOV writer.");
+                if (fail) throw new IOException("Injected write failure");
+            });
+            session.Emit(0);
+            var first = Path.Combine(folder.FullName, "first.mov");
+            var second = Path.Combine(folder.FullName, "second.mov");
+            recorder.Start(first);
+            session.Emit(1);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            var finishing = Task.Run(() => recorder.Finish(), token);
+            try
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                while (!session.Snapshot(readAudio: false).CanStartRecording)
+                    await Task.Delay(5, deadline.Token);
+                session.Emit(2);
+                await Task.Run(() =>
+                {
+                    Assert.NotNull(recorder.ReadAudioLevels());
+                    Assert.Throws<InvalidOperationException>(() => recorder.Start(second));
+                    Assert.Throws<InvalidOperationException>(() => recorder.Finish());
+                }, token).WaitAsync(deadline.Token);
+                Assert.False(finishing.IsCompleted);
+            }
+            finally { release.TrySetResult(); }
+
+            if (fail)
+                Assert.Equal("Injected write failure", (await Assert.ThrowsAsync<IOException>(() => finishing)).Message);
+            else
+                Assert.Equal(1, (await finishing).Recording!.VideoFrames);
+            Assert.Equal(!fail, File.Exists(first));
+            recorder.Start(second);
+            session.Emit(3);
+            Assert.Equal(1, recorder.Finish().Recording!.VideoFrames);
         }
         finally { folder.Delete(recursive: true); }
     }

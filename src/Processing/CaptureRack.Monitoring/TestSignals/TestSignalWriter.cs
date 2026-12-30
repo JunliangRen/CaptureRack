@@ -31,6 +31,9 @@ internal sealed class TestSignalWriter
         });
     }
 
+    internal static string QueueFullError(long frameIndex) =>
+        $"The recording write queue filled at input frame {frameIndex}. Recording stopped.";
+
     internal int PendingPackets => queue.Reader.Count;
 
     // Wake independently of the thread pool even when background QC is busy.

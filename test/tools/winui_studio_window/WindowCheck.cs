@@ -600,6 +600,54 @@ public sealed partial class MainWindow
             File.WriteAllText(Path.Combine(evidence, "scope-rasters.json"), JsonSerializer.Serialize(rasters));
             File.WriteAllText(Path.Combine(evidence, "instruments.json"), JsonSerializer.Serialize(instruments));
 
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_CHECK_MOV_OVERRUN") == "1")
+            {
+                // Block the existing writer hook in this fixture only. The real UI must initiate
+                // the stop while the writer is still blocked, without a second button press.
+                var callback = typeof(PreviewRecorder).GetField("callback",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(previewRecorder)!;
+                var hook = callback.GetType().GetProperty("BeforeTestSignalWrite",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                hook.SetValue(callback, (Action)(() =>
+                {
+                    if (!release.Task.Wait(TimeSpan.FromSeconds(20)))
+                        throw new IOException("Timed out waiting for automatic MOV stop.");
+                }));
+                try
+                {
+                    Press("RecordButton");
+                    await Until(() => recordingSession && !recordingTransition, "start stalled MOV");
+                    await Until(() => recordingSession && recordingTransition, "automatic MOV stop");
+                    var draining = previewFrame;
+                    await Until(() => previewFrame != null && !ReferenceEquals(previewFrame, draining) &&
+                        previewRecorder?.ReadAudioLevels() != null, "monitor during stalled MOV drain");
+                }
+                finally
+                {
+                    release.TrySetResult();
+                    hook.SetValue(callback, null);
+                }
+                await Until(() => !recordingSession && !recordingTransition && RecordButton.IsEnabled, "publish stalled MOV");
+                var interrupted = statusFilePath!;
+                var reason = statusMessage?.Invoke();
+                if (statusTitle != "RecordingFailed" || reason?.Contains("queue filled at input frame") != true ||
+                    SignalStatus.Severity != InfoBarSeverity.Error || !File.Exists(interrupted))
+                    throw new InvalidDataException($"Unexpected MOV overrun status: {statusTitle}, {reason}, {interrupted}");
+                var held = previewFrame;
+                await Until(() => previewFrame != null && !ReferenceEquals(previewFrame, held), "picture after MOV overrun");
+                await Until(() => qcHistory.Entries.Any(e => e.FilePath == interrupted && e.MovResult != null) &&
+                    BackgroundQcPendingCount == 0, "overrun report");
+                var failedClip = qcHistory.Entries.Single(e => e.FilePath == interrupted);
+                // The worker can own one more pair than the 16 pending in the channel.
+                if (!ReferenceEquals(receiver, captureTask) || failedClip.CaptureLog is not { } saved ||
+                    saved.CaptureError != reason || saved.AudioPackets is not (16 or 17) ||
+                    saved.ValidVideoFrames != saved.AudioPackets || saved.Expected.VideoFrames != saved.AudioPackets ||
+                    failedClip.MovResult is not { } decoded || decoded.DecodedVideoFrames != saved.AudioPackets ||
+                    decoded.DecodedAudioSampleFrames != saved.Expected.AudioSampleFrames)
+                    throw new InvalidDataException("MOV overrun replaced the preview or misreported the saved samples.");
+            }
+
             // Hold the candidate's QC worker until recording two is receiving samples.
             // The baseline has synchronous post-recording QC and runs the same controls without the hold.
             if (Environment.GetEnvironmentVariable("CAPTURERACK_EXPECT_BACKGROUND") == "1")

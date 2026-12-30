@@ -163,6 +163,11 @@ internal sealed class MovRecording : IDisposable
         if (!signalWriter.TryOffer(source, signal, source.Elapsed))
         {
             CheckWriter();
+            if (!IsSoftware)
+            {
+                signalWriter.Complete();
+                throw new IOException(TestSignalWriter.QueueFullError(source.FrameIndex));
+            }
             QueueFull();
         }
     }

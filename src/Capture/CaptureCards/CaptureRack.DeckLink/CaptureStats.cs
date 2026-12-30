@@ -14,6 +14,7 @@ public sealed class CaptureStats
             (long)CaptureAudio.BytesPerFrame(format, AudioChannels) * CaptureAudio.SampleRate * 8)
         : null;
     public bool RecordingModeChanged { get; internal set; }
+    internal DateTimeOffset? RecordingInterruptedUtc { get; set; }
     public string? RecordingError { get; internal set; }
     public long VideoFrames { get; internal set; }
     public long NoInputFrames { get; internal set; }
