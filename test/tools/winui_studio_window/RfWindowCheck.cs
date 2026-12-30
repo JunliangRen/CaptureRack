@@ -343,6 +343,16 @@ public sealed partial class MainWindow
         try
         {
             await Until(() => settingsReady && CanOpenRfPlayback, "RF file source");
+            var statuses = new Dictionary<string, string>();
+            var statusText = (TextBlock)FooterRightCluster.FindName("StatusTitleText");
+            void TraceStatus(string phase)
+            {
+                if (statusText.Text != L(statusTitle) || SignalStatus.Title != statusText.Text)
+                    throw new InvalidDataException("Stale RF footer title at " + phase);
+                statuses.Add(phase, $"{statusTitle}/{SignalStatus.Severity}");
+                File.WriteAllText(Path.Combine(evidence, "rf-status.json"), JsonSerializer.Serialize(statuses));
+            }
+            TraceStatus("empty");
             CheckReceiverMeterWindow(evidence);
             var panel = (CaptureRack.Studio.StudioRfInspector)rfInspector.FindName("RfPanel");
             if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_RF_HISTORY") is { } history)
@@ -353,7 +363,20 @@ public sealed partial class MainWindow
             StudioWindowContract.CheckRfTimeline(RfPlaybackBar, L("RfPlaybackDropHint"), "--:--:--.- / --:--:--.-", false);
             AppWindow.Move(new Windows.Graphics.PointInt32(80, 80));
             (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();
-            await StudioWindowContract.CheckRfFilePickerAsync(panel.SourceCard.FilePicker, evidence, OpenRfPlaybackPathAsync, L("RfOpenFile"), L("RfOpeningFile"));
+            int attempts = 0;
+            var statusChange = statusText.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+            {
+                if (statusTitle == "StudioRfOpeningFile" && !statuses.ContainsKey("opening")) TraceStatus("opening");
+            });
+            try
+            {
+                await StudioWindowContract.CheckRfFilePickerAsync(panel.SourceCard.FilePicker, evidence, async path =>
+                {
+                    await OpenRfPlaybackPathAsync(path);
+                    TraceStatus($"picker-{++attempts}");
+                }, L("RfOpenFile"), L("RfOpeningFile"));
+            }
+            finally { statusText.UnregisterPropertyChangedCallback(TextBlock.TextProperty, statusChange); }
             await StudioWindowContract.CheckRfMeterFilesAsync(RootShell, RfStage, evidence, OpenRfPlaybackPathAsync, Press, Until);
             await CheckRfSliderKeysAsync(evidence, Until);
             var path = StudioWindowContract.WriteRfSpectrumFixture(evidence);
@@ -423,6 +446,19 @@ public sealed partial class MainWindow
             await StudioWindowContract.CheckRfSpectrumPanelsAsync(ScopeFft, SpectrumBody.InstrumentFft,
                 () => Press(LayoutFocusBtn), () => Press(LayoutSpectrumBtn), position => RfSeek.Value = position / 20_000_000d, Until);
             Press(LayoutSplitBtn);
+            File.Move(path, path + ".away");
+            try
+            {
+                var previousMessage = SignalStatus.Message;
+                family.SelectedIndex = 1;
+                await Until(() => !fieldSearch.IsPending && SignalStatus.Severity == InfoBarSeverity.Error &&
+                    SignalStatus.Message != previousMessage, "paused decoder missing source");
+                TraceStatus("decode-failed");
+            }
+            finally { File.Move(path + ".away", path); }
+            family.SelectedIndex = 0;
+            await Until(() => !fieldSearch.IsPending, "return to RF only");
+            TraceStatus("decode-reset");
             foreach (bool pal in new[] { false, true })
             {
                 string system = pal ? "pal" : "ntsc";
@@ -533,6 +569,7 @@ public sealed partial class MainWindow
             await Until(() => RfPlayPauseButton.IsEnabled, "ready to resume held PAL frame");
             Press(RfPlayPauseButton);
             await Until(() => rfSession.PreviewActive && PreviewFullscreenButton.IsEnabled, "resumed PAL preview");
+            TraceStatus("playing");
             var fullscreenSession = Reader();
             Press(PreviewFullscreenButton);
             await Until(() => previewFullscreen, "enter generated PAL fullscreen");
@@ -544,6 +581,7 @@ public sealed partial class MainWindow
             Press(RfPlayPauseButton);
             await Until(() => !rfSession.PreviewActive, "pause after fullscreen");
 
+            TraceStatus("paused");
             await OpenRfPlaybackPathAsync(StudioWindowContract.WritePalWithDropout(evidence));
             RfScopeSource.SelectedIndex = 2;
             await Until(() => RfPlayPauseButton.IsEnabled, "ready to play RF dropout");
@@ -567,12 +605,14 @@ public sealed partial class MainWindow
                 {
                     SetPreviewFullscreen(true);
                     await Until(() => previewFullscreen && fullscreenWindow?.Transport.PlaybackButton.IsEnabled == true, "fullscreen at explicit EOF");
+                    TraceStatus("end");
                     var full = fullscreenWindow!.Transport;
                     var caption = full.PlaybackLabel.Text;
                     StudioWindowContract.CheckRfFullscreenButtons(RfPlaybackBar, full, caption);
                     File.WriteAllText(Path.Combine(evidence, "rf-end-action.txt"), caption);
                     Press(full.PlaybackButton);
                     await Until(() => rfSession.PreviewActive, "replay from the fullscreen button");
+                    TraceStatus("replay");
                     SetPreviewFullscreen(false);
                 }, () => playbackPosition,
                 () => !rfSession.PreviewActive && RfPlayPauseButton.IsEnabled,

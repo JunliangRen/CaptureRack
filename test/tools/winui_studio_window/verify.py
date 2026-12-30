@@ -201,6 +201,15 @@ if __name__ == "__main__":
         after = exercise(candidate, evidence / "after", True, rf=True)
         if args.compare_rf_clips:
             assert json.loads((evidence / "after/ramp-details.json").read_bytes())["hasDetails"]
+        statuses = json.loads((evidence / "after/rf-status.json").read_bytes())
+        assert statuses == {
+            "empty": "StudioNoRfFile/Informational", "opening": "StudioRfOpeningFile/Informational",
+            "picker-1": "StudioRfPaused/Informational", "picker-2": "PreviewFailed/Error",
+            "picker-3": "PreviewFailed/Error", "picker-4": "StudioRfPaused/Informational",
+            "decode-failed": "PreviewFailed/Error", "decode-reset": "StudioRfPaused/Informational",
+            "playing": "StudioRfPlaying/Success", "paused": "StudioRfPaused/Informational",
+            "end": "StudioRfFileEnd/Informational", "replay": "StudioRfPlaying/Success",
+        }, statuses
         assert json.loads((evidence / "after/rf-copy.json").read_bytes())["receiverOnly"]
         assert before == after, "Native RF geometry, playhead, ADC trace or FFT changed"
         assert (evidence / "before" / "rf-end-action.txt").read_text() in ("Play", "Replay")

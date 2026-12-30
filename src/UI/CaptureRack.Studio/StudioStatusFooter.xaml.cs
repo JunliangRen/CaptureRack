@@ -9,6 +9,13 @@ public sealed partial class StudioStatusFooter : UserControl
 {
     public StudioStatusFooter() => InitializeComponent();
 
+    internal static InfoBarSeverity PlaybackSeverity(RfPlaybackStatus status) => status.Severity switch
+    {
+        TelemetrySeverity.Danger => InfoBarSeverity.Error,
+        TelemetrySeverity.Normal => InfoBarSeverity.Success,
+        _ => InfoBarSeverity.Informational
+    };
+
     internal void SetDetails(string title, string message, string? path = null, bool showFileName = false)
     {
         SignalStatus.Title = title;

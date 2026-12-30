@@ -53,7 +53,39 @@ public sealed class RfStudioPresentationTests
     {
         RfPlaybackFile? file = loaded ? new("live.s16", 100, 40_000_000, false) : null;
         RfFileMonitorSnapshot? snapshot = loaded ? new(position, playing, 0, null, readerError) : null;
-        Assert.Equal(new RfPlaybackStatus(title, detail, severity), RfPlaybackStatus.From(file, snapshot, opening, commandError));
+        var expected = new RfPlaybackStatus(title, detail, severity);
+        Assert.Equal(expected, RfPlaybackStatus.From(file, snapshot, opening, commandError));
+        Assert.Equal(expected, RfPlaybackStatus.FromPosition(file, position, playing, opening, commandError ?? readerError));
+    }
+
+    [Theory]
+    [InlineData(true, null, null, "decode")]
+    [InlineData(false, null, null, "decode")]
+    [InlineData(false, null, "read", "read")]
+    [InlineData(true, "open", "read", "open")]
+    public void DecoderFailureSurvivesStopAndDoesNotHideAnInputFailure(bool playing, string? command, string? read, string detail)
+    {
+        var file = new RfPlaybackFile("held.s16", 100, 40_000_000, false);
+        var snapshot = new RfFileMonitorSnapshot(playing ? 50 : 100, playing, 0, null, read);
+        Assert.Equal(new RfPlaybackStatus("PreviewFailed", detail, TelemetrySeverity.Danger),
+            RfPlaybackStatus.From(file, snapshot, null, command, "decode"));
+        Assert.Equal(RfPlaybackStatus.From(file, snapshot, null, command),
+            RfPlaybackStatus.From(file, snapshot, null, command, null));
+    }
+
+    [Theory]
+    [InlineData(0, false, "StudioRfPaused")]
+    [InlineData(99, false, "StudioRfPaused")]
+    [InlineData(100, false, "StudioRfFileEnd")]
+    [InlineData(100, true, "StudioRfPlaying")]
+    [InlineData(0, true, "StudioRfPlaying")]
+    public void HeldFieldUsesTheDisplayedSampleEvenWithoutAnOpenReader(long position, bool playing, string key)
+    {
+        var file = new RfPlaybackFile("held.s16", 100, 40_000_000, false);
+        var status = RfPlaybackStatus.FromPosition(file, position, playing);
+        Assert.Equal(key, status.TitleKey);
+        Assert.Equal(file.Path, status.Detail);
+        Assert.Equal(playing ? TelemetrySeverity.Normal : TelemetrySeverity.Info, status.Severity);
     }
 
     [Theory]

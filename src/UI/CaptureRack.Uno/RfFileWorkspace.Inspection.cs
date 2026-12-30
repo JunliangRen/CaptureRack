@@ -26,7 +26,7 @@ public sealed partial class RfFileWorkspace
             ? decodedFrame?.SourceTag as RfPreviewDecoder.FieldPair : null;
         await active.PauseAsync();
         if (active != FileReader || closed) return;
-        RetireDecoder(clearPicture: false);
+        RetireDecoder(clearPicture: false, pausing: true);
         if (!CanInspect) return;
         if (pair == null || selectedMode != mode) await InspectAsync();
         else
@@ -99,7 +99,11 @@ public sealed partial class RfFileWorkspace
                 await InspectAsync(next with { Mode = SelectedFieldMode });
                 return;
             }
-            if (result.moved) DecoderToolbar.EnterTemporaryFieldHold(next.Mode);
+            if (result.moved)
+            {
+                SetFileDecoderError(null);
+                DecoderToolbar.EnterTemporaryFieldHold(next.Mode);
+            }
             if (full != (Raster.SelectedIndex == 1) || filter != display.Deinterlace ||
                 (instrumentLayout.ShowsLuma && (!renderScopes || scope != scopeSelection)))
             {
@@ -122,7 +126,12 @@ public sealed partial class RfFileWorkspace
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (request.IsCurrent) ClearInspection(ex.GetBaseException().Message);
+            if (request.IsCurrent && !closed && active == FileReader)
+            {
+                var message = ex.GetBaseException().Message;
+                ClearInspection(message);
+                SetFileDecoderError(message);
+            }
         }
         finally
         {
@@ -157,7 +166,14 @@ public sealed partial class RfFileWorkspace
             if (active.Snapshot.IsPlaying) await PauseForInspectionAsync(active);
             if (active == FileReader && !closed) await InspectAsync(held, sender == NextField);
         }
-        catch (Exception ex) { if (!closed) DecoderStatus.Text = ex.GetBaseException().Message; }
+        catch (Exception ex)
+        {
+            if (!closed && active == FileReader)
+            {
+                DecoderStatus.Text = ex.GetBaseException().Message;
+                SetFileDecoderError(DecoderStatus.Text);
+            }
+        }
         finally { stepping = false; if (!closed) RefreshNow(); }
     }
 

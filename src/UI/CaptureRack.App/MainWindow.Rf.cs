@@ -241,11 +241,12 @@ public sealed partial class MainWindow
                 catch (Exception) when (!search.IsCurrent) { return; }
                 if (next == null || !ReferenceEquals(heldOptions, options) || heldPair != pair || rfSession.PreviewActive || closing) return;
             }
-            catch (Exception ex) { SetStatus("PreviewFailed", () => RfErrorMessage(ex), InfoBarSeverity.Error); return; }
+            catch (Exception ex) { ReportRfDecoderFailure(RfErrorMessage(ex)); return; }
             finally { inspectingField = false; UpdateControls(); }
         }
         heldPair = next.Pair;
         playbackPosition = next.Position(file);
+        ShowRfPlaybackStatus();
         rfInspector.PreviewOptions.EnterTemporaryFieldHold(next.Mode);
         RefreshRfInspection();
         UpdateRfPlaybackBar(true);
@@ -335,7 +336,7 @@ public sealed partial class MainWindow
         catch (Exception ex) when (IsSessionError(ex))
         {
             if (!closing && render.IsCurrent)
-                SetStatus("PreviewFailed", () => RfErrorMessage(ex), InfoBarSeverity.Error);
+                ReportRfDecoderFailure(RfErrorMessage(ex));
             return;
         }
         if (closing || !render.IsCurrent || rfSession.PreviewActive ||
@@ -404,6 +405,31 @@ public sealed partial class MainWindow
     private CancellationTokenSource? playbackSegment;
     private int seekVersion;
 
+    private Func<string>? _playbackDecoderFailure;
+
+    private void ReportRfDecoderFailure(string error, InfoBarSeverity severity = InfoBarSeverity.Error)
+    {
+        string Message() => error;
+        if (rfInspector.IsPlayback) _playbackDecoderFailure = Message;
+        SetStatus("PreviewFailed", Message, severity);
+    }
+
+    private void ResetRfDecoderFailure()
+    {
+        // Only retire this decoder's message. A failed file selection or reader still owns its error.
+        if (_playbackDecoderFailure != null && statusMessage == _playbackDecoderFailure)
+            ShowRfPlaybackStatus();
+        _playbackDecoderFailure = null;
+    }
+
+    private void ShowRfPlaybackStatus(string? error = null)
+    {
+        if (closing || !IsRfActive || !rfInspector.IsPlayback || qcStop != null) return;
+        var status = RfPlaybackStatus.FromPosition(rfInspector.PlaybackFile, playbackPosition, rfSession.PreviewActive,
+            error == null ? fileOpen.CandidatePath : null, error);
+        SetStatus(status.TitleKey, () => status.Detail ?? "", Studio.StudioStatusFooter.PlaybackSeverity(status));
+    }
+
     private void UpdateRfPlaybackBar(bool visible)
     {
         RfPlaybackBar.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
@@ -457,10 +483,16 @@ public sealed partial class MainWindow
         return fileOpen.RunAsync(choose, async path =>
         {
             await StopRfPreviewIfActiveAsync();
-            if (!closing && IsRfActive && rfInspector.IsPlayback && !inspectingField)
-                await LoadRfPlaybackAsync(path);
-        }, () => { if (!closing) UpdateControls(); },
-        ex => { if (!closing) SetStatus("PreviewFailed", () => RfErrorMessage(ex), InfoBarSeverity.Error); });
+            if (closing || !IsRfActive || !rfInspector.IsPlayback || inspectingField) return;
+            ShowRfPlaybackStatus();
+            await LoadRfPlaybackAsync(path);
+        }, () =>
+        {
+            if (closing) return;
+            // The picker has cleared its candidate. A failed probe or decoder owns its error until retry.
+            if (!fileOpen.IsOpening && statusTitle == "StudioRfOpeningFile") ShowRfPlaybackStatus();
+            UpdateControls();
+        }, ex => ShowRfPlaybackStatus(RfErrorMessage(ex)));
     }
 
     private async Task StopRfPreviewIfActiveAsync()
@@ -533,7 +565,7 @@ public sealed partial class MainWindow
             catch (OperationCanceledException) when (!search.IsCurrent) { }
             catch (Exception ex) when (IsSessionError(ex))
             {
-                if (!closing && search.IsCurrent) SetStatus("PreviewFailed", () => RfErrorMessage(ex), InfoBarSeverity.Error);
+                if (!closing && search.IsCurrent) ReportRfDecoderFailure(RfErrorMessage(ex));
             }
             return;
         }
@@ -574,6 +606,7 @@ public sealed partial class MainWindow
         seekVersion++;
         if (!rfSession.PreviewActive)
         {
+            ShowRfPlaybackStatus();
             _ = InspectPausedRfWindowAsync(file);
             return;
         }
@@ -601,6 +634,7 @@ public sealed partial class MainWindow
         {
             rfPreviewTask = null;
             rfPreviewReady = false;
+            if (file != null && statusTitle == "StudioRfPlaying") ShowRfPlaybackStatus();
             UpdateRfFrameClock();
             rfInspector.SetRecording(rfSession.RecordingActive);
             RenderSourceRackList();
@@ -620,6 +654,7 @@ public sealed partial class MainWindow
     {
         bool replay = file is not null && playbackPosition >= file.Samples;
         if (replay) playbackPosition = 0;
+        if (file != null) ShowRfPlaybackStatus();
         int activeSeek = seekVersion;
         bool inspectSeek = false;
         var vga = rfInspector.VgaReader();
@@ -681,7 +716,7 @@ public sealed partial class MainWindow
             if (decoder?.Error is { } failure && failure != decoderError)
             {
                 decoderError = failure;
-                SetStatus("PreviewFailed", () => failure, InfoBarSeverity.Error);
+                ReportRfDecoderFailure(failure);
             }
 #endif
             if (file is null || (activeSeek == seekVersion && !Timeline.SeekPending && !Timeline.PointerDown))
@@ -743,6 +778,7 @@ public sealed partial class MainWindow
                     if (activeAudioMonitor is { } current) current.Enabled = false;
                     activeAudioMonitor = null;
                     _ = decoders.StopCurrent();
+                    if (file != null) ResetRfDecoderFailure();
                     if (type == RfPreviewType.RfOnly) return;
                     var options = GetRfDecodeOptions(type, file?.Rate ?? request!.HardwareRate);
                     if (!rfInspector.PreviewOptions.SupportsDecoder(options))
@@ -753,7 +789,7 @@ public sealed partial class MainWindow
                             ResetPreview(null);
                             ClearRfVideoScopes();
                         }
-                        SetStatus("PreviewFailed", () => $"{options.SourceFormat} / {options.Standard} / {options.InputSampleRateHz} Hz", InfoBarSeverity.Warning);
+                        ReportRfDecoderFailure($"{options.SourceFormat} / {options.Standard} / {options.InputSampleRateHz} Hz", InfoBarSeverity.Warning);
                         return;
                     }
                     decoders.Start(options, rfAudio, rfInspector.PreviewOptions.AudioTrackLabel,
@@ -848,7 +884,7 @@ public sealed partial class MainWindow
                     finally { playbackSegment = null; }
                 }
             }
-            SetStatus("PreviewStopped", "RfReadyHint");
+            if (file == null) SetStatus("PreviewStopped", "RfReadyHint");
         }
         catch (Exception ex) { SetStatus("PreviewFailed", () => RfErrorMessage(ex), InfoBarSeverity.Error); }
         finally
@@ -874,7 +910,7 @@ public sealed partial class MainWindow
                     if (decoder.ScopeFeed.RenderScopes) decoder.ScopeFeed.VisitScopes(PaintVideoScopes);
                     PaintSignalScope(finalPair, force: true);
                 }
-                if (decoder.Error is { } error) SetStatus("PreviewFailed", () => error, InfoBarSeverity.Error);
+                if (decoder.Error is { } error) ReportRfDecoderFailure(error);
             }
             bool hold = file is not null && heldPair is not null && previewBitmap is not null && decoder is not null;
             heldOptions = hold ? decoder!.Options : null;

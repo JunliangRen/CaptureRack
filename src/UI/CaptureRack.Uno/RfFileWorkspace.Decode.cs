@@ -169,9 +169,10 @@ public sealed partial class RfFileWorkspace
         AudioMeter.ShowSpeakerStatus(settings.AudioMonitorEnabled, settings.AudioMonitorVolume,
             decodedSpeaker?.State ?? SpeakerPlaybackState.Off);
 
-    private void RetireDecoder(bool clearPicture = true)
+    private void RetireDecoder(bool clearPicture = true, bool pausing = false)
     {
         inspections.Cancel();
+        SetFileDecoderError(pausing ? decoders.Current?.Error ?? fileDecoderError : null);
         held = null;
         if (decodedSpeaker != null) decodedSpeaker.Enabled = false;
         DecodedScope.BindDecoderScope(null);
@@ -254,6 +255,7 @@ public sealed partial class RfFileWorkspace
         string flags = active.Locks is { } locks
             ? string.Join(" · ", new[] { Flag("H", locks.HorizontalLocked), Flag("V", locks.VerticalLocked),
                 Flag("C", locks.ColorLocked) }.Where(s => s != null)) : "";
+        if (!receiverMode) SetFileDecoderError(active.Error);
         string status = active.Error ?? incoming?.FilterError ?? $"{StudioLabels.Get("RfFieldFrame")} {decodedPictures}  {flags}";
         if (DecoderStatus.Text != status) DecoderStatus.Text = status;
         static string? Flag(string label, bool? value) => value.HasValue ? $"{label} {(value.Value ? "✓" : "–")}" : null;

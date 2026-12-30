@@ -263,7 +263,10 @@ public sealed partial class MainWindow : Window
                 {
                     DiscardRfInspection();
                     if (rfInspector.IsPlayback && rfInspector.PlaybackFile is { } file)
+                    {
+                        ResetRfDecoderFailure();
                         _ = InspectPausedRfWindowAsync(file);
+                    }
                 }
                 UpdatePreviewGuides();
                 SyncFullscreenPreviewWindow();
@@ -278,6 +281,7 @@ public sealed partial class MainWindow : Window
             {
                 rfWasPlayback = rfInspector.IsPlayback;
                 ResetRfMonitor();
+                if (qcStop is null) ShowInputSelectionStatus();
             }
 #if REALTIME_RF
             if (heldOptions is not null && !rfSession.PreviewActive &&
@@ -1099,7 +1103,8 @@ public sealed partial class MainWindow : Window
         }
         if (IsRfActive)
         {
-            SetStatus("Idle", "RfReadyHint");
+            if (rfInspector.IsPlayback) ShowRfPlaybackStatus();
+            else SetStatus("Idle", "RfReadyHint");
             return;
         }
         if (!IsDeckLinkActive)

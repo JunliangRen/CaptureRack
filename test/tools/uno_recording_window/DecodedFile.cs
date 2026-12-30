@@ -13,6 +13,12 @@ using Path = System.IO.Path;
 
 public static partial class StartupHook
 {
+    private static Task CheckRfFooterAsync(FrameworkElement workspace, string title)
+    {
+        var footer = (TextBlock)Part(Part(workspace, "StatusFooter"), "StatusTitleText");
+        return Until(() => footer.Text == title, $"RF footer: {title}");
+    }
+
     private static async Task ExerciseDecodedFileAsync(FrameworkElement page)
     {
         await ChooseSourceAsync(page, "RfFile");
@@ -44,13 +50,31 @@ public static partial class StartupHook
             await ExercisePlayingSeeksAsync(workspace, folder, Open);
             return;
         }
-        await StudioWindowContract.CheckRfFilePickerAsync(Part(workspace, "FilePicker"), folder, Open, "Open RF file", "Opening RF file…");
+        await CheckRfFooterAsync(workspace, "No RF file");
+        string[] pickerTitles = ["Paused", "Preview failed", "Preview failed", "Paused"];
+        int attempt = 0;
+        await StudioWindowContract.CheckRfFilePickerAsync(Part(workspace, "FilePicker"), folder, async path =>
+        {
+            await Open(path);
+            await CheckRfFooterAsync(workspace, pickerTitles[attempt++]);
+        }, "Open RF file", "Opening RF file…");
         await StudioWindowContract.CheckRfMeterFilesAsync(workspace, Part(workspace, "DecodedScope"), folder, Open, Press, Until);
         var tone = StudioWindowContract.WriteRfSpectrumFixture(folder);
         await Open(tone);
         StudioWindowContract.CheckRfTimeline(bar, Path.GetFileName(tone), "00:00:00.0 / 00:00:00.0", true);
         StudioWindowContract.CheckPlaceholder(placeholder, true, false, "RF / Audio monitoring active",
             "Select a video decoder (CVBS, VHS, Betamax, or LD) in the toolbar to view decoded video.", "Play");
+        // Make the synthetic file disappear after probing, before the paused decoder reads it.
+        var inputMode = Control<ComboBox>("Family");
+        File.Move(tone, tone + ".away");
+        try
+        {
+            inputMode.SelectedItem = "CVBS";
+            await CheckRfFooterAsync(workspace, "Preview failed");
+        }
+        finally { File.Move(tone + ".away", tone); }
+        inputMode.SelectedIndex = 0;
+        await CheckRfFooterAsync(workspace, "Paused");
         var toneSession = Reader()!;
         await StudioWindowContract.CheckRfSliderAsync(Control<Slider>("Progress"), () => toneSession.Snapshot.Position, Until, Evidence);
         await Until(() => Control<Button>("PlayButton").IsEnabled, "completed sample inspection");
@@ -636,10 +660,12 @@ public static partial class StartupHook
             () => (bool)workspace.GetType().GetProperty("HasDecodedAudio", Members)!.GetValue(workspace)!,
             () => gapPicture.Source != null, () => gapWaveform.Source == null && gapVector.Source == null,
             () => Reader() == gapSession && gapSession.Snapshot.IsPlaying, Until);
+        await CheckRfFooterAsync(workspace, "Playing");
         var gapPlay = Control<Button>("PlayButton");
         await StudioWindowContract.SeekPlayingVideoToEndAsync(gapSession.File.Samples, sample => Control<Slider>("Progress").Value = sample / (double)gapSession.File.Rate,
             async () =>
             {
+                await CheckRfFooterAsync(workspace, "End of file");
                 ChooseLayout(workspace, "Focus");
                 Press(Control<Button>("PreviewFullscreenButton"));
                 await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PreviewFullscreenButton")), "Exit full screen"), "fullscreen at explicit EOF");
@@ -652,10 +678,12 @@ public static partial class StartupHook
             }, () => gapSession.Snapshot.Position,
             () => !gapSession.Snapshot.IsPlaying && gapPlay.IsEnabled,
             () => gapPicture.Source != null, () => gapTrace.Points.Count > 0, Until);
+        await CheckRfFooterAsync(workspace, "Playing");
         Control<Slider>("Progress").Value = 120_000_000d / gapSession.File.Rate;
         var heldField = workspace.GetType().GetField("held", Members)!;
         await Until(() => gapSession.Snapshot.Position == gapSession.File.Samples && !gapSession.Snapshot.IsPlaying &&
             heldField.GetValue(workspace) != null, "last decoded field at end of file");
+        await CheckRfFooterAsync(workspace, "End of file");
         var last = heldField.GetValue(workspace)!;
         if (!Equals(last.GetType().GetProperty("Mode")!.GetValue(last), 3) || gapPicture.Source == null)
             throw new InvalidDataException("End of file did not retain the displayed bottom field.");

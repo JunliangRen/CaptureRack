@@ -82,6 +82,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private bool PictureVisible => presented && (Workbench.Visibility == Visibility.Visible || externalPreview != null);
     private bool closed;
     private string? fileError;
+    private string? fileDecoderError;
     private readonly RfFileOpenRequest fileOpen = new();
 
     internal event Action<double>? SplitRatioCommitted;
@@ -619,15 +620,17 @@ public sealed partial class RfFileWorkspace : UserControl
             switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));
     }
 
+    private void SetFileDecoderError(string? error)
+    {
+        if (fileDecoderError == error) return;
+        fileDecoderError = error;
+        if (!receiverMode && !closed) ShowPlaybackStatus(FileReader?.Snapshot);
+    }
+
     private void ShowPlaybackStatus(RfFileMonitorSnapshot? snapshot = null)
     {
-        var status = RfPlaybackStatus.From(file, snapshot, fileOpen.CandidatePath, fileError);
-        ShowRfStatus(StudioLabels.Get(status.TitleKey), status.Detail, status.Severity switch
-        {
-            global::CaptureRack.App.TelemetrySeverity.Danger => InfoBarSeverity.Error,
-            global::CaptureRack.App.TelemetrySeverity.Normal => InfoBarSeverity.Success,
-            _ => InfoBarSeverity.Informational
-        });
+        var status = RfPlaybackStatus.From(file, snapshot, fileOpen.CandidatePath, fileError, fileDecoderError);
+        ShowRfStatus(StudioLabels.Get(status.TitleKey), status.Detail, Studio.StudioStatusFooter.PlaybackSeverity(status));
     }
 
     private void ShowRfStatus(string title, string? detail = null, InfoBarSeverity severity = InfoBarSeverity.Informational)
