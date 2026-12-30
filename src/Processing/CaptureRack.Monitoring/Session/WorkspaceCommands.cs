@@ -123,6 +123,32 @@ public readonly record struct WorkspaceCommands(bool Idle, bool FilePlayback, Wo
 public readonly record struct WorkspaceTransport(bool ShowPreview, bool ShowRecording,
     bool PreviewEnabled, bool RecordEnabled, string? PreviewHint, string? RecordHint)
 {
+    // Buttons and accelerators dispatch synchronously. Report both immediate and delayed
+    // failures on the calling UI context without holding a lock for the session lifetime.
+    public static Action BindAsync(Func<Task> execute, Action<Exception> reportFailure)
+    {
+        return () => _ = RunAsync();
+
+        async Task RunAsync()
+        {
+            try { await execute(); }
+            catch (Exception ex) { reportFailure(ex); }
+        }
+    }
+
+    public bool TryInvoke(StudioShortcut command, Action? preview, Action? record)
+    {
+        var action = command switch
+        {
+            StudioShortcut.Preview when ShowPreview && PreviewEnabled => preview,
+            StudioShortcut.Record when ShowRecording && RecordEnabled => record,
+            _ => null
+        };
+        if (action == null) return false;
+        action();
+        return true;
+    }
+
     public static WorkspaceTransport From(WorkspaceCommands commands, Func<string, string> label,
         bool allowPreview = true, bool allowRecording = true)
     {

@@ -379,4 +379,94 @@ public sealed class WorkspaceCommandTests
         Assert.Equal(new WorkspaceTransport(true, true, false, true, "@TooltipStopRecordingFirst", null),
             Resolve(invalid with { RecordingActive = true }));
     }
+
+    [Theory]
+    [InlineData(StudioShortcut.Preview)]
+    [InlineData(StudioShortcut.Record)]
+    [InlineData(StudioShortcut.PlayPause)]
+    [InlineData(StudioShortcut.PreviousField)]
+    [InlineData(StudioShortcut.NextField)]
+    [InlineData(StudioShortcut.OpenFile)]
+    [InlineData(StudioShortcut.Mute)]
+    public void CaptureDispatchRequiresAVisibleEnabledCommandAndExactlyOneMatchingDelivery(StudioShortcut key)
+    {
+        for (int flags = 0; flags < 16; flags++)
+        {
+            var transport = new WorkspaceTransport((flags & 1) != 0, (flags & 2) != 0,
+                (flags & 4) != 0, (flags & 8) != 0, null, null);
+            var calls = new List<StudioShortcut>();
+            void Preview() => calls.Add(StudioShortcut.Preview);
+            void Record() => calls.Add(StudioShortcut.Record);
+            bool expected = key switch
+            {
+                StudioShortcut.Preview => (flags & 5) == 5,
+                StudioShortcut.Record => (flags & 10) == 10,
+                _ => false
+            };
+            Assert.False(transport.TryInvoke(key, null, null));
+            Assert.False(transport.TryInvoke(key, key == StudioShortcut.Preview ? null : Preview,
+                key == StudioShortcut.Record ? null : Record));
+            Assert.Equal(expected, transport.TryInvoke(key, Preview, Record));
+            if (expected) Assert.Equal(key, Assert.Single(calls));
+            else Assert.Empty(calls);
+        }
+    }
+
+    [Theory]
+    [InlineData(WorkspaceInputKind.Capture)]
+    [InlineData(WorkspaceInputKind.Media)]
+    [InlineData(WorkspaceInputKind.RfReceiver)]
+    public void RepeatedClicksFollowTheLatestRecordingTransition(WorkspaceInputKind input)
+    {
+        var ready = Running(input);
+        var state = ready;
+        int calls = 0;
+        // The receiver host locks recording during attachment before a writer is visible.
+        bool Invoke(StudioShortcut key) => WorkspaceTransport.From(state.Evaluate(), label => label,
+                allowRecording: input != WorkspaceInputKind.RfReceiver || !state.RecordingTransition)
+            .TryInvoke(key, () => throw new InvalidOperationException(), () =>
+            {
+                calls++;
+                state = state with { RecordingTransition = true, FinalizingRecording = true, SourceCanRecord = false };
+            });
+        Assert.True(Invoke(StudioShortcut.Record));
+        Assert.False(Invoke(StudioShortcut.Record));
+        state = ready with { RecordingActive = true };
+        Assert.False(Invoke(StudioShortcut.Preview));
+        Assert.True(Invoke(StudioShortcut.Record));
+        Assert.False(Invoke(StudioShortcut.Record));
+        Assert.Equal(2, calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TransportReportsFailuresOnceAndAllowsTheNextAttempt(bool deferred)
+    {
+        var expected = new IOException("output");
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reported = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0, failures = 0;
+        Task Execute()
+        {
+            if (++calls > 1) return Task.CompletedTask;
+            if (deferred) return pending.Task;
+            throw expected;
+        }
+        var toggle = WorkspaceTransport.BindAsync(Execute, error =>
+        {
+            failures++;
+            reported.TrySetResult(error);
+        });
+        toggle();
+        if (deferred)
+        {
+            Assert.False(reported.Task.IsCompleted);
+            pending.SetException(expected);
+        }
+        Assert.Same(expected, await reported.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        toggle();
+        Assert.Equal(2, calls);
+        Assert.Equal(1, failures);
+    }
 }

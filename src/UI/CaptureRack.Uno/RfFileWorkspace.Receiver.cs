@@ -304,7 +304,7 @@ public sealed partial class RfFileWorkspace
         ReceiverOutput.ShowStorage(StatusFooter, folder, measuredFolder, capacity, volume?.TotalBytes ?? 0, StudioLabels.Get, StudioLabels.Culture);
     }
 
-    private async void ReceiverPreview_Click(object sender, RoutedEventArgs e)
+    private async Task ToggleReceiverPreviewAsync()
     {
         if (!ReceiverCommands.StartButtonPart.IsEnabled) return;
         if (receiver != null)
@@ -352,7 +352,7 @@ public sealed partial class RfFileWorkspace
         }
     }
 
-    private async void RecordIq_Click(object sender, RoutedEventArgs e)
+    private async Task ToggleReceiverRecordingAsync()
     {
         if (!ReceiverCommands.RecordButtonPart.IsEnabled) return;
         if (recording is { } existing)

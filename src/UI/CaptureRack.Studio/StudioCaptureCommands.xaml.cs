@@ -9,7 +9,21 @@ namespace CaptureRack.Studio;
 
 public sealed partial class StudioCaptureCommands : StackPanel
 {
-    public StudioCaptureCommands() => InitializeComponent();
+    public StudioCaptureCommands()
+    {
+        InitializeComponent();
+        StartButton.Click += (_, _) => TryInvoke(StudioShortcut.Preview);
+        RecordButton.Click += (_, _) => TryInvoke(StudioShortcut.Record);
+    }
+
+    internal event Action? PreviewRequested;
+    internal event Action? RecordRequested;
+
+    internal bool TryInvoke(StudioShortcut command) =>
+        Transport.TryInvoke(command, PreviewRequested, RecordRequested);
+
+    internal void BindFullscreen(StudioFullscreenCommands commands) =>
+        commands.RecordButton.Click += (_, _) => TryInvoke(StudioShortcut.Record);
 
     internal void ShowActions(string previewLabel, string recordLabel, bool previewing, bool recording,
         bool finalizing = false, bool playback = false)

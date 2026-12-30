@@ -251,14 +251,12 @@ public sealed partial class MainWindow
 
     private void FullscreenWindow_TogglePreviewRequested(object? sender, EventArgs e)
     {
-        if (activePage == ActiveAppPage.Capture && workspaceCommands.PreviewOrPlayback.Enabled)
-            StartButton_Click(StartButton, new RoutedEventArgs());
+        InvokeStudioShortcut(StudioShortcut.Preview);
     }
 
     private void FullscreenWindow_ToggleRecordRequested(object? sender, EventArgs e)
     {
-        if (activePage == ActiveAppPage.Capture && workspaceCommands.Recording.Enabled)
-            RecordButton_Click(RecordButton, new RoutedEventArgs());
+        InvokeStudioShortcut(StudioShortcut.Record);
     }
 
     private void FullscreenWindow_ToggleAudioMonitorRequested(object? sender, EventArgs e)

@@ -20,6 +20,12 @@ public sealed partial class StudioCapturePage : Grid
     public FrameworkElement? Overlay { get => StageGrid.Overlay; set => StageGrid.Overlay = value; }
     public bool HasPlaybackRow { get => StageGrid.HasPlaybackRow; set => StageGrid.HasPlaybackRow = value; }
 
+    // The preview shortcut also controls file playback when the capture footer is hidden.
+    internal bool TryInvokeTransport(StudioShortcut command) =>
+        CaptureCommands.Transport.ShowPreview
+            ? CaptureCommands.TryInvoke(command)
+            : HasPlaybackRow && StageGrid.RfPlaybackBar.Playback.TryInvoke(command);
+
     internal void ApplyTransport(WorkspaceTransport state)
     {
         CaptureCommands.ApplyTransport(state);

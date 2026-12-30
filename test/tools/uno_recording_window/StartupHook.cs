@@ -1051,9 +1051,13 @@ public static partial class StartupHook
             var picture = Part(Part(workspace, "MonitorViewport"), "MonitorPicture");
             Press((Button)Part(picture, "PreviewFullscreenButton"));
             await Until(() => Part(workspace, "Toolbar").Visibility == Visibility.Collapsed, "live fullscreen transport");
+            var shortcut = workspace.GetType().GetMethod("RunShortcut", Members)!;
+            bool InvokeShortcut(string key) => (bool)shortcut.Invoke(workspace,
+                [Enum.Parse(shortcut.GetParameters()[0].ParameterType, key)])!;
             var primary = Part(workspace, "CaptureCommands");
             capacityFolder.Text = "";
             await Until(() => !record.IsEnabled && !((Button)Part(miniBar, "RecordButton")).IsEnabled, "missing output");
+            if (InvokeShortcut("Record")) throw new InvalidOperationException("Missing output allowed recording.");
             foreach (var panel in new[] { primary, miniBar })
                 StudioWindowContract.CheckCommandHint(panel, "RecordButton", "Select an existing directory to save MOV recordings.");
             capacityFolder.Text = Evidence;
@@ -1102,11 +1106,17 @@ public static partial class StartupHook
                     // The generated signal carries six distinct tones together in these intervals.
                     await Until(() => Frame() is var frame && frame >= 0 && (frame / 150) % 2 == 1 &&
                         frame % 150 < 100 && frame % 270 is >= 90 and < 230, "multi-tone signal");
+                    void ToggleClip()
+                    {
+                        if (index == 0) Button("RecordButton");
+                        else if (!InvokeShortcut("Record")) throw new InvalidOperationException("Recording shortcut rejected.");
+                    }
                     Task CheckTransition(string caption, Func<Task> settle) => StudioWindowContract.CheckRecordingTransitionAsync(
                         (Border)Part(workspace, "FooterFinalizingPill"), (ProgressRing)Part(workspace, "FooterFinalizingSpinner"),
-                        (TextBlock)Part(workspace, "FooterFinalizingText"), caption, () => Button("RecordButton"), settle);
+                        (TextBlock)Part(workspace, "FooterFinalizingText"), caption, ToggleClip, settle);
                     var previewName = ((TextBlock)Part(outputCard, "RecordingFilenamePreview")).Text;
                     await CheckTransition("Starting recording", () => Until(() => Field<TestSignalRecording>("recording")?.VideoFrames > 5, "first encoded packets"));
+                    if (InvokeShortcut("Preview")) throw new InvalidOperationException("Preview stopped during recording.");
                     StudioWindowContract.CheckCaptureActions(workspace, true);
                     if (index == 0)
                     {

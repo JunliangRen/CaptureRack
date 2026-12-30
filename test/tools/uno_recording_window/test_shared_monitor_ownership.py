@@ -115,6 +115,17 @@ class SharedMonitorOwnership(unittest.TestCase):
         self.assertIsNone(rf.find(".//" + STUDIO + "StudioRfScopeCard"))
         self.assertFalse(any(element.tag.endswith("Polyline") for element in rf.iter()))
 
+    def test_capture_buttons_and_shortcuts_dispatch_in_the_shared_controls(self):
+        control = (UI / "CaptureRack.Studio/StudioCaptureCommands.xaml.cs").read_text(encoding="utf8")
+        for name in ("StartButton", "RecordButton"):
+            self.assertIn(name + ".Click +=", control)
+        for host in HOSTS:
+            code = (UI / (host + ".cs")).read_text(encoding="utf8")
+            self.assertIn("CapturePage.TryInvokeTransport(command)", code, host)
+            self.assertNotRegex(code, r"(?<!Placeholder)(?:StartButton|PreviewButton|RecordButton)(?:Part)?\.Click\s*\+=", host)
+            self.assertIn(".PreviewRequested +=", code, host)
+            self.assertIn(".RecordRequested +=", code, host)
+
     def test_rf_slider_input_is_owned_by_the_shared_timeline(self):
         timeline = (UI / "CaptureRack.Studio/StudioRfTimeline.xaml.cs").read_text(encoding="utf8")
         self.assertEqual(timeline.count("RfSeek.ValueChanged +="), 1)

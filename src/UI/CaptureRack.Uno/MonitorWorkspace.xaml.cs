@@ -182,7 +182,7 @@ public sealed partial class MonitorWorkspace : UserControl
         EventFilters.Bind(EventRows);
         FullCommands.AudioMuteButton.Click += (_, _) => ToggleSpeaker?.Invoke();
         FullCommands.ExitButton.Click += (_, _) => ToggleFullscreen?.Invoke();
-        FullCommands.RecordButton.Click += Record_Click;
+        CaptureCommands.BindFullscreen(FullCommands);
         FooterLayout.SizeChanged += (_, args) => FooterLayout.ArrangeTelemetry(CapturePage.FooterTelemetry,
             StudioShellLayout.Footer(args.NewSize.Width, false).Compact);
         AudioPanel.Loaded += (_, _) => AudioPanel.RefreshTheme();
@@ -196,11 +196,13 @@ public sealed partial class MonitorWorkspace : UserControl
         ChooseDirectory.Click += ChooseDirectory_Click;
         OutputDirectory.TextChanged += Directory_TextChanged;
         OutputCard.EncodingChanged += UpdateCommands;
-        IdlePreview.PlaceholderStartButton.Click += Preview_Click;
+        IdlePreview.PlaceholderStartButton.Click += (_, _) => CapturePage.TryInvokeTransport(StudioShortcut.Preview);
         TestInspector.ScenarioChanged += (_, _) => ScenarioChanged();
         LayoutStrip.Selected += SelectLayout_Click;
-        PreviewButton.Click += Preview_Click;
-        RecordButton.Click += Record_Click;
+        CaptureCommands.PreviewRequested += WorkspaceTransport.BindAsync(ToggleCapturePreviewAsync,
+            ex => ReportTransportFailure("PreviewFailed", ex));
+        CaptureCommands.RecordRequested += WorkspaceTransport.BindAsync(ToggleCaptureRecordingAsync,
+            ex => ReportTransportFailure("RecordingFailed", ex));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Picture, "Test signal picture");
         AudioPanel.ApplyLanguage(StudioLabels.Get, System.Globalization.CultureInfo.CurrentCulture);
         AudioPanel.MonitorRouteSelected += (_, route) => SelectRoute(route);
@@ -241,14 +243,19 @@ public sealed partial class MonitorWorkspace : UserControl
         UpdateClock();
     }
 
-    private void Preview_Click(object sender, RoutedEventArgs e)
+    private void ReportTransportFailure(string key, Exception error)
+    {
+        if (!closed) ShowClipStatus(StudioLabels.Get(key), error.GetBaseException().Message, severity: InfoBarSeverity.Error);
+    }
+
+    private async Task ToggleCapturePreviewAsync()
     {
         if (!PreviewButton.IsEnabled || closed || stopping || !sourceAvailable)
             return;
         if (camera is { } input)
         {
             if (input.IsCapturing) input.StopPreview();
-            else if (input.CanStart) _ = StartCameraPreviewAsync(input);
+            else if (input.CanStart) await StartCameraPreviewAsync(input);
             return;
         }
         if (session is { } active)
@@ -368,7 +375,7 @@ public sealed partial class MonitorWorkspace : UserControl
         }
     }
 
-    private async void Record_Click(object sender, RoutedEventArgs e)
+    private async Task ToggleCaptureRecordingAsync()
     {
         if (!RecordButton.IsEnabled || !sourceAvailable) return;
         if (camera is { } input)
@@ -573,13 +580,7 @@ public sealed partial class MonitorWorkspace : UserControl
         RefreshLayout();
     }
 
-    internal bool RunShortcut(StudioShortcut command)
-    {
-        if (command == StudioShortcut.Preview && PreviewButton.IsEnabled) Preview_Click(PreviewButton, new RoutedEventArgs());
-        else if (command == StudioShortcut.Record && RecordButton.IsEnabled) Record_Click(RecordButton, new RoutedEventArgs());
-        else return false;
-        return true;
-    }
+    internal bool RunShortcut(StudioShortcut command) => CapturePage.TryInvokeTransport(command);
 
     internal bool CanEnterFullscreen => StudioShortcutPolicy.CanEnterFullscreen(Presentation.ResolveLayout(requestedLayout), camera?.HasPreview ?? true);
     internal Action? ToggleFullscreen { get; set; }

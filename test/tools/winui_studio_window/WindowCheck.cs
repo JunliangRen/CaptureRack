@@ -459,6 +459,8 @@ public sealed partial class MainWindow
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
                 L("WaitingPreview"), L("PreviewBeforeRecording"), L("StartPreview"));
             StudioWindowContract.CheckCommandHint(CaptureCommands, "RecordButton", L("PreviewBeforeRecording"));
+            if (InvokeStudioShortcut(CaptureRack.Monitoring.Session.StudioShortcut.Record))
+                throw new InvalidOperationException("Recording shortcut accepted before preview.");
             Press("PlaceholderStartButton");
             await Until(() => previewFrame != null && RecordButton.IsEnabled, "live picture");
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, false, false);
@@ -550,12 +552,22 @@ public sealed partial class MainWindow
                 var queue = GetType().GetField("clipChecks", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(this)!;
                 queue.GetType().GetMethod("Enqueue")!.Invoke(queue, [Path.Combine(evidence, "gate.mov"), (Func<Task>)(() => hold.Task)]);
             }
+            bool useShortcut = false;
+            void ToggleClip()
+            {
+                if (!useShortcut) Press("RecordButton");
+                else if (!InvokeStudioShortcut(CaptureRack.Monitoring.Session.StudioShortcut.Record))
+                    throw new InvalidOperationException("Recording shortcut rejected on clip two.");
+            }
             Task CheckTransition(string key, Func<Task> settle) => StudioWindowContract.CheckRecordingTransitionAsync(
                 (Border)Find(RootShell, "FooterFinalizingPill")!, (ProgressRing)Find(RootShell, "FooterFinalizingSpinner")!,
-                (TextBlock)Find(RootShell, "FooterFinalizingText")!, L(key), () => Press("RecordButton"), settle);
+                (TextBlock)Find(RootShell, "FooterFinalizingText")!, L(key), ToggleClip, settle);
             for (int i = 0; i < 2; i++)
             {
+                useShortcut = i == 1;
                 await CheckTransition("StartingRecording", () => Until(() => recordingSession && !recordingTransition, "start segment " + i));
+                if (InvokeStudioShortcut(CaptureRack.Monitoring.Session.StudioShortcut.Preview))
+                    throw new InvalidOperationException("Preview shortcut accepted during recording.");
                 if (i == 1 && Environment.GetEnvironmentVariable("CAPTURERACK_EXPECT_BACKGROUND") == "1" &&
                     File.Exists(Path.ChangeExtension(clips[0], ".capture.json")))
                     throw new InvalidOperationException("Second recording failed to overlap first QC.");

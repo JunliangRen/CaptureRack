@@ -173,7 +173,7 @@ public sealed partial class RfFileWorkspace : UserControl
         ShowRfMetrics(null);
         FullCommands.AudioMuteButton.Click += (_, _) => ToggleSpeaker?.Invoke();
         FullCommands.ExitButton.Click += (_, _) => ToggleFullscreen?.Invoke();
-        FullCommands.RecordButton.Click += RecordIq_Click;
+        ReceiverCommands.BindFullscreen(FullCommands);
         FullCommands.Playback.ToggleRequested += ToggleFilePlayback;
         FullCommands.Playback.StepRequested += StepField;
         ShowRfStatus(StudioLabels.Get("Idle"), StudioLabels.Get("RfReadyHint"));
@@ -199,8 +199,7 @@ public sealed partial class RfFileWorkspace : UserControl
         IdlePreview.PlaceholderStartButton.Click += (sender, args) =>
         {
             if (!receiverMode && file == null) Open_Click(sender, args);
-            else if (receiverMode) ReceiverPreview_Click(sender, args);
-            else ToggleFilePlayback();
+            else CapturePage.TryInvokeTransport(StudioShortcut.Preview);
         };
         Toolbar.LayoutSegmentTrack.LayoutEventsBtn.Visibility = Visibility.Collapsed;
         Toolbar.LayoutSegmentTrack.Selected += (sender, _) =>
@@ -208,8 +207,10 @@ public sealed partial class RfFileWorkspace : UserControl
             if (sender is Button { Tag: string tag } && Enum.TryParse<WorkspaceLayoutMode>(tag, out var layout))
                 SelectLayout(layout);
         };
-        ReceiverCommands.StartButtonPart.Click += ReceiverPreview_Click;
-        ReceiverCommands.RecordButtonPart.Click += RecordIq_Click;
+        ReceiverCommands.PreviewRequested += WorkspaceTransport.BindAsync(ToggleReceiverPreviewAsync,
+            ex => ReportTransportFailure("PreviewFailed", ex));
+        ReceiverCommands.RecordRequested += WorkspaceTransport.BindAsync(ToggleReceiverRecordingAsync,
+            ex => ReportTransportFailure("RecordingFailed", ex));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(DecodedPicture, "Decoded RF picture");
         OpenButton.Click += Open_Click;
         Progress.IsEnabled = false;
@@ -290,17 +291,9 @@ public sealed partial class RfFileWorkspace : UserControl
 
     internal bool RunShortcut(StudioShortcut command)
     {
-        var args = new RoutedEventArgs();
-        switch (command)
-        {
-            case StudioShortcut.Preview when receiverMode && ReceiverCommands.StartButtonPart.IsEnabled:
-                ReceiverPreview_Click(ReceiverCommands.StartButtonPart, args); break;
-            case StudioShortcut.Record when receiverMode && ReceiverCommands.RecordButtonPart.IsEnabled:
-                RecordIq_Click(ReceiverCommands.RecordButtonPart, args); break;
-            case StudioShortcut.OpenFile when CanOpenFile:
-                Open_Click(OpenButton, args); break;
-            default: return !receiverMode && FileTransport.Playback.TryInvoke(command);
-        }
+        if (command != StudioShortcut.OpenFile) return CapturePage.TryInvokeTransport(command);
+        if (!CanOpenFile) return false;
+        Open_Click(OpenButton, new RoutedEventArgs());
         return true;
     }
 
@@ -623,6 +616,11 @@ public sealed partial class RfFileWorkspace : UserControl
         var status = RfPlaybackStatus.From(file, snapshot, fileOpen.CandidatePath, fileError, fileDecoderError,
             pictureContinuity.AwaitingReplacement ? null : decodedFrame?.FilterError, noLockedField);
         ShowRfStatus(StudioLabels.Get(status.TitleKey), status.Detail, Studio.StudioStatusFooter.PlaybackSeverity(status));
+    }
+
+    private void ReportTransportFailure(string key, Exception error)
+    {
+        if (!closed) ShowRfStatus(StudioLabels.Get(key), error.GetBaseException().Message, InfoBarSeverity.Error);
     }
 
     private void ShowRfStatus(string title, string? detail = null, InfoBarSeverity severity = InfoBarSeverity.Informational)

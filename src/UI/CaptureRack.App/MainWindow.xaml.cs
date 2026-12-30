@@ -201,7 +201,9 @@ public sealed partial class MainWindow : Window
         Studio.StudioShortcuts.Install(RootShell, InvokeStudioShortcut);
         RfPlaybackBar.Visibility = Visibility.Collapsed;
         MonitorViewport.SizeChanged += MonitorViewport_SizeChanged;
-        RfPlaybackBar.Playback.ToggleRequested += () => StartButton_Click(StartButton, new RoutedEventArgs());
+        var togglePreview = WorkspaceTransport.BindAsync(ToggleCapturePreviewAsync,
+            ex => ReportTransportFailure("PreviewFailed", ex));
+        RfPlaybackBar.Playback.ToggleRequested += togglePreview;
 #if REALTIME_RF
         RfPlaybackBar.Playback.StepRequested += TriggerRfFieldStep;
 #endif
@@ -224,8 +226,9 @@ public sealed partial class MainWindow : Window
         FooterRightCluster.QcModeButtonRequested += QcModeButton_Click;
         FooterRightCluster.CancelQcButtonRequested += CancelQcButton_Click;
         FooterRightCluster.QcResultsButtonRequested += QcResultsButton_Click;
-        StartButton.Click += StartButton_Click;
-        RecordButton.Click += RecordButton_Click;
+        CaptureCommands.PreviewRequested += togglePreview;
+        CaptureCommands.RecordRequested += WorkspaceTransport.BindAsync(ToggleCaptureRecordingAsync,
+            ex => ReportTransportFailure("RecordingFailed", ex));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PreviewImage, "DeckLink video preview");
         OutputPath.IsTextPredictionEnabled = RecordingLabelBox.IsTextPredictionEnabled = false;
         PlaceholderStartButton.Click += PlaceholderStartButton_Click;
@@ -1135,10 +1138,15 @@ public sealed partial class MainWindow : Window
             await OpenRfPlaybackFileAsync();
             return;
         }
-        StartButton_Click(sender, e);
+        CapturePage.TryInvokeTransport(StudioShortcut.Preview);
     }
 
-    private async void StartButton_Click(object sender, RoutedEventArgs e)
+    private void ReportTransportFailure(string key, Exception error)
+    {
+        if (!closing) SetStatus(key, () => error.GetBaseException().Message, InfoBarSeverity.Error);
+    }
+
+    private async Task ToggleCapturePreviewAsync()
     {
         if (IsRfActive)
         {
@@ -1171,7 +1179,7 @@ public sealed partial class MainWindow : Window
         await RunPreviewAsync();
     }
 
-    private async void RecordButton_Click(object sender, RoutedEventArgs e)
+    private async Task ToggleCaptureRecordingAsync()
     {
         if (qcStop is not null)
             return;
@@ -1236,12 +1244,8 @@ public sealed partial class MainWindow : Window
                 return true;
             case StudioShortcut.PlayPause when CanHandleRfPlaybackShortcut(command) && workspaceCommands.PreviewOrPlayback.Enabled:
                 return RfPlaybackBar.Playback.TryInvoke(command);
-            case StudioShortcut.Preview when capture && workspaceCommands.PreviewOrPlayback.Enabled:
-                StartButton_Click(StartButton, new RoutedEventArgs());
-                return true;
-            case StudioShortcut.Record when capture && workspaceCommands.Recording.Enabled:
-                RecordButton_Click(RecordButton, new RoutedEventArgs());
-                return true;
+            case StudioShortcut.Preview or StudioShortcut.Record when capture:
+                return CapturePage.TryInvokeTransport(command);
             case StudioShortcut.Mute when capture && (HasLiveCapture || RfHasAudio) && ActiveWorkspaceCapabilities.SupportsLocalAudioMonitor:
                 if (AnyDropdownOpen() || Studio.StudioShortcuts.UsesFocusedInput(command, RootShell.XamlRoot)) return false;
                 ToggleAudioMonitor();
