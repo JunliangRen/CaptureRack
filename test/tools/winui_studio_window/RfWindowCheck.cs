@@ -106,6 +106,52 @@ public sealed partial class MainWindow
         }
     }
 
+    private async Task CheckRampHistoryAsync(string evidence, ListView list, TextBlock details, Func<Func<bool>, string, Task> until)
+    {
+        // Replace only the device read. Exercise the window's own session, raw writer, verifier and QC view.
+        var source = typeof(SignalCapture.RfCaptureSession).GetField("read",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var original = source.GetValue(rfSession);
+        var words = Enumerable.Range(0, 1021).Select(i => (short)((i - 512) << 6)).ToArray();
+        var block = MemoryMarshal.AsBytes(words.AsSpan()).ToArray();
+        void Read(Action<byte[], int> send, CancellationToken token)
+        {
+            while (!token.WaitHandle.WaitOne(10)) send(block, block.Length);
+        }
+        var request = new SignalCapture.RfRecording(new("test", "ADC", 1, 2, null), null, false, 0,
+            false, SignalCapture.RfFileFormat.Raw, TestRamp: true);
+        string prefix = Path.Combine(evidence, "window-ramp");
+        string path = prefix + request.Suffix;
+        var measured = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        source.SetValue(rfSession, (Action<Action<byte[], int>, CancellationToken>)Read);
+        var preview = rfSession.StartPreviewAsync(request, token => rfSession.ReadReceiverAsync(() => null, _ => { }, token));
+        try
+        {
+            var recording = rfSession.RecordAsync(false, request, prefix, null, () => null, _ => measured.TrySetResult());
+            try { await until(() => measured.Task.IsCompleted || recording.IsCompleted, "ramp writer ready"); }
+            finally { rfSession.StopRecording(); }
+            await recording;
+        }
+        finally
+        {
+            source.SetValue(rfSession, original);
+            rfSession.StopPreview();
+            await preview;
+        }
+        await until(() => qcHistory.Entries.Any(e => e.FilePath == path && e.TitleKey == "QcPassed"), "ramp QC passed");
+        var row = qcHistory.Entries.Single(e => e.FilePath == path);
+        list.SelectedIndex = qcHistory.Entries.ToList().IndexOf(row);
+        await until(() => QcCenterPage.DisplayedEntry?.Id == row.Id, "select ramp details");
+        var button = (Button)QcCenterPage.FindName("RfRampFifoReportButton");
+        bool hasDetails = details.Visibility == Visibility.Visible;
+        if (row.Kind != QcEntryKind.RfRamp || row.RfSampleCount != new FileInfo(path).Length / 2 ||
+            button.Visibility != Visibility.Visible || !Equals(button.Content, L("RfOpenFifoReport")) ||
+            row.ReportFiles.ResolveArtifact((string)button.Tag) != path + ".fifo.json" ||
+            hasDetails && (!details.Text.Contains(path + ".fifo.json") || !details.Text.Contains("VerifiedFileSamples")))
+            throw new InvalidDataException("Incorrect ramp result, detail text or FIFO action.");
+        File.WriteAllText(Path.Combine(evidence, "ramp-details.json"), JsonSerializer.Serialize(new { hasDetails }));
+    }
+
     private async Task CheckOrdinaryRfHistoryAsync(string evidence, bool expectHistory,
         Action<Button> press, Func<Func<bool>, string, Task> until)
     {
@@ -176,6 +222,8 @@ public sealed partial class MainWindow
                 inspected.Add(QcCenterPage.DisplayedEntry!.FilePath);
             }
             if (!inspected.SetEquals(paths)) throw new InvalidDataException("QC details did not follow the selected clip.");
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_RAMP_HISTORY") == "1")
+                await CheckRampHistoryAsync(evidence, list, details, until);
             press((Button)StudioWindowContract.FindVisible(RootShell, "CaptureModeButton")!);
             await until(() => QcCenterPage.Visibility != Visibility.Visible, "return to RF monitor");
         }

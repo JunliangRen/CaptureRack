@@ -5,6 +5,20 @@ namespace CaptureRack.App;
 
 public enum QcEntryKind { Mov, TransportStream, Dv, RfRamp, Recording, RfRecording }
 
+internal sealed class StudioRfHistory
+{
+    private readonly HashSet<Guid> pending = [];
+    internal int PendingCount => pending.Count;
+
+    internal QcSessionHistoryEntry Update(RfClipEntry clip, Func<string, string> localize, IFormatProvider culture)
+    {
+        if (clip.Stage is RfClipStage.Queued or RfClipStage.Verifying) pending.Add(clip.Id);
+        else pending.Remove(clip.Id);
+        var entry = QcSessionHistoryEntry.ForRfClip(clip);
+        return clip.RampFileSamples.HasValue ? entry.Relocalize(localize, culture) : entry;
+    }
+}
+
 public sealed record QcSessionHistoryEntry(
     Guid Id,
     string FilePath,
@@ -38,8 +52,11 @@ public sealed record QcSessionHistoryEntry(
 
     internal static QcSessionHistoryEntry ForRfClip(RfClipEntry clip)
     {
+        bool ramp = clip.RampFileSamples.HasValue;
         var (key, severity) = clip.Stage switch
         {
+            RfClipStage.Failed when ramp => ("QcFailed", TelemetrySeverity.Danger),
+            RfClipStage.Saved when ramp => ("QcPassed", TelemetrySeverity.Normal),
             RfClipStage.Failed => ("RecordingFailed", TelemetrySeverity.Danger),
             RfClipStage.Saved => ("ClipSaved", TelemetrySeverity.Normal),
             RfClipStage.Opening => ("StartingRecording", TelemetrySeverity.Info),
@@ -48,7 +65,22 @@ public sealed record QcSessionHistoryEntry(
             RfClipStage.Finalizing => ("DsRecordFinalizing", TelemetrySeverity.Info),
             _ => ("RecordingActive", TelemetrySeverity.Info)
         };
-        return ForRecording(clip.Id, clip.Path, key, clip.Status, severity) with
+        var row = ForRecording(clip.Id, clip.Path, key, clip.Status, severity);
+        if (ramp)
+        {
+            var path = clip.Path.EndsWith(".partial", StringComparison.OrdinalIgnoreCase)
+                ? clip.Path[..^".partial".Length] : clip.Path;
+            return row with
+            {
+                CheckedAt = clip.StartedAt,
+                FileName = Path.GetFileName(path),
+                FilePath = clip.Stage == RfClipStage.Saved ? path : path + ".partial",
+                Kind = QcEntryKind.RfRamp,
+                RfSampleCount = clip.RampFileSamples,
+                RfReport = clip.Report
+            };
+        }
+        return row with
         {
             CheckedAt = clip.StartedAt,
             Kind = clip.Report is null ? QcEntryKind.Recording : QcEntryKind.RfRecording,
@@ -118,7 +150,7 @@ public sealed record QcSessionHistoryEntry(
                 Warnings = outcome.Warnings.Select(warning => warning.Format(localize, culture)).ToArray()
             };
         }
-        if (RfSampleCount is { } samples)
+        if (RfSampleCount is { } samples && TitleKey != "QcFailed")
             return this with { Summary = string.Format(culture, localize("RfQcSamples"), samples) };
         if (SummaryKey is not null) return this with { Summary = localize(SummaryKey) };
         return Kind == QcEntryKind.Mov

@@ -10,13 +10,13 @@ public sealed class RfCaptureSession
     private RfPreviewSession? receiver;
     private Task? readerTask;
     private bool closing;
-    private readonly Func<RfRampQc, Task> verify;
+    private readonly Func<RfRampQc, Task>? verify;
     private readonly Func<RfRecording, string, string?, Func<int?>, Action<RfMeasurement>, CancellationToken, RfRampQc?>? capture;
     private readonly Action<Action<byte[], int>, CancellationToken>? read;
 
-    public RfCaptureSession() : this(qc => Task.Run(qc.VerifyAndPublish), null) { }
+    public RfCaptureSession() : this(null, null) { }
 
-    internal RfCaptureSession(Func<RfRampQc, Task> verify,
+    internal RfCaptureSession(Func<RfRampQc, Task>? verify,
         Func<RfRecording, string, string?, Func<int?>, Action<RfMeasurement>, CancellationToken, RfRampQc?>? capture,
         Action<Action<byte[], int>, CancellationToken>? read = null)
     {
@@ -102,8 +102,7 @@ public sealed class RfCaptureSession
                     clip.BeginDirect(write, prefix, ffmpeg, vga, checks, createDirectory: false, token);
                 else
                     clip.BeginAttached(live, prefix, ffmpeg, checks, createDirectory: false, detach: null, token);
-                var observation = ClipHistory.ObserveAsync(clip, request.Rtl != null);
-                historyIdle = historyIdle.IsCompletedSuccessfully ? observation : Task.WhenAll(historyIdle, observation);
+                TrackHistory(ClipHistory.ObserveAsync(clip, request.Rtl != null));
                 await clip.Completion;
                 return;
             }
@@ -112,8 +111,9 @@ public sealed class RfCaptureSession
                 : live.Record(prefix, ffmpeg, token, report));
             if (qc is not null)
             {
-                var (previous, result) = checks.Enqueue(() => verify(qc));
-                VerificationQueued?.Invoke(qc, previous, result);
+                var check = new RfRampCheck(checks, qc, verify);
+                TrackHistory(ClipHistory.ObserveRampAsync(check));
+                VerificationQueued?.Invoke(qc, check.Previous, check.Result);
             }
         }
         finally
@@ -122,6 +122,9 @@ public sealed class RfCaptureSession
             operation.Dispose();
         }
     }
+
+    private void TrackHistory(Task observation) =>
+        historyIdle = historyIdle.IsCompletedSuccessfully ? observation : Task.WhenAll(historyIdle, observation);
 
     public void StopRecording() => recording?.RequestStop();
 

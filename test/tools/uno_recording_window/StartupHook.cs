@@ -274,7 +274,7 @@ public static partial class StartupHook
     }
 
     private static async Task<string> CheckDirectRfRecordingAsync(FrameworkElement page, FrameworkElement workspace, Button preview,
-        Button record, long minimumSamples)
+        Button record, long minimumSamples, bool ramp = false)
     {
         var type = workspace.GetType();
         object? Receiver() => type.GetField("receiver", Members)!.GetValue(workspace);
@@ -314,8 +314,14 @@ public static partial class StartupHook
             (string?)row.GetType().GetProperty("FileName")!.GetValue(row) == Path.GetFileName(clip.Path));
         var action = (Button)Part(qcPanel, "RfRampFifoReportButton");
         var details = (TextBlock)Part(qcPanel, "RfRecordingDetails");
-        await Until(() => action.Visibility == Visibility.Visible && Equals(action.Tag, "rf-source") &&
-            details.Text.Contains(clip.Path, StringComparison.Ordinal), "selected receiver source report action");
+        await Until(() => action.Visibility == Visibility.Visible && Equals(action.Tag, ramp ? "rf-fifo" : "rf-source") &&
+            details.Visibility == Visibility.Visible && details.Text.Contains(clip.Path, StringComparison.Ordinal),
+            "selected receiver source report action");
+        if (ramp && (!details.Text.Contains("VerifiedFileSamples", StringComparison.Ordinal) ||
+            !details.Text.Contains(clip.Path + ".fifo.json", StringComparison.Ordinal) ||
+            !ClipEntries(page).Any(row => Equals(row.GetType().GetProperty("FilePath")?.GetValue(row), clip.Path) &&
+                Equals(row.GetType().GetProperty("TitleKey")?.GetValue(row), "QcPassed"))))
+            throw new InvalidDataException("Missing ramp result, verification details or FIFO report.");
         Navigate(page, "CaptureModeButton");
         return clip.Path;
     }
@@ -459,7 +465,7 @@ public static partial class StartupHook
         ((TextBox)Part(output, "RecordingLabelBox")).Text = "Side:03";
         await Until(() => ((TextBlock)Part(output, "RecordingFilenamePreview")).Text ==
             "Side_03_CaptureRack_YYYYMMDD_HHmmss_fff_TestData_DdD_40.000msps.flac", "labeled RF filename preview");
-        var direct = await CheckDirectRfRecordingAsync(page, workspace, preview, record, 40_000_000);
+        var direct = await CheckDirectRfRecordingAsync(page, workspace, preview, record, 40_000_000, ramp: true);
         Press(preview);
         await Until(() =>
         {

@@ -47,7 +47,7 @@ public sealed class RfClipHistoryTests : IDisposable
             var raw = new RfReceiverClip(Path.Combine(folder.FullName, "third.s16"));
             raw.Begin(() => null, () => raw.Detached.TrySetResult(), queue);
             await raw.Completion.WaitAsync(TimeSpan.FromSeconds(10), Stop);
-            Assert.False(await raw.WriterFinished.Task);
+            Assert.Null(await raw.WriterFinished.Task);
         }
         finally { release.TrySetResult(); }
         if (failFirst) await Assert.ThrowsAsync<InvalidDataException>(() => first);
@@ -56,7 +56,7 @@ public sealed class RfClipHistoryTests : IDisposable
         await queue.Completion.WaitAsync(TimeSpan.FromSeconds(10), Stop);
         Assert.Equal([RfClipStage.Opening, RfClipStage.Recording, RfClipStage.Finalizing,
             RfClipStage.Queued, RfClipStage.Verifying, RfClipStage.Saved], stages);
-        Assert.Equal(40, clip.VerifiedSamples);
+        Assert.Equal(40, (await clip.WriterFinished.Task)?.VerifiedSamples);
         Assert.Equal(bytes, await File.ReadAllBytesAsync(path, Stop));
     }
 
@@ -69,10 +69,17 @@ public sealed class RfClipHistoryTests : IDisposable
         var changed = new List<RfClipEntry>();
         history.Changed += changed.Add;
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var first = new RfReceiverClip(Path.Combine(folder.FullName, "one.s16")) { Completion = done.Task, OwnsMedia = true };
+        var first = new RfReceiverClip(Path.Combine(folder.FullName, "one.s16")) { OwnsMedia = true, OwnsReport = true };
+        var qc = new RfRampQc(first.Path, false, null, new(40, 0, 1021));
+        var check = new RfRampCheck(new(), qc, async file =>
+        {
+            await done.Task.WaitAsync(Stop);
+            file.VerifyAndPublish();
+        });
+        first.Completion = check.Result;
         first.Attached.SetResult();
         first.Detached.SetResult();
-        first.WriterFinished.SetResult(true);
+        first.WriterFinished.SetResult(check);
         var observing = history.ObserveAsync(first, false);
         Assert.Equal(RfClipStage.Verifying, history.Latest!.Stage);
         Guid firstId = history.Latest.Id;
@@ -86,14 +93,7 @@ public sealed class RfClipHistoryTests : IDisposable
         if (fail) bytes[74] ^= 1;
         File.WriteAllBytes(first.Path + ".partial", bytes);
         File.WriteAllText(first.Path + ".fifo.json", """{"InputSamples":40,"WrittenSamples":40,"ValidIntervals":2,"DroppedSamples":0}""");
-        first.OwnsReport = true;
-        var qc = new RfRampQc(first.Path, false, null, new(40, 0, 1021));
-        try
-        {
-            qc.VerifyAndPublish(count => first.VerifiedSamples = count);
-            done.SetResult();
-        }
-        catch (InvalidDataException ex) { done.SetException(ex); }
+        done.SetResult();
         await observing.WaitAsync(Stop);
         Assert.Equal(active, history.Latest);
         var result = changed.Last(e => e.Id == firstId);
@@ -105,7 +105,7 @@ public sealed class RfClipHistoryTests : IDisposable
         second.OwnsReport = true;
         File.WriteAllBytes(second.Path, new byte[24]);
         second.Detached.SetResult();
-        second.WriterFinished.SetResult(false);
+        second.WriterFinished.SetResult(null);
         await other.WaitAsync(Stop);
         Assert.Equal(active.Id, history.Latest!.Id);
         Assert.Equal(second.Path, history.Latest.Path);

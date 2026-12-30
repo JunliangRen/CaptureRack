@@ -118,6 +118,10 @@ public sealed class RfCaptureSessionTests
             Assert.False(jobs[1].Result.IsCompleted);
             releaseQc.SetResult();
             await Task.WhenAll(jobs.Select(job => job.Result)).WaitAsync(Timeout, TestContext.Current.CancellationToken);
+            await session.HistoryIdle.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+            Assert.Equal(second.FinalPath, session.ClipHistory.Latest?.Path);
+            Assert.Equal(second.FileSamples, session.ClipHistory.Latest?.RampFileSamples);
+            Assert.Contains("VerifiedFileSamples", session.ClipHistory.Latest?.Report?.Details);
             var a = Verify(first);
             var b = Verify(second);
             Assert.Equal(a.Id, b.Id);
@@ -296,6 +300,57 @@ public sealed class RfCaptureSessionTests
         });
         Assert.Equal(1, receiver.Opens);
         Assert.Equal(1, receiver.Releases);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task RampHistoryDistinguishesCorruptionFromAPublicationCollision(bool corrupt, bool collision)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        var token = TestContext.Current.CancellationToken;
+        string prefix = Path.Combine(folder.FullName, "ramp");
+        string file = prefix + Ramp.Suffix;
+        var session = new RfCaptureSession(null, (_, _, _, _, _, _) => new(file, false, null, new(40, 0, 1021)));
+        var entries = new System.Collections.Concurrent.ConcurrentQueue<RfClipEntry>();
+        session.ClipHistory.Changed += entries.Enqueue;
+        try
+        {
+            var bytes = Enumerable.Range(0, 40).SelectMany(i => BitConverter.GetBytes((short)((i - 512) << 6))).ToArray();
+            if (corrupt) bytes[32] ^= 1;
+            await File.WriteAllBytesAsync(file + ".partial", bytes, token);
+            await File.WriteAllTextAsync(file + ".fifo.json",
+                """{"InputSamples":40,"WrittenSamples":40,"ValidIntervals":2,"DroppedSamples":0}""", token);
+            if (collision) await File.WriteAllTextAsync(file + ".ramp.json", "previous clip", token);
+            await session.RecordAsync(false, Ramp, prefix, null, () => null, _ => { });
+            await session.StopForCloseAsync().WaitAsync(Timeout, token);
+            Assert.True(session.HistoryIdle.IsCompletedSuccessfully);
+            bool failed = corrupt || collision;
+            Assert.Equal([RfClipStage.Queued, RfClipStage.Verifying, failed ? RfClipStage.Failed : RfClipStage.Saved],
+                entries.Select(e => e.Stage));
+            var last = session.ClipHistory.Latest!;
+            Assert.All(entries, row =>
+            {
+                Assert.Equal(last.Id, row.Id);
+                Assert.Equal(last.StartedAt, row.StartedAt);
+                Assert.Equal(40, row.RampFileSamples);
+            });
+            var report = Assert.IsType<RfClipReport>(last.Report);
+            Assert.Equal(file + (failed ? ".partial" : ""), report.MediaPath);
+            Assert.Equal(file + ".fifo.json", report.SourceReportPath);
+            Assert.Contains("FIFO observed 0", report.Details);
+            Assert.Contains(corrupt ? "verification failed" : "verified 40", report.Details);
+            Assert.Equal(!failed, report.Details.Contains("VerifiedFileSamples", StringComparison.Ordinal));
+            if (corrupt) Assert.Contains("sample 16", last.Error);
+            if (collision)
+            {
+                Assert.Contains("Publication failed", last.Error);
+                Assert.DoesNotContain("previous clip", report.Details);
+                Assert.Equal("previous clip", await File.ReadAllTextAsync(file + ".ramp.json", token));
+            }
+        }
+        finally { folder.Delete(true); }
     }
 
     [Fact]

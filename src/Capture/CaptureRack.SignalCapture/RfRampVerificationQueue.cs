@@ -29,3 +29,26 @@ public sealed class RfRampVerificationQueue
     private static async Task ObserveAsync(Task result) =>
         await result.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 }
+
+// Capture is complete before this work is queued. A publication error can follow a successful sample check.
+internal sealed class RfRampCheck
+{
+    internal RfRampCheck(RfRampVerificationQueue queue, RfRampQc file, Func<RfRampQc, Task>? verify = null)
+    {
+        File = file;
+        (Previous, Result) = queue.Enqueue(async () =>
+        {
+            if (verify == null) file.VerifyAndPublish(count => VerifiedSamples = count);
+            else
+            {
+                await verify(file).ConfigureAwait(false);
+                VerifiedSamples = file.FileSamples;
+            }
+        });
+    }
+
+    internal RfRampQc File { get; }
+    internal Task Previous { get; }
+    internal Task Result { get; }
+    internal long? VerifiedSamples { get; private set; }
+}

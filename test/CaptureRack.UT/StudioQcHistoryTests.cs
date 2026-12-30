@@ -147,4 +147,51 @@ public sealed class StudioQcHistoryTests
         Assert.Equal(report is null ? QcEntryKind.Recording : QcEntryKind.RfRecording, row.Kind);
         Assert.Same(report, row.Relocalize(k => k, CultureInfo.InvariantCulture).RfReport);
     }
+
+    [Theory]
+    [InlineData(RfClipStage.Queued, "RfQcQueued", TelemetrySeverity.Info)]
+    [InlineData(RfClipStage.Verifying, "RfVerifyRamp", TelemetrySeverity.Info)]
+    [InlineData(RfClipStage.Saved, "QcPassed", TelemetrySeverity.Normal)]
+    [InlineData(RfClipStage.Failed, "QcFailed", TelemetrySeverity.Danger)]
+    public void RampRowsKeepTheirResultAndFifoTargetAcrossLanguageChanges(RfClipStage stage, string title, TelemetrySeverity severity)
+    {
+        var presentation = new StudioRfHistory();
+        string path = stage == RfClipStage.Failed ? "test.flac.partial" : "test.flac";
+        var report = new RfClipReport(path, 600, 300, "result", "details");
+        var clip = new RfClipEntry(Guid.NewGuid(), path, stage, false, 600, report, "sample 8 differs") { RampFileSamples = 300 };
+        var row = presentation.Update(clip, _ => "{0} samples", CultureInfo.InvariantCulture);
+        Assert.Equal(clip.Id, row.Id);
+        Assert.Equal(clip.StartedAt, row.CheckedAt);
+        Assert.Equal(title, row.TitleKey);
+        Assert.Equal(severity, row.Severity);
+        Assert.Equal(QcEntryKind.RfRamp, row.Kind);
+        Assert.Equal(300, row.RfSampleCount);
+        Assert.Equal("test.flac", row.FileName);
+        Assert.Equal(stage == RfClipStage.Saved ? "test.flac" : "test.flac.partial", row.FilePath);
+        Assert.Equal("test.flac.fifo.json", row.ReportFiles.ResolveArtifact("rf-fifo"));
+        Assert.Equal(stage == RfClipStage.Failed ? clip.Error : "300 samples", row.Summary);
+        var translated = row.Relocalize(_ => "N={0}", CultureInfo.InvariantCulture);
+        Assert.Equal(stage == RfClipStage.Failed ? clip.Error : "N=300", translated.Summary);
+        Assert.Same(report, translated.RfReport);
+    }
+
+    [Fact]
+    public void RampCountTracksIdentitiesAcrossOverlappingClips()
+    {
+        var presentation = new StudioRfHistory();
+        var first = new RfClipEntry(Guid.NewGuid(), "first.s16", RfClipStage.Queued, false) { RampFileSamples = 100 };
+        var second = first with { Id = Guid.NewGuid(), Path = "second.s16" };
+        void Apply(RfClipEntry clip, RfClipStage stage) =>
+            presentation.Update(clip with { Stage = stage }, _ => "{0}", CultureInfo.InvariantCulture);
+        Apply(first, RfClipStage.Queued);
+        Apply(first, RfClipStage.Verifying);
+        Assert.Equal(1, presentation.PendingCount);
+        Apply(second, RfClipStage.Queued);
+        Assert.Equal(2, presentation.PendingCount);
+        Apply(first, RfClipStage.Failed);
+        Apply(second, RfClipStage.Verifying);
+        Assert.Equal(1, presentation.PendingCount);
+        Apply(second, RfClipStage.Saved);
+        Assert.Equal(0, presentation.PendingCount);
+    }
 }

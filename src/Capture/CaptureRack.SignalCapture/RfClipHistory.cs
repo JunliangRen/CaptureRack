@@ -7,6 +7,7 @@ public enum RfClipStage { Opening, Recording, Finalizing, Verifying, Saved, Fail
 public sealed record RfClipEntry(Guid Id, string Path, RfClipStage Stage, bool IsIq, long InputSamples = 0,
     RfClipReport? Report = null, string? Error = null)
 {
+    public long? RampFileSamples { get; init; }
     public DateTimeOffset StartedAt { get; } = DateTimeOffset.UtcNow;
     public string Status => Stage switch
     {
@@ -34,38 +35,61 @@ public sealed class RfClipHistory
         Latest = entry;
         Publish(entry);
         Exception? failure = null;
-        bool verifying = false;
+        RfRampCheck? check = null;
         try
         {
             await clip.Ready;
             Publish(entry with { Stage = RfClipStage.Recording });
             await clip.Detached.Task;
             Publish(entry with { Stage = RfClipStage.Finalizing, InputSamples = clip.InputSamples });
-            verifying = await clip.WriterFinished.Task;
-            if (verifying)
-            {
-                if (!clip.PreviousVerification.IsCompleted)
-                {
-                    Publish(entry with { Stage = RfClipStage.Queued, InputSamples = clip.InputSamples });
-                    await clip.PreviousVerification;
-                }
-                Publish(entry with { Stage = RfClipStage.Verifying, InputSamples = clip.InputSamples });
-            }
+            check = await clip.WriterFinished.Task;
         }
         catch (Exception ex) { failure = ex; }
+        if (check != null)
+        {
+            await ObserveCheckAsync(entry, check, clip.Completion, clip.OwnsMedia, clip.OwnsReport);
+            return;
+        }
+
         try { await clip.Completion; }
         catch (Exception ex) { failure = ex; }
+        await FinishAsync(entry with { InputSamples = clip.InputSamples }, null, failure, clip.OwnsMedia, clip.OwnsReport);
+    }
 
-        var report = clip.OwnsMedia || clip.OwnsReport
-            ? await Task.Run(() => RfClipReport.Read(clip.Path, iq, verifying, clip.VerifiedSamples, failure, clip.OwnsMedia, clip.OwnsReport))
+    // A finalized native ramp enters history at the queue, without creating a second recording row.
+    internal Task ObserveRampAsync(RfRampCheck check)
+    {
+        var entry = new RfClipEntry(Guid.NewGuid(), check.File.FinalPath, RfClipStage.Queued, false);
+        Latest = entry;
+        return ObserveCheckAsync(entry, check, check.Result, ownsMedia: true, ownsReport: true);
+    }
+
+    private async Task ObserveCheckAsync(RfClipEntry entry, RfRampCheck check, Task completion, bool ownsMedia, bool ownsReport)
+    {
+        entry = entry with { InputSamples = check.File.Live.Samples, RampFileSamples = check.File.FileSamples };
+        if (entry.Stage == RfClipStage.Queued || !check.Previous.IsCompleted)
+            Publish(entry with { Stage = RfClipStage.Queued });
+        await check.Previous;
+        Publish(entry with { Stage = RfClipStage.Verifying });
+        Exception? failure = null;
+        try { await completion; }
+        catch (Exception ex) { failure = ex; }
+        await FinishAsync(entry, check, failure, ownsMedia, ownsReport);
+    }
+
+    private async Task FinishAsync(RfClipEntry entry, RfRampCheck? check, Exception? failure, bool ownsMedia, bool ownsReport)
+    {
+        var report = ownsMedia || ownsReport
+            ? await Task.Run(() => RfClipReport.Read(entry.Path, entry.IsIq, check != null, check?.VerifiedSamples,
+                failure, ownsMedia, ownsReport))
             : null;
-        string failureStage = !verifying ? "Recording failed" :
-            clip.VerifiedSamples.HasValue ? "Publication failed" : "Ramp verification failed";
+        string failureStage = check == null ? "Recording failed" :
+            check.VerifiedSamples.HasValue ? "Publication failed" : "Ramp verification failed";
         Publish(entry with
         {
             Stage = failure is null ? RfClipStage.Saved : RfClipStage.Failed,
-            Path = report?.MediaPath ?? clip.Path,
-            InputSamples = report?.InputSamples ?? clip.InputSamples,
+            Path = report?.MediaPath ?? entry.Path,
+            InputSamples = report?.InputSamples ?? entry.InputSamples,
             Report = report,
             Error = failure is null ? null : $"{failureStage}: {failure.Message}"
         });

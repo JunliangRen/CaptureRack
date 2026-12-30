@@ -132,9 +132,7 @@ public class RfReceiverClip
     internal TaskCompletionSource Detached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal bool OwnsMedia { get; set; }
     internal bool OwnsReport { get; set; }
-    internal long? VerifiedSamples { get; set; }
-    internal Task PreviousVerification { get; private set; } = Task.CompletedTask;
-    internal TaskCompletionSource<bool> WriterFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal TaskCompletionSource<RfRampCheck?> WriterFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long inputSamples;
     private RfReceiverReadings? DirectReadings { get; init; }
     internal Action<RfMeasurement>? Progress { private get; init; }
@@ -205,21 +203,16 @@ public class RfReceiverClip
                 if (!Detached.Task.IsCompleted) detach();
                 if (qc != null)
                 {
-                    var (previous, result) = verification.Enqueue(() =>
-                    {
-                        qc.VerifyAndPublish(count => VerifiedSamples = count);
-                        return Task.CompletedTask;
-                    });
-                    PreviousVerification = previous;
-                    WriterFinished.TrySetResult(true);
-                    await result.ConfigureAwait(false);
+                    var check = new RfRampCheck(verification, qc);
+                    WriterFinished.TrySetResult(check);
+                    await check.Result.ConfigureAwait(false);
                 }
             }
             catch (Exception ex) { Attached.TrySetException(ex); throw; }
             finally
             {
                 if (!Detached.Task.IsCompleted) detach();
-                WriterFinished.TrySetResult(false);
+                WriterFinished.TrySetResult(null);
                 Finish();
             }
         });

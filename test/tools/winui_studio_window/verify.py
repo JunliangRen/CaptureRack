@@ -184,6 +184,8 @@ if __name__ == "__main__":
         if args.rtl_iq_fixture:
             os.environ["CAPTURERACK_RTLSDR_LIBRARY"] = str(args.rtl_iq_fixture.resolve(strict=True))
             os.environ["CAPTURERACK_STUDIO_IQ_FIXTURE"] = "1"
+        if args.compare_rf_clips:
+            os.environ["CAPTURERACK_STUDIO_RAMP_HISTORY"] = "1"
         if check_clips:
             os.environ["CAPTURERACK_STUDIO_RF_HISTORY"] = "0" if args.compare_rf_history else "1"
             if not args.compare_rf_history:
@@ -194,6 +196,8 @@ if __name__ == "__main__":
         if args.compare_rf_report_action:
             os.environ["CAPTURERACK_RF_REPORT_ACTION"] = "1"
         after = exercise(candidate, evidence / "after", True, rf=True)
+        if args.compare_rf_clips:
+            assert json.loads((evidence / "after/ramp-details.json").read_bytes())["hasDetails"]
         assert before == after, "Native RF geometry, playhead, ADC trace or FFT changed"
         assert (evidence / "before" / "rf-end-action.txt").read_text() in ("Play", "Replay")
         assert (evidence / "after" / "rf-end-action.txt").read_text() == "Replay"

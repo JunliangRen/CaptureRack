@@ -373,11 +373,11 @@ public sealed partial class MainWindow : Window
         SettingsPage.PreviewDeinterlaceChanged += (_, tag) => SetPreviewDeinterlace(tag);
         SettingsPage.PreviewAspectChanged += (_, tag) => SetPreviewAspect(tag);
         SettingsPage.PreviewMatrixChanged += (_, tag) => SetPreviewMatrix(tag);
-        rfSession.ClipHistory.Changed += clip => PublishBackgroundQcEntry(QcSessionHistoryEntry.ForRfClip(clip));
-        rfSession.VerificationQueued += (qc, previous, result) =>
+        rfSession.ClipHistory.Changed += clip =>
         {
-            var display = RunRfQcAsync(qc, previous, result);
-            rfQcTail = rfQcTail.IsCompleted ? display : Task.WhenAll(rfQcTail, display);
+            int pending = rfHistory.PendingCount;
+            PublishBackgroundQcEntry(rfHistory.Update(clip, L, settingsCulture));
+            if (!closing && pending != rfHistory.PendingCount) UpdateControls();
         };
         SettingsPage.AudioOutputsRequested += (_, _) => RefreshAudioOutputs();
         SettingsPage.AudioOutputChanged += (_, device) => SelectAudioOutputDevice(device);
@@ -1566,7 +1566,7 @@ public sealed partial class MainWindow : Window
 
         if (closing)
         {
-            e.Cancel = !clipChecks.Completion.IsCompleted || !rfQcTail.IsCompleted || !rfFileProbe.Completion.IsCompleted || !rfFileReaders.PendingRelease.IsCompleted ||
+            e.Cancel = !clipChecks.Completion.IsCompleted || !rfSession.HistoryIdle.IsCompleted || !rfFileProbe.Completion.IsCompleted || !rfFileReaders.PendingRelease.IsCompleted ||
                 captureTask is { IsCompleted: false } || VancScanTask is { IsCompleted: false };
             return;
         }
@@ -1581,7 +1581,7 @@ public sealed partial class MainWindow : Window
         StopPreviewClock();
         var task = (Task?)captureTask ?? VancScanTask;
         if (!clipChecks.Completion.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, clipChecks.Completion);
-        if (!rfQcTail.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, rfQcTail);
+        if (!rfSession.HistoryIdle.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, rfSession.HistoryIdle);
         if (!rfFileReaders.PendingRelease.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, rfFileReaders.PendingRelease);
         if (!probingRfFile.IsCompleted) task = Task.WhenAll(task ?? Task.CompletedTask, probingRfFile);
         if (task is null)
@@ -1725,8 +1725,8 @@ public sealed partial class MainWindow : Window
 
     private readonly StudioRecordingQc recordingQc;
     private readonly RecordedClipQcQueue clipChecks = new();
-    private int BackgroundQcPendingCount => rfQcPendingCount + clipChecks.Count;
-    private StudioQcActivity QcActivity => StudioQcActivity.From(foregroundQcKey, qcStop, clipChecks.Count, rfQcPendingCount);
+    private int BackgroundQcPendingCount => rfHistory.PendingCount + clipChecks.Count;
+    private StudioQcActivity QcActivity => StudioQcActivity.From(foregroundQcKey, qcStop, clipChecks.Count, rfHistory.PendingCount);
     private void RenderQcActivity() => FooterRightCluster.ShowQc(QcActivity, qcHistory.Latest != null, L, settingsCulture);
 
     private void OnRecordingPublished(string path, QcCaptureLog? log)

@@ -21,7 +21,7 @@ public sealed partial class MainPage : Page
     private Task foregroundWork = Task.CompletedTask;
     private string foregroundQcKey = "QcStarting";
     private readonly HashSet<Guid> pendingMediaQc = [];
-    private readonly HashSet<Guid> pendingRampQc = [];
+    private readonly StudioRfHistory rfHistory = new();
     private readonly QcSessionHistory reports = new();
     private bool savingReport;
     private bool fileRequestPending;
@@ -350,12 +350,8 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void UpdateRfClip(RfClipEntry entry)
-    {
-        if (entry.Stage is RfClipStage.Queued or RfClipStage.Verifying) pendingRampQc.Add(entry.Id);
-        else pendingRampQc.Remove(entry.Id);
-        UpdateQcHistory(QcSessionHistoryEntry.ForRfClip(entry));
-    }
+    private void UpdateRfClip(RfClipEntry entry) =>
+        UpdateQcHistory(rfHistory.Update(entry, StudioLabels.Get, StudioLabels.Culture));
 
     private void PublishBackground(QcSessionHistoryEntry entry)
     {
@@ -373,7 +369,7 @@ public sealed partial class MainPage : Page
     private void RefreshFooterQc()
     {
         var latest = reports.Latest;
-        var activity = StudioQcActivity.From(foregroundQcKey, runningQc, pendingMediaQc.Count, pendingRampQc.Count);
+        var activity = StudioQcActivity.From(foregroundQcKey, runningQc, pendingMediaQc.Count, rfHistory.PendingCount);
         var state = WorkspaceCommandState.GetForegroundQcState(runningQc);
         MonitorContent.SetForegroundQc(state);
         RfContent.SetForegroundQc(state);
@@ -474,7 +470,7 @@ public sealed partial class MainPage : Page
     {
         if (navigationOwner == null) return;
         bool active = (rfSelected ? RfContent.SessionActive : MonitorContent.SessionActive) || runningQc != null ||
-            pendingMediaQc.Count != 0 || pendingRampQc.Count != 0;
+            pendingMediaQc.Count != 0 || rfHistory.PendingCount != 0;
         navigationOwner.CaptureFooter.Visibility = VisibleWhen(!fullscreen && pageNavigation.ShowsCaptureFooter(active));
     }
 

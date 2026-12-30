@@ -39,7 +39,7 @@ public sealed partial class MainWindow
     private Task? rfPreviewTask;
     private bool rfWriterActive;
     private int pendingFieldStepDirection;
-    private int rfQcPendingCount;
+    private readonly StudioRfHistory rfHistory = new();
     private readonly RfMeterReadings rfMeterReadings = new();
     private RfMeasurement? displayedRfMeasurement;
     private RfRecording? measuredSource;
@@ -977,41 +977,6 @@ public sealed partial class MainWindow
             rfInspector.SetRecording(rfSession.PreviewActive);
             RenderSourceRackList();
             UpdateControls();
-        }
-    }
-
-    private Task rfQcTail = Task.CompletedTask;
-
-    private async Task RunRfQcAsync(RfRampQc qc, Task previous, Task result)
-    {
-        rfQcPendingCount++;
-        UpdateControls();
-        var entry = new QcSessionHistoryEntry(Guid.NewGuid(), qc.FinalPath + ".partial", Path.GetFileName(qc.FinalPath),
-            QcEntryKind.RfRamp, DateTimeOffset.Now, "RfQcQueued", "", TelemetrySeverity.Info, [], RfSampleCount: qc.FileSamples);
-        void Show(string titleKey, TelemetrySeverity severity, string detail, string path)
-        {
-            entry = entry with { TitleKey = titleKey, Severity = severity, Summary = detail, FilePath = path };
-            PublishBackgroundQcEntry(entry);
-        }
-
-        string samples = LocalFormat("RfQcSamples", qc.FileSamples);
-        try
-        {
-            Show("RfQcQueued", TelemetrySeverity.Info, samples, entry.FilePath);
-            await previous;
-            Show("RfVerifyRamp", TelemetrySeverity.Info, samples, entry.FilePath);
-            await result;
-            Show("QcPassed", TelemetrySeverity.Normal, samples, qc.FinalPath);
-        }
-        catch (Exception ex)
-        {
-            Show("QcFailed", TelemetrySeverity.Danger, ex.Message, entry.FilePath);
-        }
-        finally
-        {
-            rfQcPendingCount = Math.Max(0, rfQcPendingCount - 1);
-            if (!closing)
-                UpdateControls();
         }
     }
 
