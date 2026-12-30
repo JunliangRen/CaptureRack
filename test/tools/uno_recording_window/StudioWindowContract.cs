@@ -17,14 +17,19 @@ internal static class StudioWindowContract
 {
     internal static void CheckTestSignalRack(FrameworkElement header, Func<string, string> label, bool writing)
     {
-        var trigger = (Button)header.FindName("QuickSourceButton");
+        // Uno may not register the flyout children in the header namescope until the first open.
+        // Inspect the original controls without opening the menu, which would refresh the badges.
+        if (header.FindName("QuickSourceButton") is not Button { Flyout: Flyout { Content: Panel menu } } trigger)
+            throw new InvalidDataException("The source picker or its menu is missing.");
+        T MenuPart<T>(string name) where T : FrameworkElement =>
+            menu.Children.OfType<T>().Single(child => child.Name == name);
         var title = label("BackendTestSignalName");
-        var list = (ItemsControl)header.FindName("SourceRackList");
-        if (((TextBlock)header.FindName("ConfigurationSummary")).Text != title ||
-            ((FontIcon)header.FindName("QuickSourceIcon")).Glyph != StudioSourceCatalog.TestSignal.Icon ||
+        var list = MenuPart<ItemsControl>("SourceRackList");
+        if (header.FindName("ConfigurationSummary") is not TextBlock summary || summary.Text != title ||
+            header.FindName("QuickSourceIcon") is not FontIcon icon || icon.Glyph != StudioSourceCatalog.TestSignal.Icon ||
             Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(trigger) != $"{label("Capture")} \u00B7 {title}" ||
-            ((TextBlock)header.FindName("SourceRackHeading")).Text != label("SourceRackHeading") ||
-            list.IsEnabled || ((TextBlock)header.FindName("SourceRackLockNotice")).Visibility != Visibility.Visible)
+            MenuPart<TextBlock>("SourceRackHeading").Text != label("SourceRackHeading") ||
+            list.IsEnabled || MenuPart<TextBlock>("SourceRackLockNotice").Visibility != Visibility.Visible)
             throw new InvalidDataException("The test-signal header, accessible name or preview lock changed.");
         var rows = ((System.Collections.IEnumerable)list.ItemsSource).Cast<object>().ToArray();
         if (rows.Length != 6) throw new InvalidDataException("The source menu lost a workspace.");
