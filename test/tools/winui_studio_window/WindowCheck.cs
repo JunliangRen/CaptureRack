@@ -314,16 +314,20 @@ public sealed partial class MainWindow
             {
                 var original = AppWindow.Size;
                 var originalWidth = RootShell.ActualWidth;
-                foreach (var width in new[] { 1110, 830, 740, 650 })
+                var chrome = new List<object>();
+                foreach (var width in new[] { 1280, 1110, 1040, 1036, 830, 820, 816, 760, 756, 740, 650, 620, 616, 580, 820 })
                 {
                     var pixels = (int)Math.Round((width - originalWidth) * RootShell.XamlRoot.RasterizationScale);
                     AppWindow.Resize(new Windows.Graphics.SizeInt32(original.Width + pixels, original.Height));
                     await Until(() => Math.Abs(RootShell.ActualWidth - width) <= 2, "resize " + width);
                     RootShell.UpdateLayout();
+                    chrome.Add(StudioWindowContract.MeasureChrome(RootShell, TitleBarGrid));
+                    if (width is not (1110 or 830 or 740 or 650)) continue;
                     responsive[width.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
                         [RootShell.ActualWidth, StageGrid.ActualWidth, (double)InspectorPanel.Visibility,
                          CaptureFooter.ActualHeight, StartButton.ActualWidth, RecordButton.ActualWidth];
                 }
+                File.WriteAllText(Path.Combine(evidence, "chrome.json"), JsonSerializer.Serialize(chrome));
                 StudioWindowContract.CheckRootShortcuts(RootShell, hasSettingsBack: false);
                 var bindings = RootShell.KeyboardAccelerators.Select(key => new
                 {

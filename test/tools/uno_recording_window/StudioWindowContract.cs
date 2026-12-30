@@ -1066,6 +1066,46 @@ internal static class StudioWindowContract
         return null;
     }
 
+    internal static object MeasureChrome(FrameworkElement root, Grid header, string? workspace = null)
+    {
+        var summary = (TextBlock)header.FindName("ConfigurationSummary");
+        var source = (Button)header.FindName("QuickSourceButton");
+        var actions = (StackPanel)header.FindName("TitleBarActions");
+        double Left(FrameworkElement item) => item.TransformToVisual(root).TransformPoint(new Point()).X;
+        var original = summary.Text;
+        try
+        {
+            summary.Text = new string('W', 160);
+            root.UpdateLayout();
+            var measured = new
+            {
+                width = root.ActualWidth,
+                brand = FindVisible(header, "TitleBarBrand") != null,
+                caption = summary.Visibility == Visibility.Visible,
+                limit = summary.MaxWidth,
+                sourceLeft = Left(source),
+                sourceWidth = source.ActualWidth,
+                gap = Left(actions) - Left(source) - source.ActualWidth,
+                right = root.ActualWidth - Left(actions) - actions.ActualWidth - actions.Margin.Right,
+                inset = header.ColumnDefinitions[3].Width.Value,
+                storage = FindVisible(root, "FooterStorageButton") != null,
+                row = Grid.GetRow(FindVisible(root, "FooterTelemetry") ?? throw new InvalidDataException("Missing footer telemetry."))
+            };
+            if (workspace != null &&
+                (measured.brand != (measured.width >= 620) || measured.caption != (measured.width >= 820) ||
+                 measured.gap < (measured.caption ? 36 : -1) || measured.right < measured.inset - 1 ||
+                 measured.storage != (measured.width >= 760 && workspace != "rf-file") ||
+                 measured.row != (measured.width < (workspace == "test-signal" ? 1040 : 1280) ? 1 : 0)))
+                throw new InvalidDataException($"Unexpected {workspace} chrome: {JsonSerializer.Serialize(measured)}");
+            return measured;
+        }
+        finally
+        {
+            summary.Text = original;
+            root.UpdateLayout();
+        }
+    }
+
     internal static async Task CaptureWorkspaceAsync(Window window, FrameworkElement root, string directory, string source, Action<Button> press)
     {
         int width = int.Parse(Environment.GetEnvironmentVariable("CAPTURERACK_CAPTURE_WIDTH") ?? "1280");
@@ -1074,8 +1114,26 @@ internal static class StudioWindowContract
         root.RequestedTheme = ElementTheme.Dark;
         var original = window.AppWindow.Size;
         double scale = root.XamlRoot!.RasterizationScale;
+        double initialWidth = root.ActualWidth;
+        if (OperatingSystem.IsLinux() && source == "test-signal")
+        {
+            foreach (var target in new[] { 1040, 1036, 820, 816, 760, 756, 620, 616, 580, 820 })
+            {
+                window.AppWindow.Resize(new Windows.Graphics.SizeInt32(
+                    original.Width + (int)Math.Round((target - initialWidth) * scale), original.Height));
+                var resize = System.Diagnostics.Stopwatch.StartNew();
+                while (Math.Abs(root.ActualWidth - target) > 1)
+                {
+                    if (resize.Elapsed.TotalSeconds > 5) throw new InvalidDataException($"Resize to {target} stopped at {root.ActualWidth}.");
+                    await Task.Delay(30);
+                }
+                root.UpdateLayout();
+                var titleBar = FindVisible(root, "StudioHeader") as Grid ?? throw new InvalidDataException("Missing Uno header.");
+                MeasureChrome(root, titleBar, source);
+            }
+        }
         window.AppWindow.Resize(new Windows.Graphics.SizeInt32(
-            original.Width + (int)Math.Round((width - root.ActualWidth) * scale),
+            original.Width + (int)Math.Round((width - initialWidth) * scale),
             original.Height + (int)Math.Round((height - root.ActualHeight) * scale)));
         var clock = System.Diagnostics.Stopwatch.StartNew();
         while (Math.Abs(root.ActualWidth - width) > 2 || Math.Abs(root.ActualHeight - height) > 2)
@@ -1085,6 +1143,12 @@ internal static class StudioWindowContract
         }
         await Task.Delay(300);
         root.UpdateLayout();
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        {
+            var header = FindVisible(root, "StudioHeader") as Grid ?? throw new InvalidDataException("Missing Uno header.");
+            var measured = MeasureChrome(root, header, source);
+            File.WriteAllText(Path.Combine(directory, source + "-chrome.json"), JsonSerializer.Serialize(measured));
+        }
         bool overlay = width < 1180;
         if (overlay)
         {

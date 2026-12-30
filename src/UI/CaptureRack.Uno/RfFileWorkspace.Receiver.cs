@@ -84,6 +84,8 @@ public sealed partial class RfFileWorkspace
     private RfUsbProbeResult? domesdayProbe;
     private bool ReceiverReady => domesdayMode ? domesdayProbe != null : SelectedDevice?.Capabilities != null && TuningError == null;
 
+    internal void ArrangeFooter(double width) => CapturePage.ArrangeFooter(width, rf: true, hasStorage: receiverMode);
+
     internal void UseSelectedSource(bool rfActive)
     {
         var selected = SourceCard.SelectedKind;
@@ -93,7 +95,6 @@ public sealed partial class RfFileWorkspace
         rfHistory.ClearSelection();
         RfPanel.SetTelemetry("");
         ClipStatus.Text = "";
-        StatusFooter.FooterStorageButton.Visibility = receiverMode ? Visibility.Visible : Visibility.Collapsed;
         domesdayProbe = null;
 
         playGeneration++;

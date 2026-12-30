@@ -21,7 +21,6 @@ public sealed partial class MonitorWorkspace : UserControl
     private Studio.StudioWorkspaceStage StageGrid => CapturePage.StageGrid;
     private Studio.StudioCaptureWorkbench Workbench => CapturePage.Workbench;
     private Studio.StudioTransportFooter TransportFooter => CapturePage.CaptureFooter;
-    private Studio.StudioFooterGrid FooterLayout => CapturePage.FooterLayout;
     private Studio.StudioCaptureCommands CaptureCommands => CapturePage.CaptureCommands;
     private Studio.StudioRecordingClock ClipClock => CapturePage.RecordingClock;
     private Studio.StudioTelemetryStrip Metrics => CapturePage.Metrics;
@@ -179,8 +178,6 @@ public sealed partial class MonitorWorkspace : UserControl
         FullCommands.AudioMuteButton.Click += (_, _) => ToggleSpeaker?.Invoke();
         FullCommands.ExitButton.Click += (_, _) => ToggleFullscreen?.Invoke();
         CaptureCommands.BindFullscreen(FullCommands);
-        FooterLayout.SizeChanged += (_, args) => FooterLayout.ArrangeTelemetry(CapturePage.FooterTelemetry,
-            StudioShellLayout.Footer(args.NewSize.Width, false).Compact);
         AudioPanel.Loaded += (_, _) => AudioPanel.RefreshTheme();
         AudioPanel.ActualThemeChanged += (_, _) => AudioPanel.RefreshTheme();
         MonitorOptions.ApplyCapabilities(WorkspaceCapabilities.TestSignal, true, true, false);

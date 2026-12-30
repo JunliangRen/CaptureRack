@@ -115,6 +115,10 @@ public static partial class StartupHook
         Press(preview);
         await Until(() => stageLabel.Text == "待机", "idle after fullscreen recovery");
         CheckLayers(false);
+        // Settings keeps the transport visible during background QC. Wait for this clip's
+        // report and the UI completion before checking idle navigation on another source.
+        await Until(() => Directory.EnumerateFiles(Evidence, "*.capture.json").Count() == 2 &&
+            StudioWindowContract.FindVisible(page, "FooterQcActivePill") == null, "both layout recording checks finished");
     }
 
     private static async Task CheckCameraFullscreenAsync(FrameworkElement monitor, Func<long> displayed)

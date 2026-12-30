@@ -11,6 +11,19 @@ public sealed partial class StudioCapturePage : Grid
 {
     public StudioCapturePage() => InitializeComponent();
 
+    private bool? compactFooter;
+
+    internal void ArrangeFooter(double viewportWidth, bool rf, bool hasStorage = true)
+    {
+        var (compact, narrow, _, _) = StudioShellLayout.Footer(viewportWidth, rf);
+        if (compactFooter != compact)
+        {
+            compactFooter = compact;
+            FooterLayout.ArrangeTelemetry(FooterTelemetry, compact);
+        }
+        StatusFooter.FooterStorageButton.Visibility = hasStorage && !narrow ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     public UIElement Inspector { get => Workbench.Inspector; set => Workbench.Inspector = value; }
     public UIElement Options { get => StageGrid.Options; set => StageGrid.Options = value; }
     public UIElement LeftRail { get => StageGrid.LeftRail; set => StageGrid.LeftRail = value; }

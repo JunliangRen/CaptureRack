@@ -8,7 +8,31 @@ namespace CaptureRack.Studio;
 
 public sealed partial class StudioHeader : Grid
 {
-    public StudioHeader() => InitializeComponent();
+    private double viewportWidth;
+
+    public StudioHeader()
+    {
+        InitializeComponent();
+        Navigation.SizeChanged += (_, _) => UpdateCaptionLimit();
+        TitleBarActions.SizeChanged += (_, _) => UpdateCaptionLimit();
+    }
+
+    // The host supplies the client width and any system caption buttons inside it, both in DIPs.
+    internal void ArrangeHeader(double width, double rightInset = 0)
+    {
+        viewportWidth = width;
+        if (TitleBarRightInset.Width.Value != rightInset) TitleBarRightInset.Width = new GridLength(rightInset);
+        var (brand, caption, limit) = HeaderLayout();
+        Navigation.ShowBrand(brand);
+        ConfigurationSummary.Visibility = caption ? Visibility.Visible : Visibility.Collapsed;
+        ConfigurationSummary.MaxWidth = limit;
+    }
+
+    private (bool Brand, bool Caption, double CaptionLimit) HeaderLayout() =>
+        StudioShellLayout.Header(viewportWidth, Padding.Left, Navigation.ActualWidth,
+            TitleBarActions.ActualWidth + TitleBarActions.Margin.Right, TitleBarRightInset.Width.Value);
+
+    private void UpdateCaptionLimit() => ConfigurationSummary.MaxWidth = HeaderLayout().CaptionLimit;
 
     internal void BindNavigation(Action<ActiveAppPage> selectWorkspace, Action toggleSettings)
     {

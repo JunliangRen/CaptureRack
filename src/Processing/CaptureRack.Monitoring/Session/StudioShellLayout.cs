@@ -18,8 +18,19 @@ public static class StudioShellLayout
 
     public static bool CanDockInspector(double width) => width >= 1180;
 
+    private const double SourceCaptionWidth = 820;
+
+    public static (bool Brand, bool Caption, double CaptionLimit) Header(double width, double leftPadding,
+        double navigationWidth, double actionsWithMargin, double rightInset)
+    {
+        const double sourceButtonChrome = 74, draggableSpace = 48, sourceSpacing = 10;
+        double reserved = leftPadding + navigationWidth + sourceSpacing + actionsWithMargin +
+            rightInset + sourceButtonChrome + draggableSpace;
+        return (width >= 620, width >= SourceCaptionWidth, Math.Clamp(width - reserved, 0, 520));
+    }
+
     public static (bool Compact, bool Narrow, bool Summary, bool AudioMeter) Footer(double width, bool rf) =>
-        (width < (rf ? 1280 : 1040), width < 760, width >= 820, width >= 680);
+        (width < (rf ? 1280 : 1040), width < 760, width >= SourceCaptionWidth, width >= 680);
 }
 
 public readonly record struct InspectorLayout(bool CanDock, bool Pinned, bool Docked, bool Overlay)

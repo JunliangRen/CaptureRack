@@ -15,13 +15,11 @@ public sealed partial class RfFileWorkspace : UserControl
     private Studio.StudioWorkspaceStage StageGrid => CapturePage.StageGrid;
     private Studio.StudioCaptureWorkbench Workbench => CapturePage.Workbench;
     private Studio.StudioTransportFooter TransportFooter => CapturePage.CaptureFooter;
-    private Studio.StudioFooterGrid FooterLayout => CapturePage.FooterLayout;
     private Studio.StudioCaptureCommands ReceiverCommands => CapturePage.CaptureCommands;
     private Studio.StudioRecordingClock ClipClock => CapturePage.RecordingClock;
     private Studio.StudioTelemetryStrip Metrics => CapturePage.Metrics;
     private Studio.StudioStatusFooter StatusFooter => CapturePage.StatusFooter;
     private Studio.StudioRfMeasurements RfMeasurements => CapturePage.RfMeasurements;
-    private StackPanel MeterSummary => CapturePage.FooterTelemetry;
 
     private Studio.StudioRfPlaybackBar FileTransport => StageGrid.RfPlaybackBar;
     private Studio.StudioStageToolbar Toolbar => StageGrid.Toolbar;
@@ -168,8 +166,6 @@ public sealed partial class RfFileWorkspace : UserControl
         FullCommands.Playback.ToggleRequested += ToggleFilePlayback;
         FullCommands.Playback.StepRequested += StepField;
         ShowRfStatus(StudioLabels.Get("Idle"), StudioLabels.Get("RfReadyHint"));
-        FooterLayout.SizeChanged += (_, args) => FooterLayout.ArrangeTelemetry(MeterSummary,
-            StudioShellLayout.Footer(args.NewSize.Width, true).Compact);
         Loaded += (_, _) => RefreshMeterTheme();
         ActualThemeChanged += (_, _) => RefreshMeterTheme();
         SourceCard.BindDevices([RfDeviceCatalog.Playback(StudioLabels.Get("RfPlayback"))], null, null);

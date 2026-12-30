@@ -63,7 +63,6 @@ public sealed partial class MainPage : Page
         recordingQc = new(action => dispatcher.TryEnqueue(() => { if (!closing) action(); }),
             PublishBackground, StudioLabels.Get, () => StudioLabels.Culture);
         inspector = new(MonitorContent.SpeakerPreferences.InspectorPinned);
-        StudioHeader.TitleBarRightInset.Width = new GridLength(0);
         StudioHeader.SourceSelected += SelectSource;
         BindDeckLinkInspector();
         BindDestinationText(RfContent.OutputSettingsCard.OutputPath, MonitorContent.OutputSettingsCard.OutputPath);
@@ -74,7 +73,6 @@ public sealed partial class MainPage : Page
         RfContent.ReceiverKindChanged += UpdateMonitorPresentation;
         StudioHeader.SourceRackFlyout.Opening += (_, _) => UpdateSourceHeader();
         StudioHeader.BindNavigation(page => ShowWorkspace(page == ActiveAppPage.Capture), ToggleSettings);
-        RfContent.Footer.FooterStorageButton.Visibility = Visibility.Collapsed;
         foreach (var footer in new[] { MonitorContent.Footer, RfContent.Footer })
         {
             footer.QcResultsButtonRequested += (_, _) => ShowWorkspace(false);
@@ -500,6 +498,7 @@ public sealed partial class MainPage : Page
         MonitorContent.SetSourceAvailable(SourceHasMonitor);
         bool rf = rfSelected;
         RfContent.UseSelectedSource(rf);
+        RfContent.ArrangeFooter(WorkspaceShell.ActualWidth);
         MonitorContent.Visibility = VisibleWhen(!rf);
         RfContent.Visibility = VisibleWhen(SourceHasMonitor && rf);
         ArrangePages();
@@ -555,7 +554,10 @@ public sealed partial class MainPage : Page
 
     private void Shell_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        Navigation.ShowBrand(e.NewSize.Width >= 620);
+        double width = e.NewSize.Width;
+        StudioHeader.ArrangeHeader(width);
+        MonitorContent.CapturePage.ArrangeFooter(width, rf: false);
+        RfContent.ArrangeFooter(width);
         ArrangeInspector();
     }
 

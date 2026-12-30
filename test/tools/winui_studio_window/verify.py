@@ -251,6 +251,22 @@ if __name__ == "__main__":
     compare(exercise(baseline, evidence / "before", args.baseline_background_qc, camera_report=args.camera_report,
                      locked_navigation=args.baseline_locked_navigation),
             exercise(candidate, evidence / "after", True, camera_report=args.camera_report))
+    old = json.loads((evidence / "before/chrome.json").read_bytes())
+    new = json.loads((evidence / "after/chrome.json").read_bytes())
+    assert len(old) == len(new) == 15
+    for previous, current in zip(old, new):
+        width = current["width"]
+        assert current["brand"] == (width >= 620), current
+        assert current["caption"] == (width >= 820), current
+        assert current["storage"] == (width >= 760), current
+        assert current["row"] == int(width < 1040), current
+        assert current["gap"] >= (36 if current["caption"] else -1) and current["right"] >= current["inset"] - 1, current
+        if width >= 620 or not previous["brand"]:
+            assert current == previous, (previous, current)
+        else:
+            assert current["sourceLeft"] < previous["sourceLeft"]
+            for key in ("width", "inset", "caption", "storage", "row", "sourceWidth"):
+                assert current[key] == previous[key], (key, previous, current)
     if args.encoding_restart:
         for name in ("before", "after"):
             case = evidence / name / "encoding-restart"

@@ -6,6 +6,50 @@ namespace CaptureRack.Monitoring.UT;
 public sealed class StudioShellLayoutTests
 {
     [Theory]
+    [InlineData(0, false, false)]
+    [InlineData(619.99, false, false)]
+    [InlineData(620, true, false)]
+    [InlineData(759, true, false)]
+    [InlineData(819.99, true, false)]
+    [InlineData(820, true, true)]
+    [InlineData(1280, true, true)]
+    public void HeaderUsesClientWidthEvenWhenNavigationShrinks(double width, bool brand, bool caption)
+    {
+        foreach (double navigation in new[] { 192.5, 315, 404 })
+            foreach (double inset in new[] { 0, 136, 138.5 })
+            {
+                var (showBrand, showCaption, _) = StudioShellLayout.Header(width, 12, navigation, 72, inset);
+                Assert.Equal(brand, showBrand);
+                Assert.Equal(caption, showCaption);
+                Assert.Equal(StudioShellLayout.Footer(width, rf: true).Summary, showCaption);
+            }
+    }
+
+    [Theory]
+    [InlineData(580, 138, 0)]
+    [InlineData(820, 138, 166)]
+    [InlineData(820, 0, 304)]
+    [InlineData(1024, 144.5, 363.5)]
+    [InlineData(1280, 138, 520)]
+    [InlineData(3840, 0, 520)]
+    public void CaptionReservesTheMeasuredControlsAndDragRegion(double width, double inset, double expected) =>
+        Assert.Equal(expected, StudioShellLayout.Header(width, 12, 300, 72, inset).CaptionLimit);
+
+    [Fact]
+    public void CaptionBudgetMatchesNativeAcrossFractionalScalingAndLanguageChanges()
+    {
+        foreach (double scale in new[] { 1, 1.25, 1.5, 2 })
+            foreach (double navigation in new[] { 230, 313.25, 410.5 })
+                foreach (double width in new[] { 620, 820, 900.5, 1024, 1440 })
+                {
+                    double inset = Math.Max(136, 207 / scale);
+                    double oldBudget = width - (12 + navigation + 10 + 64 + 8 + inset + 74 + 48);
+                    double limit = StudioShellLayout.Header(width, 12, navigation, 72, inset).CaptionLimit;
+                    Assert.Equal(Math.Clamp(oldBudget, 0, 520), limit, 6);
+                }
+    }
+
+    [Theory]
     [InlineData(0, false)]
     [InlineData(1024, false)]
     [InlineData(1179.99, false)]

@@ -31,13 +31,11 @@ public sealed partial class MainWindow : Window
     private Studio.StudioWorkspaceStage StageGrid => CapturePage.StageGrid;
     private Studio.StudioCaptureWorkbench WorkspacePage => CapturePage.Workbench;
     private Studio.StudioTransportFooter CaptureFooter => CapturePage.CaptureFooter;
-    private Studio.StudioFooterGrid FooterLayout => CapturePage.FooterLayout;
     private Studio.StudioCaptureCommands CaptureCommands => CapturePage.CaptureCommands;
     private Studio.StudioRecordingClock RecordingClock => CapturePage.RecordingClock;
     private Studio.StudioTelemetryStrip TelemetryStrip => CapturePage.Metrics;
     private Studio.StudioStatusFooter FooterRightCluster => CapturePage.StatusFooter;
     private Studio.StudioRfMeasurements RfMeasureButton => CapturePage.RfMeasurements;
-    private StackPanel FooterTelemetry => CapturePage.FooterTelemetry;
 
     private Studio.StudioRfPlaybackBar RfPlaybackBar => StageGrid.RfPlaybackBar;
     private Studio.StudioStageToolbar StageToolbar => StageGrid.Toolbar;
@@ -53,12 +51,9 @@ public sealed partial class MainWindow : Window
     private FontIcon PreviewFullscreenIcon => MonitorViewport.MonitorPicture.PreviewFullscreenIcon;
     private TextBlock PreviewDetail => PreviewHudPill.PreviewDetail;
     private TextBlock RecordingElapsed => RecordingClock.RecordingElapsed;
-    private ColumnDefinition TitleBarRightInset => TitleBarGrid.TitleBarRightInset;
     private Studio.StudioNavigation Navigation => TitleBarGrid.Navigation;
-    private TextBlock ConfigurationSummary => TitleBarGrid.ConfigurationSummary;
     private Flyout SourceRackFlyout => TitleBarGrid.SourceRackFlyout;
     private Border TitleBarDragRegion => TitleBarGrid.TitleBarDragRegion;
-    private StackPanel TitleBarActions => TitleBarGrid.TitleBarActions;
     private Button OpenSettingsButton => TitleBarGrid.OpenSettingsButton;
     private Button LayoutFocusBtn => LayoutSegmentTrack.LayoutFocusBtn;
     private Button LayoutSplitBtn => LayoutSegmentTrack.LayoutSplitBtn;
@@ -83,7 +78,6 @@ public sealed partial class MainWindow : Window
     private CheckBox RecordingDeinterlaceBox => OutputStorageCard.RecordingDeinterlaceBox;
     private TextBox RecordingLabelBox => OutputStorageCard.RecordingLabelBox;
     private TextBlock RecordingFilenamePreview => OutputStorageCard.RecordingFilenamePreview;
-    private Button FooterStorageButton => FooterRightCluster.FooterStorageButton;
     private Border FooterQcActivePill => FooterRightCluster.FooterQcActivePill;
     private Button CancelQcButton => FooterRightCluster.CancelQcButton;
     private TextBlock StatusTitleText => FooterRightCluster.StatusTitleText;
@@ -438,8 +432,6 @@ public sealed partial class MainWindow : Window
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBarDragRegion);
-        Navigation.SizeChanged += (_, _) => UpdateSourceSummaryWidth();
-        TitleBarActions.SizeChanged += (_, _) => UpdateSourceSummaryWidth();
         if (AppWindowTitleBar.IsCustomizationSupported())
         {
             var bar = AppWindow.TitleBar;
@@ -452,21 +444,11 @@ public sealed partial class MainWindow : Window
 
     private void UpdateTitleBarInsets()
     {
-        if (AppWindowTitleBar.IsCustomizationSupported())
-        {
-            var scale = RootShell.XamlRoot?.RasterizationScale ?? 1.0;
-            var right = AppWindow.TitleBar.RightInset / scale;
-            TitleBarRightInset.Width = new GridLength(Math.Max(136, right));
-        }
-        UpdateSourceSummaryWidth();
-    }
-
-    private void UpdateSourceSummaryWidth()
-    {
-        const double buttonChrome = 74, draggableSpace = 48, leftSpacing = 10;
-        var reserved = TitleBarGrid.Padding.Left + Navigation.ActualWidth + leftSpacing + TitleBarActions.ActualWidth +
-            TitleBarActions.Margin.Right + TitleBarRightInset.Width.Value + buttonChrome + draggableSpace;
-        ConfigurationSummary.MaxWidth = Math.Clamp(lastWindowWidth - reserved, 0, 520);
+        var scale = RootShell.XamlRoot?.RasterizationScale ?? 1.0;
+        double inset = AppWindowTitleBar.IsCustomizationSupported()
+            ? Math.Max(136, AppWindow.TitleBar.RightInset / scale)
+            : 138;
+        TitleBarGrid.ArrangeHeader(lastWindowWidth, inset);
     }
 
     private bool IsDarkTheme() => StudioBrushes.IsDark(RootShell);
@@ -663,10 +645,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateResponsiveFooter(double width)
     {
-        var (compact, narrow, summary, _) = FooterLayoutFor(width);
-        FooterLayout.ArrangeTelemetry(FooterTelemetry, compact);
-        FooterStorageButton.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
-        ConfigurationSummary.Visibility = summary ? Visibility.Visible : Visibility.Collapsed;
+        CapturePage.ArrangeFooter(width, IsRfActive);
         UpdateAudioMeterVisibility(width);
     }
 
