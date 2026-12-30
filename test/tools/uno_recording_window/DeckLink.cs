@@ -297,7 +297,16 @@ public static partial class StartupHook
         var setRoute = Marshal.GetDelegateForFunctionPointer<SetCatalog>(NativeLibrary.GetExport(handle, "fixture_external_route"));
         var bitrateBadge = Part(card, "BitrateBadge");
         scenario(1);
+        string failedScan = status.Text;
+        foreach (var depth in new[] { pcm32, pcm16 })
+        {
+            if (!depth.IsEnabled) throw new InvalidDataException("PCM depth unavailable after SDK failure.");
+            Press(depth);
+            if (status.Text != failedScan) throw new InvalidDataException("PCM depth discarded the input scan.");
+        }
         Press(video10); // The NTSC fixture supplies v210 ancillary lines.
+        if (status.Text.Length != 0 || ((Border)Part(card, "VancScanStatusBanner")).Visibility != Visibility.Collapsed)
+            throw new InvalidDataException("New video depth retained an obsolete scan.");
         Press(preview);
         await Until(() => input.CanRecord && scan.IsEnabled, "scan available during preview");
         var beforeScan = sessions();
@@ -310,6 +319,10 @@ public static partial class StartupHook
             "scan results and resumed preview");
         Press(preview);
         await Until(() => !input.IsCapturing && devices.IsEnabled, "released preview after scanning");
+        if (!status.Text.Contains("VANC packets")) throw new InvalidDataException("Stopping preview discarded the scan.");
+        modes.SelectedIndex = 0;
+        if (status.Text.Length != 0 || ((Border)Part(card, "VancScanStatusBanner")).Visibility != Visibility.Collapsed)
+            throw new InvalidDataException("Selecting automatic mode retained the previous mode's scan.");
         Press(video8);
         var snapshotSessions = sessions();
         var surface = Part(monitor, "PreviewSurface");
@@ -319,7 +332,6 @@ public static partial class StartupHook
             var mode = card.GetType().GetProperty("IdleDetectedMode", Members)!.GetValue(card);
             return (uint?)mode?.GetType().GetProperty("Id")!.GetValue(mode);
         }
-        modes.SelectedIndex = 0;
         setRoute(1);
         setMode(0x6e747363);
         await Until(() => ObservedId() == 0x6e747363 && bitrateBadge.Visibility == Visibility.Visible && input.HasDeinterlace,

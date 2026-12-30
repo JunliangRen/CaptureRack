@@ -42,7 +42,9 @@ public sealed partial class MainPage
                 await Scan();
         };
         DeckLinkInspector.RefreshDevicesRequested += (_, _) => _ = RefreshDeckLinkCatalog();
-        void SaveSelection(object? sender, EventArgs args)
+        DeckLinkInspector.BindEdits(() => deckLinkInput.RequestPreviewRestart(), SaveSelection, SaveSelection, SaveSelection);
+
+        void SaveSelection()
         {
             if (scanningDeckLink || closing || selectedSource != StudioSourceCatalog.DeckLink) return;
             RenderDeckLinkCatalog();
@@ -52,17 +54,6 @@ public sealed partial class MainPage
                 MonitorContent.SetDisplayPreferences(preferences with { DeckLink = settings });
             UpdateInspectorNotice();
         }
-        void ReopenAndSave(object? sender, EventArgs args)
-        {
-            deckLinkInput.RequestPreviewRestart();
-            SaveSelection(sender, args);
-        }
-        DeckLinkInspector.SelectionChanged += ReopenAndSave;
-        DeckLinkInspector.AudioChannelsChanged += SaveSelection;
-        DeckLinkInspector.AudioFormatChanged += SaveSelection;
-        DeckLinkInspector.VideoFormatChanged += ReopenAndSave;
-        DeckLinkInspector.AnalogSettingsChanged += ReopenAndSave;
-        DeckLinkInspector.VancSettingsChanged += ReopenAndSave;
     }
 
     private string DeckLinkVersion() => deckLinkCatalog?.ApiVersion is { } v

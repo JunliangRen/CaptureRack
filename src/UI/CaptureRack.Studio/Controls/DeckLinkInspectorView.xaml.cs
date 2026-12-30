@@ -84,6 +84,18 @@ public sealed partial class DeckLinkInspectorView : UserControl
         Loaded += (_, _) => RefreshTheme();
     }
 
+    internal void BindEdits(Action restartPreview, Action selectionChanged, Action formatChanged, Action settingsChanged)
+    {
+        var edits = new Studio.DeckLinkInspectorEdits(() => ShowVancScanStatus("", scanning: false),
+            restartPreview, selectionChanged, formatChanged, settingsChanged);
+        SelectionChanged += (_, _) => edits.SelectInput();
+        VideoFormatChanged += (_, _) => edits.ChangeVideoFormat();
+        AudioFormatChanged += (_, _) => edits.ChangeAudioFormat();
+        AudioChannelsChanged += (_, _) => edits.ChangeAudioFormat();
+        AnalogSettingsChanged += (_, _) => edits.ChangeInputSettings();
+        VancSettingsChanged += (_, _) => edits.ChangeInputSettings();
+    }
+
     internal DeckLinkSettings ExportSettings(DeckLinkSettings deckLink)
     {
         if (SelectedDevice is { } device)

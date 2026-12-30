@@ -388,31 +388,16 @@ public sealed partial class MainWindow : Window
 
         deckLinkInspector.RefreshDevicesRequested += async (_, _) => await RefreshDevicesAsync();
         deckLinkInspector.VancScanRequested += async (_, _) => await ScanVancAsync();
-        deckLinkInspector.SelectionChanged += (_, _) =>
+        deckLinkInspector.BindEdits(RequestDeckLinkPreviewRestart, InputSelectionChanged, UpdateRecordingFormat, SettingsChanged);
+
+        void InputSelectionChanged()
         {
-            deckLinkInspector.ShowVancScanStatus("", scanning: false);
-            RequestDeckLinkPreviewRestart();
             UpdateControls();
             UpdateRecordingFilenamePreview();
             SettingsChanged();
             if (!loading && captureTask is null && IsDeckLinkActive)
                 ShowInputSelectionStatus();
-        };
-        deckLinkInspector.VideoFormatChanged += (_, _) =>
-        {
-            deckLinkInspector.ShowVancScanStatus("", scanning: false);
-            RequestDeckLinkPreviewRestart();
-            UpdateRecordingFormat();
-        };
-        deckLinkInspector.AudioFormatChanged += (_, _) => UpdateRecordingFormat();
-        deckLinkInspector.AudioChannelsChanged += (_, _) => UpdateRecordingFormat();
-        void InputSettingsChanged(object? sender, EventArgs args)
-        {
-            RequestDeckLinkPreviewRestart();
-            SettingsChanged();
         }
-        deckLinkInspector.AnalogSettingsChanged += InputSettingsChanged;
-        deckLinkInspector.VancSettingsChanged += InputSettingsChanged;
 
         new Studio.StudioMonitorBindings
         {

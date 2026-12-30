@@ -672,7 +672,7 @@ public sealed partial class MainWindow
             VideoMode[] available = [interlaced, progressive];
             VideoInputSource route = new(1, "SDI", available, available);
             CaptureDevice device = new(0, "Idle input fixture", "SDI", "Embedded", available, true, true,
-                new[] { route }, new AudioInputSource[] { new(1, "Embedded") }, false) { PersistentId = IdleDeviceId };
+                new[] { route }, new AudioInputSource[] { new(1, "Embedded") }, false) { PersistentId = IdleDeviceId, MaxAudioChannels = 8 };
             deckLinkInspector.SetDevices([device], IdleDeviceId, null, 1, 1, true, null);
             UpdateControls();
             var idle = new List<object>();
@@ -721,6 +721,37 @@ public sealed partial class MainWindow
             }
             this.settings = this.settings with { DeckLink = priorDeckLink };
             File.WriteAllText(Path.Combine(evidence, "decklink-notices.json"), JsonSerializer.Serialize(notices));
+
+            var scanText = (TextBlock)deckLinkInspector.FindName("VancScanStatusText");
+            var scanBanner = (Border)deckLinkInspector.FindName("VancScanStatusBanner");
+            var edits = new List<object>();
+            void ObserveEdit(string edit, bool retained)
+            {
+                if (scanText.Text != (retained ? "line 21" : "") ||
+                    scanBanner.Visibility != (retained ? Visibility.Visible : Visibility.Collapsed) || captureTask != null)
+                    throw new InvalidDataException($"Incorrect DeckLink scan or preview state after {edit}.");
+                edits.Add(new { edit, scanText.Text, scanBanner.Visibility, deckLinkInspector.SelectedVideoFormat,
+                    deckLinkInspector.SelectedAudioFormat, deckLinkInspector.SelectedAudioChannels, mode = deckLinkInspector.SelectedMode?.Id });
+            }
+            UpdateControls();
+            deckLinkInspector.ShowVancScanStatus("line 21", scanning: false);
+            var previousPcmDepth = deckLinkInspector.SelectedAudioFormat;
+            Press(previousPcmDepth == CaptureRack.Audio.CaptureAudioFormat.Pcm16 ? "AudioFormat32Button" : "AudioFormat16Button");
+            await Until(() => deckLinkInspector.SelectedAudioFormat != previousPcmDepth, "DeckLink PCM edit");
+            ObserveEdit("audio", true);
+            var priorChannels = deckLinkInspector.SelectedAudioChannels;
+            Press(priorChannels == 2 ? "AudioChannels8Button" : "AudioChannels2Button");
+            await Until(() => deckLinkInspector.SelectedAudioChannels != priorChannels, "DeckLink channel count edit");
+            ObserveEdit("channels", true);
+            var originalVideo = deckLinkInspector.SelectedVideoFormat;
+            Press(originalVideo == CapturePixelFormat.Uyvy ? "VideoFormat10Button" : "VideoFormat8Button");
+            await Until(() => deckLinkInspector.SelectedVideoFormat != originalVideo, "DeckLink video depth edit");
+            ObserveEdit("video", false);
+            deckLinkInspector.ShowVancScanStatus("line 21", scanning: false);
+            var modePicker = (ComboBox)deckLinkInspector.FindName("ModePicker");
+            modePicker.SelectedIndex = modePicker.SelectedIndex == 0 ? 1 : 0;
+            ObserveEdit("mode", false);
+            File.WriteAllText(Path.Combine(evidence, "decklink-edits.json"), JsonSerializer.Serialize(edits));
             File.WriteAllText(Path.Combine(evidence, "window.json"), JsonSerializer.Serialize(new { geometry, responsive, clips }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }
