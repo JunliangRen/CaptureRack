@@ -8,8 +8,24 @@ public sealed partial class StudioLayoutStrip : UserControl
 {
     public StudioLayoutStrip() => InitializeComponent();
 
-    internal event RoutedEventHandler? Selected;
-    private void Choose(object sender, RoutedEventArgs args) => Selected?.Invoke(sender, args);
+    private event Action<WorkspaceLayoutMode>? Selected;
+
+    internal static void Bind(StudioLayoutSelection selection, global::CaptureRack.App.Views.SettingsView settings, params StudioCapturePage[] pages)
+    {
+        settings.DefaultLayoutChanged += (_, tag) =>
+            selection.Select(tag == "Focus" ? WorkspaceLayoutMode.Focus : WorkspaceLayoutMode.Split);
+        foreach (var page in pages)
+        {
+            page.StageGrid.Toolbar.LayoutSegmentTrack.Selected += selection.Select;
+            page.StageGrid.Viewport.RatioCommitted += selection.CommitRatio;
+        }
+    }
+
+    private void Choose(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button { Tag: string tag } && Enum.TryParse<WorkspaceLayoutMode>(tag, out var mode))
+            Selected?.Invoke(mode);
+    }
 
     internal void ApplyLanguage(Func<string, string> label)
     {

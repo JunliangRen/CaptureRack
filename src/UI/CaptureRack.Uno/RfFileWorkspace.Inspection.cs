@@ -22,7 +22,7 @@ public sealed partial class RfFileWorkspace
         // A selection made in the same turn must retire the old field before pause captures it.
         decoders.ApplyPendingSwitch();
         var mode = selectedMode;
-        var pair = !pictureContinuity.AwaitingReplacement && selectedLayout is (WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split)
+        var pair = !pictureContinuity.AwaitingReplacement && layoutSelection.Mode is (WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split)
             ? decodedFrame?.SourceTag as RfPreviewDecoder.FieldPair : null;
         await active.PauseAsync();
         if (active != FileReader || closed) return;

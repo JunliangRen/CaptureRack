@@ -85,13 +85,12 @@ public sealed partial class RfFileWorkspace
         try
         {
             int hardwareRate = receiverMode ? receiver?.SampleRate ?? ConfiguredRecording?.HardwareRate ?? 0 : 0;
-            var catalog = DecoderToolbar.BindInput(InputKind, file, hardwareRate,
+            DecoderToolbar.BindInput(InputKind, file, hardwareRate,
                 available: true, openedFile: selectHifiFile ? file : null);
             selectedMode = DecoderToolbar.SelectedMode();
             bool video = selectedMode != null && DecoderToolbar.PreviewType.HasPicture();
             MonitorOptions.ApplyCapabilities(WorkspaceCapabilities.Rf.WithDecodedTracks(video, selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }), video, false, true);
             DecodedScope.SetAvailableSignals(video, headSwitch: video && RfSwitchTrigger.Supports(selectedMode!.Options));
-            if (selectHifiFile && catalog.AudioOnly && selectedMode != null) SelectLayout(WorkspaceLayoutMode.Focus);
             UpdateInstrument();
             UpdateAudioVisibility();
         }
@@ -101,14 +100,12 @@ public sealed partial class RfFileWorkspace
     private void UpdateAudioVisibility() =>
         CapturePage.ShowMeter(RfPresentation, ActualWidth, HasDecodedAudio, fullscreen);
 
-    private void DecoderChanged(bool trackChanged)
+    private void DecoderChanged(bool _)
     {
         if (bindingDecoders || closed) return;
         var previous = selectedMode;
         BindDecoders();
         if (selectedMode == previous) return;
-        if (trackChanged && selectedMode != null && DisplayedLayout != WorkspaceLayoutMode.Split)
-            SelectLayout(WorkspaceLayoutMode.Focus);
         ReloadDecoder();
     }
 

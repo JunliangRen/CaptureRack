@@ -73,9 +73,7 @@ public sealed partial class MainWindow
         activeModule = moduleRegistry.Resolve(settings.CaptureBackendId);
         var language = SettingsLanguage.Resolve(settings.LanguageOverride, CultureInfo.CurrentUICulture.Name);
         ApplyThemeSelection(settings.Theme);
-        workspaceLayout = string.Equals(settings.WorkspaceLayout, "Focus", StringComparison.OrdinalIgnoreCase)
-            ? WorkspaceLayoutMode.Focus : WorkspaceLayoutMode.Split;
-        splitPreviewRatio = Math.Clamp(settings.SplitPreviewRatio, 0.35, 0.82);
+        layoutSelection.Restore(settings);
         inspectorState = new(settings.InspectorPinned);
         showSafeArea = settings.ShowSafeArea;
         showNtsc480Guide = settings.ShowNtsc480Guide;
@@ -123,8 +121,7 @@ public sealed partial class MainWindow
 
     private void SyncSettingsPageSelections()
     {
-        var layoutTag = workspaceLayout == WorkspaceLayoutMode.Focus ? "Focus" : "Split";
-        SettingsPage.SyncSelections(activeTheme, settingsCulture.Name, layoutTag, MonitorOptions);
+        SettingsPage.SyncSelections(activeTheme, settingsCulture.Name, layoutSelection.DefaultTag, MonitorOptions);
     }
 
     private void OnThemeSelectionChanged(string theme)
@@ -162,7 +159,6 @@ public sealed partial class MainWindow
         settingsSaveTimer.Stop();
         settingsPending = false;
         var deckLink = deckLinkInspector.ExportSettings(settings.DeckLink);
-        var savedLayout = workspaceLayout == WorkspaceLayoutMode.Focus ? "Focus" : "Split";
         var updated = settings with
         {
             CaptureBackendId = activeModule.Descriptor.BackendId,
@@ -176,8 +172,8 @@ public sealed partial class MainWindow
             RecordingEncoding = ReadRecordingEncoding(validate: false, savePreference: true),
             LanguageOverride = settingsCulture.Name,
             Theme = activeTheme,
-            WorkspaceLayout = savedLayout,
-            SplitPreviewRatio = Math.Round(splitPreviewRatio, 3),
+            WorkspaceLayout = layoutSelection.DefaultTag,
+            SplitPreviewRatio = layoutSelection.SavedRatio,
             InspectorPinned = inspectorState.Pinned,
             ShowSafeArea = showSafeArea,
             ShowNtsc480Guide = showNtsc480Guide,
@@ -323,8 +319,7 @@ public sealed partial class MainWindow
             plannedInspectorView.Bind(activeModule.Descriptor, L);
         }
 
-        var layoutTag = workspaceLayout == WorkspaceLayoutMode.Focus ? "Focus" : "Split";
-        SettingsPage.ApplyLanguage(L, activeTheme, language, layoutTag, MonitorOptions);
+        SettingsPage.ApplyLanguage(L, activeTheme, language, layoutSelection.DefaultTag, MonitorOptions);
 
         RefreshAudioOutputs();
         ApplySignalAndMonitorLanguage();

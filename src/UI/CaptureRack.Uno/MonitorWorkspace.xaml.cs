@@ -42,13 +42,12 @@ public sealed partial class MonitorWorkspace : UserControl
     private VideoScopes? visibleScopes;
     private StereoLevels? displayedSpectrum;
     private TestSignalEvents? displayedEvents;
-    private WorkspaceLayoutMode requestedLayout = WorkspaceLayoutMode.Focus;
+    internal StudioLayoutSelection LayoutSelection { get; } = new();
     private TestSignalRecording? recording;
     private string? recordingTransitionKey;
     private bool ChangingRecording => recordingTransitionKey != null;
     private bool pickingOutput;
     private bool canRecord;
-    internal event Action<double>? SplitRatioCommitted;
     internal event Action<Task<TestSignalRecording>>? RecordingStarted;
     internal event Action? SourceAvailabilityChanged;
     internal bool WritingClip => (recording != null || camera?.IsRecording == true) && !ChangingRecording;
@@ -94,7 +93,7 @@ public sealed partial class MonitorWorkspace : UserControl
         LumaCard.ApplyLanguage(StudioLabels.Get);
         AudioPanel.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
         SplitRightSwitcher.ApplyLanguage(StudioLabels.Get);
-        UpdateInstrumentHeader(Presentation.Arrange(requestedLayout, splitInstrument).PanelInstrument);
+        UpdateInstrumentHeader(Presentation.Arrange(LayoutSelection.Mode, splitInstrument).PanelInstrument);
         VectorBody.VectorAxes.Text = StudioLabels.Get("VectorAxes");
         EventFilters.ApplyLanguage(StudioLabels.Get);
         EventRows.Show(displayedEvents?.Events, StudioLabels.Get, StudioLabels.Culture);
@@ -169,7 +168,6 @@ public sealed partial class MonitorWorkspace : UserControl
         MonitorViewport.MonitorPicture.FullscreenRequested += () => ToggleFullscreen?.Invoke();
         PictureArea.SizeChanged += PictureArea_SizeChanged;
         FullscreenBar.Attach(this);
-        MonitorViewport.RatioCommitted += value => SplitRatioCommitted?.Invoke(value);
         PcmSpectrum.SpectrumPlot.SizeChanged += (_, _) =>
         {
             if (displayedSpectrum is { } levels)
@@ -198,7 +196,6 @@ public sealed partial class MonitorWorkspace : UserControl
         OutputCard.EncodingChanged += UpdateCommands;
         IdlePreview.PlaceholderStartButton.Click += (_, _) => CapturePage.TryInvokeTransport(StudioShortcut.Preview);
         TestInspector.ScenarioChanged += (_, _) => ScenarioChanged();
-        LayoutStrip.Selected += SelectLayout_Click;
         CaptureCommands.PreviewRequested += WorkspaceTransport.BindAsync(ToggleCapturePreviewAsync,
             ex => ReportTransportFailure("PreviewFailed", ex));
         CaptureCommands.RecordRequested += WorkspaceTransport.BindAsync(ToggleCaptureRecordingAsync,
@@ -206,6 +203,7 @@ public sealed partial class MonitorWorkspace : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Picture, "Test signal picture");
         AudioPanel.ApplyLanguage(StudioLabels.Get, System.Globalization.CultureInfo.CurrentCulture);
         LoadSpeakerPreferences();
+        LayoutSelection.Restore(SpeakerPreferences);
         TestInspector.RestoreScenario(SpeakerPreferences.TestSignalScenario);
         UpdateSpeakerRoutes();
         OutputDirectory.Text = SpeakerPreferences.OutputFolder;
@@ -213,7 +211,9 @@ public sealed partial class MonitorWorkspace : UserControl
         // TextChanged can be dispatched after a close requested in the same UI turn.
         OutputDirectory.RegisterPropertyChangedCallback(TextBox.TextProperty, SaveDestination);
         OutputCard.RecordingLabelBox.RegisterPropertyChangedCallback(TextBox.TextProperty, SaveDestination);
-        ApplyPreferredLayout();
+        LayoutSelection.Selected += RefreshLayout;
+        LayoutSelection.SaveRequested += SaveSpeakerPreferences;
+        RefreshLayout();
         Waveform.SizeChanged += Scope_SizeChanged;
         VectorPlot.SizeChanged += Scope_SizeChanged;
         scopeControlsReady = true;
@@ -567,20 +567,9 @@ public sealed partial class MonitorWorkspace : UserControl
         }
     }
 
-    private void SelectLayout_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string tag } && Enum.TryParse<WorkspaceLayoutMode>(tag, out var mode)) SelectLayout(mode);
-    }
-
-    internal void SelectLayout(WorkspaceLayoutMode mode)
-    {
-        requestedLayout = mode;
-        RefreshLayout();
-    }
-
     internal bool RunShortcut(StudioShortcut command) => CapturePage.TryInvokeTransport(command);
 
-    internal bool CanEnterFullscreen => StudioShortcutPolicy.CanEnterFullscreen(Presentation.ResolveLayout(requestedLayout), camera?.HasPreview ?? true);
+    internal bool CanEnterFullscreen => StudioShortcutPolicy.CanEnterFullscreen(Presentation.ResolveLayout(LayoutSelection.Mode), camera?.HasPreview ?? true);
     internal Action? ToggleFullscreen { get; set; }
     private bool fullscreen;
 
@@ -601,9 +590,9 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private void RefreshLayout()
     {
-        var layout = Presentation.Arrange(fullscreen ? WorkspaceLayoutMode.Focus : requestedLayout, splitInstrument);
+        var layout = Presentation.Arrange(fullscreen ? WorkspaceLayoutMode.Focus : LayoutSelection.Mode, splitInstrument);
         var spectrum = layout.ShowsInstruments && layout.PanelInstrument == SplitSecondaryInstrument.Spectrum;
-        StageGrid.ApplyLayout(layout, SpeakerPreferences.SplitPreviewRatio);
+        StageGrid.ApplyLayout(layout, LayoutSelection.Ratio);
         UpdateInstrumentHeader(layout.PanelInstrument);
         InstrumentDeck.EventDetails.Visibility = InstrumentDeck.EventsBody.Visibility;
         CapturePage.ShowMeter(Presentation, XamlRoot?.Size.Width ?? ActualWidth, rfAudio: false, fullscreen);
@@ -630,8 +619,6 @@ public sealed partial class MonitorWorkspace : UserControl
 
     internal void SetDisplayPreferences(UnoSpeakerPreferences preferences)
     {
-        bool layoutChanged = SpeakerPreferences.WorkspaceLayout != preferences.WorkspaceLayout ||
-            SpeakerPreferences.SplitPreviewRatio != preferences.SplitPreviewRatio;
         var selectedScope = VideoScopeSelection.From(preferences);
         SpeakerPreferences = preferences;
         if (scopeSelection != selectedScope)
@@ -639,16 +626,8 @@ public sealed partial class MonitorWorkspace : UserControl
             scopeSelection = selectedScope;
             ApplyScopeSelection();
         }
-        if (layoutChanged) ApplyPreferredLayout();
         ApplyDisplay();
         SaveSpeakerPreferences();
-    }
-
-    private void ApplyPreferredLayout()
-    {
-        if (Enum.TryParse<WorkspaceLayoutMode>(SpeakerPreferences.WorkspaceLayout, out var layout))
-            requestedLayout = layout;
-        RefreshLayout();
     }
 
     internal void ApplyDisplay()
@@ -770,7 +749,7 @@ public sealed partial class MonitorWorkspace : UserControl
     {
         displayedSpectrum = null;
         PcmSpectrum.Clear();
-        UpdateInstrumentHeader(Presentation.Arrange(requestedLayout, splitInstrument).PanelInstrument);
+        UpdateInstrumentHeader(Presentation.Arrange(LayoutSelection.Mode, splitInstrument).PanelInstrument);
     }
 
     private void PaintSpectrum(StereoLevels? levels)
@@ -805,7 +784,7 @@ public sealed partial class MonitorWorkspace : UserControl
             EventRows.Show(status.Events, StudioLabels.Get, StudioLabels.Culture);
         }
         displayedEvents = status;
-        if (Presentation.Arrange(requestedLayout, splitInstrument).PanelInstrument == SplitSecondaryInstrument.Events)
+        if (Presentation.Arrange(LayoutSelection.Mode, splitInstrument).PanelInstrument == SplitSecondaryInstrument.Events)
             UpdateInstrumentHeader(SplitSecondaryInstrument.Events);
     }
 

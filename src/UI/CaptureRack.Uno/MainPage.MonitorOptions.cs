@@ -58,7 +58,7 @@ public sealed partial class MainPage
             p.ShowSafeArea, p.ShowNtsc480Guide, listening, p.AudioMonitorVolume);
 
     private void SyncDisplaySettings(UnoSpeakerPreferences settings) =>
-        SettingsPage.SyncSelections(settings.Theme, StudioLabels.Culture.Name, settings.WorkspaceLayout,
+        SettingsPage.SyncSelections(settings.Theme, StudioLabels.Culture.Name, MonitorContent.LayoutSelection.DefaultTag,
             MonitorOptions(settings, ActiveDeinterlaceLocked, settings.AudioMonitorEnabled));
 
     private void SyncScanControls()

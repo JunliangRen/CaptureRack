@@ -83,25 +83,20 @@ public sealed partial class MainPage : Page
         }
         Navigation.Capture.Click += SelectWorkspace_Click;
         Navigation.QualityControl.Click += SelectWorkspace_Click;
-        void SaveSplit(double value)
-        {
-            RfContent.PreferredSplitRatio = value;
-            ChangeDisplay(p => p with { SplitPreviewRatio = Math.Round(value, 3) });
-        }
-        MonitorContent.SplitRatioCommitted += SaveSplit;
+        var layout = MonitorContent.LayoutSelection;
+        RfContent.BindLayout(layout);
+        Studio.StudioLayoutStrip.Bind(layout, SettingsPage, MonitorContent.CapturePage, RfContent.CapturePage);
+        layout.Selected += () => SyncDisplaySettings(MonitorContent.SpeakerPreferences);
         foreach (var card in new[] { MonitorContent.LumaCard, RfContent.LumaCard })
         {
             card.WaveformSelected += mode => ChangeDisplay(p => p with { ScopeWaveformMode = mode.ToString() });
             card.IreScaleSelected += ire => ChangeDisplay(p => p with { ScopeLumaScale = ire ? "Ire" : "Code" });
         }
-        RfContent.SplitRatioCommitted += SaveSplit;
-        RfContent.PreferredSplitRatio = MonitorContent.SpeakerPreferences.SplitPreviewRatio;
         BindMonitorOptions();
         MonitorContent.ToggleSpeaker = RfContent.ToggleSpeaker = ToggleSpeaker;
         SettingsPage.RefreshToolsRequested += (_, _) => RefreshToolchain();
         SettingsPage.OpenSettingsFolderRequested += (_, _) => OpenPreferencesFolder();
         SettingsPage.ShowAboutDescription(typeof(MainPage).Assembly.GetName().Version?.ToString() ?? "");
-        SettingsPage.DefaultLayoutChanged += (_, tag) => ChangeDisplay(p => p with { WorkspaceLayout = tag });
         SettingsPage.OutputBackendDescription = OperatingSystem.IsMacOS() ? "Core Audio" :
             OperatingSystem.IsLinux() ? "PulseAudio" : null;
         SettingsPage.ThemeChanged += (_, theme) => ChangeAppearance(theme, StudioLabels.Culture.Name);
@@ -222,7 +217,7 @@ public sealed partial class MainPage : Page
             StudioLabels.SetLanguage(settings.LanguageOverride);
             RequestedTheme = settings.Theme switch { "Dark" => ElementTheme.Dark, "Light" => ElementTheme.Light, _ => ElementTheme.Default };
             var language = StudioLabels.Culture.Name;
-            SettingsPage.ApplyLanguage(StudioLabels.Get, settings.Theme, language, settings.WorkspaceLayout,
+            SettingsPage.ApplyLanguage(StudioLabels.Get, settings.Theme, language, MonitorContent.LayoutSelection.DefaultTag,
                 MonitorOptions(settings, ActiveDeinterlaceLocked, settings.AudioMonitorEnabled));
             SyncMonitorOptions(languageChanged: true);
             SettingsPage.ShowAudioOutputs(audioOutputs, settings.DeviceId, settings.DeviceName, StudioLabels.Get);

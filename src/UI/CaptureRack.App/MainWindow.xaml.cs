@@ -136,7 +136,6 @@ public sealed partial class MainWindow : Window
     private Stream? bitmapPixels;
     private const double DefaultPreviewAspectRatio = 4d / 3;
     private double previewAspectRatio = DefaultPreviewAspectRatio;
-    private double splitPreviewRatio = 0.63;
     private VideoMode? observedPreviewMode;
     private bool observedPreviewModeIsFallback;
     private (long? DeviceId, int? DeviceIndex, uint? Source, uint? Mode, CapturePixelFormat? Format) previewSelection;
@@ -154,7 +153,8 @@ public sealed partial class MainWindow : Window
 
     private readonly StudioPageNavigation pageNavigation = new();
     private ActiveAppPage activePage => pageNavigation.Current;
-    private WorkspaceLayoutMode workspaceLayout = WorkspaceLayoutMode.Split;
+    private readonly StudioLayoutSelection layoutSelection = new();
+    private WorkspaceLayoutMode workspaceLayout => layoutSelection.Mode;
     private SplitSecondaryInstrument splitSecondary = SplitSecondaryInstrument.Vector;
     private Border InspectorPanel => WorkspacePage.InspectorPanel;
     private TextBlock InputHeading => WorkspacePage.InputHeading;
@@ -204,7 +204,7 @@ public sealed partial class MainWindow : Window
             Workspace = new()
             {
                 Capabilities = () => ActiveWorkspaceCapabilities,
-                SelectLayout = layout => SetWorkspaceLayout(layout, saveIfDefaultable: true),
+                SelectLayout = layoutSelection.Select,
                 InputReserved = command => AnyDropdownOpen() || Studio.StudioShortcuts.UsesFocusedInput(command, RootShell.XamlRoot),
                 CanMute = () => (HasLiveCapture || RfHasAudio) && ActiveWorkspaceCapabilities.SupportsLocalAudioMonitor,
                 ToggleSpeaker = ToggleAudioMonitor,
@@ -224,7 +224,6 @@ public sealed partial class MainWindow : Window
         PreviewMonitorHousing.SizeChanged += PreviewMonitorHousing_SizeChanged;
         MonitorViewport.MonitorPicture.CompleteDoubleTap = PreviewFullscreenGesture.Complete;
         MonitorViewport.MonitorPicture.FullscreenRequested += () => SetPreviewFullscreen(!previewFullscreen);
-        MonitorViewport.RatioCommitted += value => { splitPreviewRatio = value; SettingsChanged(); };
         RfStage.SignalChanged += RefreshSignalScope;
         InstrumentDeck.RfSpectrumChanged += RfSpectrumSourceChanged;
         RfStage.InitializeSignals(L);
@@ -248,7 +247,10 @@ public sealed partial class MainWindow : Window
         OutputPath.TextChanged += OutputPath_TextChanged;
         OutputStorageCard.EncodingChanged += RecordingOutputChanged;
         RecordingLabelBox.TextChanged += RecordingLabelBox_TextChanged;
-        LayoutSegmentTrack.Selected += LayoutModeButton_Click;
+        Studio.StudioLayoutStrip.Bind(layoutSelection, SettingsPage, CapturePage);
+        layoutSelection.Selected += ApplyWorkspaceLayout;
+        layoutSelection.Selected += SyncSettingsPageSelections;
+        layoutSelection.SaveRequested += SettingsChanged;
         TitleBarGrid.SourceSelected += SelectSourceFromRack;
         SourceRackFlyout.Opening += SourceRackFlyout_Opening;
         TitleBarGrid.BindInspector(windowCommands, CapturePage);
@@ -381,8 +383,6 @@ public sealed partial class MainWindow : Window
         SettingsPage.BackRequested += (_, _) => TryBackFromSettings();
         SettingsPage.ThemeChanged += (_, theme) => OnThemeSelectionChanged(theme);
         SettingsPage.LanguageChanged += (_, language) => OnLanguageSelectionChanged(language);
-        SettingsPage.DefaultLayoutChanged += (_, tag) =>
-            SetWorkspaceLayout(tag == "Focus" ? WorkspaceLayoutMode.Focus : WorkspaceLayoutMode.Split, saveIfDefaultable: true);
         rfSession.ClipHistory.Changed += clip =>
         {
             int pending = rfHistory.PendingCount;
@@ -756,27 +756,12 @@ public sealed partial class MainWindow : Window
         TitleBarGrid.ShowPage(activePage);
     }
 
-    private void LayoutModeButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string tag } && Enum.TryParse<WorkspaceLayoutMode>(tag, out var mode))
-            SetWorkspaceLayout(mode, saveIfDefaultable: true);
-    }
-
-    private void SetWorkspaceLayout(WorkspaceLayoutMode mode, bool saveIfDefaultable)
-    {
-        workspaceLayout = mode;
-        ApplyWorkspaceLayout();
-        SyncSettingsPageSelections();
-        if (saveIfDefaultable && mode is WorkspaceLayoutMode.Split or WorkspaceLayoutMode.Focus)
-            SettingsChanged();
-    }
-
     private void ApplyWorkspaceLayout()
     {
         var arrangement = ActivePresentation.Arrange(workspaceLayout, splitSecondary);
         RfMeterRack.Visibility = IsRfActive ? Visibility.Visible : Visibility.Collapsed;
         bool revealScope = arrangement.ShowsRfOscilloscope && RfStage.Visibility != Visibility.Visible;
-        StageGrid.ApplyLayout(arrangement, splitPreviewRatio);
+        StageGrid.ApplyLayout(arrangement, layoutSelection.Ratio);
         if (revealScope) RfStage.RefreshSignal();
         if (arrangement.ShowsInstruments) RefreshSecondaryInstrument(arrangement.PanelInstrument);
 

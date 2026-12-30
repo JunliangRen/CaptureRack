@@ -23,11 +23,7 @@ public sealed partial class MainPage
             Workspace = new()
             {
                 Capabilities = () => rfSelected ? RfContent.ShortcutCapabilities : MonitorContent.CurrentCapabilities,
-                SelectLayout = layout =>
-                {
-                    if (rfSelected) RfContent.SelectLayout(layout);
-                    else MonitorContent.SelectLayout(layout);
-                },
+                SelectLayout = MonitorContent.LayoutSelection.Select,
                 InputReserved = command => Studio.StudioShortcuts.UsesFocusedInput(command, XamlRoot),
                 CanMute = () => rfSelected ? RfContent.HasMonitorAudio : MonitorContent.CurrentCapabilities.SupportsLocalAudioMonitor,
                 ToggleSpeaker = ToggleSpeaker,

@@ -255,6 +255,8 @@ def verify_rf_file(ui):
     ui.click_control("QuickSourceButton")
     ui.click_word("rf-source-rack", "Baseband")
     ui.bounds("RfOpenFile")
+    # The shared Split default shows instruments only until RF has a decoder.
+    ui.click_control("LayoutFocusBtn")
     ui.drop(create_carriers(ui.evidence), "PictureLayers", "Housing")
     ui.word("rf-opened", "Paused")
     ui.click_control("LayoutSpectrumBtn")
@@ -406,6 +408,7 @@ def verify_monitor(ui, app, endpoint):
     wait("narrow studio toolbar", lambda: ui.bounds("LayoutFocusBtn")[1] == ui.bounds("LayoutScopesBtn")[1])
     # Reach the overflowed last item with keyboard focus in the scrollable native strip.
     ui.click_control("LayoutFocusBtn")
+    wait("focus preference", lambda: preferences_match(prefs, WorkspaceLayout="Focus"))
     mouse("key", "Tab", "Tab", "Tab", "Tab", "Return")
     wait("narrow signal events panel", lambda: any(
         word["text"].casefold() == "events" and int(word["top"]) > ui.bounds("LayoutEventsBtn")[3] + 30
@@ -462,6 +465,7 @@ def verify_monitor(ui, app, endpoint):
     pcm_area = tuple(ui.bounds("SpectrumPlot"))
     pcm_live, _ = shot("pcm-spectrum-playing", lambda im: pcm_tone_peaks(im, pcm_area))
     ui.click_control("LayoutSplitBtn")
+    wait("split preference", lambda: preferences_match(prefs, WorkspaceLayout="Split"))
     ui.word("monitor-split-label", "Vectorscope")
     ui.bounds("SecondaryInstrumentSubtitle.Cb horizontal · Cr vertical")
     left, top, right, bottom = ui.bounds("SplitResizeHandle")

@@ -79,7 +79,15 @@ public sealed partial class MonitorWorkspace
 
     internal void SaveSpeakerPreferences()
     {
-        if (speakerReady && !restoringUnreadableProfile) preferenceWrites.Enqueue(SpeakerPreferences);
+        if (!speakerReady || restoringUnreadableProfile) return;
+        if (SpeakerPreferences.WorkspaceLayout != LayoutSelection.DefaultTag ||
+            SpeakerPreferences.SplitPreviewRatio != LayoutSelection.SavedRatio)
+            SpeakerPreferences = SpeakerPreferences with
+            {
+                WorkspaceLayout = LayoutSelection.DefaultTag,
+                SplitPreviewRatio = LayoutSelection.SavedRatio
+            };
+        preferenceWrites.Enqueue(SpeakerPreferences);
     }
 
     private void WritePreferences(UnoSpeakerPreferences snapshot)

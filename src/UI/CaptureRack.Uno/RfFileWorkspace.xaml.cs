@@ -79,7 +79,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private bool noLockedField;
     private readonly RfFileOpenRequest fileOpen = new();
 
-    internal event Action<double>? SplitRatioCommitted;
     internal void ApplyDecoderLanguage()
     {
         PictureHud.RefreshCaption(StudioLabels.Get, StudioLabels.Culture);
@@ -152,7 +151,6 @@ public sealed partial class RfFileWorkspace : UserControl
         MonitorViewport.MonitorPicture.FullscreenRequested += () => ToggleFullscreen?.Invoke();
 
         FullscreenBar.Attach(this);
-        MonitorViewport.RatioCommitted += value => SplitRatioCommitted?.Invoke(value);
         InstrumentDeck.SplitRightSwitcher.SplitEventsBtn.Visibility = Visibility.Collapsed;
         InstrumentDeck.SplitRightSwitcher.Selected += choice =>
         {
@@ -194,11 +192,6 @@ public sealed partial class RfFileWorkspace : UserControl
             else CapturePage.TryInvokeTransport(StudioShortcut.Preview);
         };
         Toolbar.LayoutSegmentTrack.LayoutEventsBtn.Visibility = Visibility.Collapsed;
-        Toolbar.LayoutSegmentTrack.Selected += (sender, _) =>
-        {
-            if (sender is Button { Tag: string tag } && Enum.TryParse<WorkspaceLayoutMode>(tag, out var layout))
-                SelectLayout(layout);
-        };
         ReceiverCommands.PreviewRequested += WorkspaceTransport.BindAsync(ToggleReceiverPreviewAsync,
             ex => ReportTransportFailure("PreviewFailed", ex));
         ReceiverCommands.RecordRequested += WorkspaceTransport.BindAsync(ToggleReceiverRecordingAsync,
@@ -274,7 +267,7 @@ public sealed partial class RfFileWorkspace : UserControl
             clock.Stop();
     }
 
-    private WorkspaceLayoutMode selectedLayout = WorkspaceLayoutMode.Focus;
+    private StudioLayoutSelection layoutSelection = new();
     internal bool HasMonitorAudio => selectedMode is { Options.AudioTrack: not VHSDecode.Preview.PreviewAudioTrack.None };
 
     internal bool RunShortcut(StudioShortcut command)
@@ -285,9 +278,10 @@ public sealed partial class RfFileWorkspace : UserControl
         return true;
     }
 
-    internal void SelectLayout(WorkspaceLayoutMode layout)
+    internal void BindLayout(StudioLayoutSelection selection)
     {
-        selectedLayout = layout;
+        layoutSelection = selection;
+        selection.Selected += UpdateInstrument;
         UpdateInstrument();
     }
 
@@ -330,8 +324,7 @@ public sealed partial class RfFileWorkspace : UserControl
         DecoderStatus.Visibility = receiverMode && !fullscreen && !noVideo ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private WorkspaceLayoutMode DisplayedLayout => fullscreen ? WorkspaceLayoutMode.Focus : selectedLayout;
-    internal double PreferredSplitRatio { get; set; } = 0.63;
+    private WorkspaceLayoutMode DisplayedLayout => fullscreen ? WorkspaceLayoutMode.Focus : layoutSelection.Mode;
     private bool HasDecodedVideo => selectedMode is { Options.AudioTrack: not VHSDecode.Preview.PreviewAudioTrack.VhsHiFi };
     private bool HasDecodedAudio => selectedMode is { Options.AudioTrack: not VHSDecode.Preview.PreviewAudioTrack.None };
     internal global::CaptureRack.App.WorkspaceCapabilities ShortcutCapabilities =>
@@ -359,7 +352,7 @@ public sealed partial class RfFileWorkspace : UserControl
         bool showVideoScopes = layout.ShowsLuma &&
             (!instrumentLayout.ShowsLuma || instrumentLayout.PanelInstrument != layout.PanelInstrument);
         instrumentLayout = layout;
-        StageGrid.ApplyLayout(layout, PreferredSplitRatio);
+        StageGrid.ApplyLayout(layout, layoutSelection.Ratio);
         InstrumentDeck.ShowCaption(InstrumentCaption.For(layout.PanelInstrument, null, default, default, StudioLabels.Get, StudioLabels.Culture));
         InstrumentDeck.ConfigureRfSpectrum(true, HasDecodedAudio);
         bool iq = receiverMode ? !domesdayMode : file?.IsIq == true;
