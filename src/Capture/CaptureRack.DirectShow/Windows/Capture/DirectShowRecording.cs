@@ -1,4 +1,5 @@
 using CaptureRack.Core;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;
 using CaptureRack.Recording.Matroska;
@@ -16,6 +17,9 @@ public sealed class DirectShowRecording
     public long RejectedPackets => writer.RejectedPackets;
     public void Accept(bool isVideo, CaptureSample sample) => writer.Accept(isVideo, sample);
     public void Complete(Exception? error = null) => writer.Complete(error);
+
+    internal Task<CameraClipResult> ObserveAsync(RecordingEncoding profile, Exception? firstError) =>
+        CameraClipResult.ObserveAsync(writer, profile, firstError);
 
     private static NativeCaptureFormat Describe(DirectShowFormat format) =>
         new(format.PinName, format.IsMpeg2Video ? "MPEG2" : DirectShowPreviewVideo.Encoding(format)

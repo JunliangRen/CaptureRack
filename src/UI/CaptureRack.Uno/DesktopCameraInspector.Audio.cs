@@ -125,7 +125,7 @@ internal sealed partial class DesktopCameraInspector
         {
             if (capture != run) return;
             ClosePcm();
-            if (!hadWriter && RecordingReportPath == null) RecordingDetail = error.Message;
+            if (!hadWriter) recording.InputFailed(error);
             StateChanged?.Invoke(this, EventArgs.Empty);
         });
     }

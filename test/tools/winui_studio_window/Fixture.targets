@@ -1,4 +1,7 @@
 <Project>
+  <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)/../../Processing/CaptureRack.Monitoring/Session/CameraRecordingState.cs')">
+    <DefineConstants>$(DefineConstants);STUDIO_CAMERA_STATE</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)/../../Processing/CaptureRack.Recording/RecordingStorageMonitor.cs')">
     <DefineConstants>$(DefineConstants);STUDIO_STORAGE_MONITOR</DefineConstants>
   </PropertyGroup>

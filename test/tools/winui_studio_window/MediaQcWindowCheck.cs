@@ -89,6 +89,14 @@ public sealed partial class MainWindow
             {
                 press("RecordButton");
                 await until(() => input.IsRecording && RecordButton.IsEnabled, "record");
+                if (!tape && newCameraFolder != null)
+                {
+                    if (input.SavedPath != null || directShowCapabilitiesView.RecordingReportPath != null ||
+                        directShowCapabilitiesView.RecordingReportError != null ||
+                        input.RecordingDetail?.Contains(newCameraFolder, StringComparison.Ordinal) != true)
+                        throw new InvalidDataException("Active clip retained a previous result or lost its destination.");
+                    File.WriteAllText(Path.Combine(evidence, $"active-{index}.txt"), input.RecordingDetail);
+                }
                 if (!foreground && (QcCenterPage.CanCheckFile || await RunMediaQcFileAsync(reference) ||
                     qcHistory.Entries.Count(e => e.FilePath == reference) != 1))
                     throw new InvalidDataException("Recording admitted a second manual check.");
@@ -115,6 +123,11 @@ public sealed partial class MainWindow
                     if (progress.FirstOrDefault() != L("DsRecordFinalizing"))
                         throw new InvalidDataException("Missing camera finalization notice.");
                 }
+                if (newCameraFolder != null &&
+                    (input.RecordingDetail != string.Format(L("DsRecordSaved"), input.SavedPath) ||
+                    directShowCapabilitiesView.RecordingReportPath != CaptureRack.QualityControl.NativeCaptureReport.PathFor(input.SavedPath!) ||
+                    directShowCapabilitiesView.RecordingReportError != null))
+                    throw new InvalidDataException("Unexpected camera clip result: " + input.RecordingDetail);
                 saved.Add(input.SavedPath!);
                 if (newCameraFolder != null && Path.GetDirectoryName(saved[^1]) != newCameraFolder)
                     throw new InvalidDataException("The camera published outside the selected directory.");

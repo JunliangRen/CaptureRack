@@ -60,6 +60,11 @@ public static partial class StartupHook
             var template = ((TextBlock)Part(outputCard, "RecordingFilenamePreview")).Text;
             Press(record);
             await Until(() => source.IsRecording, "MPEG-2 recording");
+            if (source.SavedPath != null || source.RecordingReportPath != null)
+                throw new InvalidDataException("Starting a camera recording retained the previous result.");
+            bool directCopy = source.RecordingDetail?.StartsWith("Recording native samples", StringComparison.Ordinal) == true;
+            if (directCopy != (i < 2) || directCopy && source.RecordingDetail?.Contains(output.Text, StringComparison.Ordinal) != true)
+                throw new InvalidDataException("Wrong capture mode or destination: " + source.RecordingDetail);
             long before = source.ReceivedUnits;
             await Until(() => source.ReceivedUnits >= before + 8, "MPEG-2 packets during recording");
             if (source.DecodedFrames != 0 || source.HasPreview || source.PreviewHint != "DsMpeg2RecordOnly")

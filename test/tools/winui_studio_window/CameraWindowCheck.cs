@@ -42,19 +42,31 @@ public sealed partial class DirectShowCapabilitiesView
         var names = new Dictionary<string, string?>();
         void InspectNames(string phase)
         {
+#if STUDIO_CAMERA_STATE
+            var original = recording.Target;
+#else
             var original = previewEncoding;
+#endif
             try
             {
                 foreach (var output in Enum.GetValues<RecordingOutput>())
                 {
                     foreach (var audio in Enum.GetValues<RecordingAudioCodec>())
                     {
+#if STUDIO_CAMERA_STATE
+                        recording.Target = new(() => "", () => "", () => new(), () => new(output, AudioCodec: audio));
+#else
                         previewEncoding = () => new RecordingEncoding(output, AudioCodec: audio);
+#endif
                         names[$"{phase}/{output}/{audio}"] = BuildFilenamePreview(" Tape/01 ");
                     }
                 }
             }
+#if STUDIO_CAMERA_STATE
+            finally { recording.Target = original; }
+#else
             finally { previewEncoding = original; }
+#endif
         }
         InspectNames("idle");
         void Row(string key, string negotiatedText, string sampleText) => rows[key] = new
@@ -299,13 +311,22 @@ public sealed partial class DirectShowCapabilitiesView
         var frameRatePicker = Picker("FrameRatePicker");
         var colorSpacePicker = Picker("ColorSpacePicker");
         var result = new List<object>();
+#if STUDIO_CAMERA_STATE
+        var initialTarget = recording.Target;
+#else
         var initialFolder = outputDirectory;
         var initialReport = savedReportPath;
+#endif
         foreach (var folder in new[] { "", "relative", Path.GetTempPath() })
         foreach (var clipReport in new string?[] { null, "test.capture.json" })
         {
+#if STUDIO_CAMERA_STATE
+            recording.Target = new(() => folder, () => "", () => new(), () => new());
+            recording.Present(new("test.mkv", clipReport, null, null, null), L, null);
+#else
             outputDirectory = () => folder;
             savedReportPath = clipReport;
+#endif
             NotifyOutputFolderChanged();
             UpdateLayout();
             var hint = StudioWindowContract.FindVisible(this, "RecordingHint") as TextBlock;
@@ -314,8 +335,13 @@ public sealed partial class DirectShowCapabilitiesView
                 throw new InvalidDataException("The recording report button disagrees with the published report.");
             result.Add(new { hasFolder = Directory.Exists(folder), clipReport, hint = hint?.Text, button = button?.Content?.ToString() });
         }
+#if STUDIO_CAMERA_STATE
+        recording.Target = initialTarget;
+        recording.Reset();
+#else
         outputDirectory = initialFolder;
         savedReportPath = initialReport;
+#endif
         NotifyOutputFolderChanged();
         var oldTheme = RequestedTheme;
         foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })

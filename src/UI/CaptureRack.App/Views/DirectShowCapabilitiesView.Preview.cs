@@ -64,7 +64,7 @@ public sealed partial class DirectShowCapabilitiesView
     }
 
     public string? BuildFilenamePreview(string label) =>
-        ActiveVideo is { } video ? ClipNaming(video, ActiveAudio, previewEncoding()).Preview(label) : null;
+        ActiveVideo is { } video ? ClipNaming(video, ActiveAudio, recording.Target.PreviewEncoding()).Preview(label) : null;
 
     public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long previewSkippedFrames,
         Func<string, string> localize, IFormatProvider formatProvider) =>
@@ -93,7 +93,7 @@ public sealed partial class DirectShowCapabilitiesView
         var completion = liveSession.StopForCloseAsync();
         if (stopping)
         {
-            if (finalizing) recordingDetail = L("DsRecordFinalizing");
+            if (finalizing) recording.Finalizing(L);
             queries.Cancel();
             RenderEvidence();
         }

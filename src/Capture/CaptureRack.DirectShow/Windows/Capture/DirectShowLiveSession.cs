@@ -61,7 +61,7 @@ internal sealed class DirectShowLiveSession(
             throw new InvalidOperationException("The DirectShow recording cannot start in the current preview state.");
 
         using var operation = clip = new CaptureOperation();
-        string? published = null;
+        CameraClipResult? result = null;
         Exception? failure = null;
         try
         {
@@ -73,7 +73,7 @@ internal sealed class DirectShowLiveSession(
                 failure = error;
                 active.FinishRecording(writer);
             }
-            published = await writer.Completion;
+            result = await writer.ObserveAsync(encoding, failure);
         }
         catch (Exception error) { failure ??= error; }
         finally
@@ -86,7 +86,7 @@ internal sealed class DirectShowLiveSession(
             var finished = Recording;
             Recording = null;
             clip = null;
-            ended(CameraClipResult.Resolve(encoding, published, finished?.PartialPath, finished?.ReportError, failure));
+            ended(result ?? CameraClipResult.Resolve(encoding, null, finished?.PartialPath, finished?.ReportError, failure));
         }
     }
 

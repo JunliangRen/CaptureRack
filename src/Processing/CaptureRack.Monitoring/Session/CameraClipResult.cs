@@ -6,6 +6,16 @@ namespace CaptureRack.Monitoring.Session;
 public sealed record CameraClipResult(string? PublishedPath, string? ReportPath, string? PartialPath,
     string? ReportError, Exception? Error)
 {
+    // Read the report outcome only after the writer has finished the sidecar.
+    public static async Task<CameraClipResult> ObserveAsync(CameraPacketRecording writer, RecordingEncoding encoding,
+        Exception? firstError = null)
+    {
+        string? published = null;
+        try { published = await writer.Completion.ConfigureAwait(false); }
+        catch (Exception error) { firstError ??= error; }
+        return Resolve(encoding, published, writer.PartialPath, writer.ReportError, firstError);
+    }
+
     public static CameraClipResult Resolve(RecordingEncoding encoding, string? published, string? partial,
         string? reportError, Exception? error)
     {
