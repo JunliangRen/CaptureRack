@@ -81,6 +81,27 @@ public sealed class RfDecoderSessionTests
     }
 
     [Fact]
+    public async Task ANewDecoderCannotBeReplacedByAnEarlierQueuedChoice()
+    {
+        var session = new RfDecoderSession();
+        var endpoint = new Output();
+        Action? queued = null;
+        session.QueueSwitch(action => { queued = action; return true; },
+            () => session.Start(Disc, null, null, _ => throw new InvalidOperationException()));
+        session.Start(Disc with { AudioTrack = PreviewAudioTrack.LaserDiscDigitalPcm }, null, null, _ => endpoint);
+        try
+        {
+            var active = session.Current;
+            Assert.NotNull(queued);
+            queued();
+            Assert.Same(active, session.Current);
+            Assert.Equal(0, endpoint.Disposals);
+        }
+        finally { await session.StopCurrent(); }
+        Assert.Equal(1, endpoint.Disposals);
+    }
+
+    [Fact]
     public async Task FailedSetupUnpublishesTheDecoderAndDisposesItsSpeaker()
     {
         var session = new RfDecoderSession();

@@ -122,7 +122,9 @@ public sealed partial class RfFileWorkspace
 
     private void ReloadDecoder()
     {
-        if (receiver != null || FileReader?.Snapshot.IsPlaying == true) ReplaceDecoder(switching: true);
+        if (receiver != null) ReplaceDecoder(switching: true);
+        else if (FileReader?.Snapshot.IsPlaying == true)
+            decoders.QueueSwitch(apply => DispatcherQueue.TryEnqueue(apply.Invoke), () => ReplaceDecoder(switching: true));
         else
         {
             RetireDecoder();
@@ -199,6 +201,7 @@ public sealed partial class RfFileWorkspace
         await playback;
         if (closed || generation != playGeneration || active != FileReader ||
             active.Snapshot.IsPlaying) return;
+        decoders.ApplyPendingSwitch();
         // Retain the speaker until drainage ends so replay or seek can silence its tail.
         bool drain = active.Snapshot.Error == null && active.Snapshot.Position == file?.Samples;
         await decoders.FinishCurrentAsync(drain, last =>

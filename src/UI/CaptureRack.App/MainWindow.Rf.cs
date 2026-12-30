@@ -658,7 +658,6 @@ public sealed partial class MainWindow
         var decoders = new RfDecoderSession();
         Action<bool>? selectDecoder = null;
         Action<bool>? onDecoderChanged = null;
-        int decoderSwitchVersion = 0;
         bool reachedEnd = false;
         long presented = 0;
         var pictureContinuity = new RfPictureContinuity();
@@ -791,17 +790,12 @@ public sealed partial class MainWindow
                     decoderError = null;
                 }
                 selectDecoder = SelectDecoder;
-                onDecoderChanged = trackChanged =>
-                {
-                    // Defer decoder teardown/creation to the next UI turn so ComboBox popups close without stalling.
-                    int version = ++decoderSwitchVersion;
-                    DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
+                onDecoderChanged = _ => decoders.QueueSwitch(
+                    apply => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, apply.Invoke),
+                    () =>
                     {
-                        if (version != decoderSwitchVersion || stop.IsCancellationRequested || closing)
-                            return;
-                        SelectDecoder(preservePreview: true);
+                        if (!stop.IsCancellationRequested && !closing) SelectDecoder(preservePreview: true);
                     });
-                };
                 SelectDecoder(preservePreview: false);
                 rfInspector.PreviewOptions.DecoderChanged += onDecoderChanged;
                 offer = decoders.Offer;
@@ -887,7 +881,6 @@ public sealed partial class MainWindow
             Timeline.CancelPendingSeek();
 #if REALTIME_RF
             RfStage.BindDecoderScope(null);
-            decoderSwitchVersion++;
             rfLocks = null;
             rfInspector.PreviewOptions.DecoderChanged -= onDecoderChanged;
             activeAudioMonitor = null;

@@ -13,6 +13,42 @@ internal sealed class RfDecoderSession
     private long selectionVersion;
     internal Task PendingStops { get; private set; } = Task.CompletedTask;
 
+    private Action? pendingSwitch;
+    private long switchVersion;
+
+    // Let the selector close before opening a decoder or speaker. Only the last choice on
+    // this UI turn matters. A seek can retire the selection before the dispatcher runs.
+    internal void QueueSwitch(Func<Action, bool> post, Action apply)
+    {
+        if (pendingSwitch != null)
+        {
+            pendingSwitch = apply;
+            return;
+        }
+
+        long version = ++switchVersion;
+        pendingSwitch = apply;
+        bool posted = false;
+        try
+        {
+            posted = post(() =>
+            {
+                if (version == switchVersion) ApplyPendingSwitch();
+            });
+        }
+        finally
+        {
+            if (!posted && version == switchVersion) pendingSwitch = null;
+        }
+    }
+
+    internal void ApplyPendingSwitch()
+    {
+        var apply = pendingSwitch;
+        pendingSwitch = null;
+        apply?.Invoke();
+    }
+
     internal void SelectScope(bool filePlayback, RfScopeSignal signal)
     {
         measureSwitch = filePlayback || signal == RfScopeSignal.HeadSwitch;
@@ -23,6 +59,7 @@ internal sealed class RfDecoderSession
         Func<int, IPreviewSpeaker> openSpeaker, Action<RfPreviewDecoder>? configure = null)
     {
         if (Current != null) throw new InvalidOperationException("Stop the current RF decoder before starting another track.");
+        pendingSwitch = null;
         selectionVersion++;
         IPreviewSpeaker? speaker = options.AudioTrack switch
         {
@@ -50,6 +87,7 @@ internal sealed class RfDecoderSession
     internal Task StopCurrent(bool drain = false)
     {
         // A paused seek or track change supersedes the last field even if its decoder is already draining.
+        pendingSwitch = null;
         selectionVersion++;
         return Interlocked.Exchange(ref current, null) is { } previous ? TrackStop(previous, drain) : Task.CompletedTask;
     }

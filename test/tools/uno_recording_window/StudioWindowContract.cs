@@ -266,30 +266,59 @@ internal static class StudioWindowContract
         await CheckIqAsync();
     }
 
-    internal static async Task SwitchDecoderDuringDropoutAsync(NumberBox threads, Func<long> position,
+    internal static async Task SwitchDecoderDuringDropoutAsync(FrameworkElement scope, NumberBox threads, Func<long> position,
         Func<object?> bitmap, Func<bool> hasTrace, Func<Func<bool>, string, Task> until)
     {
         // The fixture contains 1.92 seconds of valid PAL before three seconds of silence.
         await until(() => position() >= 40_000_000 && bitmap() != null && hasTrace(), "PAL picture at start of gap");
         var retained = bitmap();
-        threads.Value = threads.Value == 2 ? 3 : 2;
+        var previous = CurrentDecoder(scope) ?? throw new InvalidDataException("Missing decoder before the PAL switch.");
+        int finalThreads = threads.Value == 2 ? 3 : 2;
+        threads.Value = 1;
+        threads.Value = finalThreads;
+        if (CurrentDecoder(scope) != previous)
+            throw new InvalidDataException("An intermediate selection replaced the decoder before the selector could close.");
+        await until(() => CurrentDecoder(scope) is { } next && next != previous && UsesThreads(next, finalThreads),
+            "only the last decoder selection runs after the UI turn");
         await Task.Delay(75);
         if (!ReferenceEquals(bitmap(), retained) || !hasTrace())
             throw new InvalidDataException("Switching video decoder blanked the last picture or its waveform before lock timed out.");
     }
 
-    internal static async Task SeekPlayingVideoAsync(Action<long> seek, Func<long> position, Func<bool> playing,
+    private const System.Reflection.BindingFlags DecoderMembers =
+        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+
+    private static object? CurrentDecoder(FrameworkElement scope)
+    {
+        var session = scope.GetType().GetField("decoderSession", DecoderMembers)!.GetValue(scope);
+        return session?.GetType().GetProperty("Current", DecoderMembers)!.GetValue(session);
+    }
+
+    private static bool UsesThreads(object decoder, int count) =>
+        decoder.GetType().GetProperty("Options", DecoderMembers)!.GetValue(decoder) is VHSDecode.Preview.RealtimePreviewOptions options
+        && options.DecodeThreads == count;
+
+    internal static async Task SeekPlayingVideoAsync(FrameworkElement scope, NumberBox threads,
+        Action<long> seek, Func<long> position, Func<bool> playing,
         Func<object?> bitmap, Func<bool> hasTrace, Func<Func<bool>, string, Task> until)
     {
-        // Jump twice on the same dispatcher turn, ending inside the three-second PAL gap.
+        // Switch and jump twice on the same dispatcher turn, ending inside the three-second PAL gap.
+        var original = CurrentDecoder(scope) ?? throw new InvalidDataException("Missing decoder before the PAL seek.");
+        int requested = threads.Value == 2 ? 3 : 2;
+        threads.Value = requested;
         seek(120_000_000);
         seek(44_000_000);
         await until(() => playing() && position() is > 44_000_000 and < 60_000_000, "playing from last seek inside PAL gap");
+        var destination = CurrentDecoder(scope);
+        if (destination == null || destination == original || !UsesThreads(destination, requested))
+            throw new InvalidDataException("The destination decoder did not use the requested thread count.");
         if (bitmap() == null)
             throw new InvalidDataException("A playing seek blanked the picture before the replacement decoder timed out.");
         if (hasTrace())
             throw new InvalidDataException("The RF scope still shows a signal line from the previous file position.");
         await until(() => playing() && bitmap() == null && !hasTrace(), "held seek picture expires during sustained loss");
+        if (CurrentDecoder(scope) != destination)
+            throw new InvalidDataException("A queued switch replaced the destination decoder.");
         seek(108_000_000);
         await until(() => playing() && position() >= 108_000_000 && bitmap() != null && hasTrace(),
             "picture and waveform reacquired at new file position");
@@ -339,7 +368,7 @@ internal static class StudioWindowContract
         {
             family.SelectedIndex = audioOnly ? 4 : 0;
             if (audioOnly) vhsProfile().SelectedIndex = 2;
-            // Native WinUI applies a new decoder on the next UI turn so the selector can close.
+            // Both desktops apply a new decoder on the next UI turn so the selector can close.
             await Task.Delay(75);
             if (hasAudio() != audioOnly || hasPicture() || !decodedScopesCleared() || !stillPlaying())
                 throw new InvalidDataException($"Stale decoded output or stopped playback after selecting {(audioOnly ? "VHS Hi-Fi" : "RF only")}.");

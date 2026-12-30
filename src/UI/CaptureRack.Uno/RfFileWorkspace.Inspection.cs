@@ -21,6 +21,8 @@ public sealed partial class RfFileWorkspace
     private async Task PauseForInspectionAsync(RfFileMonitorSession active)
     {
         playGeneration++;
+        // A selection made in the same turn must retire the old field before pause captures it.
+        decoders.ApplyPendingSwitch();
         var mode = selectedMode;
         var pair = !pictureContinuity.AwaitingReplacement && selectedLayout is (WorkspaceLayoutMode.Focus or WorkspaceLayoutMode.Split)
             ? decodedFrame?.SourceTag as RfPreviewDecoder.FieldPair : null;

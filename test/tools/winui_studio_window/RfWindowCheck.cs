@@ -608,12 +608,13 @@ public sealed partial class MainWindow
             Press(RfPlayPauseButton);
             await Until(() => rfSession.PreviewActive && previewBitmap != null && RfTraceA.Points.Count > 0, "RF picture before dropout");
             var gapSession = Reader()!;
-            await StudioWindowContract.SwitchDecoderDuringDropoutAsync(options.DecoderMenu.ThreadBudgetPart,
+            await StudioWindowContract.SwitchDecoderDuringDropoutAsync(RfStage, options.DecoderMenu.ThreadBudgetPart,
                 () => gapSession.Snapshot.Position, () => PreviewImage.Source, () => RfTraceA.Points.Count > 0, Until);
             await Until(() => previewBitmap == null && PreviewImage.Source == null && RfTraceA.Points.Count == 0 &&
                 WaveformPlot.Source == null && VectorPlot.Source == null && rfSession.PreviewActive, "expired picture and scopes");
             await Until(() => previewBitmap != null && RfTraceA.Points.Count > 0 && rfSession.PreviewActive, "RF picture after dropout");
-            await StudioWindowContract.SeekPlayingVideoAsync(sample => RfSeek.Value = sample / (double)gapSession.File.Rate,
+            await StudioWindowContract.SeekPlayingVideoAsync(RfStage, options.DecoderMenu.ThreadBudgetPart,
+                sample => RfSeek.Value = sample / (double)gapSession.File.Rate,
                 () => gapSession.Snapshot.Position, () => Reader() == gapSession && gapSession.Snapshot.IsPlaying,
                 () => PreviewImage.Source, () => RfTraceA.Points.Count > 0, Until);
             await StudioWindowContract.CheckRfNonVideoSwitchesAsync(family, () => (ComboBox)selectors.FindName("VhsProfile"),
