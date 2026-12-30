@@ -546,7 +546,7 @@ public sealed partial class MainPage : Page
         UpdateInspectorNotice();
         MonitorContent.SetSourceAvailable(SourceHasMonitor);
         bool rf = rfSelected;
-        RfContent.UseReceiver(rf && RfContent.ReceiverKind > 0, rf && RfContent.ReceiverKind == 2);
+        RfContent.UseSelectedSource(rf);
         MonitorContent.Visibility = VisibleWhen(!rf);
         RfContent.Visibility = VisibleWhen(SourceHasMonitor && rf);
         ArrangePages();

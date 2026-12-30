@@ -19,7 +19,7 @@ public sealed partial class RfFileWorkspace
     private int directVga = -1;
     private bool stoppingDirect;
     internal bool WritingClip => recording?.Ready.IsCompletedSuccessfully == true && !transitioning;
-    private bool receiverMode, discovering, transitioning, pickingFolder, supportsVga;
+    private bool discovering, transitioning, pickingFolder, supportsVga;
 
 
     private readonly RfClipHistory rfHistory = new();
@@ -59,7 +59,7 @@ public sealed partial class RfFileWorkspace
 
     private void SaveTuning(bool formatEdited = false)
     {
-        if (bindingTuning || bindingCatalog) return;
+        if (bindingTuning || SourceCard.BindingDevices) return;
         if (formatEdited) temporaryFormat = false;
         var settings = Tuning.WriteSettings(rfSettings, (int)Math.Round(Vga.Value));
         RememberRfSettings(temporaryFormat ? settings with { FormatIndex = rfSettings.FormatIndex } : settings);
@@ -78,36 +78,38 @@ public sealed partial class RfFileWorkspace
         RfSettingsChanged?.Invoke(settings);
     }
 
-    private RfSourceKind InputKind => !receiverMode ? RfSourceKind.File : domesdayMode ? RfSourceKind.Domesday : RfSourceKind.Rtl;
-    private bool domesdayMode;
+    private RfSourceKind InputKind { get; set; } = RfSourceKind.File;
+    private bool receiverMode => InputKind is RfSourceKind.Domesday or RfSourceKind.Rtl;
+    private bool domesdayMode => InputKind == RfSourceKind.Domesday;
     private RfUsbProbeResult? domesdayProbe;
     private bool ReceiverReady => domesdayMode ? domesdayProbe != null : SelectedDevice?.Capabilities != null && TuningError == null;
 
-    internal void UseReceiver(bool enabled, bool domesday)
+    internal void UseSelectedSource(bool rfActive)
     {
-        if (receiverMode == enabled && domesdayMode == domesday) return;
+        var selected = SourceCard.SelectedKind;
+        var next = rfActive && selected != RfSourceKind.None ? selected : RfSourceKind.File;
+        if (InputKind == next) return;
+        InputKind = next;
         rfHistory.ClearSelection();
         RfPanel.SetTelemetry("");
         ClipStatus.Text = "";
-        StatusFooter.FooterStorageButton.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-        domesdayMode = domesday;
+        StatusFooter.FooterStorageButton.Visibility = receiverMode ? Visibility.Visible : Visibility.Collapsed;
         domesdayProbe = null;
-        receiverMode = enabled;
 
         playGeneration++;
         RetireDecoder();
         BindDecoders();
         ResetInstruments();
-        var show = enabled ? Visibility.Visible : Visibility.Collapsed;
-        var hide = enabled ? Visibility.Collapsed : Visibility.Visible;
+        var show = receiverMode ? Visibility.Visible : Visibility.Collapsed;
+        var hide = receiverMode ? Visibility.Collapsed : Visibility.Visible;
         bindingTuning = true;
         try
         {
             RfPanel.ShowSource(new(InputKind, file != null));
-            if (enabled)
+            if (receiverMode)
             {
                 var saved = Math.Clamp(rfSettings.FormatIndex, 0, 2);
-                var available = Studio.RfTuningSelection.AvailableFormat(saved, domesday);
+                var available = Studio.RfTuningSelection.AvailableFormat(saved, domesdayMode);
                 temporaryFormat = saved != available;
                 Tuning.Format.SelectedIndex = available;
             }
@@ -115,9 +117,9 @@ public sealed partial class RfFileWorkspace
         finally { bindingTuning = false; }
         ReceiverControls.Visibility = ReceiverOutput.Visibility = show;
         FileTransport.Visibility = hide;
-        bool iq = enabled ? !domesday : file?.IsIq == true;
+        bool iq = receiverMode ? !domesdayMode : file?.IsIq == true;
         ShowInputChannels(iq);
-        if (enabled)
+        if (receiverMode)
         {
             BindCapabilities();
             RtlTuningChanged();
@@ -141,7 +143,7 @@ public sealed partial class RfFileWorkspace
     {
         if (discovering || !CanSwitchSource || closed) return;
         discovering = true;
-        string? previous = rfSettings.DeviceKey ?? SelectedDevice?.Key;
+        string? previous = rfSettings.DeviceKey ?? SourceCard.DeviceKey;
         SourceCard.ShowScan(true, StudioLabels.Get);
         try
         {
@@ -149,9 +151,7 @@ public sealed partial class RfFileWorkspace
             var (devices, messages) = await Task.Run(() => RfDeviceCatalog.Discover(StudioLabels.Get));
             if (closed) return;
             discoveryMessages = messages;
-            bindingCatalog = true;
-            try { SourceCard.BindDevices(devices, previous, rfSettings.DeviceKey); }
-            finally { bindingCatalog = false; }
+            SourceCard.BindDevices(devices, previous, rfSettings.DeviceKey);
             ApplyReceiverSelection();
         }
         finally
@@ -172,9 +172,7 @@ public sealed partial class RfFileWorkspace
 
     private void UpdateCatalogLanguage()
     {
-        bindingCatalog = true;
-        try { SourceCard.RelabelPlayback(StudioLabels.Get("RfPlayback")); }
-        finally { bindingCatalog = false; }
+        SourceCard.RelabelPlayback(StudioLabels.Get("RfPlayback"));
         RfPanel.ShowDiscovery(discoveryMessages);
     }
 

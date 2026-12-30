@@ -108,10 +108,8 @@ public sealed partial class RfFileWorkspace : UserControl
     private Studio.StudioRfFilePicker FilePicker => SourceCard.FilePicker;
     private Button RefreshReceivers => SourceCard.RefreshButton;
     private NumberBox SampleRate => SourceCard.FileRate;
-    private RfDeviceChoice? SelectedDevice => SourceKind.SelectedItem as RfDeviceChoice;
-    internal int ReceiverKind => SelectedDevice?.Ddd != null ? 2 : SelectedDevice?.Rtl != null ? 1 : 0;
+    private RfDeviceChoice? SelectedDevice => SourceCard.SelectedDevice;
     private bool scanned;
-    private bool bindingCatalog;
     private List<Func<string>> discoveryMessages = [];
 
     private Slider Vga => Tuning.VgaControl.Slider;
@@ -181,16 +179,15 @@ public sealed partial class RfFileWorkspace : UserControl
             StudioShellLayout.Footer(args.NewSize.Width, true).Compact);
         Loaded += (_, _) => RefreshMeterTheme();
         ActualThemeChanged += (_, _) => RefreshMeterTheme();
-        SourceKind.ItemsSource = new[] { new RfDeviceChoice("rf:playback", StudioLabels.Get("RfPlayback"), null, null, false, true) };
-        SourceKind.SelectedIndex = 0;
+        SourceCard.BindDevices([RfDeviceCatalog.Playback(StudioLabels.Get("RfPlayback"))], null, null);
         RfPanel.ShowSource(new(RfSourceKind.File, false));
         SourceCard.RefreshButton.Click += RefreshReceivers_Click;
         SourceCard.BindFileRate(() => !closed && !working && !seeking && FileReader?.Snapshot.IsPlaying == false
             ? file : null, ApplyFileRate);
-        SourceKind.SelectionChanged += (_, _) =>
+        SourceCard.DeviceChanged += chosen =>
         {
-            if (bindingCatalog || SelectedDevice == null) return;
-            RememberRfSettings(rfSettings with { DeviceKey = SelectedDevice.Key });
+            if (chosen == null) return;
+            RememberRfSettings(rfSettings with { DeviceKey = chosen.Key });
             ApplyReceiverSelection();
         };
         BrowseIq.Click += BrowseIq_Click;

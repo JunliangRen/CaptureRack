@@ -1,3 +1,5 @@
+using CaptureRack.Monitoring.Session;
+
 namespace CaptureRack.SignalCapture;
 
 public sealed record RfDeviceChoice(string Key, string Label, RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool Vga, bool File = false)
@@ -8,6 +10,30 @@ public sealed record RfDeviceChoice(string Key, string Label, RfUsbDevice? Ddd, 
 
 public static class RfDeviceCatalog
 {
+    public const string PlaybackDeviceKey = "rf:playback";
+    public static string BuildDddKey(string instanceId) => $"ddd:{instanceId}";
+    public static string BuildRtlKey(uint index, string name) => $"rtl:{index}:{name}";
+    public static RfDeviceChoice Playback(string label) => new(PlaybackDeviceKey, label, null, null, false, true);
+
+    public static RfSourceKind SourceKind(RfDeviceChoice? choice) => choice switch
+    {
+        { File: true } => RfSourceKind.File,
+        { Rtl: not null } => RfSourceKind.Rtl,
+        { Ddd: not null } => RfSourceKind.Domesday,
+        _ => RfSourceKind.None
+    };
+
+    // A temporary selection must not replace an absent saved receiver on the next settings write.
+    public static (int Index, string? MissingKey) ResolveSelection(IReadOnlyList<RfDeviceChoice> devices,
+        string? preferredKey, string? savedKey)
+    {
+        int index = ResolveSelectionIndex([.. devices.Select(device => device.Key)], preferredKey, savedKey);
+        bool missing = index >= 0 && !string.IsNullOrWhiteSpace(savedKey) &&
+            string.Equals(preferredKey, savedKey, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(devices[index].Key, savedKey, StringComparison.OrdinalIgnoreCase);
+        return (index, missing ? savedKey : null);
+    }
+
     public static bool CanCopyDiagnostics(RfDeviceChoice? device, string? discovery, string? telemetry) =>
         (device is { File: false } && !string.IsNullOrWhiteSpace(device.Label)) ||
         !string.IsNullOrWhiteSpace(discovery) || !string.IsNullOrWhiteSpace(telemetry);
@@ -68,7 +94,7 @@ public static class RfDeviceCatalog
             {
                 if (OperatingSystem.IsWindows() && !d.WinUsbBound)
                 {
-                    errors.Add(() => $"{d.UsbId} · WinUSB required ({d.DriverService})");
+                    errors.Add(() => $"{d.UsbId} 路 WinUSB required ({d.DriverService})");
                     continue;
                 }
                 string? version = d.VendorId == 0x1d50 ? "Legacy" : null;
@@ -77,12 +103,12 @@ public static class RfDeviceCatalog
                 {
                     probe = probeDomesday(d);
                     version ??= probe.FirmwareRelease;
-                    if (probe.RecommendUsb3) errors.Add(() => $"{d.UsbId} · {probe.LinkSpeedHint} · {localize("RfUsbSpeedWarning")}");
+                    if (probe.RecommendUsb3) errors.Add(() => $"{d.UsbId} 路 {probe.LinkSpeedHint} 路 {localize("RfUsbSpeedWarning")}");
                 }
                 catch (DomesdayIdentityException ex) { errors.Add(() => ex.Localize(localize)); }
                 catch (IOException ex) { errors.Add(() => ex.Message); }
                 catch (InvalidDataException ex) { errors.Add(() => ex.Message); }
-                devices.Add(new($"ddd:{d.InstanceId}",
+                devices.Add(new(BuildDddKey(d.InstanceId),
                     version is null ? d.Model : $"{d.Model} {version}", d, null, false) { Probe = probe });
             }
         }
@@ -94,7 +120,7 @@ public static class RfDeviceCatalog
                 try
                 {
                     var caps = probeRtl(r.Index);
-                    devices.Add(new($"rtl:{r.Index}:{r.Name}",
+                    devices.Add(new(BuildRtlKey(r.Index, r.Name),
                         r.Name, null, r, caps.SupportsManualVga) { Capabilities = caps });
                 }
                 catch (Exception ex) { errors.Add(() => ex.Message); }
@@ -102,7 +128,7 @@ public static class RfDeviceCatalog
         }
         catch (Exception ex) { errors.Add(() => ex.Message); }
         if (devices.Count == 0) errors.Insert(0, () => localize("RfNoDevice"));
-        devices.Add(new("rf:playback", localize("RfPlayback"), null, null, false, true));
+        devices.Add(Playback(localize("RfPlayback")));
         return (devices, errors);
     }
 }

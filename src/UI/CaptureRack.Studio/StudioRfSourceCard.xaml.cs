@@ -1,4 +1,5 @@
 using CaptureRack.App.Controls;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -12,10 +13,23 @@ public sealed partial class StudioRfSourceCard : UserControl
 {
     private bool fileDragActive;
     private bool showingFileRate;
+    private string? missingDeviceKey;
+
+    internal bool BindingDevices { get; private set; }
+    internal RfDeviceChoice? SelectedDevice => DeviceBox.SelectedItem as RfDeviceChoice;
+    internal RfSourceKind SelectedKind => RfDeviceCatalog.SourceKind(SelectedDevice);
+    internal string? DeviceKey => missingDeviceKey ?? SelectedDevice?.Key;
+    internal event Action<RfDeviceChoice?>? DeviceChanged;
 
     public StudioRfSourceCard()
     {
         InitializeComponent();
+        DeviceBox.SelectionChanged += (_, _) =>
+        {
+            if (BindingDevices) return;
+            if (SelectedDevice != null) missingDeviceKey = null;
+            DeviceChanged?.Invoke(SelectedDevice);
+        };
         FileRate.Minimum = RfPlaybackFile.MinimumRateMsps;
         FileRate.Maximum = RfPlaybackFile.MaximumRateMsps;
         ((DecimalFormatter)FileRate.NumberFormatter).FractionDigits = 6;
@@ -59,11 +73,22 @@ public sealed partial class StudioRfSourceCard : UserControl
         ShowScan(scanning, label);
     }
 
-    internal RfDeviceChoice? BindDevices(List<RfDeviceChoice> devices, string? preferred, string? saved)
+    internal void BindDevices(List<RfDeviceChoice> devices, string? preferred, string? saved)
     {
-        DeviceBox.ItemsSource = devices;
-        DeviceBox.SelectedIndex = RfDeviceCatalog.ResolveSelectionIndex(devices.Select(d => d.Key).ToArray(), preferred, saved);
-        return DeviceBox.SelectedItem as RfDeviceChoice;
+        var selection = RfDeviceCatalog.ResolveSelection(devices, preferred, saved);
+        SetDevices(devices, selection.Index);
+        missingDeviceKey = selection.MissingKey;
+    }
+
+    private void SetDevices(List<RfDeviceChoice> devices, int index)
+    {
+        BindingDevices = true;
+        try
+        {
+            DeviceBox.ItemsSource = devices;
+            DeviceBox.SelectedIndex = index;
+        }
+        finally { BindingDevices = false; }
     }
 
     internal void RelabelPlayback(string label)
@@ -73,8 +98,7 @@ public sealed partial class StudioRfSourceCard : UserControl
         int index = DeviceBox.SelectedIndex;
         var updated = items.ToList();
         updated[^1] = playback with { Label = label };
-        DeviceBox.ItemsSource = updated;
-        DeviceBox.SelectedIndex = index;
+        SetDevices(updated, index);
     }
 
     internal void ShowScan(bool scanning, Func<string, string> label)
@@ -93,14 +117,14 @@ public sealed partial class StudioRfSourceCard : UserControl
 
     internal void UpdateCopyCommand(string telemetry)
     {
-        bool canCopy = RfDeviceCatalog.CanCopyDiagnostics(DeviceBox.SelectedItem as RfDeviceChoice, Diagnostics.Text, telemetry);
+        bool canCopy = RfDeviceCatalog.CanCopyDiagnostics(SelectedDevice, Diagnostics.Text, telemetry);
         var visibility = canCopy ? Visibility.Visible : Visibility.Collapsed;
         if (CopyDiagnosticsButton.Visibility != visibility) CopyDiagnosticsButton.Visibility = visibility;
     }
 
     internal void CopyDiagnostics(string telemetry)
     {
-        var source = DeviceBox.SelectedItem as RfDeviceChoice;
+        var source = SelectedDevice;
         if (!RfDeviceCatalog.CanCopyDiagnostics(source, Diagnostics.Text, telemetry)) return;
         var text = RfDeviceCatalog.DescribeDiagnostics(source?.Label, Diagnostics.Text, telemetry);
         var data = new DataPackage();

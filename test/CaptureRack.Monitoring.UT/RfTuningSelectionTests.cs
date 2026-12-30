@@ -1,5 +1,6 @@
 using CaptureRack.Recording;
 using CaptureRack.SignalCapture;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.Studio;
 using Xunit;
 
@@ -10,6 +11,55 @@ public sealed class RfTuningSelectionTests
     private static readonly RfDeviceChoice Adc = new("ddd", "Domesday", new("port", "3.2", 0x1209, 0x2347, null), null, false);
     private static readonly RfDeviceChoice Rtl = new("rtl", "RTL", null, new(1, "Receiver", null, null, null), true);
     private static readonly RfTuningSelection Defaults = new(0, 1_500_000, 1_024_000, true, 40, 40, false, null);
+
+    [Fact]
+    public void SourceKindUsesTheDeviceAndNotTheTranslatedLabelOrAvailabilityOfAProbe()
+    {
+        Assert.Equal(RfSourceKind.None, RfDeviceCatalog.SourceKind(null));
+        Assert.Equal(RfSourceKind.None, RfDeviceCatalog.SourceKind(new("unknown", "RTL", null, null, false)));
+        Assert.Equal(RfSourceKind.File, RfDeviceCatalog.SourceKind(RfDeviceCatalog.Playback("RTL")));
+        Assert.Equal(RfSourceKind.Rtl, RfDeviceCatalog.SourceKind(Rtl with { Label = "Domesday" }));
+        Assert.Equal(RfSourceKind.Domesday, RfDeviceCatalog.SourceKind(Adc with { Label = "Playback" }));
+        Assert.Equal(RfSourceKind.Domesday, RfDeviceCatalog.SourceKind(Adc with { Ddd = Adc.Ddd! with { VendorId = 0x1d50 } }));
+    }
+
+    [Fact]
+    public void DeviceKeysRemainCompatibleWithSavedNativeProfiles()
+    {
+        Assert.Equal("rf:playback", RfDeviceCatalog.Playback("File").Key);
+        Assert.Equal(@"ddd:USB\CUSTOM", RfDeviceCatalog.BuildDddKey(@"USB\CUSTOM"));
+        Assert.Equal("rtl:1:Device A", RfDeviceCatalog.BuildRtlKey(1, "Device A"));
+    }
+
+    [Theory]
+    [InlineData("DDD", "ddd", 0, "ddd")]
+    [InlineData("ddd", "DDD", 0, "DDD")]
+    [InlineData("ddd", "rtl", 0, null)]
+    [InlineData("rtl", "ddd", 0, null)]
+    [InlineData("rf:playback", "ddd", 1, null)]
+    [InlineData(null, "rf:playback", 1, null)]
+    [InlineData(null, null, 0, null)]
+    [InlineData(" ", " ", 0, null)]
+    public void RefreshDistinguishesFallbackFromExplicitDeviceChoice(string? preferred, string? saved,
+        int index, string? missing)
+    {
+        var playback = RfDeviceCatalog.Playback("File");
+        var result = RfDeviceCatalog.ResolveSelection([Rtl, playback], preferred, saved);
+        Assert.Equal(index, result.Index);
+        Assert.Equal(missing, result.MissingKey);
+        Assert.Equal((-1, (string?)null), RfDeviceCatalog.ResolveSelection([], preferred, saved));
+    }
+
+    [Fact]
+    public void MissingReceiverCanReturnUntilAnOperatorChoosesAFile()
+    {
+        var file = RfDeviceCatalog.Playback("File");
+        var absent = RfDeviceCatalog.ResolveSelection([Rtl, file], Adc.Key, Adc.Key);
+        var restored = RfDeviceCatalog.ResolveSelection([Rtl, Adc, file], absent.MissingKey, Adc.Key);
+        Assert.Equal((1, (string?)null), restored);
+        var manual = RfDeviceCatalog.ResolveSelection([Rtl, Adc, file], file.Key, Adc.Key);
+        Assert.Equal((2, (string?)null), manual);
+    }
 
     [Theory]
     [InlineData(false, false, RfFileFormat.Raw, "_DdD_40.000msps.s16")]

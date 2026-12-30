@@ -24,7 +24,6 @@ public sealed partial class RfInspectorView : UserControl
     private Slider Vga => CaptureTuningCard.VgaControl.Slider;
     private RfSettings savedSettings = new();
     private string? activeDeviceKey;
-    private bool isFallbackDevice;
     private List<Func<string>> discoveryMessages = [];
     private Func<string, string> localize = key => key;
 
@@ -32,10 +31,10 @@ public sealed partial class RfInspectorView : UserControl
     public event Action? Changed;
     public event Action? SettingsPersistenceRequested;
 
-    public bool IsPlayback => DeviceBox.SelectedItem is RfDeviceChoice { File: true };
+    public bool IsPlayback => SourceCard.SelectedKind == RfSourceKind.File;
     internal RfPlaybackFile? PlaybackFile { get; private set; }
-    public string? DeviceLabel => (DeviceBox.SelectedItem as RfDeviceChoice)?.Label;
-    public bool Ready => (!IsPlayback || PlaybackFile is not null) && !refreshing && DeviceBox.SelectedItem is RfDeviceChoice choice && (choice.Rtl is null || RtlSettingError is null);
+    public string? DeviceLabel => SourceCard.SelectedDevice?.Label;
+    public bool Ready => (!IsPlayback || PlaybackFile is not null) && !refreshing && SourceCard.SelectedDevice is { } choice && (choice.Rtl is null || RtlSettingError is null);
 
     public bool HasOpenDropdown =>
         DeviceBox.IsDropDownOpen ||
@@ -57,14 +56,10 @@ public sealed partial class RfInspectorView : UserControl
             NotifyPersist();
         };
         PreviewOptions.DisplayChanged += _ => NotifyPersist();
-        DeviceBox.SelectionChanged += (_, _) =>
+        SourceCard.DeviceChanged += chosen =>
         {
             if (restoring) return;
-            if (DeviceBox.SelectedItem is RfDeviceChoice chosen)
-            {
-                activeDeviceKey = chosen.Key;
-                isFallbackDevice = false;
-            }
+            if (chosen != null) activeDeviceKey = chosen.Key;
             Update();
             NotifyPersist();
         };
@@ -108,9 +103,7 @@ public sealed partial class RfInspectorView : UserControl
         if (!initialized)
             return savedSettings;
 
-        var currentDeviceKey = isFallbackDevice
-            ? savedSettings.DeviceKey
-            : (DeviceBox.SelectedItem as RfDeviceChoice)?.Key ?? activeDeviceKey ?? savedSettings.DeviceKey;
+        var currentDeviceKey = SourceCard.DeviceKey ?? activeDeviceKey ?? savedSettings.DeviceKey;
         var current = CaptureTuningCard.WriteSettings(savedSettings, Volatile.Read(ref vgaIndex)) with { DeviceKey = currentDeviceKey };
         current = PreviewOptions.WriteSettings(current);
         savedSettings = current;
@@ -130,11 +123,11 @@ public sealed partial class RfInspectorView : UserControl
 
     public Func<int?> VgaReader()
     {
-        bool supported = DeviceBox.SelectedItem is RfDeviceChoice { Vga: true };
+        bool supported = SourceCard.SelectedDevice is { Vga: true };
         return () => supported ? Volatile.Read(ref vgaIndex) : null;
     }
 
-    public RfRecording? Selection => CaptureTuningCard.Selection.Recording(DeviceBox.SelectedItem as RfDeviceChoice);
+    public RfRecording? Selection => CaptureTuningCard.Selection.Recording(SourceCard.SelectedDevice);
 
     public void Bind(Func<string, string> labels)
     {
@@ -148,7 +141,7 @@ public sealed partial class RfInspectorView : UserControl
             Telemetry.ApplyLanguage(labels);
             PreviewOptions.Bind(labels);
 
-            bool protocolV1 = (DeviceBox.SelectedItem as RfDeviceChoice)?.Ddd?.VendorId == 0x1209;
+            bool protocolV1 = SourceCard.SelectedDevice?.Ddd?.VendorId == 0x1209;
             CaptureTuningCard.BindChoices(protocolV1, savedSettings, labels);
             halfSupported = protocolV1;
 
@@ -184,14 +177,13 @@ public sealed partial class RfInspectorView : UserControl
 
     private void Update(RfPlaybackFile? openedFile = null)
     {
-        var choice = DeviceBox.SelectedItem as RfDeviceChoice;
+        var choice = SourceCard.SelectedDevice;
         var format = CaptureTuningCard.Format;
         var index = Studio.RfTuningSelection.AvailableFormat(format.SelectedIndex, choice?.Ddd != null);
         if (format.SelectedIndex != index) format.SelectedIndex = index;
         bool edit = !recording && !refreshing;
         bool playback = IsPlayback;
-        var source = playback ? RfSourceKind.File : choice?.Rtl != null ? RfSourceKind.Rtl :
-            choice?.Ddd != null ? RfSourceKind.Domesday : RfSourceKind.None;
+        var source = SourceCard.SelectedKind;
 #if REALTIME_RF
         PreviewOptions.BindInput(source, PlaybackFile, Selection?.HardwareRate ?? 0, !refreshing, openedFile);
 #else
@@ -224,20 +216,16 @@ public sealed partial class RfInspectorView : UserControl
     {
         if (refreshing || recording) return;
         refreshing = true;
-        var preferredKey = isFallbackDevice ? savedSettings.DeviceKey : (DeviceBox.SelectedItem as RfDeviceChoice)?.Key ?? activeDeviceKey;
+        var preferredKey = SourceCard.DeviceKey ?? activeDeviceKey;
         Update();
         var (choices, messages) = await Task.Run(() => RfDeviceCatalog.Discover(localize));
 
         restoring = true;
         try
         {
-            var chosen = SourceCard.BindDevices(choices, preferredKey, savedSettings.DeviceKey);
+            SourceCard.BindDevices(choices, preferredKey, savedSettings.DeviceKey);
             SourceCard.RelabelPlayback(localize("RfPlayback"));
-            isFallbackDevice = chosen is not null && !string.IsNullOrWhiteSpace(savedSettings.DeviceKey) &&
-                !string.Equals(chosen.Key, savedSettings.DeviceKey, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(preferredKey, savedSettings.DeviceKey, StringComparison.OrdinalIgnoreCase);
-            if (!isFallbackDevice && chosen is not null)
-                activeDeviceKey = chosen.Key;
+            activeDeviceKey = SourceCard.DeviceKey ?? activeDeviceKey;
         }
         finally
         {

@@ -6,6 +6,7 @@ using CaptureRack.Core;
 using CaptureRack.DeckLink;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;
+using CaptureRack.SignalCapture;
 
 namespace CaptureRack.App;
 
@@ -247,13 +248,13 @@ public static class FullscreenRenderPolicy
 
 public static class RfDeviceSelectionHelper
 {
-    public const string PlaybackDeviceKey = "rf:playback";
+    public const string PlaybackDeviceKey = RfDeviceCatalog.PlaybackDeviceKey;
 
-    public static string BuildDddKey(string instanceId) => $"ddd:{instanceId}";
-    public static string BuildRtlKey(uint index, string name) => $"rtl:{index}:{name}";
+    public static string BuildDddKey(string instanceId) => RfDeviceCatalog.BuildDddKey(instanceId);
+    public static string BuildRtlKey(uint index, string name) => RfDeviceCatalog.BuildRtlKey(index, name);
 
     public static int ResolveSelectionIndex(IReadOnlyList<string> candidateKeys, string? preferredKey, string? savedKey) =>
-        CaptureRack.SignalCapture.RfDeviceCatalog.ResolveSelectionIndex(candidateKeys, preferredKey, savedKey);
+        RfDeviceCatalog.ResolveSelectionIndex(candidateKeys, preferredKey, savedKey);
 }
 
 public static class EncodingUxHelper
