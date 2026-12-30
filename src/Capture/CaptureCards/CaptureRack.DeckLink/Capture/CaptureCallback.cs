@@ -11,6 +11,8 @@ internal sealed partial class CaptureCallback(PreviewFeed? preview, CapturePixel
     SpeakerMonitor? localAudioMonitor = null, Func<TimeSpan>? signalClock = null,
     uint audioChannels = CaptureAudio.Channels, TestSignalGenerator? testSignal = null)
 {
+    internal Action? BeforeTestSignalWrite { get; init; }
+
     private const uint NoInput = 1u << 31;
     private bool IgnoreInput => stats.Error is not null || recordingModeChanged || (automaticMode && HasDifferentInputMode);
     private const long Timescale = 48000;
@@ -68,8 +70,8 @@ internal sealed partial class CaptureCallback(PreviewFeed? preview, CapturePixel
                 throw new InvalidOperationException("The current preview input does not supply the selected PCM depth.");
         }
 
-        var writer = new MovRecording(path, mode, pixelFormat, output, encoding, audioChannels: audioChannels,
-            testSignal: testSignal is not null);
+        var writer = new MovRecording(path, mode, pixelFormat, output, encoding, BeforeTestSignalWrite,
+            audioChannels, testSignal: testSignal is not null);
         try
         {
             lock (gate)

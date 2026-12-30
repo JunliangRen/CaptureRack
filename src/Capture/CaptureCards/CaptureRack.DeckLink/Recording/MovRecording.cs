@@ -28,7 +28,8 @@ internal sealed class MovRecording : IDisposable
     private readonly int audioFrameBytes;
     private readonly uint audioChannels;
     private readonly CaptureAudioFormat audioFormat;
-    private readonly BlockingCollection<Packet> packets;
+    private readonly BlockingCollection<Packet> packets = new(16);
+    private readonly TestSignalWriter? signalWriter;
     private readonly Channel<Packet>? encodedPackets;
     private readonly Task<RecordingResult> writer;
     private readonly LiveEncodedRecording? liveEncoder;
@@ -37,8 +38,8 @@ internal sealed class MovRecording : IDisposable
 
     public long VideoTimeScale => mode.TimeScale;
     internal bool IsSoftware { get; }
-    internal bool PairsTestSignal { get; }
-    internal int PendingPackets => encodedPackets?.Reader.Count ?? packets.Count;
+    internal bool PairsTestSignal => signalWriter is not null;
+    internal int PendingPackets => signalWriter?.PendingPackets ?? encodedPackets?.Reader.Count ?? packets.Count;
 
     public MovRecording(string outputPath, VideoMode mode, CapturePixelFormat format, CaptureAudioFormat audioFormat,
         RecordingEncoding? encoding = null, Action? beforeWrite = null, uint audioChannels = CaptureAudio.Channels,
@@ -61,27 +62,38 @@ internal sealed class MovRecording : IDisposable
         rowBytes = DeckLinkCapture.StoredRowBytes(mode.Width, format);
         stagingPath = Path.Combine(Path.GetDirectoryName(path)!, $".capturerack-{Guid.NewGuid():N}.partial");
 
-        PairsTestSignal = testSignal && !IsSoftware;
-        packets = new(PairsTestSignal ? TestSignalWriter.MovieQueueCapacity : 16);
+        FileStream? stream = null;
         try
         {
             if (IsSoftware)
             {
                 var video = NativeVideoTrack.FromQuickTime(mode.ToMovieFormat(format, checked(rowBytes * mode.Height)));
                 var audio = new NativePcmTrack(48000, (int)audioChannels, (int)audioFormat, audioFrameBytes);
-                encodedPackets = Channel.CreateBounded<Packet>(new BoundedChannelOptions(16) { SingleReader = true });
                 liveEncoder = new LiveEncodedRecording(path, encoding!, video, audio, beforeEncoderWrite: beforeWrite);
-                writer = Task.Run(() => WriteEncoded(liveEncoder, format));
+                if (testSignal)
+                {
+                    signalWriter = new(TestSignalWriter.EncodedQueueCapacity, audioFormat, liveEncoder.CaptureDiagnostics);
+                    writer = signalWriter.Start(() => WriteEncodedSignal(liveEncoder, format));
+                }
+                else
+                {
+                    encodedPackets = Channel.CreateBounded<Packet>(new BoundedChannelOptions(16) { SingleReader = true });
+                    writer = Task.Run(() => WriteEncoded(liveEncoder, format));
+                }
                 return;
             }
             // Reserve the file before asking the SDK to start sending frames.
-            var stream = new FileStream(stagingPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read,
+            stream = new FileStream(stagingPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read,
                 1024 * 1024, FileOptions.SequentialScan);
             RecordingResult Drain() => WriteMovie(stream, format, audioFormat, beforeWrite);
-            writer = PairsTestSignal ? TestSignalWriter.Start(Drain) : Task.Run(Drain);
+            if (testSignal)
+                signalWriter = new(TestSignalWriter.MovieQueueCapacity, audioFormat, null);
+            writer = signalWriter is null ? Task.Run(Drain) : signalWriter.Start(Drain);
         }
         catch
         {
+            stream?.Dispose();
+            liveEncoder?.Dispose();
             packets.Dispose();
             throw;
         }
@@ -144,20 +156,14 @@ internal sealed class MovRecording : IDisposable
 
     internal void SubmitTestSignal(TestSignalGenerator source, VideoSignal signal)
     {
-        if (!PairsTestSignal || source.Channels != audioChannels || source.AudioSampleFrames == 0)
-            throw new InvalidOperationException("Invalid test signal for the uncompressed MOV writer.");
+        if (signalWriter is null || source.Channels != audioChannels || source.AudioSampleFrames == 0)
+            throw new InvalidOperationException("Invalid test signal for the recording writer.");
 
-        var data = TestSignalWriter.RentSamples(source, audioFormat);
-        try
+        CheckWriter();
+        if (!signalWriter.TryOffer(source, signal, source.Elapsed))
         {
-            var length = source.VideoBytes.Length + source.AudioSampleFrames * audioFrameBytes;
-            Enqueue(new Packet(data, length, source.FrameIndex * mode.FrameDuration,
-                mode.FrameDuration, source.AudioSampleFrames, signal, source.AudioTimestamp));
-        }
-        catch
-        {
-            ArrayPool<byte>.Shared.Return(data);
-            throw;
+            CheckWriter();
+            QueueFull();
         }
     }
 
@@ -168,22 +174,27 @@ internal sealed class MovRecording : IDisposable
             ? packets.TryAdd(packet)
             : liveEncoder.CaptureDiagnostics.TryEnqueue(encodedPackets!.Writer, packet, packet.Length, packet.AudioSamples == 0);
         if (!added)
+            QueueFull();
+    }
+
+    private void QueueFull()
+    {
+        var message = IsSoftware
+            ? "The software recording queue filled. The encoder or storage did not keep up with capture."
+            : "Storage did not keep up with the uncompressed capture. Recording stopped.";
+        if (IsSoftware)
         {
-            var message = IsSoftware
-                ? "The software recording queue filled. The encoder or storage did not keep up with capture."
-                : "Storage did not keep up with the uncompressed capture. Recording stopped.";
-            if (IsSoftware)
-            {
-                Interlocked.CompareExchange(ref interruption, message, null);
-                CompleteQueue();
-            }
-            throw new IOException(message);
+            Interlocked.CompareExchange(ref interruption, message, null);
+            CompleteQueue();
         }
+        throw new IOException(message);
     }
 
     private void CompleteQueue()
     {
-        if (encodedPackets is null)
+        if (signalWriter is not null)
+            signalWriter.Complete();
+        else if (encodedPackets is null)
             packets.CompleteAdding();
         else
             liveEncoder!.CaptureDiagnostics.Complete(encodedPackets.Writer);
@@ -238,22 +249,44 @@ internal sealed class MovRecording : IDisposable
                 }
                 finally { ArrayPool<byte>.Shared.Return(packet.Bytes); }
             }
-            if (videoFrames == 0)
-                throw new IOException("The recording received no video frames.");
-            var error = Volatile.Read(ref interruption);
-            if (error is not null)
-            {
-                live.RecordInterruption(error);
-                live.Finish(publish: false);
-                throw new IOException($"{error} Recording prefix: {live.PartialPath}.");
-            }
-            live.Finish();
-            return new(live.PublishedPath!, videoFrames, audioSamples, mode, format, audioFormat)
-            {
-                AudioChannels = audioChannels,
-                Deinterlaced = live.Deinterlaced
-            };
+            return FinishEncoded(live, format, videoFrames, audioSamples);
         }
+    }
+
+    private RecordingResult WriteEncodedSignal(LiveEncodedRecording live, CapturePixelFormat format)
+    {
+        using (live)
+        {
+            var timeline = new EncodedPacketTimeline();
+            long audioSamples = 0;
+            int videoFrames = 0;
+            signalWriter!.Drain(packet =>
+            {
+                packet.WriteTo(live, timeline);
+                if (packet.VideoLength > 0) videoFrames++;
+                audioSamples += packet.AudioFrames;
+            });
+            return FinishEncoded(live, format, videoFrames, audioSamples);
+        }
+    }
+
+    private RecordingResult FinishEncoded(LiveEncodedRecording live, CapturePixelFormat format, int videoFrames, long audioSamples)
+    {
+        if (videoFrames == 0)
+            throw new IOException("The recording received no video frames.");
+        var error = Volatile.Read(ref interruption);
+        if (error is not null)
+        {
+            live.RecordInterruption(error);
+            live.Finish(publish: false);
+            throw new IOException($"{error} Recording prefix: {live.PartialPath}.");
+        }
+        live.Finish();
+        return new(live.PublishedPath!, videoFrames, audioSamples, mode, format, audioFormat)
+        {
+            AudioChannels = audioChannels,
+            Deinterlaced = live.Deinterlaced
+        };
     }
 
     private RecordingResult WriteMovie(FileStream stream, CapturePixelFormat format, CaptureAudioFormat audioFormat,
@@ -263,27 +296,27 @@ internal sealed class MovRecording : IDisposable
         {
             var movie = new QuickTimeMovie(stream, mode.ToMovieFormat(format, checked(rowBytes * mode.Height)),
                 (int)audioFormat, audioChannels);
-            foreach (var packet in packets.GetConsumingEnumerable())
+            if (signalWriter is not null)
             {
-                try
+                signalWriter.Drain(packet =>
                 {
                     beforeWrite?.Invoke();
-                    if (packet.PairedAudioTime is { } audioTime)
-                    {
-                        var audioLength = packet.AudioSamples * audioFrameBytes;
-                        var videoLength = packet.Length - audioLength;
-                        if (videoLength > 0)
-                            movie.WriteVideo(packet.Bytes.AsSpan(0, videoLength), packet.Time, packet.Duration, packet.Signal);
-                        movie.WriteAudio(packet.Bytes.AsSpan(videoLength, audioLength), audioTime, packet.AudioSamples, packet.Signal);
-                    }
-                    else if (packet.AudioSamples == 0)
-                        movie.WriteVideo(packet.Bytes.AsSpan(0, packet.Length), packet.Time, packet.Duration, packet.Signal);
-                    else
-                        movie.WriteAudio(packet.Bytes.AsSpan(0, packet.Length), packet.Time, packet.AudioSamples, packet.Signal);
-                }
-                finally
+                    packet.WriteTo(movie);
+                });
+            }
+            else
+            {
+                foreach (var packet in packets.GetConsumingEnumerable())
                 {
-                    ArrayPool<byte>.Shared.Return(packet.Bytes);
+                    try
+                    {
+                        beforeWrite?.Invoke();
+                        if (packet.AudioSamples == 0)
+                            movie.WriteVideo(packet.Bytes.AsSpan(0, packet.Length), packet.Time, packet.Duration, packet.Signal);
+                        else
+                            movie.WriteAudio(packet.Bytes.AsSpan(0, packet.Length), packet.Time, packet.AudioSamples, packet.Signal);
+                    }
+                    finally { ArrayPool<byte>.Shared.Return(packet.Bytes); }
                 }
             }
 
@@ -329,5 +362,5 @@ internal sealed class MovRecording : IDisposable
     }
 
     private sealed record Packet(byte[] Bytes, int Length, long Time, long Duration, int AudioSamples,
-        VideoSignal Signal, long? PairedAudioTime = null);
+        VideoSignal Signal);
 }

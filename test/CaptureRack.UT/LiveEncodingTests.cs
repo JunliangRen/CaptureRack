@@ -539,11 +539,9 @@ public sealed class LiveEncodingTests
         finally { folder.Delete(recursive: true); }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [Fact]
     [Trait("Category", "FFmpegIntegration")]
-    public async Task EncoderInputStallFillsTheDeckLinkQueueWithoutACaptureGap(bool testSignal)
+    public async Task EncoderInputStallFillsTheDeckLinkQueueWithoutACaptureGap()
     {
         if (QcReports.FindTools().FfmpegPath is null)
             return;
@@ -562,8 +560,7 @@ public sealed class LiveEncodingTests
                     entered.Set();
                     if (!resume.Wait(TimeSpan.FromSeconds(10)))
                         throw new TimeoutException("Test did not release the encoder.");
-                }, testSignal: testSignal);
-            Assert.False(recorder.PairsTestSignal);
+                });
             var source = new byte[128 * 96 * 2];
             var pin = GCHandle.Alloc(source, GCHandleType.Pinned);
             try
@@ -586,7 +583,7 @@ public sealed class LiveEncodingTests
             Assert.False(File.Exists(path));
             using var journal = JsonDocument.Parse(await File.ReadAllTextAsync(path + ".partial.mkv.checkpoint.json", TestContext.Current.CancellationToken));
             var report = journal.RootElement;
-            ValidationEvidence.Save(testSignal ? "test-signal-exhausted-queue" : "exhausted-queue", report);
+            ValidationEvidence.Save("exhausted-queue", report);
             Assert.Equal(18, report.GetProperty("captureVideoPackets").GetInt64());
             Assert.Equal(0, report.GetProperty("captureEstimatedMissingVideoFrames").GetInt64());
             Assert.Equal(16, report.GetProperty("queuePeakPackets").GetInt32());
@@ -594,6 +591,97 @@ public sealed class LiveEncodingTests
             Assert.Equal(1, report.GetProperty("queueRejectedVideoPackets").GetInt64());
             Assert.Equal(17, report.GetProperty("videoFramesToEncoder").GetInt64());
             Assert.True(report.GetProperty("longestEncoderWriteMilliseconds").GetDouble() >= 250);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(19)] // 634 ms at 30000/1001 fps spans the observed 624 ms stall.
+    [InlineData(64)]
+    [InlineData(65)]
+    [Trait("Category", "FFmpegIntegration")]
+    public async Task TestSignalEncoderStallKeepsCompletePairsAndAllowsAnotherClip(int queued)
+    {
+        if (QcReports.FindTools() is not (string ffmpeg, string ffprobe))
+            return;
+        var folder = Directory.CreateTempSubdirectory("capturerack-encoder-pairs-");
+        var cancellation = TestContext.Current.CancellationToken;
+        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var path = Path.Combine(folder.FullName, "stalled.mkv");
+            var recorder = new PreviewRecorder();
+            using var feed = new PreviewFeed();
+            using var session = new TestSignal.Session(TestSignalScenario.MultiChannel, feed, recorder, beforeWrite: () =>
+            {
+                entered.TrySetResult(Thread.CurrentThread.IsThreadPoolThread);
+                if (!release.Task.Wait(TimeSpan.FromSeconds(30), cancellation))
+                    throw new TimeoutException("The test did not release the encoder.");
+            });
+            session.Emit(0);
+            recorder.Start(path, encoding: new(RecordingOutput.ProRes422Lt, AudioCodec: RecordingAudioCodec.Aac320));
+            const int capacity = 64;
+            int accepted = Math.Min(queued, capacity) + 1;
+            bool overflow = queued > capacity;
+            try
+            {
+                session.Emit(1);
+                Assert.False(await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellation));
+                var pause = queued == 19 ? Task.Delay(624, cancellation) : Task.CompletedTask;
+                for (int i = 1; i <= queued; i++)
+                    session.Emit(i + 1);
+                Assert.Equal(accepted - 1, recorder.PendingPackets);
+                Assert.Equal(overflow, session.Snapshot().RecordingError is not null);
+                await pause;
+            }
+            finally { release.TrySetResult(); }
+
+            string report;
+            string media;
+            if (overflow)
+            {
+                Assert.Contains("queue filled", Assert.Throws<IOException>(() => recorder.Finish()).Message);
+                Assert.False(File.Exists(path));
+                string partial = path + ".partial.mkv";
+                report = partial + ".checkpoint.json";
+                media = Path.Combine(folder.FullName, "recovered.mkv");
+                Assert.True(await LiveMatroskaRecovery.RecoverAsync(partial, media, cancellation) > 0);
+                Assert.Equal(await HashDecoded(ffmpeg, partial), await HashDecoded(ffmpeg, media));
+            }
+            else
+            {
+                var clip = recorder.Finish().Recording!;
+                Assert.Equal(accepted, clip.VideoFrames);
+                Assert.Equal((accepted + 1) * 48000L * 1001 / 30000 - 1601, clip.AudioSampleFrames);
+                media = clip.Path;
+                report = media + ".encoding.json";
+            }
+            var count = await Run(ffprobe, "-v", "error", "-select_streams", "v:0", "-count_frames",
+                "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", media);
+            Assert.Equal(accepted.ToString(System.Globalization.CultureInfo.InvariantCulture), count.Trim().TrimEnd(','));
+            using var journal = JsonDocument.Parse(await File.ReadAllBytesAsync(report, cancellation));
+            var state = journal.RootElement;
+            Assert.Equal(accepted - 1, state.GetProperty("queuePeakPackets").GetInt32());
+            Assert.Equal(overflow ? 1 : 0, state.GetProperty("queueRejectedPackets").GetInt32());
+            Assert.Equal(overflow ? 1 : 0, state.GetProperty("queueRejectedVideoPackets").GetInt32());
+            Assert.Equal(queued + 1, state.GetProperty("captureVideoPackets").GetInt32());
+            Assert.Equal(accepted, state.GetProperty("videoFramesToEncoder").GetInt32());
+            Assert.Equal(accepted, state.GetProperty("audioPacketsToEncoder").GetInt32());
+            ValidationEvidence.Save($"signal-encoder-{queued}", state);
+
+            var previous = session.Snapshot().VideoFrames;
+            session.Emit(queued + 2);
+            var current = session.Snapshot();
+            Assert.True(current.CanStartRecording && current.VideoFrames > previous);
+            Assert.Null(current.RecordingError);
+            recorder.Start(Path.Combine(folder.FullName, "next.mkv"), encoding: new(RecordingOutput.Ffv1));
+            for (var i = 3; i <= 12; ++i)
+                session.Emit(queued + i);
+            var next = recorder.Finish();
+            Assert.Null(next.Error);
+            Assert.Equal(10, next.Recording!.VideoFrames);
+            Assert.Equal(10, next.AudioPackets);
         }
         finally { folder.Delete(recursive: true); }
     }

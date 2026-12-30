@@ -49,7 +49,7 @@ public static class TestSignal
         private readonly GeneratedAudio audio;
 
         internal Session(TestSignalScenario scenario, PreviewFeed feed, PreviewRecorder recorder,
-            LocalAudioMonitor? audioMonitor = null)
+            LocalAudioMonitor? audioMonitor = null, Action? beforeWrite = null)
         {
             this.feed = feed;
             this.recorder = recorder;
@@ -58,7 +58,10 @@ public static class TestSignal
             audio = new(generator);
             // Require a readable frame before opening the MOV, even though the mode is fixed.
             callback = new(feed, PixelFormat, AudioFormat, Mode, null, automaticMode: true, audioMonitor?.Monitor,
-                signalClock: () => generator.Elapsed, audioChannels: (uint)generator.Channels, testSignal: generator);
+                signalClock: () => generator.Elapsed, audioChannels: (uint)generator.Channels, testSignal: generator)
+            {
+                BeforeTestSignalWrite = beforeWrite
+            };
             callback.UseMonitoringAudioFormat(CaptureAudioFormat.Pcm32);
             recorder.Connect(callback);
         }
