@@ -552,9 +552,8 @@ public sealed partial class MonitorWorkspace : UserControl
         RefreshInputFilename();
         RememberEncoding();
         RefreshCapacity();
-        OutputCard.RecordingLabelBox.IsEnabled = commands.CanChooseOutput;
+        OutputCard.SetDestinationEditable(commands.CanChooseOutput);
         OutputCard.SetEncodingEditable(commands.CanChooseOutput);
-        OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
         externalPreview?.SetRecordingTally(writing);
         UpdatePreviewPlaceholder();
         if (fullscreen || externalPreview != null)

@@ -131,6 +131,26 @@ class SharedMonitorOwnership(unittest.TestCase):
         self.assertIsNone(rf.find(".//" + STUDIO + "StudioRfScopeCard"))
         self.assertFalse(any(element.tag.endswith("Polyline") for element in rf.iter()))
 
+    def test_only_the_output_card_binds_destination_text_and_editability(self):
+        for directory, files in (("CaptureRack.App", ["MainWindow.Settings.cs", "MainWindow.xaml.cs"]),
+                                 ("CaptureRack.Uno", ["MonitorWorkspace.Encoding.cs", "MonitorWorkspace.xaml.cs"]),
+                                 ("CaptureRack.Uno", ["RfFileWorkspace.xaml.cs", "RfFileWorkspace.Receiver.cs"])):
+            code = "".join((UI / directory / path).read_text(encoding="utf8") for path in files)
+            self.assertEqual(code.count(".ApplyDestinationLanguage("), 1)
+            self.assertEqual(code.count(".SetDestinationEditable("), 1)
+            for control in ("OutputHeading.Text", "RecordingLabelBox.IsEnabled", "RecordingLabelBox.PlaceholderText"):
+                self.assertNotIn(control, code)
+
+    def test_output_cards_use_the_shared_recording_volume(self):
+        for path in ("CaptureRack.App/MainWindow.Settings.cs", "CaptureRack.Uno/MonitorWorkspace.Encoding.cs",
+                     "CaptureRack.Uno/RfFileWorkspace.Receiver.cs"):
+            code = (UI / path).read_text(encoding="utf8")
+            self.assertIn("RecordingStorageMonitor", code)
+            self.assertNotIn("RecordingFolderProbe<", code)
+            self.assertIn(".ShowStorage(", code)
+        card = (UI / "CaptureRack.Studio/StudioOutputCard.xaml.cs").read_text(encoding="utf8")
+        self.assertIn("reading.Display(", card)
+
     def test_studio_shortcuts_use_shared_dispatch_on_both_hosts(self):
         for host in ("CaptureRack.App/MainWindow.xaml.cs", "CaptureRack.Uno/MainPage.Shortcuts.cs"):
             code = (UI / host).read_text(encoding="utf8")

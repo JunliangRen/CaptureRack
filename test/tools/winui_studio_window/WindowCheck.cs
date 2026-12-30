@@ -379,15 +379,22 @@ public sealed partial class MainWindow
             if (StudioWindowContract.FindVisible(RootShell, "InspectorNotice") != null)
                 throw new InvalidDataException("The recovered capture inspector retained the warning.");
             var originalFolder = OutputPath.Text;
+#if !STUDIO_STORAGE_MONITOR
             var originalMeasurement = (checkedFolder, diskSpace);
+#endif
             var storageViews = new List<object>();
             foreach (var (state, freeGiB) in new[] { ("empty", -1), ("checking", -1), ("offline", -1),
                 ("normal", 50), ("caution", 10), ("danger", 2) })
             {
                 OutputPath.Text = state == "empty" ? "" : evidence;
+#if STUDIO_STORAGE_MONITOR
+                ShowStorageStatus(null, null, new(state == "checking" ? null : OutputPath.Text,
+                    freeGiB < 0 ? null : ((ulong)freeGiB << 30, 100UL << 30)));
+#else
                 checkedFolder = state == "checking" ? null : OutputPath.Text;
                 diskSpace = freeGiB < 0 ? null : ((ulong)freeGiB << 30, 100UL << 30);
                 ShowStorageStatus(null, null);
+#endif
                 var bar = OutputStorageCard.InspectorStorageBar;
                 var footerBar = FooterRightCluster.FooterStorageBar;
                 bool visible = bar.Visibility == Visibility.Visible;
@@ -405,7 +412,9 @@ public sealed partial class MainWindow
             }
             File.WriteAllText(Path.Combine(evidence, "storage-views.json"), JsonSerializer.Serialize(storageViews));
             OutputPath.Text = originalFolder;
+#if !STUDIO_STORAGE_MONITOR
             (checkedFolder, diskSpace) = originalMeasurement;
+#endif
             UpdateConfigurationStatus();
             Press("QcModeButton");
             await Until(() => QcCenterPage.Visibility == Visibility.Visible, "restore QC navigation after recovery");
@@ -566,7 +575,9 @@ public sealed partial class MainWindow
             for (int i = 0; i < 2; i++)
             {
                 useShortcut = i == 1;
+                StudioWindowContract.CheckDestination(OutputStorageCard, true, L);
                 await CheckTransition("StartingRecording", () => Until(() => recordingSession && !recordingTransition, "start segment " + i));
+                StudioWindowContract.CheckDestination(OutputStorageCard, false, L);
                 if (InvokeStudioShortcut(CaptureRack.Monitoring.Session.StudioShortcut.Preview))
                     throw new InvalidOperationException("Preview shortcut accepted during recording.");
                 if (i == 1 && Environment.GetEnvironmentVariable("CAPTURERACK_EXPECT_BACKGROUND") == "1" &&
@@ -612,6 +623,7 @@ public sealed partial class MainWindow
                 clips.Add(statusFilePath!);
                 await CheckTransition(Path.GetExtension(clips[i]) == ".mkv" ? "StopRecording" : "FinalizingMov",
                     () => Until(() => !recordingSession && !recordingTransition && RecordButton.IsEnabled, "finish segment " + i));
+                StudioWindowContract.CheckDestination(OutputStorageCard, true, L);
                 if (Environment.GetEnvironmentVariable("CAPTURERACK_EXPECT_BACKGROUND") == "1" &&
                     (statusTitle != "RecordingSaved" || statusMessage?.Invoke() != statusFilePath))
                     throw new InvalidOperationException("The stopped clip did not display its published media path.");

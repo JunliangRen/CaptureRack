@@ -7,11 +7,18 @@ public sealed class RecordingFolderProbe<T>(Func<string, T?> query) where T : st
 {
     private (string Path, Action<string, T?> Display)? requested;
     private bool reading;
+    private long selection;
 
-    public void Clear() => requested = null;
+    public void Clear()
+    {
+        requested = null;
+        selection++;
+    }
 
     public async Task RefreshAsync(string folder, Action<string, T?> display)
     {
+        // A -> B -> A must not accept the first read, even if the final path is identical.
+        if (requested?.Path != folder) selection++;
         requested = (folder, display);
         if (reading) return;
         reading = true;
@@ -19,13 +26,14 @@ public sealed class RecordingFolderProbe<T>(Func<string, T?> query) where T : st
         {
             while (requested is { Path: var path })
             {
+                var started = selection;
                 T? result;
                 try { result = await Task.Run(() => query(path)); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
                 {
                     result = null;
                 }
-                if (requested is not { } latest || latest.Path != path) continue;
+                if (started != selection || requested is not { } latest) continue;
                 requested = null;
                 latest.Display(path, result);
             }

@@ -79,6 +79,24 @@ public sealed partial class StudioOutputCard : UserControl
         if (RecordingBitrateBox.IsEnabled && sender is Button { Tag: string value }) RecordingBitrateBox.Text = value;
     }
 
+    internal void ApplyDestinationLanguage(Func<string, string> localize)
+    {
+        OutputHeading.Text = localize("Output");
+        OutputHelpText.Text = localize("OutputHelp");
+        AutomationProperties.SetName(OutputPath, localize("Folder"));
+        OutputPath.PlaceholderText = localize("ChooseFolder");
+        RecordingLabelHeading.Text = localize("RecordingLabelHeading");
+        RecordingLabelBox.PlaceholderText = localize("RecordingLabelPlaceholder");
+        BrowseLabel.Text = localize("Browse");
+    }
+
+    internal void SetDestinationEditable(bool editable)
+    {
+        OutputPath.IsEnabled = editable;
+        RecordingLabelBox.IsEnabled = editable;
+        BrowseButton.IsEnabled = editable;
+    }
+
     internal void ApplyEncodingLanguage(Func<string, string> localize)
     {
         updatingEncoding = true;
@@ -182,10 +200,10 @@ public sealed partial class StudioOutputCard : UserControl
         StylePreset(BitratePreset50Btn, text == "50000");
     }
 
-    internal void ShowStorage(StudioStatusFooter footer, string folder, string? measuredFolder,
-        RecordingCapacity? capacity, ulong totalBytes, Func<string, string> localize, IFormatProvider culture)
+    internal void ShowStorage(StudioStatusFooter footer, string folder, RecordingStorageReading reading,
+        Func<ulong, RecordingCapacity> estimate, Func<string, string> localize, IFormatProvider culture)
     {
-        var display = RecordingStorageDisplay.ForFolder(folder, measuredFolder, capacity, totalBytes, localize, culture);
+        var display = reading.Display(folder, estimate, localize, culture);
         InspectorStorageStatus.Text = display.Inspector;
         footer.StorageStatus.Text = display.Footer;
         InspectorStorageBar.Visibility = footer.FooterStorageBar.Visibility =

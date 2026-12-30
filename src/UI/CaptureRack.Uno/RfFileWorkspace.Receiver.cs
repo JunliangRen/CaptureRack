@@ -24,10 +24,8 @@ public sealed partial class RfFileWorkspace
 
     private readonly RfClipHistory rfHistory = new();
     internal event Action<RfClipEntry>? ClipChanged;
-    private readonly RecordingFolderProbe<(ulong AvailableBytes, ulong TotalBytes)> folderSpace = new(RecordingFolderSpace.QueryVolume);
+    private readonly RecordingStorageMonitor folderSpace = new();
     private readonly DispatcherTimer spaceClock = new() { Interval = TimeSpan.FromSeconds(5) };
-    private string? measuredFolder;
-    private (ulong AvailableBytes, ulong TotalBytes)? volume;
 
     private CaptureRack.App.RfSettings rfSettings = new();
     private bool bindingTuning;
@@ -263,7 +261,6 @@ public sealed partial class RfFileWorkspace
     private void RtlTuningChanged()
     {
         Tuning.ShowRtlFields(StudioLabels.Get);
-        IqFolder.Header = StudioLabels.Get(domesdayMode || HifiRecording ? "StudioRfOutputFolder" : "StudioIqOutputFolder");
         ShowCapacity();
         RefreshReceiverReadout();
         UpdateReceiverCommands();
@@ -273,22 +270,7 @@ public sealed partial class RfFileWorkspace
     {
         if (closed || !receiverMode || !presented) { folderSpace.Clear(); spaceClock.Stop(); return; }
         spaceClock.Start();
-        string folder = IqFolder.Text.Trim();
-        if (!RecordingPaths.IsOutputFolder(folder))
-        {
-            folderSpace.Clear();
-            measuredFolder = folder;
-            volume = null;
-        }
-        else
-        {
-            _ = folderSpace.RefreshAsync(folder, (path, result) =>
-            {
-                measuredFolder = path;
-                volume = result;
-                ShowCapacity();
-            });
-        }
+        _ = folderSpace.RefreshAsync(IqFolder.Text.Trim(), ShowCapacity, force: true);
         ShowCapacity();
     }
 
@@ -298,10 +280,9 @@ public sealed partial class RfFileWorkspace
         var request = SelectedRecording;
         ReceiverOutput.RecordingFilenamePreview.Text = request == null ? "" :
             RecordingPaths.BuildPrefix(ReceiverOutput.RecordingLabelBox.Text, null) + request.Suffix;
-        var folder = IqFolder.Text.Trim();
-        RecordingCapacity? capacity = folder == measuredFolder && volume is { } current
-            ? request?.Capacity(current.AvailableBytes) ?? RecordingCapacity.FreeSpaceOnly(current.AvailableBytes) : null;
-        ReceiverOutput.ShowStorage(StatusFooter, folder, measuredFolder, capacity, volume?.TotalBytes ?? 0, StudioLabels.Get, StudioLabels.Culture);
+        ReceiverOutput.ShowStorage(StatusFooter, IqFolder.Text.Trim(), folderSpace.Reading,
+            available => request?.Capacity(available) ?? RecordingCapacity.FreeSpaceOnly(available),
+            StudioLabels.Get, StudioLabels.Culture);
     }
 
     private async Task ToggleReceiverPreviewAsync()
@@ -471,7 +452,7 @@ public sealed partial class RfFileWorkspace
         SetSourceAvailability(commands, receiver != null || recording != null || transitioning);
         SourceKind.IsEnabled = RefreshReceivers.IsEnabled = idle;
         Tuning.SetEditing(idle, supportsVga && !discovering && !transitioning);
-        ReceiverOutput.RecordingLabelBox.IsEnabled = IqFolder.IsEnabled = BrowseIq.IsEnabled = !pickingFolder && recording == null;
+        ReceiverOutput.SetDestinationEditable(!pickingFolder && recording == null);
         ReceiverCommands.ShowActions(StudioLabels.Get(receiver == null ? "StartPreview" : "StopPreview"),
             recording != null ? StudioLabels.Get("StopRecording") : StudioLabels.Get(domesdayMode || HifiRecording ? "StudioRfRecord" : "StudioIqRecord"),
             receiver != null, recording != null);

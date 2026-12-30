@@ -1,4 +1,7 @@
 <Project>
+  <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)/../../Processing/CaptureRack.Recording/RecordingStorageMonitor.cs')">
+    <DefineConstants>$(DefineConstants);STUDIO_STORAGE_MONITOR</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(StudioMediaQcCheck)' == 'true'">
     <DefineConstants>$(DefineConstants);STUDIO_MEDIA_QC_CHECK</DefineConstants>
   </PropertyGroup>

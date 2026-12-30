@@ -2002,8 +2002,6 @@
   <data name="StudioFrameSummary" xml:space="preserve"><value>無入力 {0:N0} フレーム · 入力ドロップの疑い {1:N0} · プレビューのスキップ {2:N0}</value></data>
   <data name="StudioPcmSpectrum" xml:space="preserve"><value>PCM スペクトル</value></data>
   <data name="StudioFilterError" xml:space="preserve"><value>BWDIF を使用できないため、インターレース映像を表示しています。{0}</value></data>
-  <data name="StudioRfOutputFolder" xml:space="preserve"><value>RF 録画フォルダー</value></data>
-  <data name="StudioIqOutputFolder" xml:space="preserve"><value>I/Q 録音フォルダー</value></data>
   <data name="StudioNativeSource" xml:space="preserve"><value>Windows ネイティブ版のみ</value></data>
   <data name="StudioQcCheckFailed" xml:space="preserve"><value>ファイルを検査できませんでした</value></data>
   <data name="StudioRecordedClip" xml:space="preserve"><value>録画済みクリップ</value></data>

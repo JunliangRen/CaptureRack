@@ -2003,8 +2003,6 @@
   <data name="StudioFrameSummary" xml:space="preserve"><value>无输入帧 {0:N0} · 疑似输入丢帧 {1:N0} · 预览跳帧 {2:N0}</value></data>
   <data name="StudioPcmSpectrum" xml:space="preserve"><value>PCM 频谱</value></data>
   <data name="StudioFilterError" xml:space="preserve"><value>BWDIF 不可用，正在显示隔行画面。{0}</value></data>
-  <data name="StudioRfOutputFolder" xml:space="preserve"><value>RF 录制目录</value></data>
-  <data name="StudioIqOutputFolder" xml:space="preserve"><value>I/Q 录制目录</value></data>
   <data name="StudioNativeSource" xml:space="preserve"><value>仅原生 Windows 版</value></data>
   <data name="StudioQcCheckFailed" xml:space="preserve"><value>无法检查文件</value></data>
   <data name="StudioRecordedClip" xml:space="preserve"><value>已录制片段</value></data>

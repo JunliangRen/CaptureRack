@@ -18,6 +18,15 @@ public static partial class StartupHook
         Descendants(owner).OfType<FrameworkElement>().FirstOrDefault(e => e.Name == name) ??
         throw new InvalidOperationException($"Missing {owner.Name}.{name}");
 
+    private static void CheckDestination(FrameworkElement card, bool editable)
+    {
+        var assembly = card.GetType().Assembly;
+        var labels = new System.Resources.ResourceManager("CaptureRack.Studio.Labels", assembly);
+        var culture = (System.Globalization.CultureInfo)assembly.GetType("CaptureRack.Uno.StudioLabels", true)!
+            .GetProperty("Culture", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        StudioWindowContract.CheckDestination(card, editable, key => labels.GetString(key, culture)!);
+    }
+
     private static RecordedClipQcQueue RecordingQc(FrameworkElement page) =>
         (RecordedClipQcQueue)page.GetType().GetField("recordedQc", Members)!.GetValue(page)!;
 
@@ -287,11 +296,13 @@ public static partial class StartupHook
         var type = workspace.GetType();
         object? Receiver() => type.GetField("receiver", Members)!.GetValue(workspace);
         await Until(() => preview.IsEnabled && record.IsEnabled, "idle RF receiver ready to record");
+        CheckDestination(Part(workspace, "ReceiverOutput"), true);
         if (Receiver() != null) throw new InvalidOperationException("Idle receiver was already open.");
         Press(record);
         var clip = (CaptureRack.SignalCapture.RfReceiverClip)type.GetField("recording", Members)!.GetValue(workspace)!;
         await clip.Ready;
         await Until(() => clip.InputSamples >= minimumSamples, "standalone receiver samples");
+        CheckDestination(Part(workspace, "ReceiverOutput"), false);
         var levels = (CaptureRack.SignalCapture.RfReceiverReadings)type.GetField("directReadings", Members)!.GetValue(workspace)!;
         if (levels.Latest is not { } measured || measured.Frames < minimumSamples || Receiver() != null || preview.IsEnabled)
             throw new InvalidDataException("The direct capture started a preview or lost the live measurement.");
@@ -311,6 +322,7 @@ public static partial class StartupHook
         Press(record);
         await Until(() => preview.IsEnabled && record.IsEnabled && Receiver() == null &&
             type.GetField("directReadings", Members)!.GetValue(workspace) == null, "return to idle after direct recording");
+        CheckDestination(Part(workspace, "ReceiverOutput"), true);
         await clip.Completion;
         await Until(() => ClipEntries(page).Any(row => row.GetType().GetProperty("RfReport")?.GetValue(row)
             is CaptureRack.SignalCapture.RfClipReport report && report.MediaPath == clip.Path &&
@@ -974,6 +986,7 @@ public static partial class StartupHook
             scenario.SelectedIndex = 2;
             format.SelectedIndex = 1;
             var outputCard = Part(workspace, "OutputCard");
+            CheckDestination(outputCard, true);
             await StudioWindowContract.CheckEncodingPresetsAsync(outputCard, Press, Until);
             var storageFooter = Part(workspace, "StatusFooter");
             var capacityFolder = Control<TextBox>("OutputDirectory");
@@ -1120,6 +1133,7 @@ public static partial class StartupHook
                         (TextBlock)Part(workspace, "FooterFinalizingText"), caption, ToggleClip, settle);
                     var previewName = ((TextBlock)Part(outputCard, "RecordingFilenamePreview")).Text;
                     await CheckTransition("Starting recording", () => Until(() => Field<TestSignalRecording>("recording")?.VideoFrames > 5, "first encoded packets"));
+                    CheckDestination(outputCard, false);
                     if (InvokeShortcut("Preview")) throw new InvalidOperationException("Preview stopped during recording.");
                     StudioWindowContract.CheckCaptureActions(workspace, true);
                     if (index == 0)
@@ -1173,6 +1187,7 @@ public static partial class StartupHook
                         throw new InvalidOperationException("The recording ended before the stop command.");
                     }
                     await CheckTransition("Stop recording", () => Until(() => record.IsEnabled && Field<TestSignalRecording>("recording") is null, "finalization"));
+                    CheckDestination(outputCard, true);
                     files.Add((await clip.Completion).Path);
                     if (index == 0)
                     {

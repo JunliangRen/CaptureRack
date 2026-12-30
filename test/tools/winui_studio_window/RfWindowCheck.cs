@@ -231,7 +231,12 @@ public sealed partial class MainWindow
             if (create)
             {
                 OutputPath.Text = Path.Combine(folder, $"take-{i}", "clips");
+#if STUDIO_STORAGE_MONITOR
+                await until(() => CurrentStorage.Reading.Folder == OutputPath.Text && CurrentStorage.Reading.Volume.HasValue,
+                    "capacity before creating RF folder");
+#else
                 await until(() => checkedFolder == OutputPath.Text && diskSpace.HasValue, "capacity before creating RF folder");
+#endif
                 if (Directory.Exists(OutputPath.Text)) throw new InvalidDataException("Folder created before recording.");
             }
             await until(() => RecordButton.IsEnabled, "record command ready");

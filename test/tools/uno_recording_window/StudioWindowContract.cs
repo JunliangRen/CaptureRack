@@ -25,6 +25,29 @@ internal static class StudioWindowContract
             vector.Source is WriteableBitmap chroma && chroma.PixelWidth == expected.VectorSize && chroma.PixelHeight == expected.VectorSize;
     }
 
+    internal static void CheckDestination(FrameworkElement card, bool editable, Func<string, string> localize)
+    {
+        var path = (TextBox)card.FindName("OutputPath");
+        var reel = (TextBox)card.FindName("RecordingLabelBox");
+        var browse = (Button)card.FindName("BrowseButton");
+        if (path.Header != null)
+            throw new InvalidDataException($"Duplicate heading on the destination path: {path.Header}.");
+        if (path.IsEnabled != editable || reel.IsEnabled != editable || browse.IsEnabled != editable)
+            throw new InvalidDataException($"Expected destination controls editable={editable}.");
+        void Check(string actual, string key)
+        {
+            if (string.IsNullOrWhiteSpace(actual) || actual != localize(key))
+                throw new InvalidDataException($"Unexpected destination label for {key}: '{actual}'.");
+        }
+        Check(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(path), "Folder");
+        Check(path.PlaceholderText, "ChooseFolder");
+        Check(reel.PlaceholderText, "RecordingLabelPlaceholder");
+        Check(((TextBlock)card.FindName("RecordingLabelHeading")).Text, "RecordingLabelHeading");
+        Check(((TextBlock)card.FindName("BrowseLabel")).Text, "Browse");
+        Check(((TextBlock)card.FindName("OutputHeading")).Text, "Output");
+        Check(((TextBlock)card.FindName("OutputHelpText")).Text, "OutputHelp");
+    }
+
     internal static async Task CheckEncodingPresetsAsync(FrameworkElement card, Action<Button> press,
         Func<Func<bool>, string, Task> until)
     {

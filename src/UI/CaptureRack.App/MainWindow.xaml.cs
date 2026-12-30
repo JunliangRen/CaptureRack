@@ -76,9 +76,7 @@ public sealed partial class MainWindow : Window
     private ContentPresenter MonitorBarSlot => StageToolbar.MonitorBarSlot;
     private Border StageSignalBadge => StageToolbar.StageSignalBadge;
     private TextBlock StageSignalText => StageToolbar.StageSignalText;
-    private TextBlock OutputHeading => OutputStorageCard.OutputHeading;
     private Button BrowseButton => OutputStorageCard.BrowseButton;
-    private TextBlock BrowseLabel => OutputStorageCard.BrowseLabel;
     private TextBox OutputPath => OutputStorageCard.OutputPath;
     private StackPanel RecordingEncodingPanel => OutputStorageCard.RecordingEncodingPanel;
     private Studio.StudioOutputPicker RecordingOutputPicker => OutputStorageCard.RecordingOutputPicker;
@@ -89,7 +87,6 @@ public sealed partial class MainWindow : Window
     private StackPanel RecordingEncoderParameters => OutputStorageCard.RecordingEncoderParameters;
     private TextBox RecordingBitrateBox => OutputStorageCard.RecordingBitrateBox;
     private CheckBox RecordingDeinterlaceBox => OutputStorageCard.RecordingDeinterlaceBox;
-    private TextBlock RecordingLabelHeading => OutputStorageCard.RecordingLabelHeading;
     private TextBox RecordingLabelBox => OutputStorageCard.RecordingLabelBox;
     private TextBlock RecordingFilenamePreview => OutputStorageCard.RecordingFilenamePreview;
     private Button FooterStorageButton => FooterRightCluster.FooterStorageButton;
@@ -98,7 +95,6 @@ public sealed partial class MainWindow : Window
     private TextBlock StatusTitleText => FooterRightCluster.StatusTitleText;
     private InfoBar SignalStatus => FooterRightCluster.SignalStatus;
     private TextBlock LivePreviewStatus => FooterRightCluster.LivePreviewStatus;
-    private TextBlock OutputHelpText => OutputStorageCard.OutputHelpText;
     private Button PlaceholderStartButton => PreviewPlaceholder.PlaceholderStartButton;
     private Image PreviewImage => PictureLayers.Picture;
 
@@ -1014,6 +1010,9 @@ public sealed partial class MainWindow : Window
 
     private void OutputPath_TextChanged(object sender, TextChangedEventArgs e)
     {
+        // Discard an outstanding read immediately, before the settings debounce can run.
+        storage.Clear();
+        rfStorage.Clear();
         LiveMediaInspector?.NotifyOutputFolderChanged();
         UpdateRecordingFilenamePreview();
         UpdateControls();
@@ -2205,12 +2204,9 @@ public sealed partial class MainWindow : Window
         deckLinkInspector.UpdateEnabledState(idle && IsDeckLinkActive, canChangePreviewFormat,
             canChangePreviewFormat ? displayedStats?.InputAudioFormat : null);
         testSignalInspector.SetEnabled(idle && !recordingTransition);
-        var canChooseOutput = workspaceCommands.CanChooseOutput;
         bool fileMode = workspaceCommands.FilePlayback;
         OutputStorageCard.Visibility = fileMode ? Visibility.Collapsed : Visibility.Visible;
-        OutputPath.IsEnabled = canChooseOutput;
-        RecordingLabelBox.IsEnabled = canChooseOutput;
-        BrowseButton.IsEnabled = canChooseOutput;
+        OutputStorageCard.SetDestinationEditable(workspaceCommands.CanChooseOutput);
         RenderCaptureActions();
         CapturePage.ApplyTransport(WorkspaceTransport.From(workspaceCommands, L));
         UpdateRfPlaybackBar(fileMode);

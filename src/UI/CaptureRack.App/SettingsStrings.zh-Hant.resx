@@ -2003,8 +2003,6 @@
   <data name="StudioFrameSummary" xml:space="preserve"><value>無輸入影格 {0:N0} · 疑似輸入掉格 {1:N0} · 預覽跳格 {2:N0}</value></data>
   <data name="StudioPcmSpectrum" xml:space="preserve"><value>PCM 頻譜</value></data>
   <data name="StudioFilterError" xml:space="preserve"><value>BWDIF 無法使用，正在顯示交錯畫面。{0}</value></data>
-  <data name="StudioRfOutputFolder" xml:space="preserve"><value>RF 錄製目錄</value></data>
-  <data name="StudioIqOutputFolder" xml:space="preserve"><value>I/Q 錄製目錄</value></data>
   <data name="StudioNativeSource" xml:space="preserve"><value>僅原生 Windows 版</value></data>
   <data name="StudioQcCheckFailed" xml:space="preserve"><value>無法檢查檔案</value></data>
   <data name="StudioRecordedClip" xml:space="preserve"><value>已錄製片段</value></data>

@@ -27,11 +27,9 @@ public sealed partial class MainWindow
     private bool settingsReady;
     private bool settingsPending;
     private (string Key, string Message)? settingsError;
-    private readonly RecordingFolderProbe<(ulong AvailableBytes, ulong TotalBytes)> storageProbe = new(WindowsDiskSpace.Query);
-    private string? checkedFolder;
-    private (ulong AvailableBytes, ulong TotalBytes)? diskSpace;
-    private readonly RecordingFolderProbe<(ulong AvailableBytes, ulong TotalBytes)> rfStorageProbe = new(RecordingFolderSpace.QueryVolume);
-    private bool checkedRfFolder;
+    private readonly RecordingStorageMonitor storage = new(WindowsDiskSpace.Query);
+    private readonly RecordingStorageMonitor rfStorage = new();
+    private RecordingStorageMonitor CurrentStorage => IsRfActive ? rfStorage : storage;
     private readonly SettingsWriteQueue<CaptureSettings> settingsWrites;
     private string activeTheme = "System";
 
@@ -211,7 +209,7 @@ public sealed partial class MainWindow
             EnqueueSettingsSave(updated);
         }
         UpdateConfigurationStatus();
-        if (!closing && (checkedRfFolder != IsRfActive || !string.Equals(checkedFolder, OutputPath.Text.Trim(), StringComparison.Ordinal)))
+        if (!closing && CurrentStorage.Reading.Folder != OutputPath.Text.Trim())
             _ = RefreshStorageAsync();
     }
 
@@ -314,13 +312,7 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(OpenSettingsButton, L("Settings"));
 
         InputHeading.Text = L("Capture");
-        OutputHeading.Text = L("Output");
-        OutputHelpText.Text = L("OutputHelp");
-        AutomationProperties.SetName(OutputPath, L("Folder"));
-        OutputPath.PlaceholderText = L("ChooseFolder");
-        RecordingLabelHeading.Text = L("RecordingLabelHeading");
-        RecordingLabelBox.PlaceholderText = L("RecordingLabelPlaceholder");
-        BrowseLabel.Text = L("Browse");
+        OutputStorageCard.ApplyDestinationLanguage(L);
 
         deckLinkInspector.SetFormats(videoFormat, audioFormat, audioChannels);
         deckLinkInspector.ApplyLanguage(L, settingsCulture, preserveActiveRouting);
@@ -388,7 +380,7 @@ public sealed partial class MainWindow
                 settingsError?.Message ?? "",
                 InfoBarSeverity.Warning,
                 settingsError is not null);
-            ShowStorageStatus(IsTestSignalActive ? TestSignal.Mode : null, null);
+            ShowStorageStatus(IsTestSignalActive ? TestSignal.Mode : null, null, CurrentStorage.Reading);
             return;
         }
 
@@ -409,39 +401,32 @@ public sealed partial class MainWindow
 
         TitleBarGrid.ShowSourceIndicator(VideoTelemetry.SourceDot(device != null, device != null && captureTask != null, liveSignal));
 
-        ShowStorageStatus(selectedMode, mode);
+        ShowStorageStatus(selectedMode, mode, CurrentStorage.Reading);
     }
 
     private Task RefreshStorageAsync()
     {
         var directory = OutputPath.Text.Trim();
-        bool rf = IsRfActive;
+        // The RF and video destinations can use different volume queries for the same text.
+        var current = CurrentStorage;
+        (IsRfActive ? storage : rfStorage).Clear();
         if (!settingsReady || closing || directory.Length == 0)
         {
-            storageProbe.Clear();
-            rfStorageProbe.Clear();
+            current.Clear();
             return Task.CompletedTask;
         }
-        // RF may target a new folder. Estimate space on its nearest existing parent without creating anything.
-        var probe = rf ? rfStorageProbe : storageProbe;
-        return probe.RefreshAsync(directory, (path, result) =>
+        var refresh = current.RefreshAsync(directory, () =>
         {
-            if (closing || rf != IsRfActive || path != OutputPath.Text.Trim()) return;
-            checkedRfFolder = rf;
-            checkedFolder = path;
-            diskSpace = result;
-            UpdateConfigurationStatus();
-        });
+            if (!closing && current == CurrentStorage && directory == OutputPath.Text.Trim())
+                UpdateConfigurationStatus();
+        }, force: true);
+        if (!RecordingPaths.IsOutputFolder(directory)) UpdateConfigurationStatus();
+        return refresh;
     }
 
-    private void ShowStorageStatus(VideoMode? selectedMode, Views.DeckLinkModeOption? mode)
-    {
-        var directory = OutputPath.Text.Trim();
-        var measured = checkedRfFolder == IsRfActive ? checkedFolder : null;
-        var capacity = directory == measured && diskSpace is { } space
-            ? GetRecordingCapacity(space.AvailableBytes, selectedMode, mode) : (RecordingCapacity?)null;
-        OutputStorageCard.ShowStorage(FooterRightCluster, directory, measured, capacity, diskSpace?.TotalBytes ?? 0, L, settingsCulture);
-    }
+    private void ShowStorageStatus(VideoMode? selectedMode, Views.DeckLinkModeOption? mode, RecordingStorageReading reading) =>
+        OutputStorageCard.ShowStorage(FooterRightCluster, OutputPath.Text.Trim(), reading,
+            available => GetRecordingCapacity(available, selectedMode, mode), L, settingsCulture);
 
     private RecordingCapacity GetRecordingCapacity(ulong availableBytes, VideoMode? video, Views.DeckLinkModeOption? mode)
     {

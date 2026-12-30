@@ -319,11 +319,7 @@ public sealed partial class RfFileWorkspace : UserControl
         FilePicker.ShowCommand(fileOpen.IsOpening, CanOpenFile, StudioLabels.Get);
         Timeline.ShowFile(file?.Path, StudioLabels.Get);
         UpdateCatalogLanguage();
-        ReceiverOutput.OutputHeading.Text = StudioLabels.Get("Output");
-        ReceiverOutput.BrowseLabel.Text = StudioLabels.Get("Browse");
-        ReceiverOutput.RecordingLabelHeading.Text = StudioLabels.Get("RecordingLabelHeading");
-        ReceiverOutput.RecordingLabelBox.PlaceholderText = StudioLabels.Get("RecordingLabelPlaceholder");
-        ReceiverOutput.OutputHelpText.Text = StudioLabels.Get("OutputHelp");
+        ReceiverOutput.ApplyDestinationLanguage(StudioLabels.Get);
         Toolbar.LayoutSegmentTrack.ApplyLanguage(StudioLabels.Get);
         if (!receiverMode) ShowPlaybackStatus(FileReader?.Snapshot);
         ShowRfMetrics(latestMetrics, observe: false);

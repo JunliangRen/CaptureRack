@@ -17,20 +17,13 @@ public sealed partial class MonitorWorkspace
 
     internal void ApplyRecordingLanguage()
     {
-        OutputCard.RecordingLabelHeading.Text = StudioLabels.Get("RecordingLabelHeading");
-        OutputCard.RecordingLabelBox.PlaceholderText = StudioLabels.Get("RecordingLabelPlaceholder");
-        OutputCard.OutputHeading.Text = StudioLabels.Get("Output");
-        OutputCard.OutputHelpText.Text = StudioLabels.Get("OutputHelp");
-        OutputCard.BrowseLabel.Text = StudioLabels.Get("Browse");
+        OutputCard.ApplyDestinationLanguage(StudioLabels.Get);
         OutputCard.ApplyEncodingLanguage(StudioLabels.Get);
         UpdateCommands();
     }
 
-    private readonly RecordingFolderProbe<(ulong AvailableBytes, ulong TotalBytes)> space = new(RecordingFolderSpace.QueryVolume);
+    private readonly RecordingStorageMonitor space = new();
     private readonly DispatcherTimer spaceTimer = new() { Interval = TimeSpan.FromSeconds(5) };
-    private string? capacityFolder;
-    private string? measuredFolder;
-    private (ulong AvailableBytes, ulong TotalBytes)? volume;
 
     private void RememberEncoding()
     {
@@ -43,36 +36,17 @@ public sealed partial class MonitorWorkspace
 
     private void RefreshCapacity(bool query = false)
     {
-        var folder = OutputDirectory.Text.Trim();
-        if (folder != capacityFolder)
-        {
-            capacityFolder = folder;
-            measuredFolder = null;
-            volume = null;
-            query = true;
-        }
         if (!presented || closed)
         {
             space.Clear();
             return;
         }
-        if (!Path.IsPathFullyQualified(folder))
-        {
-            space.Clear();
-            measuredFolder = folder;
-        }
-        else if (query)
-        {
-            _ = space.RefreshAsync(folder, (path, result) =>
-            {
-                measuredFolder = path;
-                volume = result;
-                RefreshCapacity();
-            });
-        }
-        RecordingCapacity? capacity = volume is { } current ? EstimateCapacity(current.AvailableBytes) : null;
-        OutputCard.ShowStorage(StatusFooter, folder, measuredFolder, capacity, volume?.TotalBytes ?? 0, StudioLabels.Get, StudioLabels.Culture);
+        _ = space.RefreshAsync(OutputDirectory.Text.Trim(), ShowCapacity, query);
+        ShowCapacity();
     }
+
+    private void ShowCapacity() =>
+        OutputCard.ShowStorage(StatusFooter, OutputDirectory.Text.Trim(), space.Reading, EstimateCapacity, StudioLabels.Get, StudioLabels.Culture);
 
     private RecordingCapacity EstimateCapacity(ulong available)
     {
