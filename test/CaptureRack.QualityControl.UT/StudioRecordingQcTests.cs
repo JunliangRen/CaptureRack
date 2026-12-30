@@ -38,16 +38,18 @@ public sealed class StudioRecordingQcTests : IDisposable
         string Label(string key) => culture.Name + "/" + key;
         var callbacks = new Queue<Action>();
         var rows = new List<QcSessionHistoryEntry>();
-        var presenter = new StudioRecordingQc(callbacks.Enqueue, rows.Add, Label, () => culture);
+        CultureInfo CurrentCulture() => culture;
+        var presenter = new StudioRecordingQc(callbacks.Enqueue, rows.Add, Label, CurrentCulture, new RecordedClipQcQueue().Enqueue);
 
-        await presenter.CheckAsync(queued);
+        await presenter.PublishedAsync(path, capture, active);
         Assert.Empty(rows);
         culture = CultureInfo.GetCultureInfo("ja-JP");
         foreach (var callback in callbacks) callback();
-        Assert.Equal(2, rows.Count);
-        Assert.Equal(queued with { TitleKey = "QcChecking" }, rows[0]);
+        Assert.Equal(3, rows.Count);
+        Assert.Equal(queued, rows[0]);
+        Assert.Equal(queued with { TitleKey = "QcChecking" }, rows[1]);
         var expected = queued.WithResult(QcSessionHistoryEntry.KindFor(analyzer.Kind), baseline, Label, culture);
-        var actual = rows[1];
+        var actual = rows[2];
         Assert.Equal((active.Id, active.CheckedAt, path, queued.Kind), (actual.Id, actual.CheckedAt, actual.FilePath, actual.Kind));
         Assert.Same(capture, actual.CaptureLog);
         Assert.Equal((expected.TitleKey, expected.Summary, expected.Severity), (actual.TitleKey, actual.Summary, actual.Severity));
@@ -78,38 +80,156 @@ public sealed class StudioRecordingQcTests : IDisposable
     {
         var path = Path.Combine(folder.FullName, "one.dv");
         await File.WriteAllBytesAsync(path, DvStreamTests.MakeFrame(0, 1), TestContext.Current.CancellationToken);
-        var clip = QcSessionHistoryEntry.ForPublishedRecording(path, null);
+        var clip = QcSessionHistoryEntry.ForRecording(Guid.NewGuid(), path, "RecordingActive", "", TelemetrySeverity.Info);
         var callbacks = new Queue<Action>();
         var rows = new List<QcSessionHistoryEntry>();
         var presenter = new StudioRecordingQc(defer ? callbacks.Enqueue : action => action(), rows.Add,
-            _ => throw new FormatException("Invalid result label"), () => CultureInfo.InvariantCulture);
-        await presenter.CheckAsync(clip);
+            _ => throw new FormatException("Invalid result label"), () => CultureInfo.InvariantCulture, new RecordedClipQcQueue().Enqueue);
+        await presenter.PublishedAsync(path, null, clip);
         foreach (var callback in callbacks) callback();
 
-        Assert.Equal(["QcChecking", "QcFailed"], rows.Select(row => row.TitleKey));
-        Assert.Equal((clip.Id, clip.FilePath, "Invalid result label"), (rows[1].Id, rows[1].FilePath, rows[1].Summary));
+        Assert.Equal(["ClipQcQueued", "QcChecking", "QcFailed"], rows.Select(row => row.TitleKey));
+        Assert.Equal((clip.Id, clip.FilePath, "Invalid result label"), (rows[2].Id, rows[2].FilePath, rows[2].Summary));
     }
 
-    [Fact]
-    public async Task ClosedViewCanDiscardBothUpdatesWhileMediaQcStillWritesItsReport()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClosedViewCanDiscardUpdatesWhileMediaQcStillWritesItsReport(bool disposed)
     {
         var path = Path.Combine(folder.FullName, "closed.mkv");
         var token = TestContext.Current.CancellationToken;
         await File.WriteAllBytesAsync(path, new byte[8], token);
-        var entry = QcSessionHistoryEntry.ForPublishedRecording(path, null);
-        int notifications = 0;
-        var presenter = new StudioRecordingQc(_ => notifications++, _ => Assert.Fail("The view is closed."),
-            _ => throw new InvalidOperationException("The view has released its resources."),
-            () => throw new InvalidOperationException("The view has released its resources."));
         var queue = new RecordedClipQcQueue();
-        await queue.EnqueueOnWorker(path, () => presenter.CheckAsync(entry)).WaitAsync(token);
+        int notifications = 0;
+        var presenter = new StudioRecordingQc(_ =>
+        {
+            notifications++;
+            ObjectDisposedException.ThrowIf(disposed, this);
+        }, _ => Assert.Fail("The view is closed."),
+            _ => throw new InvalidOperationException("The view has released its resources."),
+            () => throw new InvalidOperationException("The view has released its resources."), queue.EnqueueOnWorker);
+        await presenter.PublishedAsync(path, null).WaitAsync(token);
 
-        Assert.Equal(2, notifications);
+        Assert.Equal(3, notifications);
         Assert.Equal(0, queue.Count);
         var report = Assert.Single(folder.GetFiles("*.capture.json"));
         using var json = JsonDocument.Parse(await File.ReadAllBytesAsync(report.FullName, token));
         Assert.Equal(path, json.RootElement.GetProperty("file").GetString());
         Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("capture").ValueKind);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TwoPublishedClipsReserveReportsAndFinishInOrderAcrossClose(bool worker)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var queue = new RecordedClipQcQueue();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callbacks = new System.Collections.Concurrent.ConcurrentQueue<Action>();
+        var history = new QcSessionHistory();
+        var updates = new List<QcSessionHistoryEntry>();
+        var presenter = new StudioRecordingQc(callbacks.Enqueue, row =>
+        {
+            updates.Add(row);
+            history.Record(row);
+        }, key => key, () => CultureInfo.InvariantCulture, worker ? queue.EnqueueOnWorker : queue.Enqueue);
+        var one = Path.Combine(folder.FullName, "a.dv");
+        var two = Path.Combine(folder.FullName, "b.dv");
+        await File.WriteAllBytesAsync(one, DvStreamTests.MakeFrame(0, 1), token);
+        await File.WriteAllBytesAsync(two, DvStreamTests.MakeFrame(4, 2), token);
+
+        _ = queue.EnqueueOnWorker("held.mov", () => release.Task);
+        var first = presenter.PublishedAsync(one, null);
+        var second = presenter.PublishedAsync(two, null);
+        var closing = queue.Completion;
+        try
+        {
+            Assert.Equal(3, queue.Count);
+            Assert.True(await queue.UsesReportPathsAsync(one));
+            Assert.True(await queue.UsesReportPathsAsync(two));
+            Assert.False(closing.IsCompleted);
+            Assert.Equal(2, callbacks.Count);
+            Assert.Empty(updates);
+        }
+        finally { release.TrySetResult(); }
+        await Task.WhenAll(first, second, closing).WaitAsync(token);
+
+        Assert.Equal(0, queue.Count);
+        Assert.False(await queue.UsesReportPathsAsync(one));
+        Assert.False(await queue.UsesReportPathsAsync(two));
+        while (callbacks.TryDequeue(out var apply)) apply();
+        Assert.Equal(["ClipQcQueued", "ClipQcQueued", "QcChecking", "DvCheckPassed", "QcChecking", "DvCheckPassed"],
+            updates.Select(row => row.TitleKey));
+        Assert.Equal([one, two, one, one, two, two], updates.Select(row => row.FilePath));
+        Assert.Equal(2, history.Entries.Count);
+        foreach (var row in history.Entries)
+        {
+            Assert.True(row.DvReport!.Success);
+            Assert.All(updates.Where(item => item.FilePath == row.FilePath),
+                item => Assert.Equal((row.Id, row.CheckedAt), (item.Id, item.CheckedAt)));
+        }
+    }
+
+    [Fact]
+    public async Task ReservationPrecedesQueuedNotificationEvenIfTheWorkerCanStartImmediately()
+    {
+        var path = Path.Combine(folder.FullName, "immediate.dv");
+        var token = TestContext.Current.CancellationToken;
+        await File.WriteAllBytesAsync(path, DvStreamTests.MakeFrame(0, 1), token);
+        var rows = new List<string>();
+        bool reserved = false;
+        bool finished = false;
+        async Task Schedule(string file, Func<Task> run)
+        {
+            Assert.Equal(path, file);
+            reserved = true;
+            await run();
+            finished = true;
+        }
+        var presenter = new StudioRecordingQc(action => action(), row =>
+        {
+            Assert.True(reserved);
+            Assert.False(finished);
+            rows.Add(row.TitleKey);
+        }, key => key, () => CultureInfo.InvariantCulture, Schedule);
+        await presenter.PublishedAsync(path, null).WaitAsync(token);
+        Assert.True(finished);
+        Assert.Equal(["ClipQcQueued", "QcChecking", "DvCheckPassed"], rows);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("saved.mov")]
+    public void RecordingFailureRetainsClipIdentityAndTheLastKnownPath(string? published)
+    {
+        var history = new QcSessionHistory();
+        var presenter = new StudioRecordingQc(action => action(), row => history.Record(row),
+            key => key, () => CultureInfo.InvariantCulture, (_, _) => throw new InvalidOperationException("Unexpected QC"));
+        var active = presenter.Started(Path.Combine(folder.FullName, "target.mkv"));
+        Assert.Equal("RecordingActive", Assert.Single(history.Entries).TitleKey);
+        var saved = published == null ? null : Path.Combine(folder.FullName, published);
+        presenter.Failed(active, new IOException("checkpoint conflict"), saved);
+        var failed = Assert.Single(history.Entries);
+        Assert.Equal((active.Id, active.CheckedAt), (failed.Id, failed.CheckedAt));
+        Assert.Equal((saved ?? active.FilePath, published ?? "target.mkv"), (failed.FilePath, failed.FileName));
+        Assert.Equal(("RecordingFailed", "checkpoint conflict", TelemetrySeverity.Danger),
+            (failed.TitleKey, failed.Summary, failed.Severity));
+    }
+
+    [Fact]
+    public async Task ReservationFailureKeepsThePublishedPathAndCaptureEvidence()
+    {
+        var rows = new List<QcSessionHistoryEntry>();
+        var check = new StudioRecordingQc(action => action(), rows.Add, key => key, () => CultureInfo.InvariantCulture,
+            (_, _) => throw new IOException("Queue unavailable"));
+        var capture = new QcCaptureLog("test", "", "", "", "", default, default,
+            new(1, 1600, "", 16, "", 720, 486), 1, 0, 0, 0, 1, null, null, []);
+        await check.PublishedAsync("published.mov", capture);
+        var failure = Assert.Single(rows);
+        Assert.Equal(("published.mov", "QcFailed", "Queue unavailable"), (failure.FileName, failure.TitleKey, failure.Summary));
+        Assert.Same(capture, failure.CaptureLog);
     }
 
     [Theory]
@@ -121,20 +241,22 @@ public sealed class StudioRecordingQcTests : IDisposable
     {
         var valid = Path.Combine(folder.FullName, "next.dv");
         await File.WriteAllBytesAsync(valid, DvStreamTests.MakeFrame(0, 1), TestContext.Current.CancellationToken);
-        var first = QcSessionHistoryEntry.ForPublishedRecording(Path.Combine(folder.FullName, missing), null);
-        var next = QcSessionHistoryEntry.ForPublishedRecording(valid, null);
-        var rows = new List<QcSessionHistoryEntry>();
-        var check = new StudioRecordingQc(action => action(), rows.Add, key => key, () => CultureInfo.InvariantCulture);
+        var rows = new System.Collections.Concurrent.ConcurrentQueue<QcSessionHistoryEntry>();
         var queue = new RecordedClipQcQueue();
-        var failure = queue.EnqueueOnWorker(first.FilePath, () => check.CheckAsync(first));
-        var success = queue.EnqueueOnWorker(next.FilePath, () => check.CheckAsync(next));
+        var check = new StudioRecordingQc(action => action(), rows.Enqueue, key => key, () => CultureInfo.InvariantCulture,
+            queue.EnqueueOnWorker);
+        var failure = check.PublishedAsync(Path.Combine(folder.FullName, missing), null);
+        var success = check.PublishedAsync(valid, null);
         await Task.WhenAll(failure, success).WaitAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(["QcChecking", "QcFailed", "QcChecking", "DvCheckPassed"], rows.Select(row => row.TitleKey));
-        Assert.Equal([first.Id, first.Id, next.Id, next.Id], rows.Select(row => row.Id));
-        Assert.Equal(TelemetrySeverity.Danger, rows[1].Severity);
-        Assert.False(string.IsNullOrWhiteSpace(rows[1].Summary));
-        Assert.Equal(1, rows[3].DvReport!.Analysis.Frames);
+        var first = rows.Where(row => row.FileName == missing).ToArray();
+        var next = rows.Where(row => row.FilePath == valid).ToArray();
+        Assert.Equal(["ClipQcQueued", "QcChecking", "QcFailed"], first.Select(row => row.TitleKey));
+        Assert.Equal(["ClipQcQueued", "QcChecking", "DvCheckPassed"], next.Select(row => row.TitleKey));
+        Assert.NotEqual(Assert.Single(first.Select(row => row.Id).Distinct()), Assert.Single(next.Select(row => row.Id).Distinct()));
+        Assert.Equal(TelemetrySeverity.Danger, first[2].Severity);
+        Assert.False(string.IsNullOrWhiteSpace(first[2].Summary));
+        Assert.Equal(1, next[2].DvReport!.Analysis.Frames);
         Assert.Equal(0, queue.Count);
     }
 }

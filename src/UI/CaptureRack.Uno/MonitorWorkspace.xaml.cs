@@ -42,14 +42,14 @@ public sealed partial class MonitorWorkspace : UserControl
     private StereoLevels? displayedSpectrum;
     private TestSignalEvents? displayedEvents;
     internal StudioLayoutSelection LayoutSelection { get; } = new();
-    private TestSignalRecording? recording;
-    private string? recordingTransitionKey;
-    private bool ChangingRecording => recordingTransitionKey != null;
+    private readonly RecordingSession<TestSignalRecording> testClips = new();
+    private TestSignalRecording? Recording => testClips.Active;
+    private bool ChangingRecording => testClips.IsTransitioning;
     private bool pickingOutput;
     private bool canRecord;
     internal event Action<Task<TestSignalRecording>>? RecordingStarted;
     internal event Action? SourceAvailabilityChanged;
-    internal bool WritingClip => (recording != null || camera?.IsRecording == true) && !ChangingRecording;
+    internal bool WritingClip => (Recording != null || camera?.IsRecording == true) && !ChangingRecording;
     internal bool CapturingToFile => WritingClip && camera?.IsFinalizing != true;
     internal bool SessionActive { get; private set; }
     internal bool CanSwitchSource => Scenario.IsEnabled;
@@ -97,7 +97,7 @@ public sealed partial class MonitorWorkspace : UserControl
         if (session is null && camera?.IsCapturing != true)
         {
             Metrics.Show(camera?.BuildLiveTelemetry(0, StudioLabels.Get, StudioLabels.Culture) ?? VideoTelemetry.IdleMetrics(StudioLabels.Get));
-            if (frame == null && recording == null) ShowClipStatus(StudioLabels.Get("Idle"));
+            if (frame == null && Recording == null) ShowClipStatus(StudioLabels.Get("Idle"));
         }
         ShowStageSignal();
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FullScreenButton, StudioLabels.Get("PreviewFullScreen"));
@@ -225,7 +225,7 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private void UpdateRecordingIndicators()
     {
-        bool writing = recording != null || camera?.IsRecording == true;
+        bool writing = Recording != null || camera?.IsRecording == true;
         MonitorViewport.MonitorPicture.ShowRecording(writing, presented);
         ClipClock.AnimateRecording(writing && presented && !fullscreen);
         CapturePage.ShowRecordingSweep(CapturingToFile, presented && !fullscreen);
@@ -384,18 +384,22 @@ public sealed partial class MonitorWorkspace : UserControl
         }
         if (closed || stopping || ChangingRecording || session is not { } active)
             return;
-        recordingTransitionKey = recording is null ? "StartingRecording" :
-            Path.GetExtension(recording.Path) == ".mov" ? "FinalizingMov" : "StopRecording";
-        UpdateCommands();
         try
         {
-            if (recording is { } current)
+            if (Recording != null)
             {
-                ShowClipStatus(StudioLabels.Get("DsRecordFinalizing"), path: current.Path);
-                await active.StopRecordingAsync();
+                await testClips.FinishAsync(async current =>
+                {
+                    ShowClipStatus(StudioLabels.Get("DsRecordFinalizing"), path: current.Path);
+                    var clip = await active.StopRecordingAsync();
+                    if (!closed) ShowClipResult(clip);
+                }, UpdateCommands);
+                return;
             }
-            else
+
+            await testClips.StartAsync(() =>
             {
+                UpdateCommands();
                 var directory = OutputDirectory.Text.Trim();
                 if (!Path.IsPathFullyQualified(directory))
                     throw new ArgumentException("Enter an absolute output folder.");
@@ -410,12 +414,13 @@ public sealed partial class MonitorWorkspace : UserControl
                     return active.StartRecording(path, encoding);
                 });
                 RecordingStarted?.Invoke(start);
-                var handle = await start;
+                return start;
+            }, handle =>
+            {
                 if (closed) return;
-                recording = handle;
                 ShowClipStatus(StudioLabels.Get("RecordingActive"), path: handle.Path);
                 _ = ObserveRecordingAsync(handle);
-            }
+            });
         }
         catch (Exception ex)
         {
@@ -423,28 +428,31 @@ public sealed partial class MonitorWorkspace : UserControl
         }
         finally
         {
-            recordingTransitionKey = null;
             if (!closed) UpdateCommands();
         }
     }
 
     private async Task ObserveRecordingAsync(TestSignalRecording handle)
     {
-        string title;
-        string? detail;
-        string? path = null;
-        try
+        TestSignalRecordedClip clip;
+        try { clip = await handle.Completion; }
+        catch (Exception ex)
         {
-            var clip = await handle.Completion;
-            path = clip.Path;
-            detail = clip.Capture.CaptureError;
-            title = StudioLabels.Get(detail == null ? "ClipSaved" : "RecordingFailed");
+            if (closed || !testClips.TryReleaseCompleted(handle)) return;
+            ShowClipStatus(StudioLabels.Get("RecordingFailed"), ex.Message, severity: InfoBarSeverity.Error);
+            UpdateCommands();
+            return;
         }
-        catch (Exception ex) { title = StudioLabels.Get("RecordingFailed"); detail = ex.Message; }
-        if (closed || !ReferenceEquals(recording, handle)) return;
-        recording = null;
-        ShowClipStatus(title, detail, path, detail == null ? InfoBarSeverity.Success : InfoBarSeverity.Error);
+        if (closed || !testClips.TryReleaseCompleted(handle)) return;
+        ShowClipResult(clip);
         UpdateCommands();
+    }
+
+    private void ShowClipResult(TestSignalRecordedClip clip)
+    {
+        var detail = clip.Capture.CaptureError;
+        ShowClipStatus(StudioLabels.Get(detail == null ? "ClipSaved" : "RecordingFailed"), detail, clip.Path,
+            detail == null ? InfoBarSeverity.Success : InfoBarSeverity.Error);
     }
 
     private void ShowClipStatus(string text, string? message = null, string? path = null, InfoBarSeverity severity = InfoBarSeverity.Informational)
@@ -495,7 +503,7 @@ public sealed partial class MonitorWorkspace : UserControl
     {
         if (CaptureCommands is null || OutputDirectory is null || !encodingControlsReady) return;
         bool receiving = session != null || camera?.IsCapturing == true;
-        bool writing = recording != null || camera?.IsRecording == true;
+        bool writing = Recording != null || camera?.IsRecording == true;
         bool transition = ChangingRecording || camera?.IsFinalizing == true;
         ShowStageSignal();
         RefreshFooterSignal();
@@ -505,7 +513,8 @@ public sealed partial class MonitorWorkspace : UserControl
         {
             DeckLinkMonitorInput { IsRecording: false } => "StartingRecording",
             not null => "DsRecordFinalizing",
-            _ => recordingTransitionKey
+            _ when testClips.IsFinishing => Path.GetExtension(Recording?.Path) == ".mov" ? "FinalizingMov" : "StopRecording",
+            _ => ChangingRecording ? "StartingRecording" : null
         };
         CapturePage.ShowRecordingTransition(RecordingTransitionText.Resolve(transition, transitionKey,
             camera is { IsFinalizing: true } and not DeckLinkMonitorInput ? camera.RecordingDetail : null, StudioLabels.Get));
@@ -677,8 +686,8 @@ public sealed partial class MonitorWorkspace : UserControl
         var now = Environment.TickCount64;
         if (now >= nextMetricsUpdate)
         {
-            string elapsed = ClipClock.Update(recording != null);
-            if ((fullscreen || externalPreview != null) && recording != null) FullCommands.UpdateClockText(elapsed);
+            string elapsed = ClipClock.Update(Recording != null);
+            if ((fullscreen || externalPreview != null) && Recording != null) FullCommands.UpdateClockText(elapsed);
             if (displayedAudio != active.AudioInfo)
             {
                 displayedAudio = active.AudioInfo;

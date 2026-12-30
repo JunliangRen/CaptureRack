@@ -60,8 +60,14 @@ public sealed partial class MainPage : Page
         navigationOwner = MonitorContent.CapturePage;
         MonitorContent.PreferenceWriteStatus += UpdatePreferenceWriteNotice;
         var dispatcher = DispatcherQueue;
-        recordingQc = new(action => dispatcher.TryEnqueue(() => { if (!closing) action(); }),
-            PublishBackground, StudioLabels.Get, () => StudioLabels.Culture);
+        recordingQc = new(action =>
+        {
+            if (dispatcher.HasThreadAccess)
+            {
+                if (!closing) action();
+            }
+            else dispatcher.TryEnqueue(() => { if (!closing) action(); });
+        }, PublishBackground, StudioLabels.Get, () => StudioLabels.Culture, recordedQc.EnqueueOnWorker);
         inspector = new(MonitorContent.SpeakerPreferences.InspectorPinned);
         StudioHeader.SourceSelected += SelectSource;
         BindDeckLinkInspector();
@@ -359,15 +365,8 @@ public sealed partial class MainPage : Page
         RefreshFooterQc();
     }
 
-    private void QueueCameraQc(string path, QcCaptureLog? capture)
-    {
-        var entry = QcSessionHistoryEntry.ForPublishedRecording(path, capture);
-        PublishBackground(entry);
-        _ = CheckRecordingOnWorker(entry);
-    }
-
-    private Task CheckRecordingOnWorker(QcSessionHistoryEntry entry) =>
-        recordedQc.EnqueueOnWorker(entry.FilePath, () => recordingQc.CheckAsync(entry));
+    private void QueueCameraQc(string path, QcCaptureLog? capture) =>
+        _ = recordingQc.PublishedAsync(path, capture);
 
     private void ObserveNewRecording(Task<TestSignalRecording> opening)
     {
@@ -378,27 +377,15 @@ public sealed partial class MainPage : Page
             TestSignalRecording handle;
             try { handle = await opening; }
             catch (Exception) { return; } // The start command presents the opening error.
-            var entry = QcSessionHistoryEntry.ForRecording(Guid.NewGuid(), handle.Path, "RecordingActive", "", TelemetrySeverity.Info);
-            recordingQc.Show(entry);
+            var entry = recordingQc.Started(handle.Path);
             TestSignalRecordedClip clip;
             try { clip = await handle.Completion; }
             catch (Exception ex)
             {
-                var path = handle.PublishedPath ?? entry.FilePath;
-                recordingQc.Show(entry with { FilePath = path, FileName = Path.GetFileName(path), TitleKey = "RecordingFailed",
-                    Summary = ex.Message, Severity = TelemetrySeverity.Danger });
+                recordingQc.Failed(entry, ex, handle.PublishedPath);
                 return;
             }
-            entry = QcSessionHistoryEntry.ForPublishedRecording(clip.Path, clip.Capture, entry);
-            recordingQc.Show(entry);
-            try
-            {
-                await CheckRecordingOnWorker(entry);
-            }
-            catch (Exception ex)
-            {
-                recordingQc.Show(entry.WithQcFailure(ex));
-            }
+            await recordingQc.PublishedAsync(clip.Path, clip.Capture, entry);
         });
         clipChecks.Add((opening, check));
     }

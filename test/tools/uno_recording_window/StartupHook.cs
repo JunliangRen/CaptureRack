@@ -997,6 +997,7 @@ public static partial class StartupHook
                 : Part(workspace, name));
             T? Field<T>(string name) where T : class =>
                 workspace.GetType().GetField(name, Members)!.GetValue(workspace) as T;
+            TestSignalRecording? Recording() => Field<RecordingSession<TestSignalRecording>>("testClips")!.Active;
             T FlyoutControl<T>(string name) => (T)workspace.GetType().GetProperty(name, Members)!.GetValue(workspace)!;
             void Button(string name) => Press(Control<ButtonBase>(name));
             var format = Control<ComboBox>("RecordingFormat");
@@ -1164,7 +1165,7 @@ public static partial class StartupHook
                         (Border)Part(workspace, "FooterFinalizingPill"), (ProgressRing)Part(workspace, "FooterFinalizingSpinner"),
                         (TextBlock)Part(workspace, "FooterFinalizingText"), caption, ToggleClip, settle);
                     var previewName = ((TextBlock)Part(outputCard, "RecordingFilenamePreview")).Text;
-                    await CheckTransition("Starting recording", () => Until(() => Field<TestSignalRecording>("recording")?.VideoFrames > 5, "first encoded packets"));
+                    await CheckTransition("Starting recording", () => Until(() => Recording()?.VideoFrames > 5, "first encoded packets"));
                     CheckDestination(outputCard, false);
                     if (InvokeShortcut("Preview")) throw new InvalidOperationException("Preview stopped during recording.");
                     StudioWindowContract.CheckCaptureActions(workspace, true);
@@ -1180,7 +1181,7 @@ public static partial class StartupHook
                             "EnableDeinterlaceQuickButton" }.Any(name =>
                                 ((Button)Control<UserControl>("OutputCard").FindName(name)).IsEnabled))
                         throw new InvalidOperationException("Recording settings still accept keyboard input during recording.");
-                    var clip = Field<TestSignalRecording>("recording")!;
+                    var clip = Recording()!;
                     ClipFilenameCheck.Verify(previewName, clip.Path);
                     if (index == 0)
                     {
@@ -1197,7 +1198,7 @@ public static partial class StartupHook
                             throw new InvalidOperationException("QC gate did not hold the first clip.");
                         await StudioWindowContract.CheckRecordingNavigationAsync(page, Header(page), outputCard,
                             Labels(outputCard), Press, Until);
-                        if (!ReferenceEquals(clip, Field<TestSignalRecording>("recording")) ||
+                        if (!ReferenceEquals(clip, Recording()) ||
                             Part(qcPanel, "QcHistoryList") is not Control { IsEnabled: true })
                             throw new InvalidDataException("Navigation changed the recording or disabled history.");
                         release.TrySetResult();
@@ -1214,7 +1215,7 @@ public static partial class StartupHook
                         throw new InvalidOperationException("The recording ended before the stop command.");
                     }
                     Task StopClip() => CheckTransition("Stop recording", () =>
-                        Until(() => record.IsEnabled && Field<TestSignalRecording>("recording") is null, "finalization"));
+                        Until(() => record.IsEnabled && Recording() is null, "finalization"));
                     if (index == 0)
                         await StudioWindowContract.StopFromSettingsAsync(page, Press, Until, StopClip);
                     else
@@ -1277,8 +1278,8 @@ public static partial class StartupHook
                 await Until(() => record.IsEnabled, "preview resumed after manual QC");
                 Control<TextBox>("OutputDirectory").Text = Directory.CreateDirectory(Path.Combine(Evidence, "report-conflict")).FullName;
                 Button("RecordButton");
-                await Until(() => Field<TestSignalRecording>("recording")?.VideoFrames >= 3, "report conflict clip");
-                var conflicting = Field<TestSignalRecording>("recording")!;
+                await Until(() => Recording()?.VideoFrames >= 3, "report conflict clip");
+                var conflicting = Recording()!;
                 Action<NativeContainerAttempt> reserveReport = attempt =>
                 {
                     if (attempt.Status == NativeContainerStatus.Selected)
@@ -1298,7 +1299,7 @@ public static partial class StartupHook
                 Navigate(page, "CaptureModeButton");
                 Control<TextBox>("OutputDirectory").Text = Directory.CreateDirectory(Path.Combine(Evidence, "closing-clip")).FullName;
                 Button("RecordButton");
-                await Until(() => Field<TestSignalRecording>("recording")?.VideoFrames >= 5, "active clip before window close");
+                await Until(() => Recording()?.VideoFrames >= 5, "active clip before window close");
                 File.WriteAllText(Path.Combine(Evidence, "window.json"), JsonSerializer.Serialize(new { files, frameAfterStop = Frame(), savedWithReportError, priorMovie, caseSensitive }));
             }
             finally

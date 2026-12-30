@@ -160,14 +160,65 @@ public sealed record QcSessionHistoryEntry(
     internal QcReportFiles ReportFiles => new(FilePath, MovResult) { RfSourceReport = RfReport?.SourceReportPath };
 }
 
-// Run inside the host's recorded-clip queue. A closing desktop may stop presenting
-// updates while the queued file check still has to finish.
+// WinUI keeps the dispatcher alive through shutdown. Uno can block it on close,
+// so it supplies EnqueueOnWorker and posts presentation separately.
 internal sealed class StudioRecordingQc(Action<Action> present, Action<QcSessionHistoryEntry> publish,
-    Func<string, string> localize, Func<IFormatProvider> currentCulture)
+    Func<string, string> localize, Func<IFormatProvider> currentCulture, Func<string, Func<Task>, Task> enqueue)
 {
-    internal void Show(QcSessionHistoryEntry row) => present(() => publish(row));
+    internal QcSessionHistoryEntry Started(string target)
+    {
+        var row = QcSessionHistoryEntry.ForRecording(Guid.NewGuid(), target, "RecordingActive", "", TelemetrySeverity.Info);
+        Show(row);
+        return row;
+    }
 
-    internal async Task CheckAsync(QcSessionHistoryEntry clip)
+    internal void Failed(QcSessionHistoryEntry active, Exception error, string? publishedPath)
+    {
+        var path = publishedPath ?? active.FilePath;
+        Show(active with
+        {
+            FilePath = path,
+            FileName = Path.GetFileName(path),
+            TitleKey = "RecordingFailed",
+            Summary = error.Message,
+            Severity = TelemetrySeverity.Danger
+        });
+    }
+
+    private void Show(QcSessionHistoryEntry row) => Present(() => publish(row));
+
+    private void Present(Action update)
+    {
+        // Shutdown may dispose the dispatcher before the last clip is saved.
+        // Losing a UI notification must not cancel the file check or its report.
+        try { present(update); }
+        catch (ObjectDisposedException) { }
+    }
+
+    internal async Task PublishedAsync(string path, QcCaptureLog? capture, QcSessionHistoryEntry? active = null)
+    {
+        var row = QcSessionHistoryEntry.ForPublishedRecording(path, capture, active);
+        // Reserve the report names before exposing the row. A fast worker must not
+        // post "checking" before "queued", even when the dispatcher is busy.
+        var announced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var check = enqueue(path, async () =>
+            {
+                await announced.Task;
+                await CheckAsync(row);
+            });
+            try { Show(row); }
+            finally { announced.SetResult(); }
+            await check;
+        }
+        catch (Exception error)
+        {
+            Show(row.WithQcFailure(error));
+        }
+    }
+
+    private async Task CheckAsync(QcSessionHistoryEntry clip)
     {
         OfflineQcResult result;
         try
@@ -180,7 +231,7 @@ internal sealed class StudioRecordingQc(Action<Action> present, Action<QcSession
             Show(clip.WithQcFailure(error));
             return;
         }
-        present(() =>
+        Present(() =>
         {
             QcSessionHistoryEntry row;
             try { row = clip.WithResult(clip.Kind, result, localize, currentCulture()); }

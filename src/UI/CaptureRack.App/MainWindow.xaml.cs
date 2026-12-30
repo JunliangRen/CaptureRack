@@ -176,7 +176,7 @@ public sealed partial class MainWindow : Window
         activeModule = moduleRegistry.DefaultModule;
 
         InitializeComponent();
-        recordingQc = new(action => action(), PublishBackgroundQcEntry, L, () => settingsCulture);
+        recordingQc = new(action => action(), PublishBackgroundQcEntry, L, () => settingsCulture, clipChecks.Enqueue);
         windowCommands = new(pageNavigation)
         {
             ShowCapture = () => NavigateToPage(ActiveAppPage.Capture),
@@ -1614,10 +1614,7 @@ public sealed partial class MainWindow : Window
 
     private async Task QueueRecordingQcAsync(string path, QcCaptureLog? log)
     {
-        var entry = QcSessionHistoryEntry.ForPublishedRecording(path, log);
-        var completed = clipChecks.Enqueue(path, () => recordingQc.CheckAsync(entry));
-        PublishBackgroundQcEntry(entry);
-        await completed;
+        await recordingQc.PublishedAsync(path, log);
         if (!closing)
             UpdateControls();
     }
