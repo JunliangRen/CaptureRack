@@ -18,7 +18,6 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Windows.Storage.Pickers;
@@ -192,14 +191,25 @@ public sealed partial class MainWindow : Window
 
         InitializeComponent();
         recordingQc = new(action => action(), PublishBackgroundQcEntry, L, () => settingsCulture);
-        workspaceShortcuts = new StudioWorkspaceShortcuts
+        windowCommands = new(pageNavigation)
         {
-            Capabilities = () => ActiveWorkspaceCapabilities,
-            SelectLayout = layout => SetWorkspaceLayout(layout, saveIfDefaultable: true),
-            InputReserved = command => AnyDropdownOpen() || Studio.StudioShortcuts.UsesFocusedInput(command, RootShell.XamlRoot),
-            CanMute = () => (HasLiveCapture || RfHasAudio) && ActiveWorkspaceCapabilities.SupportsLocalAudioMonitor,
-            ToggleSpeaker = ToggleAudioMonitor,
-            InvokeTransport = InvokeWorkspaceTransport
+            ShowCapture = () => NavigateToPage(ActiveAppPage.Capture),
+            BackFromSettings = () => TryBackFromSettings(),
+            PopupOpen = () => AnyDropdownOpen() || Studio.StudioShortcuts.HasOpenPopup(RootShell.XamlRoot),
+            InspectorOpen = () => IsInspectorOpen,
+            ChangeInspector = ChangeInspector,
+            CanEnterFullscreen = () => StudioShortcutPolicy.CanEnterFullscreen(
+                EffectiveWorkspaceLayout, ActiveWorkspaceCapabilities.SupportsVideoPreview),
+            ToggleFullscreen = () => SetPreviewFullscreen(!previewFullscreen),
+            Workspace = new()
+            {
+                Capabilities = () => ActiveWorkspaceCapabilities,
+                SelectLayout = layout => SetWorkspaceLayout(layout, saveIfDefaultable: true),
+                InputReserved = command => AnyDropdownOpen() || Studio.StudioShortcuts.UsesFocusedInput(command, RootShell.XamlRoot),
+                CanMute = () => (HasLiveCapture || RfHasAudio) && ActiveWorkspaceCapabilities.SupportsLocalAudioMonitor,
+                ToggleSpeaker = ToggleAudioMonitor,
+                InvokeTransport = InvokeWorkspaceTransport
+            }
         };
         Studio.StudioShortcuts.Install(RootShell, InvokeStudioShortcut);
         RfPlaybackBar.Visibility = Visibility.Collapsed;
@@ -225,7 +235,6 @@ public sealed partial class MainWindow : Window
         RfMeasureButton.RfMeasureFlyout.Opened += RfMeasureFlyout_Opened;
         LumaCard.WaveformSelected += SelectScopeWaveform;
         LumaCard.IreScaleSelected += SelectScopeScale;
-        FooterRightCluster.OpenInspectorFromFooterRequested += OpenInspectorFromFooter_Click;
         FooterRightCluster.QcModeButtonRequested += QcModeButton_Click;
         FooterRightCluster.CancelQcButtonRequested += CancelQcButton_Click;
         FooterRightCluster.QcResultsButtonRequested += QcResultsButton_Click;
@@ -242,11 +251,8 @@ public sealed partial class MainWindow : Window
         LayoutSegmentTrack.Selected += LayoutModeButton_Click;
         TitleBarGrid.SourceSelected += SelectSourceFromRack;
         SourceRackFlyout.Opening += SourceRackFlyout_Opening;
-        ToggleInspectorButton.Click += ToggleInspectorButton_Click;
+        TitleBarGrid.BindInspector(windowCommands, CapturePage);
         OpenSettingsButton.Click += OpenSettings_Click;
-        WorkspacePage.InspectorScrim.Tapped += InspectorScrim_Tapped;
-        WorkspacePage.PinInspectorButton.Click += PinInspectorButton_Click;
-        WorkspacePage.CloseInspectorButton.Click += CloseInspectorButton_Click;
         Navigation.Capture.Click += CaptureModeButton_Click;
         Navigation.QualityControl.Click += QcModeButton_Click;
         InitializeRfSeekInput();
@@ -693,45 +699,14 @@ public sealed partial class MainWindow : Window
         UpdateWheelFallbackState();
     }
 
-    private void ToggleInspector()
+    private void ToggleInspector() => windowCommands.ToggleInspector();
+
+    private void ChangeInspector(InspectorAction action)
     {
-        if (activePage != ActiveAppPage.Capture)
-            NavigateToPage(ActiveAppPage.Capture);
-
-        var canDock = StudioShellLayout.CanDockInspector(lastWindowWidth);
-        inspectorState.Change(lastWindowWidth, InspectorAction.Toggle);
-        if (canDock) SettingsChanged();
-        UpdateInspectorLayout();
-    }
-
-    private void OpenInspectorFromFooter_Click(object sender, RoutedEventArgs e)
-    {
-        if (activePage != ActiveAppPage.Capture)
-            NavigateToPage(ActiveAppPage.Capture);
-
-        if (!IsInspectorOpen)
-            ToggleInspector();
-    }
-
-    private void ToggleInspectorButton_Click(object sender, RoutedEventArgs e) => ToggleInspector();
-
-    private void PinInspectorButton_Click(object sender, RoutedEventArgs e)
-    {
-        inspectorState.Change(lastWindowWidth, InspectorAction.Pin);
-        SettingsChanged();
-        UpdateInspectorLayout();
-    }
-
-    private void CloseInspectorButton_Click(object sender, RoutedEventArgs e)
-    {
-        inspectorState.Change(lastWindowWidth, InspectorAction.Close);
-        SettingsChanged();
-        UpdateInspectorLayout();
-    }
-
-    private void InspectorScrim_Tapped(object sender, TappedRoutedEventArgs e)
-    {
-        inspectorState.Change(lastWindowWidth, InspectorAction.Dismiss);
+        inspectorState.Change(lastWindowWidth, action);
+        if (action is InspectorAction.Pin or InspectorAction.Close ||
+            action == InspectorAction.Toggle && StudioShellLayout.CanDockInspector(lastWindowWidth))
+            SettingsChanged();
         UpdateInspectorLayout();
     }
 
@@ -1206,21 +1181,10 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private readonly StudioWorkspaceShortcuts workspaceShortcuts;
+    private readonly StudioWindowCommands windowCommands;
 
-    private bool InvokeStudioShortcut(StudioShortcut command)
-    {
-        switch (command)
-        {
-            case StudioShortcut.Fullscreen: return ToggleShortcutFullscreen();
-            case StudioShortcut.Escape: return ExitShortcut();
-            case StudioShortcut.Inspector when !previewFullscreen:
-                ToggleInspector();
-                return true;
-            default:
-                return workspaceShortcuts.TryInvoke(command, activePage == ActiveAppPage.Capture, previewFullscreen);
-        }
-    }
+    private bool InvokeStudioShortcut(StudioShortcut command) =>
+        windowCommands.TryInvoke(command, previewFullscreen, inspectorState.Overlay);
 
     private bool InvokeWorkspaceTransport(StudioShortcut command)
     {

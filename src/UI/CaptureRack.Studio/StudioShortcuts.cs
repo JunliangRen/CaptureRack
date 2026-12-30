@@ -38,11 +38,14 @@ internal static class StudioShortcuts
         Add(VirtualKey.O, StudioShortcut.OpenFile, VirtualKeyModifiers.Control);
     }
 
+    internal static bool HasOpenPopup(XamlRoot? root) =>
+        root != null && VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(p => p.Child is not ToolTip);
+
     internal static bool UsesFocusedInput(StudioShortcut command, XamlRoot? root)
     {
         if (root == null) return false;
         var focused = FocusManager.GetFocusedElement(root);
-        return command.UsesFocusedInput(VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(p => p.Child is not ToolTip),
+        return command.UsesFocusedInput(HasOpenPopup(root),
             focused is TextBox or NumberBox or RichEditBox or PasswordBox or AutoSuggestBox or ComboBox or ComboBoxItem,
             focused is Slider, focused is Button or CheckBox);
     }

@@ -27,6 +27,28 @@ internal static class StudioWindowContract
             throw new InvalidDataException("Window shortcuts changed while hiding their automatic tooltips.");
     }
 
+    internal static async Task CheckInspectorKeysAsync(FrameworkElement root, Func<StudioShortcut, bool> invoke,
+        Func<Func<bool>, string, Task> until)
+    {
+        root.UpdateLayout();
+        bool Open() => FindVisible(root, "InspectorPanel") != null;
+        bool initial = Open();
+        if (!invoke(StudioShortcut.Inspector)) throw new InvalidDataException("Inspector shortcut rejected.");
+        await until(() => Open() != initial, "Ctrl+I changed the inspector");
+        root.UpdateLayout();
+        bool overlay = FindVisible(root, "InspectorScrim") != null;
+        bool escaped = invoke(StudioShortcut.Escape);
+        if (escaped != overlay)
+        {
+            var popups = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot);
+            throw new InvalidDataException($"Escape handled={escaped} at {root.ActualWidth}, initial={initial}, overlay={overlay}, " +
+                $"open popups: {string.Join(", ", popups.Select(p => p.Child?.GetType().Name))}.");
+        }
+        if (!overlay && !invoke(StudioShortcut.Inspector))
+            throw new InvalidDataException("Ctrl+I did not restore the inspector.");
+        await until(() => Open() == initial, "restored inspector");
+    }
+
     internal static bool ShowsArrangedScopeRasters(Image waveform, Image vector)
     {
         if (waveform.ActualWidth <= 0 || waveform.ActualHeight <= 0 || vector.ActualWidth <= 0 || vector.ActualHeight <= 0)

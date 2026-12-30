@@ -74,25 +74,9 @@ public sealed partial class MainPage : Page
         RfContent.ReceiverKindChanged += UpdateMonitorPresentation;
         StudioHeader.SourceRackFlyout.Opening += (_, _) => UpdateSourceHeader();
         StudioSettingsButton.Click += OpenSettings_Click;
-        StudioHeader.ToggleInspectorButton.Click += (_, _) =>
-        {
-            if (pageNavigation.Current != ActiveAppPage.Capture) ShowWorkspace(true);
-            ChangeInspector(InspectorAction.Toggle);
-        };
-        foreach (var workspace in new[] { MonitorContent.CaptureWorkbench, RfContent.CaptureWorkbench })
-        {
-            workspace.PinInspectorButton.Click += (_, _) => ChangeInspector(InspectorAction.Pin);
-            workspace.CloseInspectorButton.Click += (_, _) => ChangeInspector(InspectorAction.Close);
-            workspace.InspectorScrim.Tapped += (_, _) => ChangeInspector(InspectorAction.Dismiss);
-        }
         RfContent.Footer.FooterStorageButton.Visibility = Visibility.Collapsed;
         foreach (var footer in new[] { MonitorContent.Footer, RfContent.Footer })
         {
-            footer.OpenInspectorFromFooterRequested += (_, _) =>
-            {
-                if (pageNavigation.Current != ActiveAppPage.Capture) ShowWorkspace(true);
-                if (!inspector.IsOpen(ActualWidth)) ChangeInspector(InspectorAction.Toggle);
-            };
             footer.QcResultsButtonRequested += (_, _) => ShowWorkspace(false);
             footer.QcModeButtonRequested += (_, _) => ShowWorkspace(false);
             footer.CancelQcButtonRequested += (_, _) => CancelActiveQc();
@@ -189,7 +173,7 @@ public sealed partial class MainPage : Page
             commands.CanSwitchDisplay = () => fullDisplayAvailable;
         }
         appWindow.Changed += (_, args) => { if (args.DidPresenterChange) RefreshPresenter(); };
-        InstallMonitorShortcuts();
+        InstallMonitorShortcuts(displayHost.Toggle);
     }
 
     private string? preferenceWriteError;

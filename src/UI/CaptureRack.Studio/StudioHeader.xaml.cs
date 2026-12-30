@@ -33,6 +33,18 @@ public sealed partial class StudioHeader : Grid
             Brush(selected ? "StudioAccentBrush" : "StudioHairlineBrush"), Brush(selected ? "StudioAccentBrush" : "StudioTextSecondaryBrush"));
     }
 
+    internal void BindInspector(StudioWindowCommands commands, params StudioCapturePage[] pages)
+    {
+        ToggleInspectorButton.Click += (_, _) => commands.ToggleInspector();
+        foreach (var page in pages)
+        {
+            page.StatusFooter.OpenInspectorFromFooterRequested += (_, _) => commands.OpenInspector();
+            page.Workbench.PinInspectorButton.Click += (_, _) => commands.ChangeInspector(InspectorAction.Pin);
+            page.Workbench.CloseInspectorButton.Click += (_, _) => commands.ChangeInspector(InspectorAction.Close);
+            page.Workbench.InspectorScrim.Tapped += (_, _) => commands.ChangeInspector(InspectorAction.Dismiss);
+        }
+    }
+
     internal void SetInspectorOpen(bool open) => ToggleInspectorButton.Background = open
         ? CaptureRack.App.StudioBrushes.Resolve(this, "StudioSegmentActiveBrush")
         : CaptureRack.App.StudioBrushes.Transparent;

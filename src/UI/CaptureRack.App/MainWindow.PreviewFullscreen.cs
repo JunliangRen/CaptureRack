@@ -25,36 +25,6 @@ public sealed partial class MainWindow
             SetPreviewFullscreen(false);
     }
 
-    private bool ToggleShortcutFullscreen()
-    {
-        if (!previewFullscreen && (activePage != ActiveAppPage.Capture || !StudioShortcutPolicy.CanEnterFullscreen(
-                EffectiveWorkspaceLayout, ActiveWorkspaceCapabilities.SupportsVideoPreview))) return false;
-        SetPreviewFullscreen(!previewFullscreen);
-        return true;
-    }
-
-    private bool ExitShortcut()
-    {
-        if (previewFullscreen)
-        {
-            SetPreviewFullscreen(false);
-            return true;
-        }
-
-        if (AnyDropdownOpen() || (RootShell.XamlRoot is { } root &&
-            Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.Child is not Microsoft.UI.Xaml.Controls.ToolTip)))
-            return false;
-
-        if (activePage == ActiveAppPage.Capture && inspectorState.Overlay)
-        {
-            inspectorState.Change(lastWindowWidth, InspectorAction.Dismiss);
-            UpdateInspectorLayout();
-            return true;
-        }
-
-        return activePage == ActiveAppPage.Settings && TryBackFromSettings();
-    }
-
     private void UpdatePreviewFullscreenButton() => MonitorViewport.MonitorPicture.SetFullscreen(previewFullscreen);
 
     private void UpdatePreviewFullscreenIcon()

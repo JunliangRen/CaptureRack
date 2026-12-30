@@ -424,7 +424,17 @@ def verify_monitor(ui, app, endpoint):
     ui.bounds("BackButton")
     mouse("key", "alt+Left")
     ui.bounds("CheckFileButton")
-    ui.click_control("CaptureModeButton")
+    ui.click_control("OpenSettingsButton")
+    ui.bounds("BackButton")
+    mouse("key", "Escape")
+    ui.bounds("CheckFileButton")
+    # Ctrl+I from QC must return to Capture and open the narrow inspector exactly once.
+    mouse("key", "ctrl+i")
+    ui.bounds("CloseInspectorButton")
+    mouse("key", "Escape")
+    wait("Escape dismisses the inspector", lambda: "CloseInspectorButton" not in
+         json.loads((ui.evidence / "studio-bounds.json").read_text()))
+    ui.bounds("LayoutFocusBtn")
     ui.click_control("OpenSettingsButton")
     ui.click_control("AudioOutputPicker")
     # The private server has A then B. Keyboard selection also works when OCR splits the sink name.

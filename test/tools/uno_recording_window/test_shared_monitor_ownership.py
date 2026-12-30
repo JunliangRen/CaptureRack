@@ -154,10 +154,26 @@ class SharedMonitorOwnership(unittest.TestCase):
     def test_studio_shortcuts_use_shared_dispatch_on_both_hosts(self):
         for host in ("CaptureRack.App/MainWindow.xaml.cs", "CaptureRack.Uno/MainPage.Shortcuts.cs"):
             code = (UI / host).read_text(encoding="utf8")
-            self.assertIn("new StudioWorkspaceShortcuts", code)
-            self.assertIn("workspaceShortcuts.TryInvoke(command,", code)
+            self.assertIn("StudioWindowCommands windowCommands", code)
+            self.assertIn("windowCommands.TryInvoke(command,", code)
+            self.assertNotIn("StudioShortcut.Escape", code)
+            self.assertNotIn("StudioShortcut.Inspector", code)
             self.assertNotIn("StudioShortcutPolicy.AllowsLayout", code)
             self.assertNotIn("case StudioShortcut.Mute", code)
+
+        router = (UI.parent / "Processing/CaptureRack.Monitoring/Session/StudioWindowCommands.cs").read_text(encoding="utf8")
+        self.assertIn("StudioWorkspaceShortcuts Workspace", router)
+        self.assertIn("Workspace.TryInvoke(command,", router)
+
+    def test_inspector_gestures_have_one_owner_across_all_capture_pages(self):
+        header = (UI / "CaptureRack.Studio/StudioHeader.xaml.cs").read_text(encoding="utf8")
+        for host in ("CaptureRack.App", "CaptureRack.Uno"):
+            source = "\n".join(p.read_text(encoding="utf8") for p in (UI / host).glob("*.cs"))
+            self.assertEqual(1, source.count(".BindInspector(windowCommands,"), host)
+            for binding in ("OpenInspectorFromFooterRequested", "ToggleInspectorButton.Click", "PinInspectorButton.Click",
+                            "CloseInspectorButton.Click", "InspectorScrim.Tapped"):
+                self.assertEqual(1, header.count(binding + " +="), binding)
+                self.assertNotIn(binding + " +=", source, host)
 
     def test_capture_buttons_and_shortcuts_dispatch_in_the_shared_controls(self):
         control = (UI / "CaptureRack.Studio/StudioCaptureCommands.xaml.cs").read_text(encoding="utf8")

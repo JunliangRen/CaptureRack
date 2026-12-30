@@ -328,6 +328,7 @@ public sealed partial class MainWindow
                     var pixels = (int)Math.Round((width - originalWidth) * RootShell.XamlRoot.RasterizationScale);
                     AppWindow.Resize(new Windows.Graphics.SizeInt32(original.Width + pixels, original.Height));
                     await Until(() => Math.Abs(RootShell.ActualWidth - width) < 0.55, "inspector threshold " + width);
+                    await StudioWindowContract.CheckInspectorKeysAsync(RootShell, InvokeStudioShortcut, Until);
                     foreach (var action in new[] { "initial", "toggle", "restore" })
                     {
                         if (action != "initial")

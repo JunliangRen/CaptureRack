@@ -976,6 +976,9 @@ public static partial class StartupHook
             }
             await CheckStudioSettingsAndReportsAsync(window, page);
             if (Environment.GetEnvironmentVariable("CAPTURERACK_SETTINGS_CHECK") == "1") return;
+            var shortcutMethod = page.GetType().GetMethod("RunStudioShortcut", Members)!;
+            bool InvokeWindowKey(StudioShortcut key) => shortcutMethod.Invoke(page, [key]) is true;
+            await StudioWindowContract.CheckInspectorKeysAsync(page, InvokeWindowKey, Until);
             var workspace = (UserControl)page.FindName("MonitorContent");
             T Control<T>(string name) where T : FrameworkElement => (T)(name is "PreviewButton" or "RecordButton"
                 ? Part(workspace, "CaptureCommands").FindName(name == "PreviewButton" ? "StartButton" : name)
@@ -1044,7 +1047,7 @@ public static partial class StartupHook
             var preferences = workspace.GetType().GetProperty("SpeakerPreferences", Members)!;
             StudioWindowContract.CheckMonitorBindings(options, (FrameworkElement)page.FindName("SettingsPage"),
                 () => ((CaptureRack.Core.Settings.DesktopPreferences)preferences.GetValue(workspace)!).AudioMonitorVolume,
-                key => page.GetType().GetMethod("RunStudioShortcut", Members)!.Invoke(page, [key]) is true);
+                InvokeWindowKey);
             var mute = (Button)Part(options, "AudioMonitorMuteButton");
             var route = (ComboBox)Part(options, "AudioMonitorRoutePicker");
             bool PairActivityMatches(params bool[] expected) => route.Items.OfType<ComboBoxItem>().Take(4)
