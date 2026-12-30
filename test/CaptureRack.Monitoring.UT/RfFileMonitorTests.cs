@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using CaptureRack.Core;
 using CaptureRack.Monitoring.Rf;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.SignalCapture;
 using Xunit;
 
@@ -808,6 +809,33 @@ public sealed class RfFileMonitorTests : IDisposable
         Assert.Null(session.Spectrum);
         Assert.Throws<ObjectDisposedException>(session.Play);
         using var exclusive = File.Open(file.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HiddenMonitorRetainsFinalReadoutThroughReplayAndSpectrumRestore(bool iq)
+    {
+        var file = WriteSamples(new short[8192], iq ? "page_0.048msps.cu8" : "page_0.048msps.s16");
+        await using var reader = new RfFileMonitorSession(file, null);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var playback = reader.PlayAsync(null, null, Stop);
+            reader.RenderSpectrum = false;
+            await playback.WaitAsync(Stop);
+            var end = reader.Snapshot;
+            Assert.Equal(file.Samples, end.Position);
+            Assert.False(end.IsPlaying);
+            Assert.Null(end.Error);
+            Assert.Equal(file.Samples, Assert.IsType<RfMeasurement>(end.Measurement).Frames);
+            Assert.Equal("StudioRfFileEnd", RfPlaybackStatus.From(file, end, null, null).TitleKey);
+            Assert.Null(reader.Spectrum);
+
+            reader.RenderSpectrum = true;
+            await reader.WaitForSpectrumAsync().WaitAsync(Stop);
+            Assert.NotNull(reader.Spectrum);
+            Assert.Equal(end, reader.Snapshot);
+        }
     }
 
     [Fact]

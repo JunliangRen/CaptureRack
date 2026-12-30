@@ -474,6 +474,49 @@ internal static class StudioWindowContract
         return (CaptureRack.Monitoring.Rf.RfFileMonitorSession?)legacy.GetValue(host);
     }
 
+    internal static async Task CheckRfPagePlaybackAsync(FrameworkElement root, string folder,
+        Func<string, Task> open, Func<CaptureRack.Monitoring.Rf.RfFileMonitorSession?> current, Button play, Slider seek,
+        Action<Button> press, Func<Func<bool>, string, Task> until, string playing, string end)
+    {
+        void Navigate(string name) => press((Button)(FindVisible(root, name) ?? throw new InvalidDataException(name)));
+        string? Title() => (FindVisible(root, "StatusTitleText") as TextBlock)?.Text;
+        // The last tone is only reached while hidden. A stale trace cannot pass on return.
+        bool ShowsTone(double fraction) => FindVisible(root, "InstrumentFft") is Canvas plot &&
+            ShowsRfCarrier(plot, fraction, scale: "100 kHz");
+        var path = Path.Combine(folder, "background_0.200msps.s16");
+        using (var output = new BinaryWriter(File.Create(path)))
+        {
+            for (int i = 0; i < 600_000; i++)
+                output.Write((short)Math.Round(16_384 * Math.Sin(Math.Tau * i / (i < 400_000 ? 4 : 8))));
+        }
+        await open(path);
+        var reader = current() ?? throw new InvalidDataException("No RF file reader.");
+        foreach (bool settings in new[] { false, true })
+        {
+            await until(() => play.IsEnabled && reader.RenderSpectrum, "RF spectrum visible before background playback");
+            press(play);
+            await until(() => reader.Snapshot is { IsPlaying: true, Position: > 0 } && Title() == playing && ShowsTone(.5),
+                "RF file advancing in Capture");
+            Navigate(settings ? "OpenSettingsButton" : "QcModeButton");
+            await until(() => !reader.RenderSpectrum && Title() == playing, "hidden RF spectrum with visible playback footer");
+            var first = reader.Snapshot.Position;
+            await until(() => reader.Snapshot is { IsPlaying: false } last && last.Position == reader.File.Samples,
+                "RF file reached EOF behind " + (settings ? "Settings" : "QC"));
+            if (reader.RenderSpectrum || first >= reader.File.Samples || current() != reader)
+                throw new InvalidDataException("Navigation interrupted RF playback or re-enabled hidden FFT.");
+            // Settings hides the idle footer. QC keeps it visible after the session ends.
+            if (settings) Navigate("QcModeButton");
+            await until(() => Title() == end, "RF footer shows EOF in QC");
+            Navigate("CaptureModeButton");
+            await until(() => reader.RenderSpectrum && ShowsTone(.25) && play.IsEnabled &&
+                seek.Value == seek.Maximum && Title() == end &&
+                FindVisible(root, "RfPlaybackTime") is TextBlock { Text: "00:00:03.0 / 00:00:03.0" },
+                "RF spectrum, clock and EOF after returning to Capture");
+            if (current() != reader || reader.Snapshot.IsPlaying)
+                throw new InvalidDataException("Returning from QC replaced or restarted the RF reader.");
+        }
+    }
+
     internal static async Task ReplacePlayingFileBeforeCloseAsync(string folder, Func<string, Task> open, Action play,
         Func<CaptureRack.Monitoring.Rf.RfFileMonitorSession?> current, Func<Func<bool>, string, Task> until)
     {
@@ -607,12 +650,12 @@ internal static class StudioWindowContract
         }
     }
 
-    internal static bool ShowsRfCarrier(Canvas panel, double fraction, bool iq = false)
+    internal static bool ShowsRfCarrier(Canvas panel, double fraction, bool iq = false, string scale = "10 MHz")
     {
         var grid = panel.Children.OfType<Canvas>().Single();
         var labels = grid.Children.OfType<TextBlock>();
         if (iq ? !labels.Any(label => label.Text.StartsWith('-') && label.Text.EndsWith("kHz", StringComparison.Ordinal))
-               : !labels.Any(label => label.Text == "10 MHz")) return false;
+               : !labels.Any(label => label.Text == scale)) return false;
         var rules = grid.Children.OfType<Microsoft.UI.Xaml.Shapes.Line>().Where(line => line.X1 < line.X2).ToArray();
         var trace = panel.Children.OfType<Microsoft.UI.Xaml.Shapes.Polyline>()
             .OrderBy(Canvas.GetZIndex).Last();

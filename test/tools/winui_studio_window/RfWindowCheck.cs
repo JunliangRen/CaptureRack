@@ -474,6 +474,10 @@ public sealed partial class MainWindow
             family.SelectedIndex = 0;
             await Until(() => !fieldSearch.IsPending, "return to RF only");
             TraceStatus("decode-reset");
+            Press(LayoutSpectrumBtn);
+            await StudioWindowContract.CheckRfPagePlaybackAsync(RootShell, evidence, OpenRfPlaybackPathAsync, Reader,
+                RfPlayPauseButton, RfSeek, Press, Until, L("StudioRfPlaying"), L("StudioRfFileEnd"));
+            Press(LayoutSplitBtn);
             foreach (bool pal in new[] { false, true })
             {
                 string system = pal ? "pal" : "ntsc";

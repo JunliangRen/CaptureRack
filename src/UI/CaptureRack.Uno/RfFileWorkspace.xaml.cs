@@ -679,8 +679,7 @@ public sealed partial class RfFileWorkspace : UserControl
             }
             else if (FileReader?.Snapshot is { } snapshot)
             {
-                ShowRfMetrics(snapshot.Measurement);
-                UpdateCommands();
+                RefreshPlaybackReadouts(snapshot);
                 if (!snapshot.IsPlaying && !working && !seeking && pendingSeek == null) clock.Stop();
             }
             return;
@@ -714,13 +713,19 @@ public sealed partial class RfFileWorkspace : UserControl
         {
             displayedState = state;
             nextTextUpdate = now + 100;
-            UpdateCommands();
-            if (!seeking && !Timeline.PointerDown && pendingSeek == null) ShowPosition(state.Position);
-            ShowPlaybackStatus(state);
-            ShowRfMetrics(state.Measurement);
+            RefreshPlaybackReadouts(state);
         }
         if (!state.IsPlaying && !working && !seeking && pendingSeek == null && !spectrumPending)
             clock.Stop();
+    }
+
+    // QC keeps the footer visible even after playback finishes and the paint clock stops.
+    private void RefreshPlaybackReadouts(RfFileMonitorSnapshot state)
+    {
+        UpdateCommands();
+        if (!seeking && !Timeline.PointerDown && pendingSeek == null) ShowPosition(state.Position);
+        ShowPlaybackStatus(state);
+        ShowRfMetrics(state.Measurement);
     }
 
     private RfMeasurement? latestMetrics;

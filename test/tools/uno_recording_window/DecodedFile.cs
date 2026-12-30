@@ -85,6 +85,8 @@ public static partial class StartupHook
         await StudioWindowContract.CheckRfSpectrumPanelsAsync(Control<Canvas>("ScopeFft"), Control<Canvas>("InstrumentFft"),
             () => ChooseLayout(workspace, "Focus"), () => ChooseLayout(workspace, "Spectrum"),
             position => Control<Slider>("Progress").Value = position / 20_000_000d, Until);
+        await StudioWindowContract.CheckRfPagePlaybackAsync(page, folder, Open, Reader, Control<Button>("PlayButton"),
+            Control<Slider>("Progress"), Press, Until, "Playing", "End of file");
         var evidence = new List<object>();
         foreach (bool pal in new[] { false, true })
         {
