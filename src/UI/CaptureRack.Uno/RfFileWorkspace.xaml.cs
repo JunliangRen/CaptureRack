@@ -34,7 +34,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private Studio.StudioRfSourceCard SourceCard => RfPanel.SourceCard;
     private Studio.StudioRfTuning Tuning => RfPanel.CaptureTuningCard;
     private Studio.StudioRfTelemetry Telemetry => RfPanel.Telemetry;
-    private TextBlock TuningWarning => RfPanel.TuningWarning;
     private TextBlock ClipStatus => RfPanel.ClipStatus;
     private StackPanel ReceiverControls => RfPanel.ReceiverNotices;
     private Button PlayButton => FileTransport.RfPlayPauseButton;
@@ -117,18 +116,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private bool bindingCatalog;
     private List<Func<string>> discoveryMessages = [];
 
-    private ComboBox DddRate => Tuning.DddRate;
-    private ComboBox DddFormat => Tuning.Format;
-    private ComboBox DddSwitches => Tuning.Sw401;
-    private CheckBox DddRamp => Tuning.TestRamp;
-    private ComboBox FrequencyPreset => Tuning.FrequencyPreset;
-    private ComboBox RatePreset => Tuning.RatePreset;
-    private ComboBox RtlMode => Tuning.RtlMode;
-    private ComboBox HifiFormat => Tuning.Format;
-    private NumberBox FrequencyHz => Tuning.Frequency;
-    private NumberBox InputRate => Tuning.CustomRate;
-    private global::CaptureRack.Studio.StudioVgaControl VgaControl => Tuning.VgaControl;
-    private Slider Vga => VgaControl.Slider;
+    private Slider Vga => Tuning.VgaControl.Slider;
     private TextBox IqFolder => ReceiverOutput.OutputPath;
     private Button BrowseIq => ReceiverOutput.BrowseButton;
     internal Studio.StudioStatusFooter Footer => StatusFooter;
@@ -212,12 +200,9 @@ public sealed partial class RfFileWorkspace : UserControl
             RememberRfSettings(rfSettings with { DeviceKey = SelectedDevice.Key });
             ApplyReceiverSelection();
         };
-        Vga.ValueChanged += Vga_Changed;
         BrowseIq.Click += BrowseIq_Click;
         IqFolder.TextChanged += IqFolder_Changed;
         ReceiverOutput.RecordingLabelBox.TextChanged += (_, _) => ShowCapacity();
-        DddRamp.Checked += (_, _) => ShowCapacity();
-        DddRamp.Unchecked += (_, _) => ShowCapacity();
         IdlePreview.PlaceholderStartButton.Click += (sender, args) =>
         {
             if (!receiverMode && file == null) Open_Click(sender, args);
@@ -251,26 +236,9 @@ public sealed partial class RfFileWorkspace : UserControl
         };
         rfHistory.Changed += PresentClip;
         spaceClock.Tick += (_, _) => RefreshCapacity();
-        foreach (var menu in new[] { RtlMode, FrequencyPreset, RatePreset, DddRate, DddSwitches })
-            menu.SelectionChanged += (_, _) => SaveTuning();
-        HifiFormat.SelectionChanged += (_, _) => SaveTuning(formatEdited: true);
-        DddRamp.Checked += (_, _) => SaveTuning();
-        DddRamp.Unchecked += (_, _) => SaveTuning();
-        Vga.ValueChanged += (_, _) => SaveTuning();
-        FrequencyHz.ValueChanged += (_, _) => SaveTuning();
-        InputRate.ValueChanged += (_, _) => SaveTuning();
+        Tuning.Edited += OnTuningEdited;
         DecoderToolbar.DecoderChanged += _ => SaveDecoder();
         DecoderToolbar.DisplayChanged += _ => SaveDecoder();
-        foreach (var menu in new[] { RtlMode, HifiFormat, FrequencyPreset, RatePreset })
-            menu.SelectionChanged += (_, _) => RtlTuningChanged();
-        FrequencyHz.ValueChanged += (_, _) => RtlTuningChanged();
-        InputRate.ValueChanged += (_, _) => RtlTuningChanged();
-        DddRate.SelectionChanged += (_, _) =>
-        {
-            ShowCapacity();
-            RefreshReceiverReadout();
-        };
-        DddFormat.SelectionChanged += (_, _) => ShowCapacity();
         clock.Tick += Paint;
         Timeline.SeekRequested += CommitSeek;
         AudioMeter.ApplyLanguage(StudioLabels.Get, CultureInfo.CurrentCulture);
@@ -362,6 +330,7 @@ public sealed partial class RfFileWorkspace : UserControl
     {
         MonitorViewport.Localize(StudioLabels.Get("SplitResizeTooltip"));
         Tuning.ApplyLanguage(StudioLabels.Get);
+        Tuning.ShowRtlFields(StudioLabels.Get);
         Telemetry.ApplyLanguage(StudioLabels.Get);
         SourceCard.ApplyLanguage(StudioLabels.Get, discovering);
         FilePicker.ShowCommand(fileOpen.IsOpening, CanOpenFile, StudioLabels.Get);

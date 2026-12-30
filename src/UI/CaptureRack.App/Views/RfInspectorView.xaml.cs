@@ -19,28 +19,12 @@ public sealed partial class RfInspectorView : UserControl
     private NumberBox FileRate => SourceCard.FileRate;
     private Border DiagnosticsBanner => SourceCard.DiagnosticsBanner;
     private TextBlock Diagnostics => SourceCard.Diagnostics;
-    private StackPanel FormatPanel => CaptureTuningCard.FormatPanel;
-    private ComboBox Format => CaptureTuningCard.Format;
-    private ComboBoxItem LdfFormat => CaptureTuningCard.LdfFormat;
-    private ComboBox DddRate => CaptureTuningCard.DddRate;
-    private ComboBox Sw401 => CaptureTuningCard.Sw401;
-    private CheckBox TestRamp => CaptureTuningCard.TestRamp;
-    private ComboBox RtlMode => CaptureTuningCard.RtlMode;
-    private ComboBox FrequencyPreset => CaptureTuningCard.FrequencyPreset;
-    private NumberBox Frequency => CaptureTuningCard.Frequency;
-    private ComboBox RatePreset => CaptureTuningCard.RatePreset;
-    private NumberBox CustomRate => CaptureTuningCard.CustomRate;
-    private Border RtlErrorBanner => CaptureTuningCard.RtlErrorBanner;
-    private TextBlock RtlSettingHint => CaptureTuningCard.RtlSettingHint;
-    private global::CaptureRack.Studio.StudioVgaControl VgaControl => CaptureTuningCard.VgaControl;
-
-
     private string? RtlSettingError => CaptureTuningCard.Selection.RtlError;
 
     private bool? halfSupported;
     private bool initialized, refreshing, recording, restoring;
     private int vgaIndex = 8;
-    private Slider Vga => VgaControl.Slider;
+    private Slider Vga => CaptureTuningCard.VgaControl.Slider;
     private RfSettings savedSettings = new();
     private string? activeDeviceKey;
     private bool isFallbackDevice;
@@ -58,12 +42,7 @@ public sealed partial class RfInspectorView : UserControl
 
     public bool HasOpenDropdown =>
         DeviceBox.IsDropDownOpen ||
-        Format.IsDropDownOpen ||
-        DddRate.IsDropDownOpen ||
-        Sw401.IsDropDownOpen ||
-        RtlMode.IsDropDownOpen ||
-        FrequencyPreset.IsDropDownOpen ||
-        RatePreset.IsDropDownOpen ||
+        CaptureTuningCard.HasOpenDropdown ||
         PreviewOptions.HasOpenDropdown;
 
     public RfInspectorView()
@@ -93,42 +72,22 @@ public sealed partial class RfInspectorView : UserControl
             Update();
             NotifyPersist();
         };
-        Format.SelectionChanged += (_, _) =>
+        CaptureTuningCard.Edited += OnTuningEdited;
+    }
+
+    private void OnTuningEdited(Studio.RfTuningEdit edit)
+    {
+        if (edit == Studio.RfTuningEdit.Vga)
         {
-            if (restoring) return;
-            Changed?.Invoke();
+            Volatile.Write(ref vgaIndex, (int)Math.Round(Vga.Value));
             NotifyPersist();
-        };
-        RtlMode.SelectionChanged += (_, _) => UpdateRtlTuning(persist: true);
-        TestRamp.Checked += (_, _) => { if (!restoring) { Changed?.Invoke(); NotifyPersist(); } };
-        TestRamp.Unchecked += (_, _) => { if (!restoring) { Changed?.Invoke(); NotifyPersist(); } };
-        DddRate.SelectionChanged += (_, _) =>
-        {
-            if (initialized && !restoring)
-            {
-                Update();
-                NotifyPersist();
-            }
-        };
-        Sw401.SelectionChanged += (_, _) =>
-        {
-            if (initialized && !restoring)
-            {
-                Changed?.Invoke();
-                NotifyPersist();
-            }
-        };
-        FrequencyPreset.SelectionChanged += (_, _) => UpdateRtlTuning(persist: true);
-        RatePreset.SelectionChanged += (_, _) => UpdateRtlTuning(persist: true);
-        Frequency.ValueChanged += (_, _) => UpdateRtlTuning(persist: true);
-        CustomRate.ValueChanged += (_, _) => UpdateRtlTuning(persist: true);
-        Vga.ValueChanged += (_, args) =>
-        {
-            var value = (int)Math.Round(args.NewValue);
-            Volatile.Write(ref vgaIndex, value);
-            if (!restoring)
-                NotifyPersist();
-        };
+            return;
+        }
+        if (restoring || (!initialized && edit is Studio.RfTuningEdit.Rate or Studio.RfTuningEdit.Switches)) return;
+        if (edit == Studio.RfTuningEdit.Rtl) CaptureTuningCard.ShowRtlFields(localize);
+        if (edit == Studio.RfTuningEdit.Rate) Update();
+        else Changed?.Invoke();
+        NotifyPersist();
     }
 
     internal void RestoreSettings(RfSettings rf)
@@ -211,7 +170,8 @@ public sealed partial class RfInspectorView : UserControl
             restoring = false;
         }
 
-        UpdateRtlTuning(persist: false);
+        CaptureTuningCard.ShowRtlFields(localize);
+        Changed?.Invoke();
         if (!initialized)
         {
             initialized = true;
@@ -239,28 +199,12 @@ public sealed partial class RfInspectorView : UserControl
         Update();
     }
 
-    private void UpdateRtlTuning(bool persist)
-    {
-        if (restoring) return;
-        var customFreq = FrequencyPreset.SelectedItem is RtlPreset { Hertz: 0 };
-        var customRate = RatePreset.SelectedItem is RtlPreset { Hertz: 0 };
-        Frequency.Visibility = customFreq ? Visibility.Visible : Visibility.Collapsed;
-        CustomRate.Visibility = customRate ? Visibility.Visible : Visibility.Collapsed;
-
-        var error = RtlSettingError;
-        RtlSettingHint.Text = error is null ? "" : localize(error);
-        RtlErrorBanner.Visibility = error is null ? Visibility.Collapsed : Visibility.Visible;
-        Changed?.Invoke();
-        if (persist)
-            NotifyPersist();
-    }
-
     private void Update(RfPlaybackFile? openedFile = null)
     {
         var choice = DeviceBox.SelectedItem as RfDeviceChoice;
-        if (choice?.Ddd is null && Format.SelectedIndex == 2) Format.SelectedIndex = 0;
-        LdfFormat.Visibility = choice?.Ddd is null ? Visibility.Collapsed : Visibility.Visible;
-        LdfFormat.IsEnabled = choice?.Ddd is not null;
+        var format = CaptureTuningCard.Format;
+        var index = Studio.RfTuningSelection.AvailableFormat(format.SelectedIndex, choice?.Ddd != null);
+        if (format.SelectedIndex != index) format.SelectedIndex = index;
         bool edit = !recording && !refreshing;
         bool playback = IsPlayback;
 #if REALTIME_RF
@@ -274,23 +218,19 @@ public sealed partial class RfInspectorView : UserControl
 
         SourceCard.ShowScan(refreshing, localize);
 
-        DeviceBox.IsEnabled = Format.IsEnabled = RefreshButton.IsEnabled = RtlMode.IsEnabled =
-            FrequencyPreset.IsEnabled = RatePreset.IsEnabled = Frequency.IsEnabled = CustomRate.IsEnabled = edit;
+        DeviceBox.IsEnabled = RefreshButton.IsEnabled = edit;
         RefreshButton.Visibility = playback ? Visibility.Collapsed : Visibility.Visible;
         var source = playback ? RfSourceKind.File : choice?.Rtl != null ? RfSourceKind.Rtl :
             choice?.Ddd != null ? RfSourceKind.Domesday : RfSourceKind.None;
         RfPanel.ShowSource(new(source, PlaybackFile != null));
         FileRate.IsEnabled = edit;
-        FormatPanel.Visibility = playback ? Visibility.Collapsed : Visibility.Visible;
-        Format.IsEnabled = edit && !playback;
-        Sw401.IsEnabled = TestRamp.IsEnabled = DddRate.IsEnabled = edit;
+        CaptureTuningCard.SetEditing(edit, choice?.Vga == true);
         bool supportsHalf = choice?.Ddd?.VendorId == 0x1209;
         if (halfSupported != supportsHalf)
         {
             halfSupported = supportsHalf;
             CaptureTuningCard.BindRates(supportsHalf, savedSettings, localize);
         }
-        Vga.IsEnabled = choice?.Vga == true;
         CopyDiagnosticsButton.Visibility = !string.IsNullOrWhiteSpace(Diagnostics.Text) || !string.IsNullOrWhiteSpace(Telemetry.Reading)
             ? Visibility.Visible : Visibility.Collapsed;
         Changed?.Invoke();

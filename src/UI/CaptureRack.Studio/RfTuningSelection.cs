@@ -7,13 +7,17 @@ internal readonly record struct RfTuningSelection(int FormatIndex, uint Frequenc
 {
     internal string? RtlError => RtlTuning.ValidationError(FrequencyHz, RtlSampleRate, Hifi);
 
+    // LDF is a Domesday-only choice. A different receiver uses plain FLAC instead.
+    internal static int AvailableFormat(int index, bool domesday) =>
+        index == 2 && !domesday ? 0 : index;
+
     internal RfRecording? Recording(RfDeviceChoice? device)
     {
         if (device == null || device.File) return null;
-        var format = FormatIndex switch
+        var format = AvailableFormat(FormatIndex, device.Ddd != null) switch
         {
             1 => RfFileFormat.Raw,
-            2 when device.Ddd != null => RfFileFormat.Ldf,
+            2 => RfFileFormat.Ldf,
             _ => RfFileFormat.Flac
         };
         if (device.Rtl is { } rtl)

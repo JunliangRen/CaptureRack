@@ -124,6 +124,8 @@ public static partial class StartupHook
         var family = (ComboBox)selectors.FindName("PreviewTypeBox");
         object? element = name switch
         {
+            "DddRate" or "RtlMode" or "FrequencyPreset" or "RatePreset" or "Frequency" or "CustomRate" or
+                "RtlErrorBanner" or "RtlSettingHint" or "LdfFormat" or "Format" or "Sw401" or "TestRamp" => Part(Scope("Tuning"), name),
             "ReceiverPreview" => Scope("ReceiverCommands").FindName("StartButton"),
             "RecordIq" => Scope("ReceiverCommands").FindName("RecordButton"),
             "Family" => family,
@@ -341,12 +343,30 @@ public static partial class StartupHook
         await Until(() => preview.IsEnabled && Control<Slider>("Vga").IsEnabled, "Blog V4 capabilities");
         var frequency = Control<ComboBox>("FrequencyPreset");
         var mode = Control<ComboBox>("RtlMode");
-        var format = Control<ComboBox>("HifiFormat");
+        var format = Control<ComboBox>("Format");
+        var rate = Control<ComboBox>("RatePreset");
+        var banner = Control<Border>("RtlErrorBanner");
+        var message = Control<TextBlock>("RtlSettingHint");
+        var customRate = Control<NumberBox>("CustomRate");
+        var customFrequency = Control<NumberBox>("Frequency");
+        var ldf = Control<ComboBoxItem>("LdfFormat");
+        if (ldf.IsEnabled || ldf.Visibility == Visibility.Visible) throw new InvalidDataException("LDF available for RTL.");
+        frequency.SelectedIndex = frequency.Items.Count - 1;
+        rate.SelectedIndex = rate.Items.Count - 1;
+        customRate.Value = 900000;
+        await Until(() => customFrequency.Visibility == Visibility.Visible && customRate.Visibility == Visibility.Visible &&
+            banner.Visibility == Visibility.Visible && message.Text.Length > 0 && !preview.IsEnabled && !record.IsEnabled,
+            "invalid custom rate shown in tuning card");
+        var invalidRate = message.Text;
+        rate.SelectedIndex = 1;
         frequency.SelectedIndex = 2;
         mode.SelectedIndex = 0;
-        await Until(() => !preview.IsEnabled && !record.IsEnabled, "out-of-band Hi-Fi tuning blocks capture");
+        await Until(() => !preview.IsEnabled && !record.IsEnabled && customRate.Visibility == Visibility.Collapsed &&
+            customFrequency.Visibility == Visibility.Collapsed && banner.Visibility == Visibility.Visible &&
+            message.Text.Length > 0 && message.Text != invalidRate, "out-of-band Hi-Fi tuning blocks capture");
         mode.SelectedIndex = 1;
-        await Until(() => preview.IsEnabled, "I/Q accepts the same tuner frequency");
+        await Until(() => preview.IsEnabled && banner.Visibility == Visibility.Collapsed && message.Text.Length == 0,
+            "I/Q accepts the same tuner frequency");
         frequency.SelectedIndex = 0;
         format.SelectedIndex = 1;
         Control<TextBox>("IqFolder").Text = Evidence;
@@ -357,6 +377,8 @@ public static partial class StartupHook
         var direct = await CheckDirectRfRecordingAsync(page, workspace, preview, record, 1_024_000);
         Press(preview);
         await Until(() => record.IsEnabled, "first I/Q samples: " + state.Text);
+        if (frequency.IsEnabled || mode.IsEnabled || format.IsEnabled || rate.IsEnabled || customRate.IsEnabled ||
+            customFrequency.IsEnabled || !vga.IsEnabled) throw new InvalidDataException("Live receiver tuning lock failed.");
         var live = Receiver()!;
         for (int i = 0; i < 2; i++)
         {
@@ -454,13 +476,15 @@ public static partial class StartupHook
         var destination = Path.Combine(Evidence, "new", "clips");
         Control<TextBox>("IqFolder").Text = destination;
         await Until(() => Control<TextBlock>("CapacityStatus").Text.Contains("GiB"), "recording capacity");
+        var ldf = Control<ComboBoxItem>("LdfFormat");
+        if (!ldf.IsEnabled || ldf.Visibility != Visibility.Visible) throw new InvalidDataException("Missing Domesday LDF format.");
         var rate = Control<ComboBox>("DddRate");
         rate.SelectedIndex = 2;
         await Until(() => StudioWindowContract.RfChipValues(workspace).FirstOrDefault() == "10 MSPS", "configured 10 MSPS output before preview");
         await StudioWindowContract.CheckRfInputRateAsync(workspace, "20", Until);
         rate.SelectedIndex = 0;
         await Until(() => StudioWindowContract.RfChipValues(workspace).FirstOrDefault() == "40 MSPS", "restored 40 MSPS output");
-        Control<CheckBox>("DddRamp").IsChecked = true;
+        Control<CheckBox>("TestRamp").IsChecked = true;
         var output = Part(workspace, "ReceiverOutput");
         CheckStorageMeters(output, Part(workspace, "StatusFooter"), destination, true);
         ((TextBox)Part(output, "RecordingLabelBox")).Text = "Side:03";
@@ -536,8 +560,8 @@ public static partial class StartupHook
         Press(preview);
         await Until(() => Control<ComboBox>("SourceKind").IsEnabled, "release receiver");
         Control<ComboBox>("DddRate").SelectedIndex = 2;
-        Control<ComboBox>("DddFormat").SelectedIndex = 2;
-        Control<ComboBox>("DddSwitches").SelectedIndex = 1;
+        Control<ComboBox>("Format").SelectedIndex = 2;
+        Control<ComboBox>("Sw401").SelectedIndex = 1;
         File.WriteAllText(Path.Combine(Evidence, "ddd-window.json"), JsonSerializer.Serialize(new
         {
             paths = clips.Select(c => c.Path), afterStop, overlap, direct

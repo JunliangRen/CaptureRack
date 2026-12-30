@@ -11,6 +11,20 @@ public sealed class RfTuningSelectionTests
     private static readonly RfTuningSelection Defaults = new(0, 1_500_000, 1_024_000, true, 40, 40, false, null);
 
     [Theory]
+    [InlineData(-1, -1)]
+    [InlineData(0, 0)]
+    [InlineData(1, 1)]
+    [InlineData(2, 0)]
+    public void SwitchingToRtlOnlySubstitutesLdf(int index, int rtlIndex)
+    {
+        Assert.Equal(index, RfTuningSelection.AvailableFormat(index, true));
+        Assert.Equal(rtlIndex, RfTuningSelection.AvailableFormat(index, false));
+        var requested = Defaults with { FormatIndex = index };
+        Assert.Equal((Defaults with { FormatIndex = rtlIndex }).Recording(Rtl), requested.Recording(Rtl));
+        Assert.Equal(index == 2, requested.Recording(Adc)?.Format == RfFileFormat.Ldf);
+    }
+
+    [Theory]
     [InlineData(40, 40, 0, RfFileFormat.Flac, 1)]
     [InlineData(40, 20, 1, RfFileFormat.Raw, 2)]
     [InlineData(40, 10, 2, RfFileFormat.Ldf, 4)]

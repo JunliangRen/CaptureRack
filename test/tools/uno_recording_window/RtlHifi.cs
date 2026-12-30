@@ -26,7 +26,7 @@ public static partial class StartupHook
         Control<ComboBox>("RtlMode").SelectedIndex = 0;
         await Until(() => StudioWindowContract.RfChipValues(workspace).FirstOrDefault() == "8 MSPS", "Hi-Fi output rate before preview");
         await StudioWindowContract.CheckRfInputRateAsync(workspace, "1.024", Until);
-        var formats = Control<ComboBox>("HifiFormat");
+        var formats = Control<ComboBox>("Format");
         var files = new List<string>();
         bool overlap = false;
         for (int format = 0; format < 2; format++)

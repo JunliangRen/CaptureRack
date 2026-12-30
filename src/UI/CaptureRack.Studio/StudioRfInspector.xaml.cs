@@ -13,8 +13,7 @@ public sealed partial class StudioRfInspector : UserControl
         SourceCard.PlaybackFilePanel.Visibility = Visible(view.FilePicker);
         SourceCard.FileRatePanel.Visibility = Visible(view.FileRate);
         CaptureTuningCard.Visibility = Visible(view.CaptureTuning);
-        CaptureTuningCard.RtlOptions.Visibility = Visible(view.Source == RfSourceKind.Rtl);
-        CaptureTuningCard.DddOptions.Visibility = Visible(view.Source == RfSourceKind.Domesday);
+        CaptureTuningCard.ShowSource(view.Source);
     }
 
     private static Visibility Visible(bool value) => value ? Visibility.Visible : Visibility.Collapsed;

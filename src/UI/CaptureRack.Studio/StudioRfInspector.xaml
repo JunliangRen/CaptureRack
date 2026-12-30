@@ -7,7 +7,6 @@
         <studio:StudioRfSourceCard x:FieldModifier="internal" x:Name="SourceCard" />
 
         <StackPanel x:FieldModifier="internal" x:Name="ReceiverNotices" Visibility="Collapsed">
-            <TextBlock x:FieldModifier="internal" x:Name="TuningWarning" Visibility="Collapsed" TextWrapping="Wrap" />
             <TextBlock x:FieldModifier="internal" x:Name="ClipStatus" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
         </StackPanel>
         <!-- Card 2: Capture & Tuning Parameters (Collapsed during file playback) -->

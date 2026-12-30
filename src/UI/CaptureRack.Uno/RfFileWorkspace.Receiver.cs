@@ -101,21 +101,21 @@ public sealed partial class RfFileWorkspace
         ResetInstruments();
         var show = enabled ? Visibility.Visible : Visibility.Collapsed;
         var hide = enabled ? Visibility.Collapsed : Visibility.Visible;
-        RfPanel.ShowSource(new(!enabled ? RfSourceKind.File : domesday ? RfSourceKind.Domesday : RfSourceKind.Rtl, file != null));
+        bindingTuning = true;
+        try
+        {
+            RfPanel.ShowSource(new(!enabled ? RfSourceKind.File : domesday ? RfSourceKind.Domesday : RfSourceKind.Rtl, file != null));
+            if (enabled)
+            {
+                var saved = Math.Clamp(rfSettings.FormatIndex, 0, 2);
+                var available = Studio.RfTuningSelection.AvailableFormat(saved, domesday);
+                temporaryFormat = saved != available;
+                Tuning.Format.SelectedIndex = available;
+            }
+        }
+        finally { bindingTuning = false; }
         ReceiverControls.Visibility = ReceiverOutput.Visibility = ReceiverCommands.Visibility = show;
         FileTransport.Visibility = hide;
-        Tuning.LdfFormat.Visibility = domesday ? Visibility.Visible : Visibility.Collapsed;
-        if (enabled)
-        {
-            bindingTuning = true;
-            try
-            {
-                temporaryFormat = !domesday && rfSettings.FormatIndex == 2;
-                HifiFormat.SelectedIndex = temporaryFormat ? 0 : Math.Clamp(rfSettings.FormatIndex, 0, 2);
-            }
-            finally { bindingTuning = false; }
-        }
-        VgaControl.Visibility = domesday ? Visibility.Collapsed : Visibility.Visible;
         bool iq = enabled ? !domesday : file?.IsIq == true;
         ShowInputChannels(iq);
         if (enabled)
@@ -228,14 +228,25 @@ public sealed partial class RfFileWorkspace
         ShowRfStatus(string.Format(StudioLabels.Culture, StudioLabels.Get("StudioRtlManualGain"), capabilities.Tuner));
     }
 
-    private void Vga_Changed(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs args)
+    private void OnTuningEdited(Studio.RfTuningEdit edit)
     {
-        if (supportsVga && double.IsFinite(args.NewValue))
+        if (edit == Studio.RfTuningEdit.Vga && supportsVga && double.IsFinite(Vga.Value))
         {
-            int value = Math.Clamp((int)Math.Round(args.NewValue), 0, 8);
-            if (args.NewValue != value) Vga.Value = value;
+            int value = Math.Clamp((int)Math.Round(Vga.Value), 0, 8);
+            if (Vga.Value != value)
+            {
+                Vga.Value = value;
+                return;
+            }
             Volatile.Write(ref directVga, value);
             receiver?.SetVga(value);
+        }
+        SaveTuning(formatEdited: edit == Studio.RfTuningEdit.Format);
+        if (edit is Studio.RfTuningEdit.Rtl or Studio.RfTuningEdit.Format) RtlTuningChanged();
+        else if (edit is Studio.RfTuningEdit.Rate or Studio.RfTuningEdit.Ramp)
+        {
+            ShowCapacity();
+            if (edit == Studio.RfTuningEdit.Rate) RefreshReceiverReadout();
         }
     }
 
@@ -260,18 +271,14 @@ public sealed partial class RfFileWorkspace
         finally { pickingFolder = false; if (!closed) UpdateReceiverCommands(); }
     }
 
-    private bool HifiRecording => RtlMode.SelectedIndex == 0;
+    private bool HifiRecording => Tuning.RtlMode.SelectedIndex == 0;
     private string? TuningError => Tuning.Selection.RtlError;
     private RfRecording? ConfiguredRecording => Tuning.Selection.Recording(SelectedDevice);
     private RfRecording? SelectedRecording => ReceiverReady ? ConfiguredRecording : null;
 
     private void RtlTuningChanged()
     {
-        FrequencyHz.Visibility = FrequencyPreset.SelectedItem is RtlPreset { Hertz: 0 } ? Visibility.Visible : Visibility.Collapsed;
-        InputRate.Visibility = RatePreset.SelectedItem is RtlPreset { Hertz: 0 } ? Visibility.Visible : Visibility.Collapsed;
-        string? error = receiverMode && !domesdayMode ? TuningError : null;
-        TuningWarning.Text = error == null ? "" : StudioLabels.Get(error);
-        TuningWarning.Visibility = error != null ? Visibility.Visible : Visibility.Collapsed;
+        Tuning.ShowRtlFields(StudioLabels.Get);
         IqFolder.Header = StudioLabels.Get(domesdayMode || HifiRecording ? "StudioRfOutputFolder" : "StudioIqOutputFolder");
         ShowCapacity();
         RefreshReceiverReadout();
@@ -479,10 +486,7 @@ public sealed partial class RfFileWorkspace
         bool idle = commands.Idle;
         SetSourceAvailability(commands, receiver != null || recording != null || transitioning);
         SourceKind.IsEnabled = RefreshReceivers.IsEnabled = idle;
-        FrequencyPreset.IsEnabled = FrequencyHz.IsEnabled = RatePreset.IsEnabled = InputRate.IsEnabled = idle;
-        RtlMode.IsEnabled = HifiFormat.IsEnabled = idle;
-        DddRate.IsEnabled = DddFormat.IsEnabled = DddSwitches.IsEnabled = DddRamp.IsEnabled = idle;
-        VgaControl.IsEnabled = Vga.IsEnabled = supportsVga && !discovering && !transitioning;
+        Tuning.SetEditing(idle, supportsVga && !discovering && !transitioning);
         ReceiverOutput.RecordingLabelBox.IsEnabled = IqFolder.IsEnabled = BrowseIq.IsEnabled = !pickingFolder && recording == null;
         ReceiverCommands.ShowActions(StudioLabels.Get(receiver == null ? "StartPreview" : "StopPreview"),
             recording != null ? StudioLabels.Get("StopRecording") : StudioLabels.Get(domesdayMode || HifiRecording ? "StudioRfRecord" : "StudioIqRecord"),

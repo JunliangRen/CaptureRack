@@ -41,6 +41,8 @@ The native capture workspace and both Uno workspaces compile StudioCapturePage. 
 
 The recording sweep and file finalization indicator live in StudioCapturePage. Both hosts show the writer transition independently of background QC. An RF receiver can attach the next clip after detaching the preceding writer. Exercise the visible sweep, transition caption and separate QC reports with two consecutive recordings.
 
+StudioRfTuning owns the receiver edit events, LDF availability, custom frequency and rate fields, validation banner and tuning locks. Both hosts keep VGA adjustable during capture when the tuner supports it. Check native before/after tuning snapshots with the WinUI RF window comparison. The Linux RTL window checks the same invalid rate, Hi-Fi warning, I/Q recovery and live gain control.
+
 StudioRfSourceCard owns RF scan progress, accessible device and copy labels, and diagnostic clipboard feedback for both hosts. The native window comparison checks the idle labels. The X11 Domesday window follows a real catalog refresh through both states and reads back the copied source.
 
 The shared studio controls also own the preview image and guide layers, bipolar ADC meter, broadcast audio meter, RF scope traces, FFT plot, decoder selectors and options button, file picker and seek slider. WinUI and Uno keep their device commands and file-reader ownership in the host. For a native regression run, compare two independent checkouts with test/tools/winui_studio_window/verify.py --rf. Pass --uno-scopes with the generated-CVBS Uno window evidence to compare the held NTSC/PAL source positions and every Y/U/V scope coordinate. Use --baseline-background-qc for the test-signal comparison when both checkouts already support background QC.

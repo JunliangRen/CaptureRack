@@ -91,6 +91,41 @@ public sealed partial class MainWindow
         if (inspector.Ready || inspector.Selection?.Frequency != 100_000_000) throw new InvalidDataException("Invalid Hi-Fi tuning was accepted.");
         tuning.RtlMode.SelectedIndex = 1;
         if (!inspector.Ready) throw new InvalidDataException("Valid I/Q tuning was blocked.");
+        var states = new List<object>();
+        void CheckFields(bool editing, bool vga, bool custom, string error)
+        {
+            var fields = new Control[] { tuning.Format, tuning.RtlMode, tuning.FrequencyPreset, tuning.RatePreset,
+                tuning.Frequency, tuning.CustomRate, tuning.TestRamp, tuning.Sw401, tuning.DddRate };
+            if (fields.Any(control => control.IsEnabled != editing) || tuning.VgaControl.Slider.IsEnabled != vga ||
+                (tuning.Frequency.Visibility == Visibility.Visible) != custom ||
+                (tuning.CustomRate.Visibility == Visibility.Visible) != custom ||
+                (tuning.RtlErrorBanner.Visibility == Visibility.Visible) != (error.Length != 0) ||
+                tuning.RtlSettingHint.Text != error || tuning.LdfFormat.IsEnabled || tuning.LdfFormat.Visibility == Visibility.Visible)
+                throw new InvalidDataException("Native tuning fields, gain availability or validation changed.");
+            states.Add(new { editing, vga, custom, error, inspector.Ready, tuning.Selection });
+        }
+        CheckFields(true, false, false, "");
+        tuning.RtlMode.SelectedIndex = 0;
+        CheckFields(true, false, false, "RtlUseIq");
+        tuning.FrequencyPreset.SelectedIndex = tuning.FrequencyPreset.Items.Count - 1;
+        tuning.RatePreset.SelectedIndex = tuning.RatePreset.Items.Count - 1;
+        tuning.CustomRate.Value = 900000;
+        CheckFields(true, false, true, "RtlInvalidTuning");
+        tuning.CustomRate.Value = 1024000;
+        tuning.Frequency.Value = 1600001;
+        CheckFields(true, false, true, "");
+        var manual = rtl with { Vga = true };
+        deviceBox.ItemsSource = new[] { manual };
+        deviceBox.SelectedItem = manual;
+        inspector.SetRecording(true);
+        CheckFields(false, true, true, "");
+        tuning.VgaControl.Slider.Value = 4;
+        if (inspector.VgaReader()() != 4) throw new InvalidDataException("Live VGA edit was lost.");
+        inspector.SetRecording(false);
+        tuning.RatePreset.SelectedIndex = 1;
+        tuning.FrequencyPreset.SelectedIndex = 0;
+        CheckFields(true, true, false, "");
+        File.WriteAllText(Path.Combine(evidence, "rf-tuning.json"), JsonSerializer.Serialize(states));
         if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_IQ_FIXTURE") == "1")
         {
             var driverDevice = rtl with { Rtl = SignalCapture.RtlSdrProbe.List().Single() };
