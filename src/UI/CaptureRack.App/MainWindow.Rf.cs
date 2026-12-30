@@ -486,10 +486,6 @@ public sealed partial class MainWindow
             await running;
     }
 
-    private bool CanHandleRfPlaybackShortcut(StudioShortcut command) =>
-        activePage == ActiveAppPage.Capture && IsRfActive && rfInspector.IsPlayback && !AnyDropdownOpen() &&
-        !Studio.StudioShortcuts.UsesFocusedInput(command, RootShell.XamlRoot);
-
     private bool CanOpenRfPlayback => PlaybackAvailability.CanOpen;
 
     private Task OpenRfPlaybackFileAsync() => OpenRfPlaybackAsync(async () =>

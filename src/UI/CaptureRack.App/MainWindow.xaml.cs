@@ -198,6 +198,15 @@ public sealed partial class MainWindow : Window
 
         InitializeComponent();
         recordingQc = new(action => action(), PublishBackgroundQcEntry, L, () => settingsCulture);
+        workspaceShortcuts = new StudioWorkspaceShortcuts
+        {
+            Capabilities = () => ActiveWorkspaceCapabilities,
+            SelectLayout = layout => SetWorkspaceLayout(layout, saveIfDefaultable: true),
+            InputReserved = command => AnyDropdownOpen() || Studio.StudioShortcuts.UsesFocusedInput(command, RootShell.XamlRoot),
+            CanMute = () => (HasLiveCapture || RfHasAudio) && ActiveWorkspaceCapabilities.SupportsLocalAudioMonitor,
+            ToggleSpeaker = ToggleAudioMonitor,
+            InvokeTransport = InvokeWorkspaceTransport
+        };
         Studio.StudioShortcuts.Install(RootShell, InvokeStudioShortcut);
         RfPlaybackBar.Visibility = Visibility.Collapsed;
         MonitorViewport.SizeChanged += MonitorViewport_SizeChanged;
@@ -1223,15 +1232,10 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private readonly StudioWorkspaceShortcuts workspaceShortcuts;
+
     private bool InvokeStudioShortcut(StudioShortcut command)
     {
-        bool capture = activePage == ActiveAppPage.Capture;
-        if (command.Layout() is { } layout)
-        {
-            if (!StudioShortcutPolicy.AllowsLayout(layout, capture, previewFullscreen, ActiveWorkspaceCapabilities)) return false;
-            SetWorkspaceLayout(layout, saveIfDefaultable: true);
-            return true;
-        }
         switch (command)
         {
             case StudioShortcut.Fullscreen: return ToggleShortcutFullscreen();
@@ -1239,22 +1243,26 @@ public sealed partial class MainWindow : Window
             case StudioShortcut.Inspector when !previewFullscreen:
                 ToggleInspector();
                 return true;
-            case StudioShortcut.PlayPause when CanHandleRfPlaybackShortcut(command) && workspaceCommands.PreviewOrPlayback.Enabled:
-                return RfPlaybackBar.Playback.TryInvoke(command);
-            case StudioShortcut.Preview or StudioShortcut.Record when capture:
-                return CapturePage.TryInvokeTransport(command);
-            case StudioShortcut.Mute when capture && (HasLiveCapture || RfHasAudio) && ActiveWorkspaceCapabilities.SupportsLocalAudioMonitor:
-                if (AnyDropdownOpen() || Studio.StudioShortcuts.UsesFocusedInput(command, RootShell.XamlRoot)) return false;
-                ToggleAudioMonitor();
-                return true;
-#if REALTIME_RF
-            case StudioShortcut.PreviousField or StudioShortcut.NextField when CanHandleRfPlaybackShortcut(command) &&
-                PlaybackControls.StepEnabled:
-                return RfPlaybackBar.Playback.TryInvoke(command);
-#endif
-            case StudioShortcut.OpenFile when capture && IsRfActive && CanOpenRfPlayback:
+            default:
+                return workspaceShortcuts.TryInvoke(command, activePage == ActiveAppPage.Capture, previewFullscreen);
+        }
+    }
+
+    private bool InvokeWorkspaceTransport(StudioShortcut command)
+    {
+        if (command is StudioShortcut.Preview or StudioShortcut.Record)
+            return CapturePage.TryInvokeTransport(command);
+        if (!IsRfActive || !rfInspector.IsPlayback) return false;
+        switch (command)
+        {
+            case StudioShortcut.OpenFile when CanOpenRfPlayback:
                 _ = OpenRfPlaybackFileAsync();
                 return true;
+            case StudioShortcut.PlayPause when workspaceCommands.PreviewOrPlayback.Enabled:
+#if REALTIME_RF
+            case StudioShortcut.PreviousField or StudioShortcut.NextField when PlaybackControls.StepEnabled:
+#endif
+                return RfPlaybackBar.Playback.TryInvoke(command);
             default:
                 return false;
         }

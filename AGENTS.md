@@ -85,6 +85,8 @@ The desktop camera inspector uses the same device and format selectors for V4L2 
 
 ## Development and verification
 
+StudioWorkspaceShortcuts routes layout, mute and transport keys for the main window. Resolve the selected source, focus and command availability on each invocation. Keep navigation, detached window focus and platform file dialogs in their hosts. Both desktop checks toggle the monitor twice from the keyboard at full gain and check the restored speaker state.
+
 The Studio shell owns the desktop keyboard accelerators, inspector layout transitions and right-hand broadcast meter. Keep the meter outside the instrument deck so a locked audio track remains visible in scopes and spectrum views. Compare native accelerator registrations and inspector transitions at 1179, 1180 and 1181 DIPs against an independent WinUI checkout.
 
 StudioWorkspaceStage composes the toolbar, viewport, instrument deck and optional RF playback row for all three monitor workspaces. Keep device bindings in the hosts. RfDecoderCatalog projects the negotiated package modes and restores legacy VHS selector values. Paused field searches and renders use RfInspectionRequests on the workspace dispatcher. A worker may publish only while its request still owns the selection. The WinUI RF comparison exercises the enabled state and effective mode of every standard and profile at 20 MSPS, alongside the NTSC and PAL field traces.

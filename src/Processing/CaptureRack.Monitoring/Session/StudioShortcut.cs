@@ -46,3 +46,39 @@ public static class StudioShortcutPolicy
             _ => false
         };
 }
+
+/// <summary>Routes a key to the current monitor. Resolve capabilities and focus on every key repeat.</summary>
+public sealed class StudioWorkspaceShortcuts
+{
+    public required Func<WorkspaceCapabilities> Capabilities { get; init; }
+    public required Action<WorkspaceLayoutMode> SelectLayout { get; init; }
+    public required Func<StudioShortcut, bool> InputReserved { get; init; }
+    public required Func<bool> CanMute { get; init; }
+    public required Action ToggleSpeaker { get; init; }
+    public required Func<StudioShortcut, bool> InvokeTransport { get; init; }
+
+    public bool TryInvoke(StudioShortcut command, bool capture, bool fullscreen)
+    {
+        if (!capture) return false;
+        if (command.Layout() is { } layout)
+        {
+            if (!StudioShortcutPolicy.AllowsLayout(layout, capture, fullscreen, Capabilities())) return false;
+            SelectLayout(layout);
+            return true;
+        }
+
+        switch (command)
+        {
+            case StudioShortcut.Mute:
+                if (!CanMute() || InputReserved(command)) return false;
+                ToggleSpeaker();
+                return true;
+            case StudioShortcut.PlayPause or StudioShortcut.PreviousField or StudioShortcut.NextField:
+                return !InputReserved(command) && InvokeTransport(command);
+            case StudioShortcut.Preview or StudioShortcut.Record or StudioShortcut.OpenFile:
+                return InvokeTransport(command);
+            default:
+                return false;
+        }
+    }
+}

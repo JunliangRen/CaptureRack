@@ -1,4 +1,5 @@
 using System;
+using CaptureRack.Monitoring.Session;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -141,7 +142,8 @@ internal static class StudioWindowContract
         await Select(0);
     }
 
-    internal static void CheckMonitorBindings(FrameworkElement options, FrameworkElement settings, Func<double> gain)
+    internal static void CheckMonitorBindings(FrameworkElement options, FrameworkElement settings, Func<double> gain,
+        Func<StudioShortcut, bool> shortcut)
     {
         FrameworkElement Part(string name)
         {
@@ -191,6 +193,13 @@ internal static class StudioWindowContract
                 if (slider.Value != percent || text.Text != $"{percent}%" || gain() != percent / 100d)
                     throw new InvalidDataException($"Unexpected monitor volume {slider.Value}, {text.Text}, gain {gain()}");
             }
+            var mute = (Button)Part("AudioMonitorMuteButton");
+            if (!mute.Focus(FocusState.Keyboard)) throw new InvalidDataException("Cannot focus monitor mute");
+            string Name() => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(mute);
+            var initial = Name();
+            if (!shortcut(StudioShortcut.Mute) || Name() == initial ||
+                !shortcut(StudioShortcut.Mute) || Name() != initial || gain() != 1)
+                throw new InvalidDataException("Mute did not toggle and restore monitoring at the same gain");
         }
         finally { slider.Value = previous; }
     }

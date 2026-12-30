@@ -131,6 +131,14 @@ class SharedMonitorOwnership(unittest.TestCase):
         self.assertIsNone(rf.find(".//" + STUDIO + "StudioRfScopeCard"))
         self.assertFalse(any(element.tag.endswith("Polyline") for element in rf.iter()))
 
+    def test_studio_shortcuts_use_shared_dispatch_on_both_hosts(self):
+        for host in ("CaptureRack.App/MainWindow.xaml.cs", "CaptureRack.Uno/MainPage.Shortcuts.cs"):
+            code = (UI / host).read_text(encoding="utf8")
+            self.assertIn("new StudioWorkspaceShortcuts", code)
+            self.assertIn("workspaceShortcuts.TryInvoke(command,", code)
+            self.assertNotIn("StudioShortcutPolicy.AllowsLayout", code)
+            self.assertNotIn("case StudioShortcut.Mute", code)
+
     def test_capture_buttons_and_shortcuts_dispatch_in_the_shared_controls(self):
         control = (UI / "CaptureRack.Studio/StudioCaptureCommands.xaml.cs").read_text(encoding="utf8")
         for name in ("StartButton", "RecordButton"):

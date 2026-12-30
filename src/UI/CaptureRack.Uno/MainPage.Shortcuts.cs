@@ -9,6 +9,8 @@ namespace CaptureRack.Uno;
 
 public sealed partial class MainPage
 {
+    private StudioWorkspaceShortcuts workspaceShortcuts = null!;
+
     private void InstallMonitorShortcuts()
     {
         var back = new KeyboardAccelerator { Key = VirtualKey.Left, Modifiers = VirtualKeyModifiers.Menu };
@@ -19,6 +21,19 @@ public sealed partial class MainPage
             args.Handled = true;
         };
         KeyboardAccelerators.Add(back);
+        workspaceShortcuts = new StudioWorkspaceShortcuts
+        {
+            Capabilities = () => rfSelected ? RfContent.ShortcutCapabilities : MonitorContent.CurrentCapabilities,
+            SelectLayout = layout =>
+            {
+                if (rfSelected) RfContent.SelectLayout(layout);
+                else MonitorContent.SelectLayout(layout);
+            },
+            InputReserved = command => Studio.StudioShortcuts.UsesFocusedInput(command, XamlRoot),
+            CanMute = () => rfSelected ? RfContent.HasMonitorAudio : MonitorContent.CurrentCapabilities.SupportsLocalAudioMonitor,
+            ToggleSpeaker = ToggleSpeaker,
+            InvokeTransport = command => rfSelected ? RfContent.RunShortcut(command) : MonitorContent.RunShortcut(command)
+        };
         Studio.StudioShortcuts.Install(this, RunStudioShortcut);
     }
 
@@ -41,29 +56,15 @@ public sealed partial class MainPage
             ChangeInspector(InspectorAction.Toggle);
             return true;
         }
-        if (!monitoring || !SourceHasMonitor || SettingsPage.Visibility == Visibility.Visible) return false;
-        if (command.Layout() is { } layout)
+        bool capture = monitoring && SourceHasMonitor && SettingsPage.Visibility != Visibility.Visible;
+        if (command == StudioShortcut.Fullscreen)
         {
-            var caps = rfSelected ? RfContent.ShortcutCapabilities : MonitorContent.CurrentCapabilities;
-            if (!StudioShortcutPolicy.AllowsLayout(layout, monitoring, fullscreen, caps)) return false;
-            if (rfSelected) RfContent.SelectLayout(layout); else MonitorContent.SelectLayout(layout);
+            if (!capture || RfContent.ToggleFullscreen is not { } toggle ||
+                !fullscreen && !(rfSelected ? RfContent.CanEnterFullscreen : MonitorContent.CanEnterFullscreen))
+                return false;
+            toggle();
             return true;
         }
-        switch (command)
-        {
-            case StudioShortcut.Fullscreen when RfContent.ToggleFullscreen is { } toggle && (fullscreen ||
-                (rfSelected ? RfContent.CanEnterFullscreen : MonitorContent.CanEnterFullscreen)):
-                toggle();
-                return true;
-            case StudioShortcut.Mute:
-                if (!(rfSelected ? RfContent.HasMonitorAudio : MonitorContent.CurrentCapabilities.SupportsLocalAudioMonitor) || Studio.StudioShortcuts.UsesFocusedInput(command, XamlRoot))
-                    return false;
-                ToggleSpeaker();
-                return true;
-            default:
-                if (command is StudioShortcut.PlayPause or StudioShortcut.PreviousField or StudioShortcut.NextField &&
-                    Studio.StudioShortcuts.UsesFocusedInput(command, XamlRoot)) return false;
-                return rfSelected ? RfContent.RunShortcut(command) : MonitorContent.RunShortcut(command);
-        }
+        return workspaceShortcuts.TryInvoke(command, capture, fullscreen);
     }
 }
