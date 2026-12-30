@@ -83,8 +83,9 @@ public sealed class CameraStreamRecordingTests
         {
             for (int clip = 1; clip <= 2; clip++)
             {
+                var attempts = new List<NativeContainerAttempt>();
                 var writer = CameraPacketRecording.StartPackedVideo(Path.Combine(folder.FullName, clip + ".mkv"),
-                    "V4L2", "fixture", encoding, 2, 2, 400000, order, new RecordingEncoding(), default);
+                    "V4L2", "fixture", encoding, 2, 2, 400000, order, new RecordingEncoding(), default, null, null, attempts.Add);
                 byte[] bytes = [16, 128, 16, 128, 16, 128, 16, 128];
                 for (int i = 0; i < 2 * clip; i++)
                     writer.Accept(true, new CaptureSample(bytes, i == 1, TimeSpan.FromMilliseconds(2000 + i * 40))
@@ -94,6 +95,9 @@ public sealed class CameraStreamRecordingTests
                 var json = await File.ReadAllTextAsync(NativeCaptureReport.PathFor(path), TestContext.Current.CancellationToken);
                 var report = System.Text.Json.JsonSerializer.Deserialize<NativeCaptureReport>(json, ReportOptions);
                 Assert.NotNull(report);
+                Assert.Equal(report.ContainerAttempts, attempts);
+                Assert.Equal([NativeContainerStatus.ToolsUnavailable, NativeContainerStatus.Selected], attempts.Select(a => a.Status));
+                Assert.All(attempts, a => Assert.Equal("MKV", a.Container));
                 Assert.Equal(new VideoSequenceStats(2 * clip, 2 * clip - 1, clip == 1 ? 3 : 0, 0, 0), report.InputVideoSequence);
                 Assert.Null(report.DriverDroppedVideoFrames);
                 Assert.Equal(encoding, report.Video.Encoding);

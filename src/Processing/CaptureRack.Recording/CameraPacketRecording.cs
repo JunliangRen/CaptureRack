@@ -92,7 +92,13 @@ public sealed class CameraPacketRecording
 
     public static CameraPacketRecording StartPackedVideo(string path, string source, string device,
         string encodingTag, int width, int height, long frameTicks, uint? fieldOrder, RecordingEncoding encoding,
-        (string? FfmpegPath, string? FfprobePath) tools, CaptureAudioInfo? pcm, CaptureRack.Camera.CameraInput? inputConnector)
+        (string? FfmpegPath, string? FfprobePath) tools, CaptureAudioInfo? pcm, CameraInput? inputConnector) =>
+        StartPackedVideo(path, source, device, encodingTag, width, height, frameTicks, fieldOrder, encoding, tools, pcm, inputConnector, null);
+
+    public static CameraPacketRecording StartPackedVideo(string path, string source, string device,
+        string encodingTag, int width, int height, long frameTicks, uint? fieldOrder, RecordingEncoding encoding,
+        (string? FfmpegPath, string? FfprobePath) tools, CaptureAudioInfo? pcm, CameraInput? inputConnector,
+        Action<NativeContainerAttempt>? reportProgress)
     {
         NativePcmTrack? audioTrack = null;
         NativeCaptureFormat? audioFormat = null;
@@ -134,7 +140,7 @@ public sealed class CameraPacketRecording
         var format = new NativeCaptureFormat("Video", encodingTag, Guid.Empty, width, height, frameTicks,
             fieldOrder switch { 0 => "progressive", 1 => "top-first", 6 => "bottom-first", _ => null }, null, null, null)
         { InputConnector = inputConnector };
-        return Start(path, track, audioTrack, format, audioFormat, compressed, source, tools, device, null, encoding);
+        return Start(path, track, audioTrack, format, audioFormat, compressed, source, tools, device, reportProgress, encoding);
     }
 
     internal static CameraPacketRecording Start(string path, NativeVideoTrack videoTrack, NativePcmTrack? audioTrack,

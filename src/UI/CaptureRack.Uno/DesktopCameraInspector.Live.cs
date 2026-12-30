@@ -14,6 +14,7 @@ namespace CaptureRack.Uno;
 internal sealed partial class DesktopCameraInspector : IStudioCameraInput
 {
     private readonly object writerGate = new();
+    private readonly CameraRecordingProgress recordingProgress = new();
     private CameraPacketRecording? writer;
     private Task? finalization;
     private CaptureOperation? capture;
@@ -74,7 +75,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         bool? supported = actual?.CanRecord;
         if (supported == null && !HasPreview) supported = SupportsRecording;
         Card.ShowRecordingFeedback(CameraRecordingFeedback.For(selected != null, supported,
-            RecordingPaths.IsCameraOutputFolder(folder), IsRecording, RecordingReportPath));
+            RecordingPaths.IsCameraOutputFolder(folder), Activity.Recording, RecordingReportPath));
     }
     public double? EstimateSoftwareRate(RecordingEncoding profile)
     {
@@ -261,10 +262,16 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             var profile = encoding();
             var naming = CameraClipNaming.FromPixelFormat(backend, fmt.Encoding, profile.Output);
             string path = naming.AvailablePath(folder, label(), DateTime.Now);
+            var dispatcher = Card.DispatcherQueue;
+            var report = recordingProgress.Begin(work => dispatcher.TryEnqueue(() => work()), StudioLabels.Get, detail =>
+            {
+                RecordingDetail = detail;
+                StateChanged?.Invoke(this, EventArgs.Empty);
+            });
             var target = CameraPacketRecording.StartPackedVideo(path, backend, node.Name, fmt.Encoding,
                 checked((int)fmt.Size.Width), checked((int)fmt.Size.Height),
                 (long)Math.Round(TimeSpan.TicksPerSecond * ((double)rate.Numerator / rate.Denominator)),
-                fmt.Scan switch { CameraScan.Progressive => 0u, CameraScan.TopFirst => 1u, CameraScan.BottomFirst => 6u, _ => null }, profile, QcReports.FindTools(), pcmInput?.Format, selected?.Input);
+                fmt.Scan switch { CameraScan.Progressive => 0u, CameraScan.TopFirst => 1u, CameraScan.BottomFirst => 6u, _ => null }, profile, QcReports.FindTools(), pcmInput?.Format, selected?.Input, report);
             lock (writerGate)
             {
                 clipDropOrigin = Interlocked.Read(ref dropped);
@@ -277,7 +284,11 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             rejected = null;
             finalization = ObserveWriterAsync(target, profile);
         }
-        catch (Exception ex) { RecordingDetail = string.Format(StudioLabels.Get("DsRecordError"), ex.Message); }
+        catch (Exception ex)
+        {
+            recordingProgress.End();
+            RecordingDetail = string.Format(StudioLabels.Get("DsRecordError"), ex.Message);
+        }
         StateChanged?.Invoke(this, EventArgs.Empty);
         return Task.CompletedTask;
     }
@@ -292,6 +303,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             try { published = await target.Completion; }
             catch (Exception ex) { failure = ex; }
 
+            recordingProgress.End();
             var result = CameraClipResult.Resolve(profile, published, target.PartialPath, target.ReportError, failure);
             SavedPath = result.PublishedPath;
             RecordingReportPath = result.ReportPath;
@@ -315,8 +327,12 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     {
         lock (writerGate)
         {
-            writer?.Complete(failure);
-            writer = null;
+            if (writer != null)
+            {
+                writer.Complete(failure);
+                writer = null;
+                RecordingDetail = StudioLabels.Get("DsRecordFinalizing");
+            }
         }
         StateChanged?.Invoke(this, EventArgs.Empty);
     }

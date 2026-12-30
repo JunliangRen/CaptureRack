@@ -16,7 +16,7 @@ public sealed partial class DirectShowCapabilitiesView
     private Func<RecordingEncoding> recordingEncoding = () => new();
     private Func<RecordingEncoding> previewEncoding = () => new();
     private string? savedMediaPath, savedReportPath;
-    private int recordGeneration;
+    private readonly CameraRecordingProgress recordingProgress = new();
 
     private string? recordingDetail;
     public bool IsRecording => liveSession.Recording is not null;
@@ -43,7 +43,7 @@ public sealed partial class DirectShowCapabilitiesView
         Details.CopyDiagnosticsButton.IsEnabled = Activity.CanReadDiagnostics;
         var folder = outputDirectory();
         SourceCard.ShowRecordingFeedback(CameraRecordingFeedback.For(VideoFormat != null, SupportsRecording,
-            RecordingPaths.IsCameraOutputFolder(folder), IsRecording, savedReportPath));
+            RecordingPaths.IsCameraOutputFolder(folder), Activity.Recording, savedReportPath));
     }
 
     private Task FinishRecording()
@@ -95,27 +95,13 @@ public sealed partial class DirectShowCapabilitiesView
             var path = naming.AvailablePath(folder, label, time);
 
             savedMediaPath = savedReportPath = null;
-            var generation = ++recordGeneration;
             var dispatcher = DispatcherQueue;
-            await liveSession.RecordAsync(path, QcReports.FindTools(), capabilities?.Device.Name, encoding, attempt =>
+            var report = recordingProgress.Begin(work => dispatcher.TryEnqueue(() => work()), L, detail =>
             {
-                var key = attempt.Status switch
-                {
-                    NativeContainerStatus.Trying => "DsTryingContainer",
-                    NativeContainerStatus.Verifying => "DsVerifyingContainer",
-                    NativeContainerStatus.Selected when attempt.Container == "MKV" => "DsKeepingMkv",
-                    _ => null
-                };
-                if (key is not null)
-                    dispatcher.TryEnqueue(() =>
-                    {
-                        if (IsRecording && generation == recordGeneration)
-                        {
-                            recordingDetail = string.Format(L(key), attempt.Container);
-                            StateChanged?.Invoke(this, EventArgs.Empty);
-                        }
-                    });
-            }, () =>
+                recordingDetail = detail;
+                StateChanged?.Invoke(this, EventArgs.Empty);
+            });
+            await liveSession.RecordAsync(path, QcReports.FindTools(), capabilities?.Device.Name, encoding, report, () =>
             {
                 recordingDetail = string.Format(L("DsRecordActive"), Path.ChangeExtension(path, null), naming.ContainerOrder);
                 UpdateRecordingControls();
@@ -124,6 +110,7 @@ public sealed partial class DirectShowCapabilitiesView
         }
         catch (Exception error)
         {
+            recordingProgress.End();
             recordingDetail = string.Format(L("DsRecordError"), error.Message);
             RenderEvidence();
         }
@@ -131,6 +118,7 @@ public sealed partial class DirectShowCapabilitiesView
 
     private void PresentClip(CameraClipResult result)
     {
+        recordingProgress.End();
         savedMediaPath = result.PublishedPath;
         savedReportPath = result.ReportPath;
         recordingDetail = result.Detail(L);

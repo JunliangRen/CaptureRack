@@ -95,9 +95,26 @@ public sealed partial class MainWindow
                 long start = input.DecodedFrames;
                 await until(() => input.DecodedFrames >= start + (device.StartsWith("simulate:hdv-", StringComparison.Ordinal) ? 40 : 20), "deliver samples");
                 if (index == 2) break;
-                press("RecordButton");
-                await until(() => !input.IsRecording && !input.IsFinalizing && RecordButton.IsEnabled
-                    && input.SavedPath is { } path && !saved.Contains(path), "clip published");
+                var progress = new List<string>();
+                void Observe(object? sender, EventArgs args)
+                {
+                    if (input.IsFinalizing && input.RecordingDetail is { } text &&
+                        progress.LastOrDefault() != text) progress.Add(text);
+                }
+                input.StateChanged += Observe;
+                try
+                {
+                    press("RecordButton");
+                    await until(() => !input.IsRecording && !input.IsFinalizing && RecordButton.IsEnabled
+                        && input.SavedPath is { } path && !saved.Contains(path), "clip published");
+                }
+                finally { input.StateChanged -= Observe; }
+                if (!tape)
+                {
+                    File.WriteAllText(Path.Combine(evidence, $"progress-{index}.json"), JsonSerializer.Serialize(progress));
+                    if (progress.FirstOrDefault() != L("DsRecordFinalizing"))
+                        throw new InvalidDataException("Missing camera finalization notice.");
+                }
                 saved.Add(input.SavedPath!);
                 if (newCameraFolder != null && Path.GetDirectoryName(saved[^1]) != newCameraFolder)
                     throw new InvalidDataException("The camera published outside the selected directory.");

@@ -70,9 +70,28 @@ public static partial class StartupHook
                 metrics.Single(m => m.Id == "ds-skipped").Value != "3" ||
                 metrics.Single(m => m.Id == "ds-record-rejected").Value != "0")
                 throw new InvalidDataException("Capture-only camera telemetry mixed input, preview and writer counters.");
-            Press(record);
-            await Until(() => record.IsEnabled && !source.IsFinalizing && source.SavedPath is { } path &&
-                File.Exists(path) && !clips.Contains(path), "MPEG-2 file publication");
+            var copy = (Button)Part(details, "CopyDiagnosticsButton");
+            var progress = new List<string>();
+            bool earlyCopy = false;
+            void Observe(object? sender, EventArgs args)
+            {
+                if (source.IsFinalizing && copy.IsEnabled) earlyCopy = true;
+                if (source.IsFinalizing && source.RecordingDetail is { } detail &&
+                    progress.LastOrDefault() != detail) progress.Add(detail);
+            }
+            source.StateChanged += Observe;
+            try
+            {
+                Press(record);
+                await Until(() => record.IsEnabled && !source.IsFinalizing && source.SavedPath is { } path &&
+                    File.Exists(path) && !clips.Contains(path), "MPEG-2 file publication");
+            }
+            finally { source.StateChanged -= Observe; }
+            File.WriteAllText(Path.Combine(Evidence, $"mpeg2-progress-{i}.json"), JsonSerializer.Serialize(progress));
+            if (earlyCopy || !copy.IsEnabled)
+                throw new InvalidDataException("Camera diagnostics must unlock only after publication.");
+            if (progress.FirstOrDefault() != "Finalizing recording…")
+                throw new InvalidDataException("Missing camera finalization notice.");
             ClipFilenameCheck.Verify(template, source.SavedPath!);
             if (source.RecordingDetail != $"Recording saved · {source.SavedPath}" ||
                 source.RecordingReportPath != source.SavedPath + (i == 2 ? ".encoding.json" : ".recording.json"))

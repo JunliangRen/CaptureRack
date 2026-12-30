@@ -18,7 +18,22 @@ public sealed class CameraInspectorActivityTests
         bool stopping, bool edit, bool copy)
     {
         var activity = new CameraInspectorActivity(querying, capturing, recording, stopping);
+        Assert.Equal(activity, new CameraInspectorActivity(querying, capturing, recording, stopping, finalizing: false));
         Assert.Equal(edit, activity.CanChangeSource);
         Assert.Equal(copy, activity.CanReadDiagnostics);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void FinalizationKeepsTheInspectorLockedAfterWriterDetach(bool attached, bool capturing)
+    {
+        var activity = new CameraInspectorActivity(false, capturing, attached, false, finalizing: true);
+        Assert.True(activity.Recording);
+        Assert.False(activity.CanChangeSource);
+        Assert.False(activity.CanReadDiagnostics);
+        Assert.Equal(default, CameraRecordingFeedback.For(true, true, false, activity.Recording, "old.json"));
     }
 }

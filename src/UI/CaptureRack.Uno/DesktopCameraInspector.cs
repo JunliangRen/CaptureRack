@@ -18,7 +18,7 @@ internal sealed partial class DesktopCameraInspector : IDisposable
     private CameraInspectorMode? selected;
     private bool updating;
     private bool disposed;
-    private CameraInspectorActivity Activity => new(queries.IsBusy, IsCapturing, IsRecording, IsStopping);
+    private CameraInspectorActivity Activity => new(queries.IsBusy, IsCapturing, IsRecording, IsStopping, IsFinalizing);
     private string? language;
     private string? noticeKey;
     private string? detail;

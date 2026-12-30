@@ -19,7 +19,7 @@ public sealed partial class DirectShowCapabilitiesView : UserControl, Studio.ISt
     private DirectShowCaptureResult? sampled;
     private DirectShowPreviewEvidence stoppedEvidence;
     private readonly CameraInspectorQueries queries = new();
-    private CameraInspectorActivity Activity => new(queries.IsBusy, IsCapturing, IsRecording, IsStopping);
+    private CameraInspectorActivity Activity => new(queries.IsBusy, IsCapturing, IsRecording, IsStopping, IsFinalizing);
     private DirectShowSettings savedSelection = new();
     private bool deviceSelectionIsFallback;
     private bool populated;
