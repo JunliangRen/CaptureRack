@@ -90,17 +90,23 @@ public static partial class StartupHook
         }
         if (!overlap) throw new InvalidOperationException("First FLAC verification did not overlap the second clip");
         await ChooseSourceAsync(page, "RfFile");
-        async Task Open(string path)
+        async Task Open(string path, bool focus)
         {
+            ChooseLayout(workspace, focus ? "Focus" : "Split");
             Func<Task<string?>> choose = () => Task.FromResult<string?>(path);
             await (Task)workspace.GetType().GetMethod("OpenAsync", Members)!.Invoke(workspace, [choose])!;
             if (Control<TextBlock>("PlaybackPath").Text != path) throw new InvalidOperationException("RF file did not open: " + path);
             if (!Equals(Control<ComboBox>("Family").SelectedItem, "VHS Hi-Fi") ||
-                !Equals(Control<ComboBox>("Standard").SelectedItem, "NTSC") || Control<Grid>("PictureSlot").Visibility != Visibility.Visible)
+                !Equals(Control<ComboBox>("Standard").SelectedItem, "NTSC"))
                 throw new InvalidOperationException("Hi-Fi playback defaults");
+            StudioWindowContract.CheckHiFiLayout(Control<Grid>("PictureSlot"), focus);
         }
-        foreach (var path in files) await Open(path);
-        await Open(Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RTL_AUDIO")!);
+        foreach (var path in files)
+        {
+            await Open(path, focus: false);
+            await Open(path, focus: true);
+        }
+        await Open(Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RTL_AUDIO")!, focus: true);
         var play = Control<Button>("PlayButton");
         var listen = Control<Button>("Listen");
         var left = Control<TextBlock>("LeftLevel");

@@ -82,6 +82,13 @@ internal static class StudioWindowContract
         Check(((TextBlock)card.FindName("OutputHelpText")).Text, "OutputHelp");
     }
 
+    internal static void CheckHiFiLayout(Grid picture, bool focus)
+    {
+        var expected = focus ? Visibility.Visible : Visibility.Collapsed;
+        if (picture.Visibility != expected)
+            throw new InvalidOperationException($"Hi-Fi picture slot: expected {expected}, got {picture.Visibility}");
+    }
+
     internal static void CheckEncodingRestart(FrameworkElement card, bool save, bool legacy = false)
     {
         var format = (ComboBox)card.FindName("RecordingOutputPicker");

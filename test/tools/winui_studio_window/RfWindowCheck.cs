@@ -768,8 +768,13 @@ public sealed partial class MainWindow
             }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_HIFI") is { Length: > 0 } hifi)
             {
-                await OpenRfPlaybackPathAsync(hifi);
-                await Until(() => IsRfHifiFile && RfPlaybackBar.RfPlayPauseButton.IsEnabled, "opened stereo Hi-Fi fixture");
+                foreach (bool focus in new[] { false, true })
+                {
+                    Press(focus ? LayoutFocusBtn : LayoutSplitBtn);
+                    await OpenRfPlaybackPathAsync(hifi);
+                    await Until(() => IsRfHifiFile && RfPlaybackBar.RfPlayPauseButton.IsEnabled, "opened stereo Hi-Fi fixture");
+                    StudioWindowContract.CheckHiFiLayout((Grid)MonitorViewport.FindName("PictureSlot"), focus);
+                }
                 Press(LayoutSpectrumBtn);
                 await Until(() => InstrumentDeck.RfSpectrumSwitcher.Visibility == Visibility.Visible, "RF spectrum selector");
                 if (!ShowRfPcmSpectrum) Press(InstrumentDeck.RfSpectrumPcmBtn);
