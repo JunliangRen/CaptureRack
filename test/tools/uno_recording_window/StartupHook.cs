@@ -508,8 +508,24 @@ public static partial class StartupHook
         rate.SelectedIndex = 2;
         await Until(() => StudioWindowContract.RfChipValues(workspace).FirstOrDefault() == "10 MSPS", "configured 10 MSPS output before preview");
         await StudioWindowContract.CheckRfInputRateAsync(workspace, "20", Until);
+        var family = Control<ComboBox>("Family");
+        if (!family.IsEnabled || family.Items.Count != 5)
+            throw new InvalidDataException("Idle Domesday must offer video decoding before opening USB.");
+        family.SelectedItem = "VHS";
+        Control<ComboBox>("Standard").SelectedItem = "PAL";
+        void CheckIdleDecoder(int expectedRate)
+        {
+            var mode = Field<object>("selectedMode") ?? throw new InvalidDataException("No idle decoder mode.");
+            var options = mode.GetType().GetProperty("Options", Members)!.GetValue(mode)!;
+            if (family.SelectedItem as string != "VHS" || Control<ComboBox>("Standard").SelectedItem as string != "PAL" ||
+                (int)options.GetType().GetProperty("InputSampleRateHz", Members)!.GetValue(options)! != expectedRate ||
+                ActiveDecoder() != null || Field<object>("receiver") != null)
+                throw new InvalidDataException("Idle decoder selection lost or started a receiver.");
+        }
+        CheckIdleDecoder(20_000_000);
         rate.SelectedIndex = 0;
         await Until(() => StudioWindowContract.RfChipValues(workspace).FirstOrDefault() == "40 MSPS", "restored 40 MSPS output");
+        CheckIdleDecoder(40_000_000);
         Control<CheckBox>("TestRamp").IsChecked = true;
         var output = Part(workspace, "ReceiverOutput");
         CheckStorageMeters(output, Part(workspace, "StatusFooter"), destination, true);
@@ -527,8 +543,8 @@ public static partial class StartupHook
             return record.IsEnabled;
         }, "first ADC measurements");
         var receiver = Field<CaptureRack.SignalCapture.RfReceiverMonitor>("receiver")!;
-        Control<ComboBox>("Family").SelectedItem = "VHS";
-        Control<ComboBox>("Standard").SelectedItem = "PAL";
+        if (family.SelectedItem as string != "VHS" || Control<ComboBox>("Standard").SelectedItem as string != "PAL")
+            throw new InvalidDataException("Receiver startup discarded the idle VHS/PAL selection.");
         if (Control<ComboBox>("Profile").SelectedIndex != 0 || ActiveDecoder() == null) throw new InvalidOperationException("Live RF decoder did not start.");
         var clips = new List<CaptureRack.SignalCapture.RfReceiverClip>();
         var afterStop = new List<long>();

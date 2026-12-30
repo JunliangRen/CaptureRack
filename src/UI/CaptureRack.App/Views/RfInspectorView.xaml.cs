@@ -190,21 +190,18 @@ public sealed partial class RfInspectorView : UserControl
         if (format.SelectedIndex != index) format.SelectedIndex = index;
         bool edit = !recording && !refreshing;
         bool playback = IsPlayback;
+        var source = playback ? RfSourceKind.File : choice?.Rtl != null ? RfSourceKind.Rtl :
+            choice?.Ddd != null ? RfSourceKind.Domesday : RfSourceKind.None;
 #if REALTIME_RF
-        bool hifi = playback && PlaybackFile?.SupportsHifi == true;
-        bool canDecode = hifi || choice?.Ddd is not null || playback && PlaybackFile?.SupportsVideo == true;
+        PreviewOptions.BindInput(source, PlaybackFile, Selection?.HardwareRate ?? 0, !refreshing, openedFile);
 #else
-        bool hifi = false;
-        bool canDecode = false;
+        PreviewOptions.Update(false, !refreshing, false, 0);
 #endif
-        PreviewOptions.Update(canDecode, !refreshing, hifi, playback ? PlaybackFile?.Rate ?? 0 : Selection?.HardwareRate ?? 0, openedFile);
 
         SourceCard.ShowScan(refreshing, localize);
 
         DeviceBox.IsEnabled = RefreshButton.IsEnabled = edit;
         RefreshButton.Visibility = playback ? Visibility.Collapsed : Visibility.Visible;
-        var source = playback ? RfSourceKind.File : choice?.Rtl != null ? RfSourceKind.Rtl :
-            choice?.Ddd != null ? RfSourceKind.Domesday : RfSourceKind.None;
         RfPanel.ShowSource(new(source, PlaybackFile != null));
         FileRate.IsEnabled = edit;
         CaptureTuningCard.SetEditing(edit, choice?.Vga == true);

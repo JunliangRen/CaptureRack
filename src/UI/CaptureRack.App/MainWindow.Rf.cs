@@ -156,9 +156,7 @@ public sealed partial class MainWindow
         }
         if (rfAudio is null) StereoMeter.SetPreviewTrackStatus(null);
         else RenderRfAudio();
-        for (int i = 2; i <= 4; i++)
-            ((ComboBoxItem)RfScopeSource.Items[i]).IsEnabled = RfHasVideoOutput;
-        if (!RfHasVideoOutput && RfScopeSource.SelectedIndex is >= 2 and <= 4) RfScopeSource.SelectedIndex = 0;
+        RfStage.SetVideoAvailable(RfHasVideoOutput);
         UpdateAudioMeterVisibility(lastWindowWidth);
         UpdateRfSpectrumSource();
     }
@@ -719,7 +717,7 @@ public sealed partial class MainWindow
                 previous.Position != playbackPosition || rfInspector.PreviewOptions.PreviewType != RfPreviewType.RfOnly)
                 ResetRfMonitor();
 #if REALTIME_RF
-            if (request?.Ddd is not null || file?.SupportsVideo == true || file?.SupportsHifi == true)
+            if (rfInspector.PreviewOptions.HasDecoderModes)
             {
                 RfStage.BindDecoderScope(decoders, file is not null);
                 void SelectDecoder(bool preservePreview)

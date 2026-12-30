@@ -91,7 +91,9 @@ public static partial class StartupHook
             await CheckRfFooterAsync(workspace, "Preview failed");
         }
         finally { File.Move(tone + ".away", tone); }
+        StudioWindowContract.CheckRfComponents(Control<ComboBox>("SignalPlane"), true);
         inputMode.SelectedIndex = 0;
+        StudioWindowContract.CheckRfComponents(Control<ComboBox>("SignalPlane"), false);
         StudioWindowContract.CheckCommandHint(bar, "RfPlayPauseButton", null);
         await CheckRfFooterAsync(workspace, "Paused");
         var toneSession = Reader()!;

@@ -29,6 +29,14 @@ public sealed partial class StudioRfScopeCard : Grid
 
     private void ApplyDecoderScope() => decoderSession?.SelectScope(filePlayback, SelectedSignal);
 
+    internal void SetVideoAvailable(bool available)
+    {
+        for (int i = (int)RfScopeSignal.Luma; i <= (int)RfScopeSignal.ChromaV; i++)
+            ((ComboBoxItem)RfScopeSource.Items[i]).IsEnabled = available;
+        if (!available && SelectedSignal is RfScopeSignal.Luma or RfScopeSignal.ChromaU or RfScopeSignal.ChromaV)
+            RfScopeSource.SelectedIndex = (int)RfScopeSignal.Input;
+    }
+
     internal void ClearSignal()
     {
         RfScopeViewbox.First.Points.Clear();

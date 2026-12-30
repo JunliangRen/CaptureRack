@@ -1,3 +1,5 @@
+using CaptureRack.Monitoring.Session;
+using CaptureRack.SignalCapture;
 using VHSDecode.Preview;
 
 namespace CaptureRack.App;
@@ -6,6 +8,26 @@ internal sealed class RfDecoderCatalog(int sampleRate, bool iq)
 {
     private readonly RfDecoderMode[] modes = [.. RfDecoderMode.Available(sampleRate, iq)];
     internal int SampleRate => sampleRate;
+    private bool IsIq => iq;
+
+    // A receiver may be selected while a paused file is still loaded. Its input
+    // clock, not the file clock or the decimated recording rate, drives preview.
+    internal static RfDecoderCatalog ForSource(RfSourceKind source, RfPlaybackFile? file, int hardwareRate,
+        RfDecoderCatalog? previous = null)
+    {
+        var (rate, isIq) = source switch
+        {
+            RfSourceKind.File when file != null => (file.Rate, file.IsIq),
+            RfSourceKind.Domesday => (hardwareRate, false),
+            RfSourceKind.Rtl => (hardwareRate, true),
+            _ => (0, false)
+        };
+        return ForRate(rate, isIq, previous);
+    }
+
+    internal static RfDecoderCatalog ForRate(int rate, bool isIq, RfDecoderCatalog? previous) =>
+        previous?.SampleRate == rate && previous.IsIq == isIq ? previous : new RfDecoderCatalog(rate, isIq);
+
     internal bool HasModes => modes.Length > 0;
     internal bool AudioOnly => HasModes && Array.TrueForAll(modes, mode => mode.Options.AudioTrack == PreviewAudioTrack.VhsHiFi);
 

@@ -68,8 +68,9 @@ public sealed partial class MainWindow
                 var readTitle = warning.Title;
                 RecordingLabelBox.Text = "Recovered settings";
                 SavePendingSettings(synchronous: true);
-                await Until(() => !warning.IsOpen && File.ReadAllText(Path.Combine(evidence, "settings.json")) != "{" &&
-                    CaptureSettingsStore.Load().RecordingLabel == "Recovered settings",
+                // The background save can be replacing the file during this poll.
+                await Until(() => !warning.IsOpen &&
+                    CaptureSettingsStore.LoadForStartup() is ({ RecordingLabel: "Recovered settings" }, null),
                     "replace invalid settings with operator edit");
                 File.WriteAllText(Path.Combine(evidence, "read.json"), JsonSerializer.Serialize(new { readTitle, label = RecordingLabelBox.Text }));
                 return;

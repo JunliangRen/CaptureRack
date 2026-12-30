@@ -796,6 +796,16 @@ internal static class StudioWindowContract
         await until(() => ready() && displayedField() == first && originalTrace.SequenceEqual(trace()), "same paused field and trace after rate change");
     }
 
+    internal static void CheckRfComponents(ComboBox selector, bool video)
+    {
+        foreach (var signal in new[] { RfScopeSignal.Luma, RfScopeSignal.ChromaU, RfScopeSignal.ChromaV })
+            if (((ComboBoxItem)selector.Items[(int)signal]).IsEnabled != video)
+                throw new InvalidDataException($"Unexpected {signal} availability with video={video}.");
+        if (video) selector.SelectedIndex = (int)RfScopeSignal.ChromaU;
+        else if (selector.SelectedIndex != (int)RfScopeSignal.Input)
+            throw new InvalidDataException("An unavailable component did not revert to the input trace.");
+    }
+
     internal static string WriteRfSpectrumFixture(string directory)
     {
         var path = Path.Combine(directory, "tone_20.000msps.s16");

@@ -5,7 +5,6 @@ using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Rf;
 using CaptureRack.Monitoring.Video;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 using VHSDecode.Preview;
 
 namespace CaptureRack.Uno;
@@ -85,21 +84,17 @@ public sealed partial class RfFileWorkspace
         bindingDecoders = true;
         try
         {
-            int rate = receiverMode ? receiver?.SampleRate ?? 0 : file?.Rate ?? 0;
-            bool iq = receiverMode ? !domesdayMode : file?.IsIq == true;
-            var catalog = DecoderToolbar.Catalog(rate);
-            bool canDecode = !iq && catalog.HasModes;
-            bool hifi = !iq && catalog.AudioOnly;
-            DecoderToolbar.Update(canDecode, true, hifi, rate, selectHifiFile ? file : null);
-            selectedMode = DecoderToolbar.SelectedMode(rate);
+            int hardwareRate = receiverMode ? receiver?.SampleRate ?? ConfiguredRecording?.HardwareRate ?? 0 : 0;
+            var catalog = DecoderToolbar.BindInput(InputKind, file, hardwareRate,
+                available: true, openedFile: selectHifiFile ? file : null);
+            selectedMode = DecoderToolbar.SelectedMode();
             bool video = selectedMode != null && DecoderToolbar.PreviewType.HasPicture();
             MonitorOptions.ApplyCapabilities(WorkspaceCapabilities.Rf.WithDecodedTracks(video, selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }), video, false, true);
-            foreach (int index in new[] { 2, 3, 4 }) ((ComboBoxItem)SignalPlane.Items[index]).IsEnabled = video;
-            if (!video && SignalPlane.SelectedIndex is >= 2 and <= 4) SignalPlane.SelectedIndex = 0;
+            DecodedScope.SetVideoAvailable(video);
             bool tape = video && RfSwitchTrigger.Supports(selectedMode!.Options);
             SwitchPlane.IsEnabled = tape;
             if (!tape && ScopeSignal == RfScopeSignal.HeadSwitch) SignalPlane.SelectedIndex = 0;
-            if (selectHifiFile && hifi && selectedMode != null) SelectLayout(WorkspaceLayoutMode.Focus);
+            if (selectHifiFile && catalog.AudioOnly && selectedMode != null) SelectLayout(WorkspaceLayoutMode.Focus);
             UpdateInstrument();
             UpdateAudioVisibility();
         }

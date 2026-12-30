@@ -40,11 +40,19 @@ public sealed partial class StudioRfDecoderToolbar : UserControl
 
     private RfDecoderCatalog? decoderCatalog;
 
-    internal RfDecoderCatalog Catalog(int rate) => decoderCatalog?.SampleRate == rate
-        ? decoderCatalog : decoderCatalog = new RfDecoderCatalog(rate, iq: false);
+    internal RfDecoderCatalog BindInput(RfSourceKind source, RfPlaybackFile? file, int hardwareRate,
+        bool available, RfPlaybackFile? openedFile = null)
+    {
+        var catalog = RfDecoderCatalog.ForSource(source, file, hardwareRate, decoderCatalog);
+        decoderCatalog = catalog;
+        Update(catalog.HasModes, available, catalog.AudioOnly, catalog.SampleRate, openedFile);
+        return catalog;
+    }
+
+    internal bool HasDecoderModes => decoderCatalog?.HasModes == true;
 
     internal bool SupportsDecoder(VHSDecode.Preview.RealtimePreviewOptions options) =>
-        Catalog(options.InputSampleRateHz).Supports(options);
+        decoderCatalog?.Supports(options) == true;
 
     private bool hifiFile;
     private bool binding;
@@ -61,11 +69,11 @@ public sealed partial class StudioRfDecoderToolbar : UserControl
     internal VHSDecode.Preview.RealtimePreviewOptions Options(RfPreviewType type, int rate) =>
         Selection.Options(type, rate, RestoreCvbs, Threads, Ac3DelayMs);
 
-    internal RfDecoderMode? SelectedMode(int rate)
+    internal RfDecoderMode? SelectedMode()
     {
-        if (!PreviewTypeBox.IsEnabled || PreviewType == RfPreviewType.RfOnly) return null;
-        var options = Options(PreviewType, rate);
-        return Catalog(rate).Find(options) is { } mode ? mode with { Options = options } : null;
+        if (!PreviewTypeBox.IsEnabled || PreviewType == RfPreviewType.RfOnly || decoderCatalog is not { } catalog) return null;
+        var options = Options(PreviewType, catalog.SampleRate);
+        return catalog.Find(options) is { } mode ? mode with { Options = options } : null;
     }
 
     public bool HasOpenDropdown =>
@@ -289,20 +297,19 @@ public sealed partial class StudioRfDecoderToolbar : UserControl
             bool standardSelectable = !showVhsProfile && PreviewType != RfPreviewType.RfOnly;
             SuperVhsItem.IsEnabled = VhsHifiItem.IsEnabled = VhsStandard.SelectedIndex < 2;
             if (showVhsProfile && VhsStandard.SelectedIndex >= 2) VhsProfile.SelectedIndex = 0;
-            bool Supports(RfPreviewType type, int profile, int track) =>
-                SupportsDecoder(
-                    RfDecoderOptions.Create(type, rate, PalPreview, false, profile, track));
-            if (beta && canDecode)
+            if (canDecode && (beta || ld))
             {
-                for (int i = 0; i < BetaProfile.Items.Count; i++)
-                    ((ComboBoxItem)BetaProfile.Items[i]).IsEnabled = Supports(RfPreviewType.Betamax, i, 4);
-                if (BetaProfile.SelectedItem is not ComboBoxItem { IsEnabled: true }) BetaProfile.SelectedIndex = 0;
-            }
-            if (ld && canDecode)
-            {
-                for (int i = 0; i < LdTrack.Items.Count; i++)
-                    ((ComboBoxItem)LdTrack.Items[i]).IsEnabled = Supports(RfPreviewType.LaserDisc, 0, i);
-                if (LdTrack.SelectedItem is not ComboBoxItem { IsEnabled: true }) LdTrack.SelectedIndex = 1;
+                // A restored profile may use a different clock than the currently bound source.
+                var profiles = RfDecoderCatalog.ForRate(rate, false, decoderCatalog);
+                var choices = beta ? BetaProfile : LdTrack;
+                for (int i = 0; i < choices.Items.Count; i++)
+                {
+                    var options = beta
+                        ? RfDecoderOptions.Create(RfPreviewType.Betamax, rate, PalPreview, false, i, 4)
+                        : RfDecoderOptions.Create(RfPreviewType.LaserDisc, rate, PalPreview, false, 0, i);
+                    ((ComboBoxItem)choices.Items[i]).IsEnabled = profiles.Supports(options);
+                }
+                if (choices.SelectedItem is not ComboBoxItem { IsEnabled: true }) choices.SelectedIndex = beta ? 0 : 1;
             }
             Ac3Delay.Visibility = ld && LdAudioIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
             BetaMonitorAudio.Visibility = beta && BetaProfileIndex is 1 or 3 or 4 ? Visibility.Visible : Visibility.Collapsed;

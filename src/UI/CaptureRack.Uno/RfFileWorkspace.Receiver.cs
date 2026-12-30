@@ -78,6 +78,7 @@ public sealed partial class RfFileWorkspace
         RfSettingsChanged?.Invoke(settings);
     }
 
+    private RfSourceKind InputKind => !receiverMode ? RfSourceKind.File : domesdayMode ? RfSourceKind.Domesday : RfSourceKind.Rtl;
     private bool domesdayMode;
     private RfUsbProbeResult? domesdayProbe;
     private bool ReceiverReady => domesdayMode ? domesdayProbe != null : SelectedDevice?.Capabilities != null && TuningError == null;
@@ -102,7 +103,7 @@ public sealed partial class RfFileWorkspace
         bindingTuning = true;
         try
         {
-            RfPanel.ShowSource(new(!enabled ? RfSourceKind.File : domesday ? RfSourceKind.Domesday : RfSourceKind.Rtl, file != null));
+            RfPanel.ShowSource(new(InputKind, file != null));
             if (enabled)
             {
                 var saved = Math.Clamp(rfSettings.FormatIndex, 0, 2);
@@ -201,6 +202,7 @@ public sealed partial class RfFileWorkspace
                 try { Tuning.BindRates(v1, rfSettings, StudioLabels.Get); }
                 finally { bindingTuning = false; }
                 boundProtocol = v1;
+                if (receiverMode) BindDecoders();
             }
             ShowRfStatus($"{usb.Model} {probe.FirmwareRelease ?? probe.Firmware.ToString()} · {probe.LinkSpeedHint}");
             return;
@@ -228,7 +230,11 @@ public sealed partial class RfFileWorkspace
         else if (edit is Studio.RfTuningEdit.Rate or Studio.RfTuningEdit.Ramp)
         {
             ShowCapacity();
-            if (edit == Studio.RfTuningEdit.Rate) RefreshReceiverReadout();
+            if (edit == Studio.RfTuningEdit.Rate)
+            {
+                BindDecoders();
+                RefreshReceiverReadout();
+            }
         }
     }
 

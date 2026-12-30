@@ -65,6 +65,8 @@ public sealed partial class MainWindow
         var panel = (Studio.StudioRfInspector)inspector.FindName("RfPanel");
         var deviceBox = panel.SourceCard.DeviceBox;
         var tuning = panel.CaptureTuningCard;
+        var selectors = (FrameworkElement)inspector.PreviewOptions.FindName("Selectors");
+        var family = (ComboBox)selectors.FindName("PreviewTypeBox");
         tuning.BindChoices(false, new RfSettings(), L);
         var modern = new SignalCapture.RfDeviceChoice("modern", "Domesday", new("port", "3.2", 0x1209, 0x2347, null), null, false);
         var legacy = modern with { Ddd = modern.Ddd! with { VendorId = 0x1d50 } };
@@ -77,11 +79,13 @@ public sealed partial class MainWindow
             tuning.Format.SelectedIndex = 2;
             tuning.TestRamp.IsChecked = true;
             int hardware = device == modern ? 20 : 40;
+            if (!family.IsEnabled) throw new InvalidDataException("Idle Domesday decoder disabled.");
             if (inspector.Selection is not { TestRamp: true, Format: SignalCapture.RfFileFormat.Ldf, Rate: 10_000_000 } adc ||
                 adc.Ddd != device.Ddd || adc.HardwareRate != hardware * 1_000_000 || adc.SoftwareDecimation != hardware / 10)
                 throw new InvalidDataException("Native Domesday recording request did not match its rate and format selectors.");
         }
         deviceBox.SelectedItem = rtl;
+        if (family.IsEnabled) throw new InvalidDataException("Idle RTL incorrectly offers a video decoder.");
         foreach (int mode in new[] { 0, 1 })
         foreach (int format in new[] { 0, 1 })
         {
@@ -484,7 +488,9 @@ public sealed partial class MainWindow
                 TraceStatus("decode-failed");
             }
             finally { File.Move(path + ".away", path); }
+            StudioWindowContract.CheckRfComponents(RfScopeSource, true);
             family.SelectedIndex = 0;
+            StudioWindowContract.CheckRfComponents(RfScopeSource, false);
             await Until(() => !fieldSearch.IsPending, "return to RF only");
             TraceStatus("decode-reset");
             Press(LayoutSpectrumBtn);

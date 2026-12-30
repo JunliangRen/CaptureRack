@@ -1,6 +1,7 @@
 #if REALTIME_RF
 using System.Runtime.CompilerServices;
 using CaptureRack.Monitoring.Rf;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.Monitoring.Video;
 using CaptureRack.App;
 using CaptureRack.DeckLink;
@@ -12,6 +13,68 @@ namespace CaptureRack.UT;
 
 public sealed class RfPackagedPreviewTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(20_000_000, 40_000_000)]
+    [InlineData(40_000_000, 20_000_000)]
+    public void RestoringDiscTracksChecksRequestedRateWithoutReplacingTheActiveClock(int active, int requested)
+    {
+        var input = RfDecoderCatalog.ForSource(RfSourceKind.Domesday, null, active);
+        var profiles = RfDecoderCatalog.ForRate(requested, false, input);
+        Assert.NotSame(input, profiles);
+        Assert.Same(profiles, RfDecoderCatalog.ForRate(requested, false, profiles));
+        for (int track = 0; track < 5; track++)
+        {
+            var options = RfDecoderOptions.Create(RfPreviewType.LaserDisc, requested, false, false, 0, track);
+            Assert.Equal(RealtimePreviewCapabilities.IsSupported(options), profiles.Supports(options));
+            Assert.False(input.Supports(options));
+        }
+    }
+
+    [Theory]
+    [InlineData(1_024_000)]
+    [InlineData(5_000_000)]
+    [InlineData(8_000_000)]
+    [InlineData(8_192_000)]
+    [InlineData(10_000_000)]
+    [InlineData(16_000_000)]
+    [InlineData(20_000_000)]
+    [InlineData(40_000_000)]
+    public void FileCatalogMatchesNativeChoicesAndNeverReusesMonoModesForIq(int rate)
+    {
+        var file = new RfPlaybackFile("signal.raw", 123, rate, false);
+        var mono = RfDecoderCatalog.ForSource(RfSourceKind.File, file, 40_000_000);
+        Assert.Equal(rate, mono.SampleRate);
+        Assert.Equal(file.SupportsHifi || file.SupportsVideo, mono.HasModes);
+        Assert.Equal(file.SupportsHifi, mono.AudioOnly);
+        Assert.Same(mono, RfDecoderCatalog.ForSource(RfSourceKind.File, file with { Path = "other.raw" }, 0, mono));
+        var iq = RfDecoderCatalog.ForSource(RfSourceKind.File, file with { IsIq = true }, 0, mono);
+        Assert.False(iq.HasModes);
+        Assert.False(iq.AudioOnly);
+        Assert.NotSame(mono, iq);
+        var restored = RfDecoderCatalog.ForSource(RfSourceKind.File, file, 0, iq);
+        Assert.Equal(mono.HasModes, restored.HasModes);
+        Assert.Equal(mono.AudioOnly, restored.AudioOnly);
+    }
+
+    [Theory]
+    [InlineData(20_000_000)]
+    [InlineData(40_000_000)]
+    public void ReceiverCatalogUsesHardwareClockAndIgnoresHeldFile(int rate)
+    {
+        var file = new RfPlaybackFile("audio.flac", 123, 10_000_000, false);
+        var held = RfDecoderCatalog.ForSource(RfSourceKind.File, file, 0);
+        var adc = RfDecoderCatalog.ForSource(RfSourceKind.Domesday, file, rate, held);
+        Assert.Equal(rate, adc.SampleRate);
+        Assert.True(adc.HasModes);
+        Assert.False(adc.AudioOnly);
+        Assert.Same(adc, RfDecoderCatalog.ForSource(RfSourceKind.Domesday, null, rate, adc));
+        Assert.False(RfDecoderCatalog.ForSource(RfSourceKind.Rtl, file, rate, adc).HasModes);
+        Assert.False(RfDecoderCatalog.ForSource(RfSourceKind.Rtl, file, file.Rate, held).HasModes);
+        Assert.False(RfDecoderCatalog.ForSource(RfSourceKind.None, file, rate, adc).HasModes);
+        Assert.False(RfDecoderCatalog.ForSource(RfSourceKind.File, null, rate, adc).HasModes);
+        Assert.True(RfDecoderCatalog.ForSource(RfSourceKind.File, file, rate, adc).AudioOnly);
+    }
+
     [Theory]
     [InlineData(-1, 0, 0, 0, true, false, RfPreviewType.RfOnly)]
     [InlineData(0, 0, 0, 0, true, false, RfPreviewType.RfOnly)]
