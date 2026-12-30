@@ -59,7 +59,7 @@ public static partial class StartupHook
             Press(record);
             await Until(() => record.IsEnabled && !source.IsFinalizing && source.SavedPath is { } path &&
                 File.Exists(path) && !clips.Contains(path), "MPEG-2 file publication");
-            CheckClipFilename(template, source.SavedPath!);
+            ClipFilenameCheck.Verify(template, source.SavedPath!);
             await CheckCameraReportButtonAsync(card, source.RecordingReportPath!);
             clips.Add(source.SavedPath!);
         }

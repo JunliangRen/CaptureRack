@@ -566,7 +566,7 @@ public static partial class StartupHook
                         Press(i == 0 && externalCommands != null ? (Button)Part(externalCommands, "RecordButton") : record);
                         await Until(() => !source.IsFinalizing && !source.IsRecording &&
                             source.SavedPath is { } saved && File.Exists(saved) && !clips.Contains(saved), "V4L2 clip publication");
-                        CheckClipFilename(previewName, source.SavedPath!);
+                        ClipFilenameCheck.Verify(previewName, source.SavedPath!);
                         if (Path.GetDirectoryName(source.SavedPath) != folder)
                             throw new InvalidDataException("The camera published outside the selected directory.");
                         await CheckCameraReportButtonAsync(card, source.RecordingReportPath!);

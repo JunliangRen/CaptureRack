@@ -1,3 +1,4 @@
+using CaptureRack.Recording;
 using CaptureRack.SignalCapture;
 using CaptureRack.Studio;
 using Xunit;
@@ -9,6 +10,27 @@ public sealed class RfTuningSelectionTests
     private static readonly RfDeviceChoice Adc = new("ddd", "Domesday", new("port", "3.2", 0x1209, 0x2347, null), null, false);
     private static readonly RfDeviceChoice Rtl = new("rtl", "RTL", null, new(1, "Receiver", null, null, null), true);
     private static readonly RfTuningSelection Defaults = new(0, 1_500_000, 1_024_000, true, 40, 40, false, null);
+
+    [Theory]
+    [InlineData(false, false, RfFileFormat.Raw, "_DdD_40.000msps.s16")]
+    [InlineData(false, false, RfFileFormat.Ldf, "_DdD_40.000msps.ldf")]
+    [InlineData(false, true, RfFileFormat.Flac, "_TestData_DdD_40.000msps.flac")]
+    [InlineData(true, false, RfFileFormat.Raw, "_RTL-1500000Hz_IQ_1.024msps.cu8")]
+    [InlineData(true, false, RfFileFormat.Flac, "_RTL-1500000Hz_IQ_1.024msps.flac")]
+    [InlineData(true, true, RfFileFormat.Flac, "_RTL-1500000Hz_hifi_rf_16-bit_8.000msps.flac")]
+    public void RfPreviewOmitsMillisecondsButSavedClipKeepsThem(bool rtl, bool rampOrHifi, RfFileFormat format, string suffix)
+    {
+        var input = new RfRecording(rtl ? null : Adc.Ddd, rtl ? Rtl.Rtl : null, false, 1_500_000,
+            rtl && rampOrHifi, format, TestRamp: !rtl && rampOrHifi);
+        const string reel = " Side:03 (B) ";
+        var preview = input.PreviewName(reel);
+        Assert.Equal("Side_03 (B)_CaptureRack_YYYYMMDD_HHmmss" + suffix, preview);
+        Assert.Equal("CaptureRack_YYYYMMDD_HHmmss" + suffix, input.PreviewName(null));
+        var path = RecordingPaths.BuildPrefix(reel, new DateTime(2026, 3, 4, 5, 6, 7, 8)) + input.Suffix;
+        Assert.Equal("Side_03 (B)_CaptureRack_20260304_050607_008" + suffix, path);
+        ClipFilenameCheck.Verify(preview, path, rf: true);
+        Assert.Throws<InvalidDataException>(() => ClipFilenameCheck.Verify(preview.Replace("HHmmss", "HHmmss_fff"), path, rf: true));
+    }
 
     [Theory]
     [InlineData(-1, -1)]

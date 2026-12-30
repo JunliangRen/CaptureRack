@@ -29,6 +29,9 @@ public sealed record RfRecording(RfUsbDevice? Ddd, RtlSdrDevice? Rtl, bool HalfR
         RecordingCapacity.WithLowTimeWarning(availableBytes, EstimatedSecondsRemaining(availableBytes), LowSpaceSeconds);
 
     public const int LowSpaceSeconds = 10 * 60;
+
+    public string PreviewName(string? label) => RecordingPaths.DisplayPrefix(label) + Suffix;
+
     public string Suffix
     {
         get

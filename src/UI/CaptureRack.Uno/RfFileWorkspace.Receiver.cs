@@ -278,8 +278,7 @@ public sealed partial class RfFileWorkspace
     {
         if (!receiverMode || closed) return;
         var request = SelectedRecording;
-        ReceiverOutput.RecordingFilenamePreview.Text = request == null ? "" :
-            RecordingPaths.BuildPrefix(ReceiverOutput.RecordingLabelBox.Text, null) + request.Suffix;
+        ReceiverOutput.RecordingFilenamePreview.Text = request?.PreviewName(ReceiverOutput.RecordingLabelBox.Text) ?? "";
         ReceiverOutput.ShowStorage(StatusFooter, IqFolder.Text.Trim(), folderSpace.Reading,
             available => request?.Capacity(available) ?? RecordingCapacity.FreeSpaceOnly(available),
             StudioLabels.Get, StudioLabels.Culture);

@@ -37,7 +37,7 @@ public static partial class StartupHook
                 Press(record);
                 await Until(() => !input.IsRecording && !input.IsFinalizing && input.SavedPath is { } path &&
                     !paths.Contains(path) && File.Exists(path), "published DeckLink clip");
-                CheckClipFilename(previewName, input.SavedPath!);
+                ClipFilenameCheck.Verify(previewName, input.SavedPath!);
                 paths.Add(input.SavedPath!);
                 long stopped = deliveries();
                 await Until(() => deliveries() >= stopped + 3 && record.IsEnabled, "continued DeckLink preview");

@@ -240,9 +240,11 @@ public sealed partial class MainWindow
                 if (Directory.Exists(OutputPath.Text)) throw new InvalidDataException("Folder created before recording.");
             }
             await until(() => RecordButton.IsEnabled, "record command ready");
+            var expectedFilename = RecordingFilenamePreview.Text;
             press(RecordButton);
             await until(() => rfWriterActive && RecordButton.IsEnabled, "RTL writer received samples");
             var path = RfFile.Text;
+            ClipFilenameCheck.Verify(expectedFilename, path, rf: true);
             if (Path.GetDirectoryName(path) != OutputPath.Text) throw new InvalidDataException("Unexpected RF output path.");
             press(RecordButton);
             await until(() => !rfSession.RecordingActive && !rfWriterActive && File.Exists(path + ".json"), "RTL clip saved");

@@ -575,6 +575,7 @@ public sealed partial class MainWindow
             for (int i = 0; i < 2; i++)
             {
                 useShortcut = i == 1;
+                var expectedFilename = RecordingFilenamePreview.Text;
                 StudioWindowContract.CheckDestination(OutputStorageCard, true, L);
                 await CheckTransition("StartingRecording", () => Until(() => recordingSession && !recordingTransition, "start segment " + i));
                 StudioWindowContract.CheckDestination(OutputStorageCard, false, L);
@@ -621,6 +622,7 @@ public sealed partial class MainWindow
                 if (Button("QcModeButton").IsEnabled) throw new InvalidOperationException("QC navigation unlocked during recording.");
                 await Task.Delay(i == 0 ? 1700 : 600);
                 clips.Add(statusFilePath!);
+                ClipFilenameCheck.Verify(expectedFilename, clips[i]);
                 await CheckTransition(Path.GetExtension(clips[i]) == ".mkv" ? "StopRecording" : "FinalizingMov",
                     () => Until(() => !recordingSession && !recordingTransition && RecordButton.IsEnabled, "finish segment " + i));
                 StudioWindowContract.CheckDestination(OutputStorageCard, true, L);

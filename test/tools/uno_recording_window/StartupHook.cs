@@ -296,7 +296,9 @@ public static partial class StartupHook
         var type = workspace.GetType();
         object? Receiver() => type.GetField("receiver", Members)!.GetValue(workspace);
         await Until(() => preview.IsEnabled && record.IsEnabled, "idle RF receiver ready to record");
-        CheckDestination(Part(workspace, "ReceiverOutput"), true);
+        var outputCard = Part(workspace, "ReceiverOutput");
+        CheckDestination(outputCard, true);
+        var previewName = ((TextBlock)Part(outputCard, "RecordingFilenamePreview")).Text;
         if (Receiver() != null) throw new InvalidOperationException("Idle receiver was already open.");
         Press(record);
         var clip = (CaptureRack.SignalCapture.RfReceiverClip)type.GetField("recording", Members)!.GetValue(workspace)!;
@@ -324,6 +326,7 @@ public static partial class StartupHook
             type.GetField("directReadings", Members)!.GetValue(workspace) == null, "return to idle after direct recording");
         CheckDestination(Part(workspace, "ReceiverOutput"), true);
         await clip.Completion;
+        ClipFilenameCheck.Verify(previewName, clip.Path, rf: true);
         await Until(() => ClipEntries(page).Any(row => row.GetType().GetProperty("RfReport")?.GetValue(row)
             is CaptureRack.SignalCapture.RfClipReport report && report.MediaPath == clip.Path &&
             report.InputSamples == clip.InputSamples && report.WrittenSamples == clip.InputSamples), "standalone QC history");
@@ -456,6 +459,7 @@ public static partial class StartupHook
         Press(record);
         var attachedFlac = Clip()!;
         await attachedFlac.Ready;
+        ClipFilenameCheck.Verify(filename.Text, attachedFlac.Path, rf: true);
         await Until(() => attachedFlac.InputSamples > 262_144, "I/Q FLAC recording from preview");
         Press(record);
         await attachedFlac.Completion;
@@ -511,7 +515,7 @@ public static partial class StartupHook
         CheckStorageMeters(output, Part(workspace, "StatusFooter"), destination, true);
         ((TextBox)Part(output, "RecordingLabelBox")).Text = "Side:03";
         await Until(() => ((TextBlock)Part(output, "RecordingFilenamePreview")).Text ==
-            "Side_03_CaptureRack_YYYYMMDD_HHmmss_fff_TestData_DdD_40.000msps.flac", "labeled RF filename preview");
+            "Side_03_CaptureRack_YYYYMMDD_HHmmss_TestData_DdD_40.000msps.flac", "labeled RF filename preview");
         if (Directory.Exists(destination)) throw new InvalidDataException("RF folder created before recording.");
         var direct = await CheckDirectRfRecordingAsync(page, workspace, preview, record, 40_000_000, ramp: true);
         if (Path.GetDirectoryName(direct) != destination) throw new InvalidDataException("Unexpected RF output path.");
@@ -534,6 +538,7 @@ public static partial class StartupHook
             Press(record);
             var clip = Field<CaptureRack.SignalCapture.RfReceiverClip>("recording")!;
             await clip.Ready;
+            ClipFilenameCheck.Verify(((TextBlock)Part(output, "RecordingFilenamePreview")).Text, clip.Path, rf: true);
             if (index == 1) overlap = !clips[0].Completion.IsCompleted;
             clips.Add(clip);
             ChooseLayout(workspace, "Split");
@@ -697,17 +702,6 @@ public static partial class StartupHook
             await Until(() => notice.Title != title, "clear read failure after publishing an operator edit");
         }
         File.WriteAllText(Path.Combine(Evidence, "read.json"), JsonSerializer.Serialize(new { title, detail, label = label.Text }));
-    }
-
-    private static void CheckClipFilename(string preview, string path)
-    {
-        var name = System.Text.RegularExpressions.Regex.Replace(Path.GetFileName(path),
-            @"^(.*CaptureRack_)\d{8}_\d{6}_\d{3}_", "$1" +
-            (preview.Contains("YYYYMMDD_HHmmss_fff", StringComparison.Ordinal) ? "YYYYMMDD_HHmmss_fff_" : "YYYYMMDD_HHmmss_"));
-        var parts = preview.Split(" (", 2, StringSplitOptions.None);
-        var extensions = parts.Length == 2 ? parts[1].TrimEnd(')').Split(" / ") : [Path.GetExtension(parts[0])];
-        if (!extensions.Any(extension => Path.ChangeExtension(parts[0], extension) == name))
-            throw new InvalidDataException($"Filename preview '{preview}' does not match '{path}'.");
     }
 
     private static void CheckStorageMeters(FrameworkElement output, FrameworkElement footer, string folder, bool measured)
@@ -1149,7 +1143,7 @@ public static partial class StartupHook
                                 ((Button)Control<UserControl>("OutputCard").FindName(name)).IsEnabled))
                         throw new InvalidOperationException("Recording settings still accept keyboard input during recording.");
                     var clip = Field<TestSignalRecording>("recording")!;
-                    CheckClipFilename(previewName, clip.Path);
+                    ClipFilenameCheck.Verify(previewName, clip.Path);
                     if (index == 0)
                     {
                         priorMovie = Path.ChangeExtension(clip.Path, ".mov");

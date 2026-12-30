@@ -190,7 +190,7 @@ public static partial class StartupHook
             Press(record);
             await Until(() => record.IsEnabled && !source.IsFinalizing && !source.IsRecording &&
                 source.SavedPath is { } path && File.Exists(path) && !clips.Contains(path), "v210 clip publication");
-            CheckClipFilename(previewName, source.SavedPath!);
+            ClipFilenameCheck.Verify(previewName, source.SavedPath!);
             var inspector = (FrameworkElement)((ContentPresenter)Part(monitor, "CameraInspector")).Content;
             if (Path.GetDirectoryName(source.SavedPath) != folder)
                 throw new InvalidDataException("The camera published outside the selected directory.");

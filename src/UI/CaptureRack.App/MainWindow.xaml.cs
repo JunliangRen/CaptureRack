@@ -1045,16 +1045,16 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        var samplePrefix = RecordingPaths.DisplayPrefix(label);
         if (IsRfActive)
         {
-            RecordingFilenamePreview.Text = rfInspector.IsPlayback ? "" : samplePrefix + rfInspector.Selection?.Suffix;
+            RecordingFilenamePreview.Text = rfInspector.IsPlayback ? "" :
+                rfInspector.Selection?.PreviewName(label) ?? RecordingPaths.DisplayPrefix(label);
             return;
         }
         bool software = SupportsSoftwareOutput && SelectedRecordingOutput != RecordingOutput.Native;
         if (!software && !HasLiveCapture)
         {
-            RecordingFilenamePreview.Text = samplePrefix;
+            RecordingFilenamePreview.Text = RecordingPaths.DisplayPrefix(label);
             return;
         }
         RecordingFilenamePreview.Text = DeckLinkClip.PreviewName(label, RecordingVideoFormat, RecordingAudioFormat,

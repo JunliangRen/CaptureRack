@@ -14,6 +14,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../tools/uno_recording_window/ClipFilenameCheck.cs" Link="ClipFilenameCheck.cs" />
     <Compile Include="../tools/uno_recording_window/CompositeFixture.cs" Link="CompositeFixture.cs" />
     <ProjectReference Include="../../src/Processing/CaptureRack.Monitoring/CaptureRack.Monitoring.csproj" />
     <ProjectReference Include="../../src/Processing/CaptureRack.RfPreview/CaptureRack.RfPreview.csproj" />
