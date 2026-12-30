@@ -941,15 +941,7 @@ public sealed partial class MainWindow : Window
 
             sdkVersion = result.ApiVersion ?? "";
             RenderApiVersion();
-            var devices = result.Devices.Where(device => device.HasVideoInput).ToArray();
-            deckLinkInspector.SetDevices(
-                devices,
-                settings.DeckLink.DeviceId,
-                settings.DeckLink.DeviceName,
-                settings.DeckLink.VideoSource,
-                settings.DeckLink.AudioSource,
-                settings.DeckLink.ModeSelected,
-                settings.DeckLink.ModeId);
+            int inputCount = deckLinkInspector.RestoreInputs(result.Devices, settings.DeckLink, useCurrentRouting: false);
             loading = false;
             UpdateControls();
             UpdateRecordingFilenamePreview();
@@ -965,7 +957,7 @@ public sealed partial class MainWindow : Window
                     SetStatus("DeckLinkUnavailable", "DeckLinkDriverUnavailable", InfoBarSeverity.Warning);
                     break;
                 default:
-                    if (devices.Length == 0)
+                    if (inputCount == 0)
                         SetStatus("NoDevice", "ConnectDevice", InfoBarSeverity.Warning);
                     else
                         ShowInputSelectionStatus();

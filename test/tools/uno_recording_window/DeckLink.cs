@@ -135,6 +135,10 @@ public static partial class StartupHook
         var card = (FrameworkElement)inspector.Content;
         var devices = (ComboBox)Part(card, "DevicePicker");
         var video = (ComboBox)Part(card, "VideoInputPicker");
+        if (devices.SelectedItem is not CaptureDevice { PersistentId: 42 } ||
+            video.SelectedItem is not VideoInputSource { Id: 1 } ||
+            ((ComboBox)Part(card, "AudioInputPicker")).SelectedItem is not AudioInputSource { Id: 1 })
+            throw new InvalidDataException("The SDK fixture did not restore its routed SDI and embedded audio inputs.");
         video.SelectedIndex = 1;
         var commands = Part(monitor, "CaptureCommands");
         var preview = (Button)Part(commands, "StartButton");

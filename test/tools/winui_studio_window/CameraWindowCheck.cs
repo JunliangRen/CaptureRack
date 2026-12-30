@@ -511,6 +511,30 @@ public sealed partial class DeckLinkInspectorView
                 bounds = new[] { Bounds(DevicePicker), Bounds(VideoInputPicker), Bounds(AudioInputPicker), Bounds(ModePicker) } });
         }
         ApplyLanguage(localize, System.Globalization.CultureInfo.InvariantCulture, false);
+        var other = device with { PersistentId = 77, Index = 1 };
+        var duplicate = device with { Name = "Changed", Index = 2 };
+        void CheckRestore(CaptureDevice[] available, long? id, string? name, CaptureDevice? expected)
+        {
+            var prior = new DeckLinkSettings
+            {
+                DeviceId = id, DeviceName = name, VideoSource = 1, AudioSource = 1, ModeSelected = true, ModeId = sd.Id
+            };
+            SetDevices(available, id, name, prior.VideoSource, prior.AudioSource, true, prior.ModeId);
+            var saved = ExportSettings(prior);
+            if (!ReferenceEquals(SelectedDevice, expected) || saved.DeviceId != (expected?.PersistentId ?? id) ||
+                saved.DeviceName != (expected?.Name ?? name) || saved.VideoSource != 1 || saved.AudioSource != 1 ||
+                !saved.ModeSelected || saved.ModeId != sd.Id || HasCompleteSelection != (expected != null))
+                throw new InvalidOperationException("Unexpected DeckLink identity or restored route.");
+            result.Add(new { selected = SelectedDevice?.Index, HasCompleteSelection, saved });
+        }
+        CheckRestore([device, other], null, null, device);
+        CheckRestore([device, other], 77, "Old name", other);
+        CheckRestore([device, other], 88, "Fixture", null);
+        CheckRestore([device, other], null, "Fixture", null);
+        CheckRestore([device, duplicate], 42, "Fixture", null);
+        CheckRestore([other], null, "Fixture", other);
+        CheckRestore([], 77, "Fixture", null);
+        CheckRestore([other, device], 77, "Fixture", other);
         SetDevices(new[] { device }, 42, null, 1, 1, true, 2);
         SetFormats((uint)CapturePixelFormat.V210, (uint)CaptureAudioFormat.Pcm32, 16);
         UpdateEnabledState(true, false, null);

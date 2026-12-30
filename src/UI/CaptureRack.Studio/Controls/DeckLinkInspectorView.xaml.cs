@@ -10,8 +10,6 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace CaptureRack.App.Views;
 
-public sealed record DeckLinkModeOption(string Label, uint? Id);
-
 public sealed partial class DeckLinkInspectorView : UserControl
 {
     private Func<string, string> localize = key => key;
@@ -98,25 +96,8 @@ public sealed partial class DeckLinkInspectorView : UserControl
 
     internal DeckLinkSettings ExportSettings(DeckLinkSettings deckLink)
     {
-        if (SelectedDevice is { } device)
-        {
-            var sameDevice = deckLink.DeviceId is { } id ? device.PersistentId == id : deckLink.DeviceName == device.Name;
-            var video = SelectedVideoSource;
-            var audio = SelectedAudioSource;
-            var mode = SelectedMode;
-            var keepMode = sameDevice && (video is null || video.Id == deckLink.VideoSource) && deckLink.ModeSelected;
-            deckLink = deckLink with
-            {
-                DeviceId = device.PersistentId,
-                DeviceName = device.Name,
-                VideoSource = video?.Id ?? (sameDevice ? deckLink.VideoSource : null),
-                AudioSource = audio?.Id ?? (sameDevice ? deckLink.AudioSource : null),
-                ModeSelected = mode is not null || keepMode,
-                ModeId = mode is not null ? mode.Id : keepMode ? deckLink.ModeId : null
-            };
-        }
-
-        return deckLink with
+        var selection = new DeckLinkInputSelection(SelectedDevice, SelectedVideoSource?.Id, SelectedAudioSource?.Id, SelectedMode);
+        return selection.Save(deckLink) with
         {
             VideoFormat = (uint)SelectedVideoFormat,
             AudioFormat = (uint)SelectedAudioFormat,
@@ -140,6 +121,13 @@ public sealed partial class DeckLinkInspectorView : UserControl
             AnalogAudioGainOverride,
             AnalogAudioGainLeftDb,
             AnalogAudioGainRightDb);
+
+    internal void RestoreInputSettings(DeckLinkSettings saved)
+    {
+        RestoreAnalogSettings(saved.AnalogNtscIre, saved.AnalogComponentLevel, saved.AnalogAudioLevel,
+            saved.AnalogAudioGainOverride, saved.AnalogAudioGainLeftDb, saved.AnalogAudioGainRightDb, saved.AnalogAudioGainLinked);
+        RestoreVancSettings(saved.VancInput);
+    }
 
     public void RestoreAnalogSettings(
         string ntscIre, string componentLevel, string audioLevel,
@@ -194,6 +182,14 @@ public sealed partial class DeckLinkInspectorView : UserControl
         UpdateFormatSegmentVisuals();
     }
 
+    internal int RestoreInputs(IEnumerable<CaptureDevice> devices, DeckLinkSettings saved, bool useCurrentRouting)
+    {
+        var inputs = devices.Where(device => device.HasVideoInput).ToArray();
+        if (useCurrentRouting) saved = DeckLinkInputSelection.InitialRouting(inputs, saved);
+        SetDevices(inputs, saved.DeviceId, saved.DeviceName, saved.VideoSource, saved.AudioSource, saved.ModeSelected, saved.ModeId);
+        return inputs.Length;
+    }
+
     public void SetDevices(CaptureDevice[]? devices, long? savedDeviceId, string? savedDeviceName,
         uint? savedVideoSource, uint? savedAudioSource, bool savedModeSelected, uint? savedModeId)
     {
@@ -209,12 +205,7 @@ public sealed partial class DeckLinkInspectorView : UserControl
                 return;
             }
 
-            var matches = devices.Where(device => savedDeviceId is { } id
-                ? device.PersistentId == id : savedDeviceName == device.Name).ToArray();
-            DevicePicker.SelectedItem = savedDeviceId is null && savedDeviceName is null
-                ? devices.FirstOrDefault()
-                : matches.Length == 1 ? matches[0] : null;
-
+            DevicePicker.SelectedItem = DeckLinkInputSelection.FindDevice(devices, savedDeviceId, savedDeviceName);
             PopulateDeviceInputs(SelectedDevice);
             if (SelectedDevice is null)
             {

@@ -71,19 +71,12 @@ public sealed partial class MainPage
             var catalog = await Task.Run(UnixDeckLinkCatalog.Discover);
             if (closing) return;
             deckLinkCatalog = catalog;
-            var inputs = catalog.Inputs.Select(i => i.Device).Where(d => d.HasVideoInput).ToArray();
-            deckLinkStatus = catalog.ApiVersion == null ? "DeckLinkDriverUnavailable" :
-                inputs.Length == 0 ? "NoDevice" : "DeckLinkCatalog";
-            var first = saved.DeviceId == null && saved.DeviceName == null ? inputs.FirstOrDefault() : null;
             DeckLinkInspector.SetFormats(saved.VideoFormat, saved.AudioFormat);
-            DeckLinkInspector.SetDevices(inputs, saved.DeviceId, saved.DeviceName,
-                saved.VideoSource ?? first?.VideoSources.FirstOrDefault(v => v.Name == first.VideoInput)?.Id,
-                saved.AudioSource ?? first?.AudioSources.FirstOrDefault(a => a.Name == first.AudioInput)?.Id,
-                saved.ModeSelected, saved.ModeId);
+            int inputCount = DeckLinkInspector.RestoreInputs(catalog.Inputs.Select(i => i.Device), saved, useCurrentRouting: true);
+            deckLinkStatus = catalog.ApiVersion == null ? "DeckLinkDriverUnavailable" :
+                inputCount == 0 ? "NoDevice" : "DeckLinkCatalog";
             DeckLinkInspector.SetFormats(saved.VideoFormat, saved.AudioFormat, saved.AudioChannels);
-            DeckLinkInspector.RestoreAnalogSettings(saved.AnalogNtscIre, saved.AnalogComponentLevel, saved.AnalogAudioLevel,
-                saved.AnalogAudioGainOverride, saved.AnalogAudioGainLeftDb, saved.AnalogAudioGainRightDb, saved.AnalogAudioGainLinked);
-            DeckLinkInspector.RestoreVancSettings(saved.VancInput);
+            DeckLinkInspector.RestoreInputSettings(saved);
         }
         catch (Exception ex)
         {

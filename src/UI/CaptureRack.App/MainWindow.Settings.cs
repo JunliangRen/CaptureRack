@@ -91,15 +91,7 @@ public sealed partial class MainWindow
         audioOutputDeviceName = settings.AudioOutputDeviceName;
         listening.CaptureEnabled = settings.AudioMonitorEnabled;
         audioMonitorVolume = Math.Clamp(settings.AudioMonitorVolume, 0.0, 1.0);
-        deckLinkInspector.RestoreAnalogSettings(
-            settings.DeckLink.AnalogNtscIre,
-            settings.DeckLink.AnalogComponentLevel,
-            settings.DeckLink.AnalogAudioLevel,
-            settings.DeckLink.AnalogAudioGainOverride,
-            settings.DeckLink.AnalogAudioGainLeftDb,
-            settings.DeckLink.AnalogAudioGainRightDb,
-            settings.DeckLink.AnalogAudioGainLinked);
-        deckLinkInspector.RestoreVancSettings(settings.DeckLink.VancInput);
+        deckLinkInspector.RestoreInputSettings(settings.DeckLink);
         directShowCapabilitiesView.RestoreSettings(settings.DirectShow);
         fireWireView.RestoreSettings(settings.FireWire);
         rfInspector.RestoreSettings(settings.Rf);
