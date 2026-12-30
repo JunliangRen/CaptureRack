@@ -125,6 +125,8 @@ The RF footer shows the configured recording output rate. The measurement flyout
 
 RF decoder tuning, signed scanline levels and head-switch coordinates are shared by the two desktop frontends. Keep display-only scale and guide changes on the current field and capture session. Crop bands use the retained frame geometry and explicit NTSC picture mode. For RF desktop changes compare the real-window per-plane evidence at the same source sample with the native WinUI result.
 
+In the macOS RF window check, wait for the requested field number before hovering the clock. The disabled clock is already visible while the decoder is seeking.
+
 The shared preview caption follows the presented frame and its signal dimensions. An RF field inspected while paused uses its own presentation sequence and leaves the running decoder count intact. The native window comparison checks full-frame and single-field captions for PAL and NTSC, and the Uno window checks the caption against the displayed field after changing the raster.
 
 Both hosts use RfPlaybackAvailability for opening, seeking and field commands. An outstanding reader seek can accept a newer destination. The shared playback bar applies the seek and held-field controls. Both hosts use RfPlaybackStatus for the file transport footer. Use the displayed sample when the paused field outlives its reader. Check the visible title after missing and damaged files, successful retry, pause, EOF and fullscreen replay. Keep decoder errors visible when the reader stops. During file playback on QC or Settings, hide the spectrum but keep the transport and status current through EOF. The desktop window checks run the same file to completion on both pages and check the original reader on return.

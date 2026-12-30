@@ -241,8 +241,12 @@ class Desktop:
                 return position
         return None
 
-    def read_rf_cursor(self, name, total):
-        self.wait(name + "-clock", "Play", ready=self.rf_clock)
+    def read_rf_cursor(self, name, total, *, field=None):
+        # The disabled clock is already visible while the decoder is finding a field.
+        # Its row moves when the field button returns. Hover only in the settled layout.
+        def ready():
+            return self.rf_clock() and (field is None or self.locate(field))
+        self.wait(name + "-clock", "Play", ready=ready)
         clock = self.rf_clock()
         x, y = round(clock["left"] + clock["width"] / 2), round(clock["y"])
         command(self.helper, "hover", x, y)
@@ -445,10 +449,12 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     step_field(True)
     # A seek can land between fields. After stepping, the clock reports the exact field position.
     ui.wait("rf-first-field", "Field", ready=lambda: ui.locate("Field 1") or ui.locate("Field 2"))
-    anchor = ui.read_rf_cursor("rf-anchor", total_samples)
+    first_field = "Field 1" if ui.locate("Field 1") else "Field 2"
+    next_field = "Field 2" if first_field == "Field 1" else "Field 1"
+    anchor = ui.read_rf_cursor("rf-anchor", total_samples, field=first_field)
     assert abs(anchor - target) < 1_200_000, (anchor, target)
     step_field(True)
-    following = ui.read_rf_cursor("rf-stepped", total_samples)
+    following = ui.read_rf_cursor("rf-stepped", total_samples, field=next_field)
     assert abs(following - anchor - 400_000) < 2000, (anchor, following)
     ui.click("rf-options", "Decoder")
     ui.wait("rf-controls", "Decoder threads")
@@ -457,17 +463,17 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.wait("rf-full-held", "Full raster")
     assert ui.locate("NTSC 480") is None, "NTSC crop option visible on PAL"
     ui.dismiss_flyout("rf-close-raster", "Decoder threads")
-    assert ui.read_rf_cursor("rf-held-sample", total_samples) == following
+    assert ui.read_rf_cursor("rf-held-sample", total_samples, field=next_field) == following
     ui.click("rf-open-aspect", "Preview", exact=True)
     assert ui.locate("NTSC 480") is None
     ui.click("rf-aspect", "Auto")
     ui.click("rf-square", "Square pixels")
     ui.wait("rf-square-held", "Square pixels")
     ui.dismiss_flyout("rf-close-options", "Display aspect")
-    assert ui.read_rf_cursor("rf-aspect-sample", total_samples) == following
+    assert ui.read_rf_cursor("rf-aspect-sample", total_samples, field=next_field) == following
     step_field(False)
-    assert ui.read_rf_cursor("rf-inverse-sample", total_samples) == anchor
-    ui.click("rf-pair", "Field 1" if ui.locate("Field 1") else "Field 2")
+    assert ui.read_rf_cursor("rf-inverse-sample", total_samples, field=first_field) == anchor
+    ui.click("rf-pair", first_field)
     ui.wait("rf-weave", "Live frame", ready=lambda: not ui.locate("Field 1") and not ui.locate("Field 2"))
     ui.click_layout("rf-split", "Studio split")
     ui.wait("rf-enter-full", "Live frame", ready=lambda: ui.locate("Play") and

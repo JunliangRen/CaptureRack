@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import call, patch
 
 from uno_monitor import Desktop, qc_fixture_row
 
@@ -32,6 +33,28 @@ class MonitorLocatorTests(unittest.TestCase):
                 self.ui.words = [word(f"{current:,}".replace(",", sep), 750, 660), word("/", 825, 660),
                                  word("960,000,000 samples", 840, 660)]
                 self.assertEqual(current, self.ui.rf_sample(960_000_000))
+
+    def test_rf_cursor_waits_for_requested_field_before_hovering_rearranged_clock(self):
+        clock = "00:00:16.5 / 00:00:48.0"
+        self.ui.helper = "helper"
+        for previous, target in (("Field 2", "Field 1"), ("Field 1", "Field 2")):
+            with self.subTest(target=target), patch("uno_monitor.command") as command:
+                def wait(name, label, *, ready, **kwargs):
+                    if label == "Play":
+                        self.ui.words = [word(clock, 880, 615), word(previous, 780, 595)]
+                        self.assertFalse(ready())
+                        self.ui.words = [word(clock, 880, 615), word("Field order unspecified", 350, 205)]
+                        self.assertFalse(ready())
+                        command.assert_not_called()
+                        self.ui.words = [word(clock, 890, 611), word(target, 780, 595)]
+                    else:
+                        self.ui.words = [word("331,598,746 / 960,000,000 samples", 800, 570)]
+                    self.assertTrue(ready())
+
+                self.ui.wait = wait
+                self.assertEqual(331_598_746, self.ui.read_rf_cursor("step", 960_000_000, field=target))
+                self.assertEqual([call("helper", "hover", 920, 611), call("helper", "hover", 920, 521)],
+                                 command.call_args_list)
 
     def test_rf_cursor_rejects_other_files_and_out_of_range_readings(self):
         for text in ("400,000 / 800,000 samples", "960,000,001 / 960,000,000 samples",
