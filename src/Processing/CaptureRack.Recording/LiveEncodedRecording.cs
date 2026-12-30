@@ -197,8 +197,10 @@ internal sealed class LiveEncodedRecording : IDisposable
         if (Volatile.Read(ref interruption) is { } reason)
             throw new IOException($"{reason} Recording prefix: {partial}.");
         finished = true;
-        AbortEncoder();
-        encoder.StandardInput.BaseStream.Close();
+        // Even an empty segment has a buffered Matroska header. Closing stdin after
+        // killing FFmpeg can flush that header into a broken pipe on Windows.
+        try { encoder.StandardInput.BaseStream.Close(); }
+        finally { AbortEncoder(); }
         if (writing.GetAwaiter().GetResult() != 0 || new FileInfo(partial).Length != 0)
             throw new IOException($"Unexpected output from an empty recording. Recording prefix: {partial}.");
         File.Delete(partial);

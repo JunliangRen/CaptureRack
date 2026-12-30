@@ -370,11 +370,16 @@ public sealed class TestSignalEncodedSessionTests : IDisposable
     public async Task EmptyEncodedSegmentReleasesItsReservedFilename()
     {
         var path = Path.Combine(directory.FullName, "empty.mkv");
-        var destination = TestSignalRecording.OpenEncoded(path, TestSignalScenario.Normal);
-        var recording = new TestSignalRecording(destination, TestSignalScenario.Normal, TimeSpan.Zero, false, 16);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => recording.Complete().WaitAsync(Timeout, Cancellation));
-        Assert.Empty(directory.GetFiles());
-        Assert.Null(recording.RetainedPath);
+        // Exercise both immediate stop and a stop after the child has begun reading its pipe.
+        for (int retry = 0; retry < 8; retry++)
+        {
+            var destination = TestSignalRecording.OpenEncoded(path, TestSignalScenario.Normal);
+            var recording = new TestSignalRecording(destination, TestSignalScenario.Normal, TimeSpan.Zero, false, 16);
+            if (retry % 2 != 0) await Task.Delay(40, Cancellation);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => recording.Complete().WaitAsync(Timeout, Cancellation));
+            Assert.Empty(directory.GetFiles());
+            Assert.Null(recording.RetainedPath);
+        }
     }
 
     [Fact(Skip = "The live encoder requires FFmpeg.", SkipUnless = nameof(HasMediaTools))]
