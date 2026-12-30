@@ -96,6 +96,60 @@ public sealed class CameraRecordingReportTests
         finally { directory.Delete(true); }
     }
 
+    [Theory]
+    [InlineData("existing", QcStatus.Passed)]
+    [InlineData("invalid", QcStatus.Passed)]
+    [InlineData("late", QcStatus.Passed)]
+    [InlineData("transient", QcStatus.Passed)]
+    [InlineData("removed", QcStatus.Passed)]
+    [InlineData("cancel", QcStatus.Cancelled)]
+    [InlineData("decode failure", QcStatus.Failed)]
+    [InlineData("encoding only", QcStatus.Passed)]
+    public async Task OnlyAnUncontestedEncodingReportReceivesDecodeCounts(string scenario, QcStatus expected)
+    {
+        RequireTools();
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = await WriteClip(directory, "V4L2");
+            var native = NativeCaptureReport.PathFor(path);
+            var bytes = await File.ReadAllBytesAsync(native, token);
+            if (scenario is "late" or "transient" or "encoding only") File.Delete(native);
+            if (scenario == "invalid") await File.WriteAllTextAsync(native, "{", token);
+
+            const string original = """{"mode":"software_realtime","note":"preserve"}""";
+            var encoding = path + ".encoding.json";
+            await File.WriteAllTextAsync(encoding, original, token);
+            var tools = QcReports.FindTools();
+            if (scenario == "decode failure") tools.FfmpegPath = Path.Combine(directory.FullName, "missing-ffmpeg");
+            var result = await QcReports.RunWithToolsAsync(path, null, null, tools, stage =>
+            {
+                if (scenario == "transient" && stage == QcStage.Inspecting) File.WriteAllBytes(native, bytes);
+                if (stage != QcStage.Decoding) return;
+                if (scenario == "late") File.WriteAllBytes(native, bytes);
+                if (scenario is "removed" or "transient") File.Delete(native);
+            }, scenario == "cancel" ? new CancellationToken(true) : token);
+            Assert.Equal(expected, result.Status);
+            if (scenario is "existing" or "decode failure" or "cancel")
+                Assert.Equal(bytes, await File.ReadAllBytesAsync(native, token));
+            var text = await File.ReadAllTextAsync(encoding, token);
+            if (scenario == "encoding only")
+            {
+                using var report = JsonDocument.Parse(text);
+                Assert.Equal(3, report.RootElement.GetProperty("decodedVideoFrames").GetInt32());
+                Assert.Equal("preserve", report.RootElement.GetProperty("note").GetString());
+                Assert.DoesNotContain(result.Warnings, w => w.Contains("both native and encoding reports", StringComparison.Ordinal));
+            }
+            else
+            {
+                Assert.Equal(original, text);
+                Assert.Contains(result.Warnings, w => w.Contains("both native and encoding reports", StringComparison.Ordinal));
+            }
+        }
+        finally { directory.Delete(true); }
+    }
+
     private static void RequireTools() =>
         Assert.SkipWhen(QcReports.FindTools() is not (not null, not null), "Requires FFmpeg and FFprobe.");
 

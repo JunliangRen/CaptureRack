@@ -98,6 +98,11 @@ public static class QcReports
         var began = DateTimeOffset.UtcNow;
         var problems = new List<string>();
         List<string> warnings = [];
+        // Manual QC has no writer outcome. If both sidecars exist, keep checking the
+        // native counts, but never attribute a decode attempt to the other report.
+        bool updateEncoding = encoded && !File.Exists(NativeCaptureReport.PathFor(path));
+        if (encoded && !updateEncoding)
+            warnings.Add(ConflictingReports);
         if (recordingReportError != null)
             warnings.Add($"Recording report unavailable: {recordingReportError}");
         NativeCaptureReport? native = null;
@@ -133,6 +138,11 @@ public static class QcReports
 
                 if (native is not null)
                 {
+                    if (updateEncoding)
+                    {
+                        updateEncoding = false;
+                        warnings.Add(ConflictingReports);
+                    }
                     Compare("Recorded file bytes", fileBytes, native.FileBytes, problems);
                     if (native.Error is { } error)
                         problems.Add(error);
@@ -165,7 +175,7 @@ public static class QcReports
                 counts = await WriteAtomicallyAsync(output.FrameMd5, stream =>
                     DecodeAndHashAsync(ffmpeg, path, media, stream, cancellation, native is not null || encoded || !isMov || recordingReportError != null, background));
                 hashesPath = output.FrameMd5;
-                var tailPadding = encoded ? await UpdateEncodingReportAsync(path, counts, status, began, warnings) : 0;
+                var tailPadding = updateEncoding ? await UpdateEncodingReportAsync(path, counts, status, began, warnings) : 0;
 
                 Compare("Decoded video frames", counts.VideoFrames, capture?.Expected.VideoFrames ?? native?.ExpectedVideoFrames ?? media.VideoFrames, problems);
                 var expectedAudioFrames = capture?.Expected.AudioSampleFrames ?? native?.PcmSampleFrames ?? media.AudioSampleFrames;
@@ -204,7 +214,7 @@ public static class QcReports
             }
         }
 
-        if (encoded && counts is null)
+        if (updateEncoding && counts is null)
             await UpdateEncodingReportAsync(path, null, status, began, warnings);
 
         warnings.InsertRange(0, CaptureWarnings(capture, native));
@@ -719,6 +729,9 @@ public static class QcReports
         return result.ToString().Trim();
     }
 
+    private const string ConflictingReports =
+        "Found both native and encoding reports. The encoding report was left unchanged.";
+
     private static async Task<int> UpdateEncodingReportAsync(string mediaPath, DecodedCounts? counts, QcStatus status,
         DateTimeOffset began, List<string> warnings)
     {
@@ -727,7 +740,7 @@ public static class QcReports
             return 0;
         try
         {
-            return await Task.Run(() => UpdateEncodingReport(path, counts, status, began));
+            return await Task.Run(() => UpdateEncodingReport(mediaPath, counts, status, began));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException
             or TimeoutException or WaitHandleCannotBeOpenedException)
@@ -737,8 +750,10 @@ public static class QcReports
         }
     }
 
-    private static int UpdateEncodingReport(string path, DecodedCounts? counts, QcStatus status, DateTimeOffset began)
+    private static int UpdateEncodingReport(string mediaPath, DecodedCounts? counts, QcStatus status, DateTimeOffset began)
     {
+        var path = mediaPath + ".encoding.json";
+        var nativePath = NativeCaptureReport.PathFor(mediaPath);
         // QC can run in the App and Probe at the same time. Protect the read and replacement as one operation.
         using var mutex = new Mutex(false, "CaptureRack.EncodingReportUpdate");
         try
@@ -753,6 +768,8 @@ public static class QcReports
 
         try
         {
+            // Another writer may have finished while the decoder or the mutex was busy.
+            if (File.Exists(nativePath)) throw new IOException(ConflictingReports);
             var report = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
             if (report is null || report["mode"]?.GetValue<string>() != "software_realtime")
                 return 0;
@@ -772,6 +789,7 @@ public static class QcReports
                     JsonSerializer.Serialize(output, report);
                     output.Flush(flushToDisk: true);
                 }
+                if (File.Exists(nativePath)) throw new IOException(ConflictingReports);
                 File.Move(temp, path, overwrite: true);
             }
             finally { File.Delete(temp); }
