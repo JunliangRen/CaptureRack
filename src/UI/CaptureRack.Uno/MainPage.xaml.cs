@@ -112,22 +112,16 @@ public sealed partial class MainPage : Page
         }
         RfContent.SplitRatioCommitted += SaveSplit;
         RfContent.PreferredSplitRatio = MonitorContent.SpeakerPreferences.SplitPreviewRatio;
-        BindMonitorOptions(MonitorContent.Options);
-        BindMonitorOptions(RfContent.Options);
+        BindMonitorOptions();
         MonitorContent.ToggleSpeaker = RfContent.ToggleSpeaker = ToggleSpeaker;
         SettingsPage.RefreshToolsRequested += (_, _) => RefreshToolchain();
         SettingsPage.OpenSettingsFolderRequested += (_, _) => OpenPreferencesFolder();
         SettingsPage.ShowAboutDescription(typeof(MainPage).Assembly.GetName().Version?.ToString() ?? "");
         SettingsPage.DefaultLayoutChanged += (_, tag) => ChangeDisplay(p => p with { WorkspaceLayout = tag });
-        SettingsPage.PreviewAspectChanged += (_, tag) => ChangeDisplay(p => p with { PreviewAspectRatio = tag });
-        SettingsPage.PreviewMatrixChanged += (_, tag) => ChangeDisplay(p => p with { PreviewColorMatrix = tag });
-        SettingsPage.PreviewDeinterlaceChanged += (_, tag) => ChangeDeinterlace(tag);
         SettingsPage.OutputBackendDescription = OperatingSystem.IsMacOS() ? "Core Audio" :
             OperatingSystem.IsLinux() ? "PulseAudio" : null;
         SettingsPage.ThemeChanged += (_, theme) => ChangeAppearance(theme, StudioLabels.Culture.Name);
         SettingsPage.LanguageChanged += (_, language) => ChangeAppearance(MonitorContent.SpeakerPreferences.Theme, language);
-        SettingsPage.AudioOutputChanged += (_, device) => SelectSpeaker(device);
-        SettingsPage.AudioOutputsRequested += async (_, _) => await RefreshSpeakerDevicesAsync();
         SettingsPage.BackRequested += (_, _) => CloseSettings();
         ApplyAppearance();
         ConfigureReports();
@@ -244,7 +238,8 @@ public sealed partial class MainPage : Page
             StudioLabels.SetLanguage(settings.LanguageOverride);
             RequestedTheme = settings.Theme switch { "Dark" => ElementTheme.Dark, "Light" => ElementTheme.Light, _ => ElementTheme.Default };
             var language = StudioLabels.Culture.Name;
-            SettingsPage.ApplyLanguage(StudioLabels.Get, settings.Theme, language, settings.WorkspaceLayout, settings.PreviewDeinterlace, ActiveDeinterlaceLocked, settings.PreviewAspectRatio, settings.PreviewColorMatrix);
+            SettingsPage.ApplyLanguage(StudioLabels.Get, settings.Theme, language, settings.WorkspaceLayout,
+                MonitorOptions(settings, ActiveDeinterlaceLocked, settings.AudioMonitorEnabled));
             SyncMonitorOptions(languageChanged: true);
             SettingsPage.ShowAudioOutputs(audioOutputs, settings.DeviceId, settings.DeviceName, StudioLabels.Get);
             ShowSettingsNotice();

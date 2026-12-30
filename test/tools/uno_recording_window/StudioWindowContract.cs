@@ -141,6 +141,60 @@ internal static class StudioWindowContract
         await Select(0);
     }
 
+    internal static void CheckMonitorBindings(FrameworkElement options, FrameworkElement settings, Func<double> gain)
+    {
+        FrameworkElement Part(string name)
+        {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            return (FrameworkElement)(options.GetType().GetField(name, flags)?.GetValue(options)
+                ?? options.GetType().GetProperty(name, flags)?.GetValue(options)
+                ?? options.FindName(name) ?? throw new InvalidDataException(name));
+        }
+
+        static string Tag(ComboBox picker) => (picker.SelectedItem as ComboBoxItem)?.Tag as string
+            ?? throw new InvalidDataException($"No selection in {picker.Name}");
+        foreach (var name in new[] { "Aspect", "Matrix", "Deinterlace" })
+        {
+            var toolbar = (ComboBox)Part($"Preview{name}Picker");
+            var page = (ComboBox)settings.FindName($"Settings{name}Picker");
+            static (object Tag, object Content)[] Choices(ComboBox picker) =>
+                picker.Items.OfType<ComboBoxItem>().Select(item => (item.Tag, item.Content)).ToArray();
+            if (!Choices(toolbar).SequenceEqual(Choices(page)))
+                throw new InvalidDataException($"Inconsistent {name} choices");
+            if (toolbar.IsEnabled != page.IsEnabled)
+                throw new InvalidDataException($"Inconsistent {name} availability");
+            if (!toolbar.IsEnabled) continue;
+            var original = toolbar.SelectedIndex;
+            var alternate = original == 0 ? 1 : 0;
+            var tag = Tag(toolbar);
+            try
+            {
+                toolbar.SelectedIndex = alternate;
+                if (Tag(page) != Tag(toolbar) || Tag(page) == tag)
+                    throw new InvalidDataException($"Toolbar {name} did not reach Settings");
+                page.SelectedItem = page.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, tag));
+                if (Tag(toolbar) != tag || Tag(page) != tag)
+                    throw new InvalidDataException($"Settings {name} did not reach the toolbar");
+            }
+            finally { toolbar.SelectedIndex = original; }
+        }
+
+        var slider = (Slider)Part("AudioMonitorVolumeSlider");
+        var text = (TextBlock)Part("AudioMonitorVolumeText");
+        var previous = slider.Value;
+        try
+        {
+            foreach (var percent in new[] { 0, 37, 100 })
+            {
+                slider.Value = percent;
+                if (slider.Value != percent || text.Text != $"{percent}%" || gain() != percent / 100d)
+                    throw new InvalidDataException($"Unexpected monitor volume {slider.Value}, {text.Text}, gain {gain()}");
+            }
+        }
+        finally { slider.Value = previous; }
+    }
+
     internal static void CheckDeinterlace(ComboBox preview, ComboBox settings, bool locked, string preference)
     {
         foreach (var picker in new[] { preview, settings })

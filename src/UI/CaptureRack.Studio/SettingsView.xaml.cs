@@ -1,4 +1,6 @@
 using CaptureRack.Audio;
+using CaptureRack.Monitoring.Video;
+using CaptureRack.Studio;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -54,17 +56,7 @@ public sealed partial class SettingsView : UserControl
 
     public void ShowAudioOutputs(IReadOnlyList<PlaybackDevice> devices, string selectedId, string storedName, Func<string, string> localize)
     {
-        var (choices, selected) = PlaybackDeviceChoices.Create(devices, selectedId, storedName,
-            localize("AudioOutputDefault"), localize("AudioOutputUnavailable"));
-        if (AudioOutputPicker.ItemsSource is List<PlaybackDevice> old && old.SequenceEqual(choices) &&
-            Equals(AudioOutputPicker.SelectedItem, selected)) return;
-        updatingOutputs = true;
-        try
-        {
-            AudioOutputPicker.ItemsSource = choices;
-            AudioOutputPicker.SelectedItem = selected;
-        }
-        finally { updatingOutputs = false; }
+        StudioMonitorPickers.ShowOutputs(AudioOutputPicker, ref updatingOutputs, devices, selectedId, storedName, localize);
     }
 
     private void AudioOutputPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -82,20 +74,21 @@ public sealed partial class SettingsView : UserControl
     private ComboBoxItem ThemeLightItem => (ComboBoxItem)ThemePicker.Items[2];
 
     public void SyncSelections(string theme, string language, string layout,
-        string deinterlace, bool deinterlaceLocked, string aspect, string matrix)
+        string deinterlace, bool deinterlaceLocked, string aspect, string matrix) =>
+        SyncSelections(theme, language, layout, new MonitorOptionsState(deinterlace, deinterlaceLocked,
+            aspect, matrix, false, false, false, 0));
+
+    public void SyncSelections(string theme, string language, string layout,
+        MonitorOptionsState state)
     {
         syncing = true;
         try
         {
-            SelectTag(ThemePicker, theme, ThemeSystemItem);
-            SelectTag(LanguagePicker, language, LanguagePicker.Items.OfType<ComboBoxItem>().First());
-            SelectTag(DefaultLayoutPicker, layout, DefaultLayoutSplitItem);
-            SettingsDeinterlacePicker.IsEnabled = !deinterlaceLocked;
-            if (deinterlaceLocked)
-                SettingsDeinterlacePicker.IsDropDownOpen = false;
-            SelectTag(SettingsDeinterlacePicker, deinterlaceLocked ? "Off" : deinterlace, DeinterlaceBobWeaveItem);
-            SelectTag(SettingsAspectPicker, aspect, AspectAutoItem);
-            SelectTag(SettingsMatrixPicker, matrix, MatrixAutoItem);
+            StudioMonitorPickers.SelectTag(ThemePicker, theme, ThemeSystemItem);
+            StudioMonitorPickers.SelectTag(LanguagePicker, language, LanguagePicker.Items.OfType<ComboBoxItem>().First());
+            StudioMonitorPickers.SelectTag(DefaultLayoutPicker, layout, DefaultLayoutSplitItem);
+            StudioMonitorPickers.ApplyDisplay(state, SettingsDeinterlacePicker, DeinterlaceBobWeaveItem,
+                SettingsAspectPicker, AspectAutoItem, SettingsMatrixPicker, MatrixAutoItem, refresh: true);
         }
         finally
         {
@@ -104,7 +97,7 @@ public sealed partial class SettingsView : UserControl
     }
 
     public void ApplyLanguage(Func<string, string> localize, string theme, string language, string layout,
-        string deinterlace, bool deinterlaceLocked, string aspect, string matrix)
+        MonitorOptionsState state)
     {
         SettingsHeading.Text = localize("Settings");
         AutomationProperties.SetName(BackButton, localize("Back"));
@@ -166,7 +159,7 @@ public sealed partial class SettingsView : UserControl
         OpenSettingsFolderButton.Content = localize("OpenSettingsFolder");
 
         // Re-select all ComboBoxes so WinUI's closed ContentPresenter refreshes immediately.
-        SyncSelections(theme, language, layout, deinterlace, deinterlaceLocked, aspect, matrix);
+        SyncSelections(theme, language, layout, state);
     }
 
     public void ShowToolchainStatus(bool ready, string statusText, string description)
@@ -185,14 +178,6 @@ public sealed partial class SettingsView : UserControl
         SettingsNotice.Message = message;
         SettingsNotice.Severity = severity;
         SettingsNotice.IsOpen = isOpen;
-    }
-
-    private static void SelectTag(ComboBox picker, string tag, ComboBoxItem fallback)
-    {
-        picker.SelectedIndex = -1;
-        picker.SelectedItem = picker.Items.OfType<ComboBoxItem>()
-            .FirstOrDefault(item => string.Equals(item.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
-            ?? fallback;
     }
 
     private void BackButton_Click(object sender, RoutedEventArgs e) => BackRequested?.Invoke(this, EventArgs.Empty);

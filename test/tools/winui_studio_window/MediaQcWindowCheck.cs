@@ -126,7 +126,9 @@ public sealed partial class MainWindow
                 var tone = Path.Combine(evidence, "silence_1.000msps.s16");
                 using (var stream = File.Create(tone)) stream.SetLength(16_000_000);
                 await OpenRfPlaybackPathAsync(tone);
-                press("StartButton");
+                await until(() => StudioWindowContract.FindVisible(RootShell, "RfPlayPauseButton") is Button { IsEnabled: true },
+                    "visible RF file transport");
+                press("RfPlayPauseButton");
                 await until(() => rfSession.PreviewActive, "RF playing with pending tape QC");
             }
             Closed += (_, _) =>

@@ -33,18 +33,13 @@ public sealed partial class MainWindow
         mode is PreviewDeinterlaceMode.Off or PreviewDeinterlaceMode.BobWeave2x
             ? mode : PreviewDeinterlaceMode.BobWeave;
 
+    private MonitorOptionsState MonitorOptions => new(
+        previewDeinterlace.ToString(), PreviewDeinterlaceLocked, previewAspectMode.ToString(),
+        previewColorMatrix.ToString(), showSafeArea, showNtsc480Guide, listening.EnabledFor(RfHasAudio), audioMonitorVolume);
+
     private void ApplyPreviewOptionsToUi()
     {
-        monitorOptionsBar.SyncState(
-            previewDeinterlace.ToString(),
-            PreviewDeinterlaceLocked,
-            previewAspectMode.ToString(),
-            previewColorMatrix.ToString(),
-            showSafeArea,
-            showNtsc480Guide,
-            listening.EnabledFor(RfHasAudio),
-            audioMonitorVolume);
-
+        monitorOptionsBar.SyncState(MonitorOptions);
         SyncSettingsPageSelections();
         ApplyPreviewSettingsToLiveFeed();
         UpdateSpeakerStatus();
@@ -181,17 +176,5 @@ public sealed partial class MainWindow
         monitorOptionsBar.SetCropLines(guides.CropLines);
     }
 
-    private void ApplySignalAndMonitorLanguage()
-    {
-        monitorOptionsBar.ApplyLanguage(
-            L,
-            previewDeinterlace.ToString(),
-            PreviewDeinterlaceLocked,
-            previewAspectMode.ToString(),
-            previewColorMatrix.ToString(),
-            showSafeArea,
-            showNtsc480Guide,
-            listening.EnabledFor(RfHasAudio),
-            audioMonitorVolume);
-    }
+    private void ApplySignalAndMonitorLanguage() => monitorOptionsBar.ApplyLanguage(L, MonitorOptions);
 }

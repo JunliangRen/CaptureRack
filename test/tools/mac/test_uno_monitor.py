@@ -1,6 +1,6 @@
 import unittest
 
-from uno_monitor import Desktop
+from uno_monitor import Desktop, qc_fixture_row
 
 
 def word(text, left, y):
@@ -10,6 +10,14 @@ def word(text, left, y):
 class MonitorLocatorTests(unittest.TestCase):
     def setUp(self):
         self.ui = Desktop.__new__(Desktop)
+
+    def test_finder_qc_row_ignores_column_rule_but_requires_the_expected_file(self):
+        others = [word(text, 20, 30) for text in ("Baseline.mov", "Baseline x.ts", "Baseline a.mov.bak",
+                                                 "BaselineX a.mov", "Other Baseline a.mov", "Open|")]
+        self.assertIsNone(qc_fixture_row(others, "Baseline", "clean.mov"))
+        for text in ("Baseline ieep3yhs.mov|", "Baseline_xyz.mov", "Baseline abc.MOV |", "Baseline test.mov"):
+            row = word(text, 20, 40)
+            self.assertIs(row, qc_fixture_row(others + [row], "Baseline", "clean.mov"))
 
     def test_rf_clock_skips_format_labels_and_uses_the_timeline(self):
         self.ui.words = [word("Sample rate 20 MSPS", 80, 200), word("Live frame - 624 x 576", 40, 115)]

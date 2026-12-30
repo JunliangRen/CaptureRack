@@ -1,4 +1,5 @@
 using CaptureRack.Audio;
+using CaptureRack.Studio;
 using CaptureRack.Monitoring.Video;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -54,62 +55,32 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
 
     public void ShowAudioOutputs(IReadOnlyList<PlaybackDevice> devices, string selectedId, string storedName, Func<string, string> localizer)
     {
-        var (choices, selected) = PlaybackDeviceChoices.Create(devices, selectedId, storedName,
-            localizer("AudioOutputDefault"), localizer("AudioOutputUnavailable"));
-        if (AudioMonitorOutputPicker.ItemsSource is List<PlaybackDevice> old && old.SequenceEqual(choices) &&
-            Equals(AudioMonitorOutputPicker.SelectedItem, selected))
-            return;
-        updatingOutputs = true;
-        try
-        {
-            AudioMonitorOutputPicker.ItemsSource = choices;
-            AudioMonitorOutputPicker.SelectedItem = selected;
-        }
-        finally
-        {
-            updatingOutputs = false;
-        }
+        StudioMonitorPickers.ShowOutputs(AudioMonitorOutputPicker, ref updatingOutputs, devices, selectedId, storedName, localizer);
     }
 
     internal void SetNtscGuideAvailable(bool available) =>
         Ntsc480GuideCheckBox.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
 
-    public void SyncState(
-        string deinterlaceTag,
-        bool deinterlaceLocked,
-        string aspectTag,
-        string matrixTag,
-        bool safeArea,
-        bool ntsc480Guide,
-        bool audioMonitorEnabled,
-        double audioMonitorVolume)
+    public void SyncState(MonitorOptionsState state)
     {
         syncing = true;
         try
         {
-            PreviewDeinterlacePicker.IsEnabled = !deinterlaceLocked;
-            if (deinterlaceLocked)
-                PreviewDeinterlacePicker.IsDropDownOpen = false;
-            SelectComboTag(PreviewDeinterlacePicker, deinterlaceLocked ? "Off" : deinterlaceTag, DeinterlaceBobWeaveItem, forceRefresh: false);
-            SelectComboTag(PreviewAspectPicker, aspectTag, AspectAutoItem, forceRefresh: false);
-            SelectComboTag(PreviewMatrixPicker, matrixTag, MatrixAutoItem, forceRefresh: false);
-            SafeAreaCheckBox.IsChecked = safeArea;
-            Ntsc480GuideCheckBox.IsChecked = ntsc480Guide;
-            audioEnabled = audioMonitorEnabled;
-            audioVolume = Math.Clamp(audioMonitorVolume, 0.0, 1.0);
-            AudioMonitorVolumeSlider.Value = Math.Round(audioVolume * 100);
-            AudioMonitorVolumeText.Text = $"{(int)Math.Round(audioVolume * 100)}%";
+            StudioMonitorPickers.ApplyDisplay(state, PreviewDeinterlacePicker, DeinterlaceBobWeaveItem,
+                PreviewAspectPicker, AspectAutoItem, PreviewMatrixPicker, MatrixAutoItem, refresh: false);
+            SafeAreaCheckBox.IsChecked = state.SafeArea;
+            Ntsc480GuideCheckBox.IsChecked = state.Ntsc480Guide;
+            audioEnabled = state.Listening;
+            audioVolume = state.Gain;
+            AudioMonitorVolumeSlider.Value = state.VolumePercent;
+            AudioMonitorVolumeText.Text = $"{state.VolumePercent}%";
         }
         finally
         {
             syncing = false;
         }
 
-        var hasCustom = safeArea || ntsc480Guide ||
-            !string.Equals(aspectTag, "Auto", StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(matrixTag, "Auto", StringComparison.OrdinalIgnoreCase) ||
-            (!deinterlaceLocked && !string.Equals(deinterlaceTag, "BobWeave", StringComparison.OrdinalIgnoreCase));
-        PreviewOverrideDot.Opacity = hasCustom ? 1 : 0;
+        PreviewOverrideDot.Opacity = state.HasOverrides ? 1 : 0;
         UpdateAudioMonitorVisuals();
     }
 
@@ -127,16 +98,7 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
             ? string.Format(localize("Ntsc480Guide"), lines.Top, lines.Bottom)
             : localize("Ntsc480GuideTitle");
 
-    public void ApplyLanguage(
-        Func<string, string> localizer,
-        string deinterlaceTag,
-        bool deinterlaceLocked,
-        string aspectTag,
-        string matrixTag,
-        bool safeArea,
-        bool ntsc480Guide,
-        bool audioMonitorEnabled,
-        double audioMonitorVolume)
+    public void ApplyLanguage(Func<string, string> localizer, MonitorOptionsState state)
     {
         localize = localizer;
         MonitorOptionsLabel.Text = localize("PreviewOptionsButton");
@@ -166,7 +128,7 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
         Matrix601Item.Content = localize("MatrixBt601");
         Matrix709Item.Content = localize("MatrixBt709");
 
-        SyncState(deinterlaceTag, deinterlaceLocked, aspectTag, matrixTag, safeArea, ntsc480Guide, audioMonitorEnabled, audioMonitorVolume);
+        SyncState(state);
         RefreshComboDisplay(PreviewDeinterlacePicker);
         RefreshComboDisplay(PreviewAspectPicker);
         RefreshComboDisplay(PreviewMatrixPicker);
@@ -304,17 +266,6 @@ public sealed partial class PreviewMonitorOptionsBar : UserControl
         var tip = localize(active ? "AudioMonitorOnTooltip" : "AudioMonitorOffTooltip");
         ToolTipService.SetToolTip(AudioMonitorMuteButton, tip);
         AutomationProperties.SetName(AudioMonitorMuteButton, tip);
-    }
-
-    private static void SelectComboTag(ComboBox picker, string tag, ComboBoxItem fallback, bool forceRefresh = false)
-    {
-        var target = picker.Items.OfType<ComboBoxItem>()
-            .FirstOrDefault(item => string.Equals(item.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
-            ?? fallback;
-        if (!forceRefresh && ReferenceEquals(picker.SelectedItem, target))
-            return;
-        picker.SelectedIndex = -1;
-        picker.SelectedItem = target;
     }
 
     private void RefreshComboDisplay(ComboBox picker)

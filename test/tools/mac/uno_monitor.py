@@ -1012,6 +1012,13 @@ def verify_domesday(ui, out):
     (out / "ddd-window.json").write_text(json.dumps(dict(direct=direct.name, paths=[p.name for p in paths], afterStop=after)))
 
 
+def qc_fixture_row(words, label, filename):
+    # Finder's list separator can appear as a trailing vertical bar in Vision.
+    pattern = re.compile(r"^[^\w]*" + re.escape(label) + r"[\W_].*" +
+                         re.escape(Path(filename).suffix) + r"\s*\|?$", re.I)
+    return next((word for word in words if pattern.search(word["text"].strip())), None)
+
+
 def check_configuration(ui, profile, preferences):
     # Exercise the restored .app through the native open panel and the real XAML selectors.
     fixtures = ui.folder / "fixtures"
@@ -1031,12 +1038,8 @@ def check_configuration(ui, profile, preferences):
                 fixture.write((fixtures / filename).read_bytes())
                 fixture.flush()
             ui.click(label + "-pick", "Check MOV")
-            # Vision can join the space before the random suffix as an
-            # underscore. Match the fixture basename and extension together.
-            row_pattern = re.compile(r"^[^\w]*" + re.escape(label) + r"[\W_].*" +
-                                     re.escape(Path(filename).suffix) + r"$", re.I)
             def file_row():
-                return next((word for word in ui.words if row_pattern.search(word["text"].strip())), None)
+                return qc_fixture_row(ui.words, label, filename)
             ui.wait(label + "-file", "Open", exact=True, ready=file_row)
             # Confirm the selection with the keyboard. A second mouse click can reach
             # the underlying Check MOV button as AppKit dismisses the sheet.

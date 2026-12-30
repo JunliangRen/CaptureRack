@@ -17,6 +17,22 @@ class SharedMonitorOwnership(unittest.TestCase):
         self.assertTrue(any(item.get("Include", "").endswith("*.xaml") for item in shared.iter("Page")))
         self.assertTrue(any(item.get("Include", "").endswith("*.xaml.cs") for item in shared.iter("Compile")))
 
+    def test_settings_meter_and_monitor_events_have_one_owner(self):
+        studio = UI / "CaptureRack.Studio"
+        bindings = (studio / "StudioMonitorBindings.cs").read_text(encoding="utf8")
+        for name in ("CaptureRack.App", "CaptureRack.Uno"):
+            host = "\n".join(p.read_text(encoding="utf8") for p in (UI / name).glob("*.cs"))
+            self.assertEqual(1, host.count("new Studio.StudioMonitorBindings"), name)
+            for event in ("AudioOutputsRequested", "AudioOutputChanged", "PreviewDeinterlaceChanged",
+                          "PreviewAspectChanged", "PreviewMatrixChanged", "AudioMonitorToggled",
+                          "AudioMonitorRouteChanged", "AudioMonitorVolumeChanged", "MonitorRouteSelected"):
+                self.assertIn(f".{event} +=", bindings)
+                self.assertNotIn(f".{event} +=", host)
+        for view in ("Controls/PreviewMonitorOptionsBar.xaml.cs", "SettingsView.xaml.cs"):
+            code = (studio / view).read_text(encoding="utf8")
+            self.assertIn("StudioMonitorPickers.ApplyDisplay(", code)
+            self.assertIn("StudioMonitorPickers.ShowOutputs(", code)
+
     def test_rf_transport_wires_buttons_in_studio_only(self):
         studio = UI / "CaptureRack.Studio"
         for control, buttons in (

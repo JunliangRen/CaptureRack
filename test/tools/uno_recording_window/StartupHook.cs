@@ -1011,6 +1011,9 @@ public static partial class StartupHook
             await Until(() => record.IsEnabled && Frame() >= 0, "first multi-channel picture");
             var checks = RecordingQc(page);
             var options = Part(workspace, "MonitorOptions");
+            var preferences = workspace.GetType().GetProperty("SpeakerPreferences", Members)!;
+            StudioWindowContract.CheckMonitorBindings(options, (FrameworkElement)page.FindName("SettingsPage"),
+                () => ((CaptureRack.Core.Settings.DesktopPreferences)preferences.GetValue(workspace)!).AudioMonitorVolume);
             var mute = (Button)Part(options, "AudioMonitorMuteButton");
             var route = (ComboBox)Part(options, "AudioMonitorRoutePicker");
             bool PairActivityMatches(params bool[] expected) => route.Items.OfType<ComboBoxItem>().Take(4)

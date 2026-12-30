@@ -134,14 +134,7 @@ public sealed partial class MainWindow
     private void SyncSettingsPageSelections()
     {
         var layoutTag = workspaceLayout == WorkspaceLayoutMode.Focus ? "Focus" : "Split";
-        SettingsPage.SyncSelections(
-            activeTheme,
-            settingsCulture.Name,
-            layoutTag,
-            previewDeinterlace.ToString(),
-            PreviewDeinterlaceLocked,
-            previewAspectMode.ToString(),
-            previewColorMatrix.ToString());
+        SettingsPage.SyncSelections(activeTheme, settingsCulture.Name, layoutTag, MonitorOptions);
     }
 
     private void OnThemeSelectionChanged(string theme)
@@ -347,15 +340,7 @@ public sealed partial class MainWindow
         }
 
         var layoutTag = workspaceLayout == WorkspaceLayoutMode.Focus ? "Focus" : "Split";
-        SettingsPage.ApplyLanguage(
-            L,
-            activeTheme,
-            language,
-            layoutTag,
-            previewDeinterlace.ToString(),
-            PreviewDeinterlaceLocked,
-            previewAspectMode.ToString(),
-            previewColorMatrix.ToString());
+        SettingsPage.ApplyLanguage(L, activeTheme, language, layoutTag, MonitorOptions);
 
         RefreshAudioOutputs();
         ApplySignalAndMonitorLanguage();

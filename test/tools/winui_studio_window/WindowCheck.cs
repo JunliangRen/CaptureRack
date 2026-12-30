@@ -463,6 +463,7 @@ public sealed partial class MainWindow
                 throw new InvalidOperationException("Recording shortcut accepted before preview.");
             Press("PlaceholderStartButton");
             await Until(() => previewFrame != null && RecordButton.IsEnabled, "live picture");
+            StudioWindowContract.CheckMonitorBindings(monitorOptionsBar, SettingsPage, () => audioMonitorVolume);
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, false, false);
             SetSafeArea(true);
             SetNtsc480Guide(true);

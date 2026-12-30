@@ -17,7 +17,7 @@ namespace CaptureRack.Uno;
 
 public sealed partial class MonitorWorkspace : UserControl
 {
-    private global::CaptureRack.App.Controls.BroadcastMeterControl AudioPanel => CapturePage.StereoMeter;
+    internal global::CaptureRack.App.Controls.BroadcastMeterControl AudioPanel => CapturePage.StereoMeter;
     private Studio.StudioWorkspaceStage StageGrid => CapturePage.StageGrid;
     private Studio.StudioCaptureWorkbench Workbench => CapturePage.Workbench;
     private Studio.StudioTransportFooter TransportFooter => CapturePage.CaptureFooter;
@@ -205,7 +205,6 @@ public sealed partial class MonitorWorkspace : UserControl
             ex => ReportTransportFailure("RecordingFailed", ex));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Picture, "Test signal picture");
         AudioPanel.ApplyLanguage(StudioLabels.Get, System.Globalization.CultureInfo.CurrentCulture);
-        AudioPanel.MonitorRouteSelected += (_, route) => SelectRoute(route);
         LoadSpeakerPreferences();
         TestInspector.RestoreScenario(SpeakerPreferences.TestSignalScenario);
         UpdateSpeakerRoutes();

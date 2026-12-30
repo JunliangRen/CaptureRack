@@ -374,17 +374,12 @@ public sealed partial class MainWindow : Window
         SettingsPage.LanguageChanged += (_, language) => OnLanguageSelectionChanged(language);
         SettingsPage.DefaultLayoutChanged += (_, tag) =>
             SetWorkspaceLayout(tag == "Focus" ? WorkspaceLayoutMode.Focus : WorkspaceLayoutMode.Split, saveIfDefaultable: true);
-        SettingsPage.PreviewDeinterlaceChanged += (_, tag) => SetPreviewDeinterlace(tag);
-        SettingsPage.PreviewAspectChanged += (_, tag) => SetPreviewAspect(tag);
-        SettingsPage.PreviewMatrixChanged += (_, tag) => SetPreviewMatrix(tag);
         rfSession.ClipHistory.Changed += clip =>
         {
             int pending = rfHistory.PendingCount;
             PublishBackgroundQcEntry(rfHistory.Update(clip, L, settingsCulture));
             if (!closing && pending != rfHistory.PendingCount) UpdateControls();
         };
-        SettingsPage.AudioOutputsRequested += (_, _) => RefreshAudioOutputs();
-        SettingsPage.AudioOutputChanged += (_, device) => SelectAudioOutputDevice(device);
         SettingsPage.RefreshToolsRequested += (_, _) => RefreshToolchainDiagnostics();
         SettingsPage.OpenSettingsFolderRequested += async (_, _) => await OpenSettingsFolderAsync();
 
@@ -416,18 +411,20 @@ public sealed partial class MainWindow : Window
         deckLinkInspector.AnalogSettingsChanged += InputSettingsChanged;
         deckLinkInspector.VancSettingsChanged += InputSettingsChanged;
 
-        monitorOptionsBar.Scan.Changed += ApplyPreviewOptionsToUi;
-        monitorOptionsBar.DeinterlaceChanged += (_, tag) => SetPreviewDeinterlace(tag);
-        monitorOptionsBar.AspectChanged += (_, tag) => SetPreviewAspect(tag);
-        monitorOptionsBar.MatrixChanged += (_, tag) => SetPreviewMatrix(tag);
-        monitorOptionsBar.SafeAreaChanged += (_, enabled) => SetSafeArea(enabled);
-        monitorOptionsBar.Ntsc480GuideChanged += (_, enabled) => SetNtsc480Guide(enabled);
-        monitorOptionsBar.AudioMonitorToggled += (_, _) => ToggleAudioMonitor();
-        monitorOptionsBar.AudioMonitorVolumeChanged += (_, volume) => SetAudioMonitorVolume(volume);
-        monitorOptionsBar.AudioMonitorRouteChanged += (_, route) => SetAudioMonitorRoute(route);
-        monitorOptionsBar.AudioOutputsRequested += (_, _) => RefreshAudioOutputs();
-        monitorOptionsBar.AudioOutputChanged += (_, device) => SelectAudioOutputDevice(device);
-        StereoMeter.MonitorRouteSelected += (_, route) => SetAudioMonitorRoute(route);
+        new Studio.StudioMonitorBindings
+        {
+            ScanChanged = ApplyPreviewOptionsToUi,
+            SetDeinterlace = SetPreviewDeinterlace,
+            SetAspect = SetPreviewAspect,
+            SetMatrix = SetPreviewMatrix,
+            SetSafeArea = SetSafeArea,
+            SetNtscGuide = SetNtsc480Guide,
+            ToggleListening = ToggleAudioMonitor,
+            SetVolume = SetAudioMonitorVolume,
+            SetRoute = SetAudioMonitorRoute,
+            RefreshOutputs = RefreshAudioOutputs,
+            SelectOutput = SelectAudioOutputDevice
+        }.Bind(SettingsPage, StereoMeter, monitorOptionsBar);
 
         plannedStageView.SwitchToDeckLinkRequested += (_, _) =>
             SelectBackendModule(DeckLinkBackend.BackendId, persist: true);
