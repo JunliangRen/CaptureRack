@@ -35,6 +35,9 @@ public sealed partial class DirectShowCapabilitiesView
         negotiated = sampled = old;
         RenderEvidence();
         var rows = new Dictionary<string, object>();
+        var metrics = new Dictionary<string, object>();
+        void Measure(string key) => metrics[key] = BuildLiveTelemetry(3, label => label, System.Globalization.CultureInfo.InvariantCulture);
+        Measure("idle");
         void Row(string key, string negotiatedText, string sampleText) => rows[key] = new
         {
             actual = new[] { Details.NegotiatedText.Text, Details.SampleText.Text }, expected = new[] { negotiatedText, sampleText }
@@ -84,6 +87,9 @@ public sealed partial class DirectShowCapabilitiesView
                 DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => drained.SetResult());
                 await drained.Task;
                 Row(key, format, samples);
+                int expected = key switch { "firstVideo" or "firstAudio" => 1, "later" => 2, _ => 0 };
+                for (int i = 0; i < 500 && DecodedFrames < expected; i++) await Task.Delay(10);
+                Measure(key);
                 advance.Release();
             }
             var waitingSample = L("CameraWaitingSample");
@@ -96,6 +102,9 @@ public sealed partial class DirectShowCapabilitiesView
             await Observe("firstAudio", negotiatedText, both);
             await Observe("later", negotiatedText, both);
             await running;
+            Measure("stopped");
+            File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_CHECK")!, "camera-metrics.json"),
+                JsonSerializer.Serialize(metrics));
             Row("stopped", negotiatedText, VideoCount(2) + "\n" + string.Format(L("DsSamples"), L("DsAudio"), 2));
             RenderEvidence();
             Row("redrawn", negotiatedText, both);

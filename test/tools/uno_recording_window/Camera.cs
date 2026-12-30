@@ -36,6 +36,14 @@ public static partial class StartupHook
             ((TextBlock)Part(card, "PreviewUnavailable")).Text != "Recording is available. No picture preview.")
             throw new InvalidDataException("The idle MPEG-2 profile did not advertise capture without picture preview.");
         await CheckIdleCameraDetailsAsync(details, size);
+        void CheckIdleCounters()
+        {
+            var metrics = source.BuildLiveTelemetry(3, key => key, System.Globalization.CultureInfo.InvariantCulture);
+            if (!metrics.Select(m => m.Id).SequenceEqual(new[] { "ds-received", "ds-decoded", "ds-skipped", "ds-record-rejected" }) ||
+                metrics.Any(m => m.Value != "—"))
+                throw new InvalidDataException("An idle camera displayed live statistics.");
+        }
+        CheckIdleCounters();
         var output = (TextBox)Part(monitor, "OutputDirectory");
         string previous = output.Text;
         output.Text = Path.Combine(Evidence, "mpeg2");
@@ -56,6 +64,12 @@ public static partial class StartupHook
             await Until(() => source.ReceivedUnits >= before + 8, "MPEG-2 packets during recording");
             if (source.DecodedFrames != 0 || source.HasPreview || source.PreviewHint != "DsMpeg2RecordOnly")
                 throw new InvalidDataException("Compressed packets entered the picture decoder.");
+            var metrics = source.BuildLiveTelemetry(3, key => key, System.Globalization.CultureInfo.InvariantCulture);
+            if (metrics.Single(m => m.Id == "ds-received").Value is "0" or "—" ||
+                metrics.Single(m => m.Id == "ds-decoded").Value != "0" ||
+                metrics.Single(m => m.Id == "ds-skipped").Value != "3" ||
+                metrics.Single(m => m.Id == "ds-record-rejected").Value != "0")
+                throw new InvalidDataException("Capture-only camera telemetry mixed input, preview and writer counters.");
             Press(record);
             await Until(() => record.IsEnabled && !source.IsFinalizing && source.SavedPath is { } path &&
                 File.Exists(path) && !clips.Contains(path), "MPEG-2 file publication");
@@ -65,6 +79,7 @@ public static partial class StartupHook
         }
         Press(start);
         await Until(() => !source.IsCapturing && start.IsEnabled, "MPEG-2 input released");
+        CheckIdleCounters();
         await Until(() => RecordingQc(page).Completion.IsCompleted, "MPEG-2 background QC");
         File.WriteAllText(Path.Combine(Evidence, "mpeg2-clips.json"), JsonSerializer.Serialize(clips));
         profile.SelectedIndex = 0;

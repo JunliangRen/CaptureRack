@@ -72,10 +72,10 @@ public sealed partial class DirectShowCapabilitiesView
 
     public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long previewSkippedFrames,
         Func<string, string> localize, IFormatProvider formatProvider) =>
-        liveSession.Preview is { NegotiatedVideo: not null } source
-            ? CameraTelemetry.BuildLiveTelemetry(source.Received, source.Decoded, source.Unreadable,
-                source.SkippedBeforeDecode + previewSkippedFrames, localize, formatProvider, liveSession.RejectedPackets)
-            : CameraTelemetry.IdleMetrics(localize);
+        CameraTelemetry.ForPreview(liveSession.Preview is { NegotiatedVideo: not null } source
+            ? new CameraPreviewCounters(source.Received, source.Decoded, source.Unreadable,
+                source.SkippedBeforeDecode, liveSession.RejectedPackets)
+            : null, previewSkippedFrames, localize, formatProvider);
 
     public void NotifyOutputFolderChanged() => UpdateRecordingControls();
 

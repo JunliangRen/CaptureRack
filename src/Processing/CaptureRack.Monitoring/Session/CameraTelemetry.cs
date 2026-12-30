@@ -1,5 +1,8 @@
 namespace CaptureRack.App;
 
+public readonly record struct CameraPreviewCounters(long Received, long Decoded, long Unreadable,
+    long ReplacedBeforeDecode, long? RejectedPackets);
+
 public static class CameraTelemetry
 {
     public static string? PreviewHint(bool capturing, long decodedFrames, long unreadableFrames, bool mpeg2RecordOnly = false)
@@ -21,6 +24,16 @@ public static class CameraTelemetry
     public static TelemetryMetric[] IdleMetrics(Func<string, string> localize) =>
         [new("ds-received", localize("DsVideo"), "—"), new("ds-decoded", localize("MetricValidFrames"), "—"),
          new("ds-skipped", localize("MetricSkipped"), "—"), new("ds-record-rejected", localize("DsRecordRejected"), "—")];
+
+    // A retained diagnostic report is not a live source. Until negotiation, even zero is unknown.
+    public static IReadOnlyList<TelemetryMetric> ForPreview(CameraPreviewCounters? preview, long displaySkips,
+        Func<string, string> localize, IFormatProvider formatProvider, TelemetryMetric? inputMetric = null)
+    {
+        if (preview is not { } current) return IdleMetrics(localize);
+        var metrics = BuildLiveTelemetry(current.Received, current.Decoded, current.Unreadable,
+            current.ReplacedBeforeDecode + displaySkips, localize, formatProvider, current.RejectedPackets);
+        return inputMetric == null ? metrics : [.. metrics, inputMetric];
+    }
 
     public static IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(
         long received,

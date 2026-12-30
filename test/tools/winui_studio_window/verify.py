@@ -289,6 +289,14 @@ if __name__ == "__main__":
                     assert live[key]["actual"] == live[key]["expected"], (side, key, live[key])
             else:
                 assert stopped in (live["stopped"]["expected"], live["later"]["expected"]), (side, stopped)
+        metrics = json.loads((evidence / "after" / "camera-metrics.json").read_bytes())
+        assert metrics == json.loads((evidence / "before" / "camera-metrics.json").read_bytes())
+        for stage, count in (("idle", None), ("opening", None), ("negotiated", "0"), ("firstVideo", "1"),
+                             ("firstAudio", "1"), ("later", "2"), ("stopped", None)):
+            values = [(m["Id"], m["Value"]) for m in metrics[stage]]
+            assert values == [("ds-received", count or "—"), ("ds-decoded", count or "—"),
+                              ("ds-skipped", "3" if count else "—"), ("ds-record-rejected", "—")], (stage, values)
+
         def manual_report(side):
             return json.loads((evidence / side / "camera-manual.json").read_bytes())
         before_manual, after_manual = manual_report("before"), manual_report("after")

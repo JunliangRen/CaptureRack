@@ -91,15 +91,21 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     }
     public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long previewSkippedFrames, Func<string, string> localize, IFormatProvider formatProvider)
     {
-        var metrics = CameraTelemetry.BuildLiveTelemetry(ReceivedUnits, DecodedFrames, UnreadableFrames,
-            previewSkippedFrames + (previewFrames?.Skipped ?? 0), localize, formatProvider, writer?.RejectedPackets ?? rejected);
-        if (capture == null) return metrics;
+        if (capture == null || actual == null)
+            return CameraTelemetry.ForPreview(null, previewSkippedFrames, localize, formatProvider);
+
+        var counters = new CameraPreviewCounters(ReceivedUnits, DecodedFrames, UnreadableFrames,
+            previewFrames?.Skipped ?? 0, writer?.RejectedPackets ?? rejected);
+        TelemetryMetric? input = null;
         if (OperatingSystem.IsLinux())
-            return [.. metrics, CameraTelemetry.SequenceGaps(inputSequence.Snapshot(), localize, formatProvider)];
-        if (!OperatingSystem.IsMacOS()) return metrics;
-        long count = Interlocked.Read(ref dropped);
-        return [.. metrics, new("camera-input-drops", localize("CameraInputDrops"), count.ToString("N0", formatProvider),
-            count > 0 ? TelemetrySeverity.Danger : TelemetrySeverity.Normal)];
+            input = CameraTelemetry.SequenceGaps(inputSequence.Snapshot(), localize, formatProvider);
+        else if (OperatingSystem.IsMacOS())
+        {
+            long count = Interlocked.Read(ref dropped);
+            input = new("camera-input-drops", localize("CameraInputDrops"), count.ToString("N0", formatProvider),
+                count > 0 ? TelemetrySeverity.Danger : TelemetrySeverity.Normal);
+        }
+        return CameraTelemetry.ForPreview(counters, previewSkippedFrames, localize, formatProvider, input);
     }
 
     public async Task StartAsync(PreviewFeed feed)
