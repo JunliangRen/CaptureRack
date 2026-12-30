@@ -1992,6 +1992,7 @@
   <data name="StudioMonitorStopped" xml:space="preserve"><value>停止</value></data>
   <data name="StudioRfOpeningFile" xml:space="preserve"><value>RF ファイルを開いています…</value></data>
   <data name="StudioRfPlaying" xml:space="preserve"><value>再生中</value></data>
+  <data name="StudioRfNoLockedField" xml:space="preserve"><value>この位置でフィールドをロックできません</value></data>
   <data name="StudioRfPaused" xml:space="preserve"><value>一時停止</value></data>
   <data name="StudioRfFileEnd" xml:space="preserve"><value>ファイルの末尾</value></data>
   <data name="StudioRfRecord" xml:space="preserve"><value>RF 録画</value></data>

@@ -63,7 +63,8 @@ public sealed partial class RfFileWorkspace
             if (!request.IsCurrent || active != FileReader || !CanInspect) return;
             if (next == null)
             {
-                ClearInspection("No locked field at this position");
+                ClearInspection();
+                SetFileDecoderError(fileDecoderError, missingField: true);
                 return;
             }
             using var feed = await request.RenderAsync(next, full, filter, renderScopes ? scope : null);
@@ -71,7 +72,8 @@ public sealed partial class RfFileWorkspace
             PreviewFrame? picture = null;
             if (!feed.TryTakeLatest(ref picture) || picture == null)
             {
-                ClearInspection("No locked field at this position");
+                ClearInspection();
+                SetFileDecoderError(fileDecoderError, missingField: true);
                 return;
             }
             if (moved) await active.SeekAsync(next.Position(active.File));
@@ -84,7 +86,6 @@ public sealed partial class RfFileWorkspace
             }
             if (moved)
             {
-                SetFileDecoderError(null);
                 DecoderToolbar.EnterTemporaryFieldHold(next.Mode);
             }
             if (full != (Raster.SelectedIndex == 1) || filter != display.Deinterlace ||
@@ -95,6 +96,7 @@ public sealed partial class RfFileWorkspace
             }
             if (renderScopes) feed.VisitScopes(PaintVideoScopes);
             decodedFrame = picture;
+            pictureContinuity.Presented(Environment.TickCount64);
             PictureHud.ShowFrame(picture, feed.PresentedSequence, StudioLabels.Get, StudioLabels.Culture);
             PictureHud.Visibility = Visibility.Visible;
             MonitorOptions.Scan.Observe(picture.IsInterlaced);
@@ -102,8 +104,8 @@ public sealed partial class RfFileWorkspace
             MonitorWorkspace.PaintPixels(DecodedPicture, picture.Pixels, picture.Width, picture.Height);
             DrawSignalLine();
             FitDecodedPicture();
-            var label = next.Mode switch { 2 => "Top field", 3 => "Bottom field", _ => "Field pair" };
-            DecoderStatus.Text = $"{label} · sample {next.Position(active.File)}";
+            if (moved || noLockedField) SetFileDecoderError(null);
+            ShowPlaybackStatus(active.Snapshot);
             ShowPosition(active.Snapshot.Position);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -112,7 +114,7 @@ public sealed partial class RfFileWorkspace
             if (request.IsCurrent && !closed && active == FileReader)
             {
                 var message = ex.GetBaseException().Message;
-                ClearInspection(message);
+                ClearInspection();
                 SetFileDecoderError(message);
             }
         }
@@ -122,7 +124,7 @@ public sealed partial class RfFileWorkspace
         }
     }
 
-    private void ClearInspection(string message)
+    private void ClearInspection(string receiverStatus = "")
     {
         DecoderToolbar.ExitTemporaryFieldHold();
         held = null;
@@ -136,7 +138,7 @@ public sealed partial class RfFileWorkspace
         ScopeReading.Text = "";
         MonitorOptions.SetNtscGuideAvailable(false);
         PictureLayers.ClearGuides();
-        DecoderStatus.Text = message;
+        if (receiverMode) DecoderStatus.Text = receiverStatus;
     }
 
     private async void Step_Click(object sender, RoutedEventArgs e)
@@ -153,8 +155,7 @@ public sealed partial class RfFileWorkspace
         {
             if (!closed && active == FileReader)
             {
-                DecoderStatus.Text = ex.GetBaseException().Message;
-                SetFileDecoderError(DecoderStatus.Text);
+                SetFileDecoderError(ex.GetBaseException().Message);
             }
         }
         finally { stepping = false; if (!closed) RefreshNow(); }

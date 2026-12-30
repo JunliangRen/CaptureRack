@@ -185,7 +185,7 @@ public sealed partial class RfFileWorkspace
         if (clearPicture)
         {
             decodedPictures = 0;
-            ClearInspection("");
+            ClearInspection();
         }
     }
 
@@ -210,6 +210,8 @@ public sealed partial class RfFileWorkspace
             decodedSpeaker = null;
             decodedAudio = null;
             DrawDecodedFrame(last, playing: false);
+            // The reader clock can stop before the decoder delivers its final filter result.
+            ShowPlaybackStatus(active.Snapshot);
             if (CanInspect && decodedFrame?.SourceTag is RfPreviewDecoder.FieldPair pair)
             {
                 held = new(pair, pair.FieldMode);
@@ -255,17 +257,20 @@ public sealed partial class RfFileWorkspace
             decodedPictures++;
             if (IdlePreview.Visibility == Visibility.Visible) IdlePreview.SetStatus(false, false);
         }
-        string flags = active.Locks is { } locks
-            ? string.Join(" · ", new[] { Flag("H", locks.HorizontalLocked), Flag("V", locks.VerticalLocked),
-                Flag("C", locks.ColorLocked) }.Where(s => s != null)) : "";
-        if (!receiverMode) SetFileDecoderError(active.Error);
-        string status = active.Error ?? incoming?.FilterError ?? $"{StudioLabels.Get("RfFieldFrame")} {decodedPictures}  {flags}";
-        if (DecoderStatus.Text != status) DecoderStatus.Text = status;
-        static string? Flag(string label, bool? value) => value.HasValue ? $"{label} {(value.Value ? "✓" : "–")}" : null;
+        if (receiverMode)
+        {
+            string flags = active.Locks is { } locks
+                ? string.Join(" · ", new[] { Flag("H", locks.HorizontalLocked), Flag("V", locks.VerticalLocked),
+                    Flag("C", locks.ColorLocked) }.Where(s => s != null)) : "";
+            string status = active.Error ?? incoming?.FilterError ?? $"{StudioLabels.Get("RfFieldFrame")} {decodedPictures}  {flags}";
+            if (DecoderStatus.Text != status) DecoderStatus.Text = status;
+            static string? Flag(string label, bool? value) => value.HasValue ? $"{label} {(value.Value ? "✓" : "–")}" : null;
+        }
+        else SetFileDecoderError(active.Error);
         if (decodedFrame is not { } frame) return;
         if (!fresh && pictureContinuity.ShouldClear(playing, Environment.TickCount64))
         {
-            ClearInspection(status);
+            ClearInspection(DecoderStatus.Text);
             return;
         }
         if (fresh)

@@ -13,6 +13,15 @@ public readonly record struct RfPlaybackStatus(string TitleKey, string? Detail, 
         string? commandError, string? decoderError) =>
         FromPosition(file, snapshot?.Position, snapshot?.IsPlaying == true, openingPath, commandError ?? snapshot?.Error ?? decoderError);
 
+    public static RfPlaybackStatus From(RfPlaybackFile? file, RfFileMonitorSnapshot? snapshot, string? openingPath,
+        string? commandError, string? decoderError, string? filterError, bool noLockedField)
+    {
+        var status = From(file, snapshot, openingPath, commandError, decoderError ?? filterError);
+        return noLockedField && status.TitleKey == "StudioRfPaused"
+            ? status with { TitleKey = "StudioRfNoLockedField" }
+            : status;
+    }
+
     // A paused decoded field can own the playhead after its reader has been released.
     public static RfPlaybackStatus FromPosition(RfPlaybackFile? file, long? position, bool playing,
         string? openingPath = null, string? error = null)

@@ -1993,6 +1993,7 @@
   <data name="StudioMonitorStopped" xml:space="preserve"><value>已停止</value></data>
   <data name="StudioRfOpeningFile" xml:space="preserve"><value>正在開啟 RF 檔案…</value></data>
   <data name="StudioRfPlaying" xml:space="preserve"><value>播放中</value></data>
+  <data name="StudioRfNoLockedField" xml:space="preserve"><value>目前位置未鎖定視訊場</value></data>
   <data name="StudioRfPaused" xml:space="preserve"><value>已暫停</value></data>
   <data name="StudioRfFileEnd" xml:space="preserve"><value>已到達檔案結尾</value></data>
   <data name="StudioRfRecord" xml:space="preserve"><value>錄製 RF</value></data>

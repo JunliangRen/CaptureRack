@@ -1993,6 +1993,7 @@
   <data name="StudioMonitorStopped" xml:space="preserve"><value>Stopped</value></data>
   <data name="StudioRfOpeningFile" xml:space="preserve"><value>Opening RF file…</value></data>
   <data name="StudioRfPlaying" xml:space="preserve"><value>Playing</value></data>
+  <data name="StudioRfNoLockedField" xml:space="preserve"><value>No locked field at this position</value></data>
   <data name="StudioRfPaused" xml:space="preserve"><value>Paused</value></data>
   <data name="StudioRfFileEnd" xml:space="preserve"><value>End of file</value></data>
   <data name="StudioRfRecord" xml:space="preserve"><value>Record RF</value></data>

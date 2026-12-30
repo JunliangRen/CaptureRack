@@ -15,7 +15,7 @@
             <studio:StudioRfMeterRack x:Name="RfMeterRack" />
         </studio:StudioCapturePage.LeftRail>
         <studio:StudioCapturePage.PictureDetail>
-            <TextBlock x:Name="DecoderStatus" TextWrapping="Wrap" />
+            <TextBlock x:Name="DecoderStatus" Visibility="Collapsed" TextWrapping="Wrap" />
         </studio:StudioCapturePage.PictureDetail>
         <studio:StudioCapturePage.Inspector>
             <StackPanel Spacing="8">

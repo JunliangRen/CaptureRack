@@ -82,6 +82,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private bool closed;
     private string? fileError;
     private string? fileDecoderError;
+    private bool noLockedField;
     private readonly RfFileOpenRequest fileOpen = new();
 
     internal event Action<double>? SplitRatioCommitted;
@@ -360,7 +361,7 @@ public sealed partial class RfFileWorkspace : UserControl
         PictureHud.Visibility = hasPicture ? Visibility.Visible : Visibility.Collapsed;
         externalPreview?.SetPreviewImage(hasPicture ? DecodedPicture.Source : null, hasPicture);
         externalPreview?.UpdatePlaceholder(IdlePreview);
-        DecoderStatus.Visibility = fullscreen || noVideo ? Visibility.Collapsed : Visibility.Visible;
+        DecoderStatus.Visibility = receiverMode && !fullscreen && !noVideo ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private WorkspaceLayoutMode DisplayedLayout => fullscreen ? WorkspaceLayoutMode.Focus : selectedLayout;
@@ -545,7 +546,7 @@ public sealed partial class RfFileWorkspace : UserControl
                     StartPlayback(active, position);
                     break;
                 }
-                if (resume) ClearInspection("");
+                if (resume) ClearInspection();
                 await active.SeekAsync(position);
                 // An explicit playing seek to EOF has no destination frame. Only a paused
                 // inspection should search backwards from its cursor for a nearby field.
@@ -620,16 +621,18 @@ public sealed partial class RfFileWorkspace : UserControl
             switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));
     }
 
-    private void SetFileDecoderError(string? error)
+    private void SetFileDecoderError(string? error, bool missingField = false)
     {
-        if (fileDecoderError == error) return;
+        if (fileDecoderError == error && noLockedField == missingField) return;
+        noLockedField = missingField;
         fileDecoderError = error;
         if (!receiverMode && !closed) ShowPlaybackStatus(FileReader?.Snapshot);
     }
 
     private void ShowPlaybackStatus(RfFileMonitorSnapshot? snapshot = null)
     {
-        var status = RfPlaybackStatus.From(file, snapshot, fileOpen.CandidatePath, fileError, fileDecoderError);
+        var status = RfPlaybackStatus.From(file, snapshot, fileOpen.CandidatePath, fileError, fileDecoderError,
+            pictureContinuity.AwaitingReplacement ? null : decodedFrame?.FilterError, noLockedField);
         ShowRfStatus(StudioLabels.Get(status.TitleKey), status.Detail, Studio.StudioStatusFooter.PlaybackSeverity(status));
     }
 

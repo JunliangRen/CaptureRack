@@ -74,6 +74,35 @@ public sealed class RfStudioPresentationTests
     }
 
     [Theory]
+    [InlineData(null, null, null, "filter")]
+    [InlineData(null, null, "decoder", "decoder")]
+    [InlineData(null, "read", "decoder", "read")]
+    [InlineData("command", "read", "decoder", "command")]
+    public void FilePreviewErrorsTakePrecedenceOverMissingFields(string? command, string? read, string? decode, string detail)
+    {
+        var file = new RfPlaybackFile("clip.s16", 100, 20_000_000, false);
+        var snapshot = new RfFileMonitorSnapshot(25, false, 0, null, read);
+        Assert.Equal(new RfPlaybackStatus("PreviewFailed", detail, TelemetrySeverity.Danger),
+            RfPlaybackStatus.From(file, snapshot, null, command, decode, "filter", true));
+        Assert.Equal(new RfPlaybackStatus("StudioRfOpeningFile", "next.s16", TelemetrySeverity.Info),
+            RfPlaybackStatus.From(file, snapshot, "next.s16", command, decode, "filter", true));
+    }
+
+    [Theory]
+    [InlineData(false, false, 0, "StudioNoRfFile")]
+    [InlineData(true, false, 25, "StudioRfNoLockedField")]
+    [InlineData(true, false, 100, "StudioRfFileEnd")]
+    [InlineData(true, true, 25, "StudioRfPlaying")]
+    public void MissingFieldOnlyReplacesPausedStatus(bool loaded, bool playing, long position, string title)
+    {
+        RfPlaybackFile? file = loaded ? new("clip.s16", 100, 20_000_000, false) : null;
+        RfFileMonitorSnapshot? snapshot = loaded ? new(position, playing, 0, null, null) : null;
+        var original = RfPlaybackStatus.From(file, snapshot, null, null);
+        Assert.Equal(original with { TitleKey = title }, RfPlaybackStatus.From(file, snapshot, null, null, null, null, true));
+        Assert.Equal(original, RfPlaybackStatus.From(file, snapshot, null, null, null, null, false));
+    }
+
+    [Theory]
     [InlineData(0, false, "StudioRfPaused")]
     [InlineData(99, false, "StudioRfPaused")]
     [InlineData(100, false, "StudioRfFileEnd")]
