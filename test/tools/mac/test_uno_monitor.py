@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 
 from PIL import Image
 
@@ -13,6 +13,30 @@ def word(text, left, y):
 class MonitorLocatorTests(unittest.TestCase):
     def setUp(self):
         self.ui = Desktop.__new__(Desktop)
+
+    def test_capture_drawer_distinguishes_its_title_from_the_toggle_tooltip(self):
+        self.ui.helper = "helper"
+        self.ui.process = Mock(pid=42)
+        for show, x in [(False, 0), (True, 100)]:
+            # Vision can return both labels while the pointer stays on the toggle.
+            tooltip = word("Capture", x + 940, 115)
+            heading = word("| Capture", x + 730, 131)
+            closed, opened = [tooltip], [heading, tooltip]
+            before, after = (closed, opened) if show else (opened, closed)
+            frames = iter([before, before, after])
+
+            def wait(name, label):
+                self.ui.words = [word("QC Center", x + 243, 78), *next(frames)]
+
+            self.ui.wait = wait
+            with (
+                self.subTest(show=show),
+                patch("uno_monitor.command", return_value='{"X":%d,"Width":1024}' % x),
+                patch.object(self.ui, "header_icon") as toggle,
+            ):
+                self.ui.inspector(show)
+                toggle.assert_called_once_with("toggle-inspector", 60)
+                self.assertIsNone(next(frames, None))
 
     def test_finder_qc_row_ignores_column_rule_but_requires_the_expected_file(self):
         others = [word(text, 20, 30) for text in ("Baseline.mov", "Baseline x.ts", "Baseline a.mov.bak",

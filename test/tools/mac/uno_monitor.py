@@ -131,9 +131,10 @@ class Desktop:
             self.wait("capture-toolbar", "QC Center")
             nav_y = self.locate("QC Center")[1]
             # The drawer has its own Capture heading, even when its settings
-            # have been scrolled. OCR may merge the icon with that heading.
+            # have been scrolled. Exclude the trailing header buttons and their
+            # "Capture" tooltip, which can remain visible after the drawer closes.
             return any("capture" in word["text"].casefold() and
-                       word["left"] > win["X"] + win["Width"] * .65 and
+                       win["X"] + win["Width"] * .65 < word["left"] < win["X"] + win["Width"] - 140 and
                        nav_y + 32 <= word["y"] <= nav_y + 68 for word in self.words)
         if visible() == show:
             return
