@@ -8,6 +8,10 @@ public sealed record RfDeviceChoice(string Key, string Label, RfUsbDevice? Ddd, 
 
 public static class RfDeviceCatalog
 {
+    public static bool CanCopyDiagnostics(RfDeviceChoice? device, string? discovery, string? telemetry) =>
+        (device is { File: false } && !string.IsNullOrWhiteSpace(device.Label)) ||
+        !string.IsNullOrWhiteSpace(discovery) || !string.IsNullOrWhiteSpace(telemetry);
+
     public static string DescribeDiagnostics(string? source, string? discovery, string? telemetry)
     {
         var lines = new List<string>(3);

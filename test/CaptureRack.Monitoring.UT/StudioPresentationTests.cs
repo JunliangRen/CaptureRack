@@ -12,6 +12,31 @@ namespace CaptureRack.Monitoring.UT;
 public sealed class StudioPresentationTests
 {
     [Theory]
+    [InlineData(null, null, null, false)]
+    [InlineData(null, "USB error", null, true)]
+    [InlineData(null, null, "FIFO", true)]
+    [InlineData(true, "  ", " ", false)]
+    [InlineData(true, "No receiver", "", true)]
+    [InlineData(false, null, null, true)]
+    [InlineData(false, "", "FIFO", true)]
+    [InlineData(false, "USB warning", null, true)]
+    public void RfCopyCommandTracksPhysicalSelectionAndEvidence(bool? file, string? discovery, string? telemetry, bool visible)
+    {
+        var choice = file.HasValue ? new RfDeviceChoice("id", file.Value ? "Playback" : "RTL", null, null, false, file.Value) : null;
+        Assert.Equal(visible, RfDeviceCatalog.CanCopyDiagnostics(choice, discovery, telemetry));
+        if (visible) Assert.NotEmpty(RfDeviceCatalog.DescribeDiagnostics(choice?.Label, discovery, telemetry));
+    }
+
+    [Fact]
+    public void RfCopyNeedsNonEmptySourceOrMeasuredEvidence()
+    {
+        var unnamed = new RfDeviceChoice("id", " ", null, null, false);
+        Assert.False(RfDeviceCatalog.CanCopyDiagnostics(unnamed, "", null));
+        Assert.True(RfDeviceCatalog.CanCopyDiagnostics(unnamed, "", "FIFO"));
+        Assert.Equal("FIFO", RfDeviceCatalog.DescribeDiagnostics(unnamed.Label, "", "FIFO"));
+    }
+
+    [Theory]
     [InlineData(null, " ", null, "")]
     [InlineData("RF", null, "", "Source: RF")]
     [InlineData(null, "USB", "FIFO", "USB|FIFO")]

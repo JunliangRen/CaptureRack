@@ -126,6 +126,19 @@ public sealed partial class MainWindow
         tuning.FrequencyPreset.SelectedIndex = 0;
         CheckFields(true, true, false, "");
         File.WriteAllText(Path.Combine(evidence, "rf-tuning.json"), JsonSerializer.Serialize(states));
+        bool CanCopy() => panel.SourceCard.CopyDiagnosticsButton.Visibility == Visibility.Visible;
+        bool receiverOnly = CanCopy();
+        inspector.SetTelemetry("FIFO", 5);
+        if (!CanCopy()) throw new InvalidDataException("Missing copy action with telemetry.");
+        inspector.SetTelemetry("");
+        if (CanCopy() != receiverOnly) throw new InvalidDataException("Stale copy action after telemetry cleared.");
+        var playback = new SignalCapture.RfDeviceChoice("file", "Playback", null, null, false, true);
+        deviceBox.ItemsSource = new[] { manual, modern, playback };
+        deviceBox.SelectedItem = playback;
+        if (CanCopy()) throw new InvalidDataException("File-only source has a device diagnostic action.");
+        deviceBox.SelectedItem = modern;
+        if (CanCopy() != receiverOnly) throw new InvalidDataException("Different copy policy for Domesday and RTL.");
+        File.WriteAllText(Path.Combine(evidence, "rf-copy.json"), JsonSerializer.Serialize(new { receiverOnly }));
         if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_IQ_FIXTURE") == "1")
         {
             var driverDevice = rtl with { Rtl = SignalCapture.RtlSdrProbe.List().Single() };

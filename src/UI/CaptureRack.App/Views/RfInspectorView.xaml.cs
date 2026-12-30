@@ -12,13 +12,10 @@ public sealed partial class RfInspectorView : UserControl
     private Studio.StudioRfTuning CaptureTuningCard => RfPanel.CaptureTuningCard;
     private Studio.StudioRfTelemetry Telemetry => RfPanel.Telemetry;
 
-    private Button CopyDiagnosticsButton => SourceCard.CopyDiagnosticsButton;
     private Button RefreshButton => SourceCard.RefreshButton;
     private ComboBox DeviceBox => SourceCard.DeviceBox;
     private Studio.StudioRfFilePicker FilePicker => SourceCard.FilePicker;
     private NumberBox FileRate => SourceCard.FileRate;
-    private Border DiagnosticsBanner => SourceCard.DiagnosticsBanner;
-    private TextBlock Diagnostics => SourceCard.Diagnostics;
     private string? RtlSettingError => CaptureTuningCard.Selection.RtlError;
 
     private bool? halfSupported;
@@ -49,7 +46,6 @@ public sealed partial class RfInspectorView : UserControl
     {
         InitializeComponent();
         SourceCard.RefreshButton.Click += RefreshClick;
-        SourceCard.CopyDiagnosticsButton.Click += (_, _) => SourceCard.CopyDiagnostics(DeviceLabel, Telemetry.Reading);
         SourceCard.BindFileRate(() => restoring ? null : PlaybackFile, edited =>
         {
             PlaybackFile = edited;
@@ -143,7 +139,7 @@ public sealed partial class RfInspectorView : UserControl
     public void Bind(Func<string, string> labels)
     {
         localize = labels;
-        RenderDiscoveryMessages();
+        RfPanel.ShowDiscovery(discoveryMessages);
         restoring = true;
         try
         {
@@ -156,14 +152,7 @@ public sealed partial class RfInspectorView : UserControl
             CaptureTuningCard.BindChoices(protocolV1, savedSettings, labels);
             halfSupported = protocolV1;
 
-            // Re-label the Playback entry if devices were already populated.
-            if (DeviceBox.ItemsSource is List<RfDeviceChoice> existing && existing.Count > 0)
-            {
-                var selectedIdx = DeviceBox.SelectedIndex;
-                var updated = existing.Select(c => c.File ? c with { Label = labels("RfPlayback") } : c).ToList();
-                DeviceBox.ItemsSource = updated;
-                DeviceBox.SelectedIndex = Math.Clamp(selectedIdx, 0, updated.Count - 1);
-            }
+            SourceCard.RelabelPlayback(labels("RfPlayback"));
         }
         finally
         {
@@ -183,13 +172,7 @@ public sealed partial class RfInspectorView : UserControl
         }
     }
 
-    public void SetTelemetry(string text, double? fifoUsedPercent = null)
-    {
-        Telemetry.SetTelemetry(text, fifoUsedPercent);
-        var hasText = !string.IsNullOrWhiteSpace(text);
-        CopyDiagnosticsButton.Visibility = !string.IsNullOrWhiteSpace(Diagnostics.Text) || hasText
-            ? Visibility.Visible : Visibility.Collapsed;
-    }
+    public void SetTelemetry(string text, double? fifoUsedPercent = null) => RfPanel.SetTelemetry(text, fifoUsedPercent);
 
     public void RefreshTheme() => Telemetry.RefreshTheme();
 
@@ -231,8 +214,6 @@ public sealed partial class RfInspectorView : UserControl
             halfSupported = supportsHalf;
             CaptureTuningCard.BindRates(supportsHalf, savedSettings, localize);
         }
-        CopyDiagnosticsButton.Visibility = !string.IsNullOrWhiteSpace(Diagnostics.Text) || !string.IsNullOrWhiteSpace(Telemetry.Reading)
-            ? Visibility.Visible : Visibility.Collapsed;
         Changed?.Invoke();
     }
 
@@ -253,13 +234,8 @@ public sealed partial class RfInspectorView : UserControl
         restoring = true;
         try
         {
-            DeviceBox.ItemsSource = choices;
-            var targetIndex = RfDeviceSelectionHelper.ResolveSelectionIndex(
-                choices.Select(c => c.Key).ToArray(),
-                preferredKey,
-                savedSettings.DeviceKey);
-            DeviceBox.SelectedIndex = targetIndex;
-            var chosen = targetIndex >= 0 && targetIndex < choices.Count ? choices[targetIndex] : null;
+            var chosen = SourceCard.BindDevices(choices, preferredKey, savedSettings.DeviceKey);
+            SourceCard.RelabelPlayback(localize("RfPlayback"));
             isFallbackDevice = chosen is not null && !string.IsNullOrWhiteSpace(savedSettings.DeviceKey) &&
                 !string.Equals(chosen.Key, savedSettings.DeviceKey, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(preferredKey, savedSettings.DeviceKey, StringComparison.OrdinalIgnoreCase);
@@ -272,14 +248,8 @@ public sealed partial class RfInspectorView : UserControl
         }
 
         discoveryMessages = messages;
-        RenderDiscoveryMessages();
+        RfPanel.ShowDiscovery(discoveryMessages);
         refreshing = false;
         Update();
-    }
-
-    private void RenderDiscoveryMessages()
-    {
-        Diagnostics.Text = string.Join(Environment.NewLine, discoveryMessages.Select(render => render()));
-        DiagnosticsBanner.Visibility = discoveryMessages.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 }

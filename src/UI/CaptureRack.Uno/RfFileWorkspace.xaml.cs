@@ -191,7 +191,6 @@ public sealed partial class RfFileWorkspace : UserControl
         SourceKind.SelectedIndex = 0;
         RfPanel.ShowSource(new(RfSourceKind.File, false));
         SourceCard.RefreshButton.Click += RefreshReceivers_Click;
-        SourceCard.CopyDiagnosticsButton.Click += (_, _) => SourceCard.CopyDiagnostics(SelectedDevice?.Label, Telemetry.Reading);
         SourceCard.BindFileRate(() => !closed && !working && !seeking && FileReader?.Snapshot.IsPlaying == false
             ? file : null, ApplyFileRate);
         SourceKind.SelectionChanged += (_, _) =>

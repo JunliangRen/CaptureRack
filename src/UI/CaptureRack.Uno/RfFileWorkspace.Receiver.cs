@@ -88,7 +88,7 @@ public sealed partial class RfFileWorkspace
     {
         if (receiverMode == enabled && domesdayMode == domesday) return;
         rfHistory.ClearSelection();
-        Telemetry.SetTelemetry("");
+        RfPanel.SetTelemetry("");
         ClipStatus.Text = "";
         StatusFooter.FooterStorageButton.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         domesdayMode = domesday;
@@ -151,11 +151,7 @@ public sealed partial class RfFileWorkspace
             if (closed) return;
             discoveryMessages = messages;
             bindingCatalog = true;
-            try
-            {
-                SourceKind.ItemsSource = devices;
-                SourceKind.SelectedIndex = RfDeviceCatalog.ResolveSelectionIndex(devices.Select(d => d.Key).ToArray(), previous, rfSettings.DeviceKey);
-            }
+            try { SourceCard.BindDevices(devices, previous, rfSettings.DeviceKey); }
             finally { bindingCatalog = false; }
             ApplyReceiverSelection();
         }
@@ -177,22 +173,10 @@ public sealed partial class RfFileWorkspace
 
     private void UpdateCatalogLanguage()
     {
-        if (SourceKind.ItemsSource is IReadOnlyList<RfDeviceChoice> items && items.Count > 0 &&
-            items[^1] is { File: true } fileChoice && fileChoice.Label != StudioLabels.Get("RfPlayback"))
-        {
-            string? key = SelectedDevice?.Key;
-            var localized = items.Select(d => d.File ? d with { Label = StudioLabels.Get("RfPlayback") } : d).ToArray();
-            bindingCatalog = true;
-            try
-            {
-                SourceKind.ItemsSource = localized;
-                SourceKind.SelectedItem = localized.FirstOrDefault(d => d.Key == key);
-            }
-            finally { bindingCatalog = false; }
-        }
-        SourceCard.Diagnostics.Text = string.Join(Environment.NewLine, discoveryMessages.Select(message => message()));
-        SourceCard.DiagnosticsBanner.Visibility = discoveryMessages.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        SourceCard.CopyDiagnosticsButton.Visibility = SelectedDevice?.File == false || discoveryMessages.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        bindingCatalog = true;
+        try { SourceCard.RelabelPlayback(StudioLabels.Get("RfPlayback")); }
+        finally { bindingCatalog = false; }
+        RfPanel.ShowDiscovery(discoveryMessages);
     }
 
     private void ApplyReceiverSelection()
@@ -350,7 +334,7 @@ public sealed partial class RfFileWorkspace
                 UpdateReceiverCommands();
                 clock.Start();
                 await active.Completion;
-                if (!closed) { Telemetry.SetTelemetry(""); ShowRfStatus(StudioLabels.Get("StudioMonitorStopped")); }
+                if (!closed) { RfPanel.SetTelemetry(""); ShowRfStatus(StudioLabels.Get("StudioMonitorStopped")); }
             }
             finally
             {
@@ -424,7 +408,7 @@ public sealed partial class RfFileWorkspace
         directReadings = null;
         clock.Stop();
         if (closed) return;
-        Telemetry.SetTelemetry("");
+        RfPanel.SetTelemetry("");
         ShowRfStatus(StudioLabels.Get("StudioMonitorStopped"));
     }
 
@@ -511,7 +495,7 @@ public sealed partial class RfFileWorkspace
                 if (domesdayMode)
                 {
                     var telemetry = RfFifoPresentation.From(reading, StudioLabels.Get, StudioLabels.Culture);
-                    Telemetry.SetTelemetry(telemetry.Reading, telemetry.Percent);
+                    RfPanel.SetTelemetry(telemetry.Reading, telemetry.Percent);
                     ShowRfStatus(string.Format(StudioLabels.Culture, StudioLabels.Get("StudioRfReceiving"), reading.Frames), severity: InfoBarSeverity.Success);
                 }
                 else ShowRfStatus(string.Format(StudioLabels.Culture, StudioLabels.Get("StudioRfReceivingIq"), reading.Frames), severity: InfoBarSeverity.Success);

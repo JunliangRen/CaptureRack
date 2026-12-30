@@ -201,6 +201,7 @@ if __name__ == "__main__":
         after = exercise(candidate, evidence / "after", True, rf=True)
         if args.compare_rf_clips:
             assert json.loads((evidence / "after/ramp-details.json").read_bytes())["hasDetails"]
+        assert json.loads((evidence / "after/rf-copy.json").read_bytes())["receiverOnly"]
         assert before == after, "Native RF geometry, playhead, ADC trace or FFT changed"
         assert (evidence / "before" / "rf-end-action.txt").read_text() in ("Play", "Replay")
         assert (evidence / "after" / "rf-end-action.txt").read_text() == "Replay"

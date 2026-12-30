@@ -59,6 +59,24 @@ public sealed partial class StudioRfSourceCard : UserControl
         ShowScan(scanning, label);
     }
 
+    internal RfDeviceChoice? BindDevices(List<RfDeviceChoice> devices, string? preferred, string? saved)
+    {
+        DeviceBox.ItemsSource = devices;
+        DeviceBox.SelectedIndex = RfDeviceCatalog.ResolveSelectionIndex(devices.Select(d => d.Key).ToArray(), preferred, saved);
+        return DeviceBox.SelectedItem as RfDeviceChoice;
+    }
+
+    internal void RelabelPlayback(string label)
+    {
+        if (DeviceBox.ItemsSource is not IReadOnlyList<RfDeviceChoice> items || items.Count == 0 ||
+            items[^1] is not { File: true } playback || playback.Label == label) return;
+        int index = DeviceBox.SelectedIndex;
+        var updated = items.ToList();
+        updated[^1] = playback with { Label = label };
+        DeviceBox.ItemsSource = updated;
+        DeviceBox.SelectedIndex = index;
+    }
+
     internal void ShowScan(bool scanning, Func<string, string> label)
     {
         RefreshIcon.Visibility = scanning ? Visibility.Collapsed : Visibility.Visible;
@@ -67,10 +85,24 @@ public sealed partial class StudioRfSourceCard : UserControl
         RefreshLabel.Text = label(scanning ? "RfScanningDevices" : "Refresh");
     }
 
-    internal void CopyDiagnostics(string? source, string telemetry)
+    internal void ShowDiagnostics(IEnumerable<Func<string>> messages)
     {
-        var text = RfDeviceCatalog.DescribeDiagnostics(source, Diagnostics.Text, telemetry);
-        if (text.Length == 0) return;
+        Diagnostics.Text = string.Join(Environment.NewLine, messages.Select(render => render()));
+        DiagnosticsBanner.Visibility = string.IsNullOrWhiteSpace(Diagnostics.Text) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal void UpdateCopyCommand(string telemetry)
+    {
+        bool canCopy = RfDeviceCatalog.CanCopyDiagnostics(DeviceBox.SelectedItem as RfDeviceChoice, Diagnostics.Text, telemetry);
+        var visibility = canCopy ? Visibility.Visible : Visibility.Collapsed;
+        if (CopyDiagnosticsButton.Visibility != visibility) CopyDiagnosticsButton.Visibility = visibility;
+    }
+
+    internal void CopyDiagnostics(string telemetry)
+    {
+        var source = DeviceBox.SelectedItem as RfDeviceChoice;
+        if (!RfDeviceCatalog.CanCopyDiagnostics(source, Diagnostics.Text, telemetry)) return;
+        var text = RfDeviceCatalog.DescribeDiagnostics(source?.Label, Diagnostics.Text, telemetry);
         var data = new DataPackage();
         data.SetText(text);
         Clipboard.SetContent(data);

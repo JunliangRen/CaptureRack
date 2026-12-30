@@ -341,6 +341,8 @@ public static partial class StartupHook
         CaptureRack.SignalCapture.RfReceiverClip? Clip() =>
             workspace.GetType().GetField("recording", Members)!.GetValue(workspace) as CaptureRack.SignalCapture.RfReceiverClip;
         await Until(() => preview.IsEnabled && Control<Slider>("Vga").IsEnabled, "Blog V4 capabilities");
+        var copy = (Button)Part(Part(workspace, "SourceCard"), "CopyDiagnosticsButton");
+        if (copy.Visibility != Visibility.Visible) throw new InvalidDataException("Missing idle RTL device diagnostic action.");
         var frequency = Control<ComboBox>("FrequencyPreset");
         var mode = Control<ComboBox>("RtlMode");
         var format = Control<ComboBox>("Format");
@@ -459,6 +461,8 @@ public static partial class StartupHook
         object? ActiveDecoder() => currentDecoder.GetValue(decoderSession);
         await Until(() => preview.IsEnabled && Control<TextBlock>("State").Text.Contains("3.2.0"), "Domesday 3.2 probe");
         var card = Part(workspace, "SourceCard");
+        if (Part(card, "CopyDiagnosticsButton").Visibility != Visibility.Visible)
+            throw new InvalidDataException("Missing idle Domesday device diagnostic action.");
         StudioWindowContract.CheckRfDeviceScan(card, false, "Refresh devices", "Device", "Copy diagnostics");
         Press((Button)Part(card, "RefreshButton"));
         StudioWindowContract.CheckRfDeviceScan(card, true, "Scanning RF devices…", "Device", "Copy diagnostics");
