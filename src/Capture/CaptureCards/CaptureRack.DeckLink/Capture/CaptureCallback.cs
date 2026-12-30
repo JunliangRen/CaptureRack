@@ -1,6 +1,7 @@
 using CaptureRack.Audio;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using CaptureRack.Monitoring.TestSignals;
 using CaptureRack.Recording;
 
 namespace CaptureRack.DeckLink.Capture;
@@ -8,7 +9,7 @@ namespace CaptureRack.DeckLink.Capture;
 internal sealed partial class CaptureCallback(PreviewFeed? preview, CapturePixelFormat pixelFormat,
     CaptureAudioFormat audioFormat, VideoMode mode, MovRecording? recording, bool automaticMode,
     SpeakerMonitor? localAudioMonitor = null, Func<TimeSpan>? signalClock = null,
-    uint audioChannels = CaptureAudio.Channels)
+    uint audioChannels = CaptureAudio.Channels, TestSignalGenerator? testSignal = null)
 {
     private const uint NoInput = 1u << 31;
     private bool IgnoreInput => stats.Error is not null || recordingModeChanged || (automaticMode && HasDifferentInputMode);
@@ -67,7 +68,8 @@ internal sealed partial class CaptureCallback(PreviewFeed? preview, CapturePixel
                 throw new InvalidOperationException("The current preview input does not supply the selected PCM depth.");
         }
 
-        var writer = new MovRecording(path, mode, pixelFormat, output, encoding, audioChannels: audioChannels);
+        var writer = new MovRecording(path, mode, pixelFormat, output, encoding, audioChannels: audioChannels,
+            testSignal: testSignal is not null);
         try
         {
             lock (gate)
@@ -338,7 +340,8 @@ internal sealed partial class CaptureCallback(PreviewFeed? preview, CapturePixel
                 {
                     DeckLinkCapture.Check(video.GetStreamTime(out var time, out var duration, active.VideoTimeScale),
                         "Get recording video stream time");
-                    active.SubmitVideo(bytes, width, height, rowBytes, time, duration, stats.Signal);
+                    if (!active.PairsTestSignal)
+                        active.SubmitVideo(bytes, width, height, rowBytes, time, duration, stats.Signal);
                     recordingTimeline?.Observe(time, noInput, lastVideoObservation - recordingStart);
                     ObserveRecordingTimestamp(ref recordingVideoTime, time);
                 }
@@ -381,7 +384,11 @@ internal sealed partial class CaptureCallback(PreviewFeed? preview, CapturePixel
         {
             try
             {
-                active.SubmitAudio(bytes, sampleFrames, time, inputAudioFormat, stats.Signal);
+                // Managed video and PCM belong to the same tick and remain valid under the callback gate.
+                if (active.PairsTestSignal && testSignal is not null)
+                    active.SubmitTestSignal(testSignal, stats.Signal);
+                else
+                    active.SubmitAudio(bytes, sampleFrames, time, inputAudioFormat, stats.Signal);
                 ObserveRecordingTimestamp(ref recordingAudioTime, time);
             }
             catch (Exception error) when (active.IsSoftware && IsRecordingIoError(error)) { recordingError = error.Message; }

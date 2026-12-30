@@ -8,6 +8,20 @@ namespace CaptureRack.Monitoring.UT;
 
 public sealed class TestSignalGeneratorTests
 {
+    [Theory]
+    [InlineData(TestSignalScenario.Normal, 2)]
+    [InlineData(TestSignalScenario.TimingFaults, 2)]
+    [InlineData(TestSignalScenario.MultiChannel, 8)]
+    [InlineData((TestSignalScenario)999, 2)]
+    public void InspectorChannelCountMatchesTheInterleavedPacket(TestSignalScenario scenario, int expected)
+    {
+        Assert.Equal(expected, TestSignalGenerator.ChannelCount(scenario));
+        var source = new TestSignalGenerator(scenario);
+        source.Render(1);
+        Assert.Equal(expected, source.Channels);
+        Assert.Equal(expected * source.AudioSampleFrames, source.AudioSamples.Length);
+    }
+
     // SHA-256 of the original Windows generator's complete v210 frame and interleaved PCM packet.
     [Theory]
     [InlineData(TestSignalScenario.Normal, 0, 0, 1601, 0L,

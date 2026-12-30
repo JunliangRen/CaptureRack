@@ -291,7 +291,7 @@ The stage shows video lock state. The Events view shows the number of lock losse
 
 ### Test signal without capture hardware
 
-Open the source selector and choose **Test signal**. In the inspector choose **Normal signal** or **Timing faults**, set an output folder, then start preview and recording as usual. The source generates 720 × 486 interlaced NTSC 4:3 color bars with a frame counter and a 48 kHz stereo test tone. It records v210 and signed 16-bit PCM. Test filenames start with `TestSignal_` and the capture log identifies the built-in source.
+Open the source selector and choose **Test signal**. In the inspector choose **Normal signal**, **Timing faults** or the eight-channel demo, set an output folder, then start preview and recording as usual. The source generates 720 × 486 interlaced NTSC 4:3 color bars with a frame counter and 48 kHz test tones. Uncompressed MOV uses v210 and signed 16-bit PCM. On both desktops a dedicated writer can buffer 16 more video and PCM pairs while writing the current pair. Test filenames start with `TestSignal_` and the capture log identifies the built-in source.
 
 The faults scenario repeats a skipped video frame, a short loss of signal, and an audio timestamp reset about every four seconds. Record at least eight seconds for a full cycle. Stopping runs the same MOV QC as DeckLink. The Windows CI tests both scenarios with exact frame and sample counts and verifies the generated reports with FFmpeg.
 

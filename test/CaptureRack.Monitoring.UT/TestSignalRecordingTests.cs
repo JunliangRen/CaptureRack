@@ -259,7 +259,7 @@ public sealed class TestSignalRecordingTests : IDisposable
                 if (!release.Task.Wait(Timeout, Cancellation)) throw new TimeoutException("Disk writer was not released.");
             }));
         var source = new TestSignalGenerator(scenario);
-        const int capacity = 16;
+        const int capacity = TestSignalWriter.MovieQueueCapacity;
         var recorder = new TestSignalRecording(file, scenario, TimeSpan.Zero, false, capacity);
         try
         {

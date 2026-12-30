@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Threading.Channels;
+using CaptureRack.Audio;
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.TestSignals;
@@ -52,7 +53,7 @@ public sealed class TestSignalRecording
     {
         this.scenario = scenario;
         this.startElapsed = startElapsed;
-        channels = ChannelCount(scenario);
+        channels = TestSignalGenerator.ChannelCount(scenario);
         Path = file.Path;
         timeline.ObserveSignal(TimeSpan.Zero, noInput);
         queue = Channel.CreateBounded<Packet>(new BoundedChannelOptions(capacity)
@@ -61,9 +62,7 @@ public sealed class TestSignalRecording
             FullMode = BoundedChannelFullMode.Wait
         });
         diagnostics = file.Encoder?.CaptureDiagnostics;
-        // The generator has its own thread. Its consumer must also wake independently of
-        // thread-pool availability after every empty queue, including during background QC.
-        Completion = Task.Factory.StartNew(() =>
+        Completion = TestSignalWriter.Start(() =>
         {
             try
             {
@@ -77,7 +76,7 @@ public sealed class TestSignalRecording
                 while (queue.Reader.TryRead(out var unwritten))
                     ArrayPool<byte>.Shared.Return(unwritten.Bytes);
             }
-        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        });
     }
 
     public static RecordingCapacity EstimateCapacity(ulong available, RecordingEncoding encoding, bool validBitrate, int channels)
@@ -92,8 +91,6 @@ public sealed class TestSignalRecording
         return RecordingCapacity.ForSoftware(available, rate);
     }
 
-    private static int ChannelCount(TestSignalScenario scenario) => scenario == TestSignalScenario.MultiChannel ? 8 : 2;
-
     internal static Destination Open(string path, Func<string, Stream>? openStaging = null)
     {
         path = ValidatePath(path, ".mov");
@@ -107,7 +104,7 @@ public sealed class TestSignalRecording
         RecordingEncoding? encoding = null)
     {
         path = ValidatePath(path, ".mkv");
-        var channelCount = ChannelCount(scenario);
+        var channelCount = TestSignalGenerator.ChannelCount(scenario);
         var encoder = new LiveEncodedRecording(path, encoding ?? Ffv1Pcm, NativeVideoTrack.FromQuickTime(Format),
             new NativePcmTrack(TestSignalGenerator.SampleRate, channelCount, 16, channelCount * sizeof(short)),
             beforeEncoderWrite: beforeEncoderWrite, verifyEncoders: true);
@@ -133,12 +130,9 @@ public sealed class TestSignalRecording
         var video = source.VideoBytes;
         if (!video.IsEmpty)
             diagnostics?.ObserveVideo(source.FrameIndex * TestSignalGenerator.FrameDuration, TestSignalGenerator.FrameDuration);
-        var pcm = source.AudioSamples;
-        var bytes = ArrayPool<byte>.Shared.Rent(video.Length + pcm.Length * sizeof(short));
+        var bytes = TestSignalWriter.RentSamples(source, CaptureAudioFormat.Pcm16);
         try
         {
-            video.CopyTo(bytes);
-            QuickTimeMovie.CopyPcm16(pcm, bytes.AsSpan(video.Length, pcm.Length * sizeof(short)));
             var packet = new Packet(bytes, video.Length, source.AudioSampleFrames, source.FrameIndex, source.AudioTimestamp,
                 source.Elapsed - startElapsed, source.NoInput);
             lock (writerGate)

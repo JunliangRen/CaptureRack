@@ -1,4 +1,5 @@
 using CaptureRack.Monitoring.Session;
+using CaptureRack.Monitoring.TestSignals;
 using CaptureRack.Recording;
 using CaptureRack.Studio;
 using Microsoft.UI.Xaml;
@@ -8,8 +9,8 @@ namespace CaptureRack.Uno;
 public sealed partial class MonitorWorkspace
 {
     private bool encodingControlsReady;
-    private int SourceChannels => (camera as IStudioCameraInput)?.RecordingAudioChannels ?? (TestInspector.SelectedScenario == CaptureRack.DeckLink.TestSignalScenario.MultiChannel ? 8 : 2);
-    private int SourceRate => (camera as IStudioCameraInput)?.RecordingAudioRate ?? 48000;
+    private int SourceChannels => (camera as IStudioCameraInput)?.RecordingAudioChannels ?? TestInspector.SelectedAudioChannels;
+    private int SourceRate => (camera as IStudioCameraInput)?.RecordingAudioRate ?? TestSignalGenerator.SampleRate;
 
     private (RecordingEncoding Encoding, bool BitrateValid) SelectedEncoding() =>
         FireWireSelected || RecordingFormat.SelectedIndex != 1 ? (new RecordingEncoding(), true) :

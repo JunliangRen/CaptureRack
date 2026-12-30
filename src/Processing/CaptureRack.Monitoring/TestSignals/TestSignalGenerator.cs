@@ -48,10 +48,12 @@ public sealed class TestSignalGenerator
     public ReadOnlySpan<byte> VideoBytes => HasVideo ? pixels : [];
     public ReadOnlySpan<int> AudioSamples => samples.AsSpan(0, AudioSampleFrames * Channels);
 
+    public static int ChannelCount(TestSignalScenario scenario) => scenario == TestSignalScenario.MultiChannel ? 8 : 2;
+
     public TestSignalGenerator(TestSignalScenario scenario)
     {
         this.scenario = scenario;
-        Channels = scenario == TestSignalScenario.MultiChannel ? 8 : 2;
+        Channels = ChannelCount(scenario);
         const int maxAudioFrames = (FrameDuration * SampleRate + TimeScale - 1) / TimeScale;
         samples = GC.AllocateUninitializedArray<int>(maxAudioFrames * Channels, pinned: true);
         for (var row = 0; row < Height; row++)

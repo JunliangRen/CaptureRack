@@ -8,7 +8,7 @@ public sealed partial class MainWindow
     private TestSignalScenario SelectedTestScenario => testSignalInspector.SelectedScenario;
 
     private uint ActiveDeckLinkAudioChannels => IsTestSignalActive
-        ? (SelectedTestScenario == TestSignalScenario.MultiChannel ? 8u : CaptureAudio.Channels)
+        ? (uint)testSignalInspector.SelectedAudioChannels
         : deckLinkInspector.SelectedAudioChannels;
 
     private string GetRecordingLabel() => IsTestSignalActive

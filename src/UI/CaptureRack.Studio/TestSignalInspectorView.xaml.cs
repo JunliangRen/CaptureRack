@@ -1,4 +1,5 @@
 using CaptureRack.DeckLink;
+using CaptureRack.Monitoring.TestSignals;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
@@ -15,6 +16,8 @@ public sealed partial class TestSignalInspectorView : UserControl
         2 => TestSignalScenario.MultiChannel,
         _ => TestSignalScenario.Normal
     };
+
+    public int SelectedAudioChannels => TestSignalGenerator.ChannelCount(SelectedScenario);
 
     public string SelectedScenarioTag => SelectedScenario switch
     {

@@ -40,6 +40,7 @@ public sealed class RecordingTimingTests
             }
             try
             {
+                Assert.False(recorder.PairsTestSignal);
                 Emit(0);
                 Assert.True(entered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
                 for (byte index = 1; index <= 16; index++) Emit(index);

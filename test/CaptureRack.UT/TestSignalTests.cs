@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using CaptureRack.Monitoring.TestSignals;
 using CaptureRack.Audio;
 using CaptureRack.App;
 using CaptureRack.DeckLink;
@@ -8,6 +11,81 @@ namespace CaptureRack.UT;
 
 public sealed class TestSignalTests
 {
+    [Theory]
+    [InlineData(TestSignalScenario.Normal, CaptureAudioFormat.Pcm16, 1)]
+    [InlineData(TestSignalScenario.Normal, CaptureAudioFormat.Pcm32, 1)]
+    [InlineData(TestSignalScenario.MultiChannel, CaptureAudioFormat.Pcm16, 1)]
+    [InlineData(TestSignalScenario.MultiChannel, CaptureAudioFormat.Pcm32, 1)]
+    [InlineData(TestSignalScenario.TimingFaults, CaptureAudioFormat.Pcm16, 20)]
+    public async Task StalledMovieAcceptsSixteenMoreTicksWithoutSplittingVideoAndPcm(
+        TestSignalScenario scenario, CaptureAudioFormat depth, int first)
+    {
+        var folder = Directory.CreateTempSubdirectory("capturerack-pairs-");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var source = new TestSignalGenerator(scenario);
+            var path = Path.Combine(folder.FullName, "accepted.mov");
+            var threads = new List<(int Id, bool Pooled)>();
+            using var writer = new MovRecording(path, TestSignal.Mode, TestSignal.PixelFormat, depth,
+                audioChannels: (uint)source.Channels, testSignal: true, beforeWrite: () =>
+                {
+                    threads.Add((Environment.CurrentManagedThreadId, Thread.CurrentThread.IsThreadPoolThread));
+                    entered.TrySetResult();
+                    if (!release.Task.Wait(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken))
+                        throw new TimeoutException("The test did not release the MOV writer.");
+                });
+
+            void Emit(int index)
+            {
+                source.Render(index);
+                writer.SubmitTestSignal(source, VideoSignal.Present);
+            }
+
+            try
+            {
+                Emit(first);
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+                for (var i = 1; i <= 16; i++)
+                {
+                    Emit(first + i);
+                    Assert.Equal(i, writer.PendingPackets);
+                }
+                Assert.Contains("Storage did not keep up", Assert.Throws<IOException>(() => Emit(first + 17)).Message);
+            }
+            finally { release.TrySetResult(); }
+
+            var result = writer.Finish();
+            Assert.Equal(17, threads.Count);
+            Assert.False(Assert.Single(threads.Distinct()).Pooled);
+            Assert.Equal(scenario == TestSignalScenario.TimingFaults ? 16 : 17, result.VideoFrames);
+            var bytes = File.ReadAllBytes(path);
+            var header = bytes.AsSpan().IndexOf("mdat"u8);
+            Assert.True(header >= 4);
+            var offset = header + 12;
+            var samples = 0;
+            for (var index = first; index <= first + 16; index++)
+            {
+                source.Render(index);
+                Assert.True(bytes.AsSpan(offset, source.VideoBytes.Length).SequenceEqual(source.VideoBytes));
+                offset += source.VideoBytes.Length;
+                samples += source.AudioSampleFrames;
+                foreach (var sample in source.AudioSamples)
+                {
+                    if (depth == CaptureAudioFormat.Pcm16)
+                        Assert.Equal((short)(sample >> 16), BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(offset)));
+                    else
+                        Assert.Equal(sample, BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset)));
+                    offset += (int)depth / 8;
+                }
+            }
+            Assert.Equal(samples, result.AudioSampleFrames);
+            Assert.Equal(offset - header + 4L, BinaryPrimitives.ReadInt64BigEndian(bytes.AsSpan(header + 4)));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     [Theory]
     [InlineData(TestSignalScenario.Normal, 80, 0, 0, 0)]
     [InlineData(TestSignalScenario.TimingFaults, 79, 12, 1, 1)]
@@ -95,6 +173,12 @@ public sealed class TestSignalTests
 
             Assert.True(File.Exists(path));
             Assert.False(File.Exists(path + ".partial"));
+            // Whole-file baselines from the original separate-packet Windows MOV writer.
+            await using (var movie = File.OpenRead(path))
+                Assert.Equal(scenario == TestSignalScenario.Normal
+                    ? "84e3790244304f662ef27556814bbc6d23853347c689589aa21b3c4b58f5a035"
+                    : "bf08e6e7bfcdedb611fc714c469d91278e05c4d6adbb8a98fe667d8faafc6d00",
+                    Convert.ToHexStringLower(await SHA256.HashDataAsync(movie, delivery.Token)));
             session.Emit(81);
             Assert.True(session.Snapshot().CanStartRecording);
 

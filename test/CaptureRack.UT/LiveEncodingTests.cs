@@ -539,9 +539,11 @@ public sealed class LiveEncodingTests
         finally { folder.Delete(recursive: true); }
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Category", "FFmpegIntegration")]
-    public async Task EncoderInputStallFillsTheDeckLinkQueueWithoutACaptureGap()
+    public async Task EncoderInputStallFillsTheDeckLinkQueueWithoutACaptureGap(bool testSignal)
     {
         if (QcReports.FindTools().FfmpegPath is null)
             return;
@@ -560,7 +562,8 @@ public sealed class LiveEncodingTests
                     entered.Set();
                     if (!resume.Wait(TimeSpan.FromSeconds(10)))
                         throw new TimeoutException("Test did not release the encoder.");
-                });
+                }, testSignal: testSignal);
+            Assert.False(recorder.PairsTestSignal);
             var source = new byte[128 * 96 * 2];
             var pin = GCHandle.Alloc(source, GCHandleType.Pinned);
             try
@@ -583,7 +586,7 @@ public sealed class LiveEncodingTests
             Assert.False(File.Exists(path));
             using var journal = JsonDocument.Parse(await File.ReadAllTextAsync(path + ".partial.mkv.checkpoint.json", TestContext.Current.CancellationToken));
             var report = journal.RootElement;
-            ValidationEvidence.Save("exhausted-queue", report);
+            ValidationEvidence.Save(testSignal ? "test-signal-exhausted-queue" : "exhausted-queue", report);
             Assert.Equal(18, report.GetProperty("captureVideoPackets").GetInt64());
             Assert.Equal(0, report.GetProperty("captureEstimatedMissingVideoFrames").GetInt64());
             Assert.Equal(16, report.GetProperty("queuePeakPackets").GetInt32());

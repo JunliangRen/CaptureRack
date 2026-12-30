@@ -58,7 +58,7 @@ public static class TestSignal
             audio = new(generator);
             // Require a readable frame before opening the MOV, even though the mode is fixed.
             callback = new(feed, PixelFormat, AudioFormat, Mode, null, automaticMode: true, audioMonitor?.Monitor,
-                signalClock: () => generator.Elapsed, audioChannels: (uint)generator.Channels);
+                signalClock: () => generator.Elapsed, audioChannels: (uint)generator.Channels, testSignal: generator);
             callback.UseMonitoringAudioFormat(CaptureAudioFormat.Pcm32);
             recorder.Connect(callback);
         }

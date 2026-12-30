@@ -127,6 +127,11 @@ def compare(before, after):
             capture, qc = report["capture"], report["qc"]
             assert Path(report["file"]) == path and qc["status"] == "Passed" and not qc["problems"]
             assert not capture["missingVideoFrames"] and not capture["captureError"]
+            # An attached NTSC test clip can start at any point in the fractional PCM cadence.
+            frames = capture["expected"]["videoFrames"]
+            assert capture["audioPackets"] == frames, path
+            numerator = frames * 48000 * 1001
+            assert numerator // 30000 <= capture["expected"]["audioSampleFrames"] <= (numerator + 29999) // 30000, path
             for metric in ("audioSampleFrames", "videoFrames"):
                 assert capture["expected"][metric] == qc["decoded"][metric] > 0
 
