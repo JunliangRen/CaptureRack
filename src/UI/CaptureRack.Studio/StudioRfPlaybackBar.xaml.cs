@@ -12,6 +12,8 @@ public sealed partial class StudioRfPlaybackBar : UserControl
     public StudioRfPlaybackBar()
     {
         InitializeComponent();
+        Playback = BindButtons(RfPlayPauseButton, RfStepBack, RfStepForward);
+        RfFieldHoldButton.Click += (_, _) => RestoreViewRequested?.Invoke();
         sampleTip.Opened += (_, _) => RefreshSampleTip();
         Timeline.CursorChanged += (sample, seconds) =>
         {
@@ -20,7 +22,20 @@ public sealed partial class StudioRfPlaybackBar : UserControl
         };
     }
 
+    internal RfPlaybackCommands Playback { get; }
+    internal event Action? RestoreViewRequested;
     internal event Action<long, string>? SeekPreviewed;
+
+    internal static RfPlaybackCommands BindButtons(Button toggle, Button previous, Button next)
+    {
+        // A collapsed transport can still supply commands to its active fullscreen mirror.
+        static bool Available(Button button) => button is { Visibility: Visibility.Visible, IsEnabled: true };
+        var playback = new RfPlaybackCommands(() => Available(toggle), () => Available(previous), () => Available(next));
+        toggle.Click += (_, _) => playback.TryInvoke(StudioShortcut.PlayPause);
+        previous.Click += (_, _) => playback.TryInvoke(StudioShortcut.PreviousField);
+        next.Click += (_, _) => playback.TryInvoke(StudioShortcut.NextField);
+        return playback;
+    }
 
     private readonly ToolTip sampleTip = new();
     private RfPlaybackFile? clockFile;

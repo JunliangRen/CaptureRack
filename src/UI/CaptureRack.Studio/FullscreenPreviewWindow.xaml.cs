@@ -38,9 +38,8 @@ internal sealed partial class FullscreenPreviewWindow : Window
     {
         InitializeComponent();
         PreviewPlaceholder.UseFullscreenLayout();
-        Commands.PlaybackButton.Click += PlaybackButton_Click;
-        Commands.StepBackButton.Click += StepBackButton_Click;
-        Commands.StepForwardButton.Click += StepForwardButton_Click;
+        Commands.Playback.ToggleRequested += () => TogglePreviewRequested?.Invoke(this, EventArgs.Empty);
+        Commands.Playback.StepRequested += forward => StepFieldRequested?.Invoke(this, forward);
         Commands.AudioMuteButton.Click += AudioMuteButton_Click;
         Commands.RecordButton.Click += RecordButton_Click;
         Commands.SwitchDisplayButton.Click += SwitchDisplayButton_Click;
@@ -181,12 +180,6 @@ internal sealed partial class FullscreenPreviewWindow : Window
 
     private void RecordButton_Click(object sender, RoutedEventArgs e) => ToggleRecordRequested?.Invoke(this, EventArgs.Empty);
 
-    private void PlaybackButton_Click(object sender, RoutedEventArgs e) => TogglePreviewRequested?.Invoke(this, EventArgs.Empty);
-
-    private void StepBackButton_Click(object sender, RoutedEventArgs e) => StepFieldRequested?.Invoke(this, false);
-
-    private void StepForwardButton_Click(object sender, RoutedEventArgs e) => StepFieldRequested?.Invoke(this, true);
-
     private void AudioMuteButton_Click(object sender, RoutedEventArgs e) => ToggleAudioMonitorRequested?.Invoke(this, EventArgs.Empty);
 
     private void SwitchDisplayButton_Click(object sender, RoutedEventArgs e) => SwitchDisplayRequested?.Invoke(this, EventArgs.Empty);
@@ -197,29 +190,17 @@ internal sealed partial class FullscreenPreviewWindow : Window
     {
         if (RootCanvas.XamlRoot is { } xamlRoot && FocusManager.GetFocusedElement(xamlRoot) is Button)
             return;
-        if (Commands.PlaybackButton.Visibility == Visibility.Visible && Commands.PlaybackButton.IsEnabled)
-        {
-            TogglePreviewRequested?.Invoke(this, EventArgs.Empty);
-            args.Handled = true;
-        }
+        if (Commands.Playback.TryInvoke(StudioShortcut.PlayPause)) args.Handled = true;
     }
 
-    private void StepPrev_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    private void StepPrev_Invoked(KeyboardAccelerator _, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (Commands.StepBackButton.Visibility == Visibility.Visible && Commands.StepBackButton.IsEnabled)
-        {
-            StepFieldRequested?.Invoke(this, false);
-            args.Handled = true;
-        }
+        if (Commands.Playback.TryInvoke(StudioShortcut.PreviousField)) args.Handled = true;
     }
 
-    private void StepNext_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    private void StepNext_Invoked(KeyboardAccelerator _, KeyboardAcceleratorInvokedEventArgs args)
     {
-        if (Commands.StepForwardButton.Visibility == Visibility.Visible && Commands.StepForwardButton.IsEnabled)
-        {
-            StepFieldRequested?.Invoke(this, true);
-            args.Handled = true;
-        }
+        if (Commands.Playback.TryInvoke(StudioShortcut.NextField)) args.Handled = true;
     }
 
     private void ExitFullscreen_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)

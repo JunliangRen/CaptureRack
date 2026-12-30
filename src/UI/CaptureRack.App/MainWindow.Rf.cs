@@ -22,11 +22,7 @@ public sealed partial class MainWindow
     private Microsoft.UI.Xaml.Shapes.Polyline RfTraceB => RfScopeViewbox.Second;
 
     private Border RfPlayPauseButtonHost => RfPlaybackBar.RfPlayPauseButtonHost;
-    private Button RfPlayPauseButton => RfPlaybackBar.RfPlayPauseButton;
-    private Button RfStepBack => RfPlaybackBar.RfStepBack;
-    private Button RfStepForward => RfPlaybackBar.RfStepForward;
     private Studio.StudioRfTimeline Timeline => RfPlaybackBar.Timeline;
-    private Button RfFieldHoldButton => RfPlaybackBar.RfFieldHoldButton;
     private TextBlock RfPlaybackTime => RfPlaybackBar.RfPlaybackTime;
 
     private readonly Views.RfInspectorView rfInspector = new();
@@ -184,15 +180,7 @@ public sealed partial class MainWindow
         RenderLumaRange(null);
     }
 
-    private void RfFieldStep_Click(object sender, RoutedEventArgs args)
-    {
-#if REALTIME_RF
-        if (sender is Button button)
-            TriggerRfFieldStep(button.Tag as string == "1");
-#endif
-    }
-
-    private void RfFieldHoldReset_Click(object sender, RoutedEventArgs args)
+    private void RestoreRfFieldView()
     {
         if (!rfInspector.PreviewOptions.ExitTemporaryFieldHold())
             return;

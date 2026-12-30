@@ -469,6 +469,29 @@ internal static class StudioWindowContract
         await until(() => Matches("\uE767") && Equals(ToolTipService.GetToolTip(mute), onLabel), "restore fullscreen listening");
     }
 
+    internal static async Task CheckRfFullscreenStepsAsync(FrameworkElement commands, long anchor, Func<long> position,
+        Func<int> renderedMode, Action<Button> press, Action<bool> sendArrow, Func<Func<bool>, string, Task> until)
+    {
+        var next = (Button)commands.FindName("StepForwardButton");
+        var previous = (Button)commands.FindName("StepBackButton");
+        async Task<(long Sample, int Mode)> RoundTrip(Action<bool> move, string gesture)
+        {
+            await until(() => next.IsEnabled && previous.IsEnabled, "fullscreen field commands ready");
+            move(true);
+            await until(() => position() > anchor && renderedMode() is 2 or 3 && previous.IsEnabled,
+                $"advance a field from fullscreen ({gesture})");
+            var second = (Sample: position(), Mode: renderedMode());
+            move(false);
+            await until(() => position() == anchor && renderedMode() == 5 - second.Mode && next.IsEnabled,
+                $"return to the original field sample from fullscreen ({gesture})");
+            return second;
+        }
+        var click = await RoundTrip(forward => press(forward ? next : previous), "buttons");
+        var arrow = await RoundTrip(sendArrow, "arrows");
+        if (click != arrow)
+            throw new InvalidDataException($"Fullscreen step destination differs: buttons {click}, arrows {arrow}.");
+    }
+
     internal static void CheckRfFullscreenButtons(FrameworkElement bar, FrameworkElement commands, string expected)
     {
         var main = (Button)bar.FindName("RfPlayPauseButton");

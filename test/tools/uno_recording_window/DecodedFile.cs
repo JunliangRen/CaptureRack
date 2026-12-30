@@ -398,7 +398,18 @@ public static partial class StartupHook
                 Press((Button)Part(commands, "ExitButton"));
                 await Until(() => externalField.GetValue(workspace) == null, "close secondary RF preview");
             }
-            else Press(exit);
+            else
+            {
+                var shortcut = page.GetType().GetMethod("RunStudioShortcut", Members)!;
+                void SendArrow(bool forward)
+                {
+                    var action = forward ? StudioShortcut.NextField : StudioShortcut.PreviousField;
+                    if (shortcut.Invoke(page, [action]) is not true)
+                        throw new InvalidOperationException($"Fullscreen shortcut {action} was not handled.");
+                }
+                await StudioWindowContract.CheckRfFullscreenStepsAsync(transport, anchor, SliderSample, RenderedMode, Press, SendArrow, Until);
+                Press(exit);
+            }
             await Until(() => Equals(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(Control<Button>("PreviewFullscreenButton")), "Full screen preview"), "exit full screen");
             if (Reader() != session || SliderSample() != anchor)
                 throw new InvalidOperationException("Layout or fullscreen replaced the reader or moved its playhead");

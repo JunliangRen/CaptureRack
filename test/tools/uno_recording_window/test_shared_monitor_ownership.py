@@ -17,6 +17,26 @@ class SharedMonitorOwnership(unittest.TestCase):
         self.assertTrue(any(item.get("Include", "").endswith("*.xaml") for item in shared.iter("Page")))
         self.assertTrue(any(item.get("Include", "").endswith("*.xaml.cs") for item in shared.iter("Compile")))
 
+    def test_rf_transport_wires_buttons_in_studio_only(self):
+        studio = UI / "CaptureRack.Studio"
+        for control, buttons in (
+            ("StudioRfPlaybackBar", ("RfPlayPauseButton", "RfStepBack", "RfStepForward")),
+            ("StudioFullscreenCommands", ("PlaybackButton", "StepBackButton", "StepForwardButton")),
+        ):
+            code = (studio / (control + ".xaml.cs")).read_text(encoding="utf-8-sig")
+            self.assertIn("BindButtons(" + ", ".join(buttons) + ")", code)
+            tree = ET.parse(studio / (control + ".xaml"))
+            for name in buttons:
+                button = next(node for node in tree.iter()
+                              if node.get("{http://schemas.microsoft.com/winfx/2006/xaml}Name") == name)
+                self.assertIsNone(button.get("Click"))
+                self.assertIsNone(button.get("Tag"))
+        for host in ("CaptureRack.App/MainWindow.xaml.cs", "CaptureRack.Uno/RfFileWorkspace.xaml.cs",
+                     "CaptureRack.Studio/FullscreenPreviewWindow.xaml.cs"):
+            code = (UI / host).read_text(encoding="utf-8-sig")
+            self.assertNotRegex(code, r"(?:RfStepBack|RfStepForward|RfPlayPauseButton|PreviousField|NextField|PlayButton|"
+                                      r"StepBackButton|StepForwardButton|PlaybackButton)\.Click\s*\+=")
+
     def test_picture_composition_has_one_owner(self):
         stage = ET.parse(UI / "CaptureRack.Studio/StudioMonitorStage.xaml")
         self.assertEqual(len(list(stage.iter(STUDIO + "StudioMonitorPicture"))), 1)

@@ -204,10 +204,11 @@ public sealed partial class MainWindow : Window
         Studio.StudioShortcuts.Install(RootShell, InvokeStudioShortcut);
         RfPlaybackBar.Visibility = Visibility.Collapsed;
         MonitorViewport.SizeChanged += MonitorViewport_SizeChanged;
-        RfPlayPauseButton.Click += StartButton_Click;
-        RfStepBack.Click += RfFieldStep_Click;
-        RfStepForward.Click += RfFieldStep_Click;
-        RfFieldHoldButton.Click += RfFieldHoldReset_Click;
+        RfPlaybackBar.Playback.ToggleRequested += () => StartButton_Click(StartButton, new RoutedEventArgs());
+#if REALTIME_RF
+        RfPlaybackBar.Playback.StepRequested += TriggerRfFieldStep;
+#endif
+        RfPlaybackBar.RestoreViewRequested += RestoreRfFieldView;
         PreviewMonitorHousing.SizeChanged += PreviewMonitorHousing_SizeChanged;
         MonitorViewport.MonitorPicture.CompleteDoubleTap = PreviewFullscreenGesture.Complete;
         MonitorViewport.MonitorPicture.FullscreenRequested += () => SetPreviewFullscreen(!previewFullscreen);
@@ -1236,8 +1237,9 @@ public sealed partial class MainWindow : Window
             case StudioShortcut.Inspector when !previewFullscreen:
                 ToggleInspector();
                 return true;
-            case StudioShortcut.Preview when capture && workspaceCommands.PreviewOrPlayback.Enabled:
             case StudioShortcut.PlayPause when CanHandleRfPlaybackShortcut(command) && workspaceCommands.PreviewOrPlayback.Enabled:
+                return RfPlaybackBar.Playback.TryInvoke(command);
+            case StudioShortcut.Preview when capture && workspaceCommands.PreviewOrPlayback.Enabled:
                 StartButton_Click(StartButton, new RoutedEventArgs());
                 return true;
             case StudioShortcut.Record when capture && workspaceCommands.Recording.Enabled:
@@ -1250,8 +1252,7 @@ public sealed partial class MainWindow : Window
 #if REALTIME_RF
             case StudioShortcut.PreviousField or StudioShortcut.NextField when CanHandleRfPlaybackShortcut(command) &&
                 PlaybackControls.StepEnabled:
-                TriggerRfFieldStep(forward: command == StudioShortcut.NextField);
-                return true;
+                return RfPlaybackBar.Playback.TryInvoke(command);
 #endif
             case StudioShortcut.OpenFile when capture && IsRfActive && CanOpenRfPlayback:
                 _ = OpenRfPlaybackFileAsync();

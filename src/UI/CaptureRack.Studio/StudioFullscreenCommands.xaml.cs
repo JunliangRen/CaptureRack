@@ -11,7 +11,13 @@ public sealed partial class StudioFullscreenCommands : UserControl
 {
     private readonly SolidColorBrush WhiteSpinnerBrush = new(Microsoft.UI.Colors.White);
     private string? lastSignalDotBrushKey;
-    public StudioFullscreenCommands() => InitializeComponent();
+    internal RfPlaybackCommands Playback { get; }
+
+    public StudioFullscreenCommands()
+    {
+        InitializeComponent();
+        Playback = StudioRfPlaybackBar.BindButtons(PlaybackButton, StepBackButton, StepForwardButton);
+    }
 
     public void UpdateClockText(string clockText)
     {

@@ -135,6 +135,9 @@ public static partial class StartupHook
             {
                 2 => "BetaProfile", 3 => "LdTrack", _ => "VhsProfile"
             }),
+            "PreviousField" => Scope("FileTransport").FindName("RfStepBack"),
+            "NextField" => Scope("FileTransport").FindName("RfStepForward"),
+            "WholeFrame" => Scope("FileTransport").FindName("RfFieldHoldButton"),
             "Progress" => Scope("Timeline").FindName("RfSeek"),
             "PlaybackPath" => Scope("FilePicker").FindName("PlaybackFilePath"),
             "OpenButton" => Scope("FilePicker").FindName("RfOpenFile"),

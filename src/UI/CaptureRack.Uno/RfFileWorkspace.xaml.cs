@@ -36,9 +36,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private TextBlock ClipStatus => RfPanel.ClipStatus;
     private StackPanel ReceiverControls => RfPanel.ReceiverNotices;
     private Button PlayButton => FileTransport.RfPlayPauseButton;
-    private Button PreviousField => FileTransport.RfStepBack;
-    private Button NextField => FileTransport.RfStepForward;
-    private Button WholeFrame => FileTransport.RfFieldHoldButton;
     private Studio.StudioRfTimeline Timeline => FileTransport.Timeline;
     private TextBlock Time => FileTransport.RfPlaybackTime;
 
@@ -156,10 +153,9 @@ public sealed partial class RfFileWorkspace : UserControl
         CapturePage.ArrangeMeter(rf: true);
         RfMeasurements.Visibility = Visibility.Visible;
         ReceiverCommands.Visibility = Visibility.Collapsed;
-        PlayButton.Click += Play_Click;
-        PreviousField.Click += Step_Click;
-        NextField.Click += Step_Click;
-        WholeFrame.Click += WholeFrame_Click;
+        FileTransport.Playback.ToggleRequested += ToggleFilePlayback;
+        FileTransport.Playback.StepRequested += StepField;
+        FileTransport.RestoreViewRequested += RestoreFieldView;
         MonitorViewport.MonitorPicture.FullscreenRequested += () => ToggleFullscreen?.Invoke();
 
         FullscreenBar.Attach(this);
@@ -178,9 +174,8 @@ public sealed partial class RfFileWorkspace : UserControl
         FullCommands.AudioMuteButton.Click += (_, _) => ToggleSpeaker?.Invoke();
         FullCommands.ExitButton.Click += (_, _) => ToggleFullscreen?.Invoke();
         FullCommands.RecordButton.Click += RecordIq_Click;
-        FullCommands.PlaybackButton.Click += Play_Click;
-        FullCommands.StepBackButton.Click += (_, e) => Step_Click(PreviousField, e);
-        FullCommands.StepForwardButton.Click += (_, e) => Step_Click(NextField, e);
+        FullCommands.Playback.ToggleRequested += ToggleFilePlayback;
+        FullCommands.Playback.StepRequested += StepField;
         ShowRfStatus(StudioLabels.Get("Idle"), StudioLabels.Get("RfReadyHint"));
         FooterLayout.SizeChanged += (_, args) => FooterLayout.ArrangeTelemetry(MeterSummary,
             StudioShellLayout.Footer(args.NewSize.Width, true).Compact);
@@ -205,7 +200,7 @@ public sealed partial class RfFileWorkspace : UserControl
         {
             if (!receiverMode && file == null) Open_Click(sender, args);
             else if (receiverMode) ReceiverPreview_Click(sender, args);
-            else Play_Click(sender, args);
+            else ToggleFilePlayback();
         };
         Toolbar.LayoutSegmentTrack.LayoutEventsBtn.Visibility = Visibility.Collapsed;
         Toolbar.LayoutSegmentTrack.Selected += (sender, _) =>
@@ -302,15 +297,9 @@ public sealed partial class RfFileWorkspace : UserControl
                 ReceiverPreview_Click(ReceiverCommands.StartButtonPart, args); break;
             case StudioShortcut.Record when receiverMode && ReceiverCommands.RecordButtonPart.IsEnabled:
                 RecordIq_Click(ReceiverCommands.RecordButtonPart, args); break;
-            case StudioShortcut.PlayPause or StudioShortcut.Preview when !receiverMode && PlayButton.IsEnabled:
-                Play_Click(PlayButton, args); break;
             case StudioShortcut.OpenFile when CanOpenFile:
                 Open_Click(OpenButton, args); break;
-            case StudioShortcut.PreviousField when !receiverMode && PreviousField.IsEnabled:
-                Step_Click(PreviousField, args); break;
-            case StudioShortcut.NextField when !receiverMode && NextField.IsEnabled:
-                Step_Click(NextField, args); break;
-            default: return false;
+            default: return !receiverMode && FileTransport.Playback.TryInvoke(command);
         }
         return true;
     }
@@ -492,7 +481,7 @@ public sealed partial class RfFileWorkspace : UserControl
         }
     }
 
-    private async void Play_Click(object sender, RoutedEventArgs e)
+    private async void ToggleFilePlayback()
     {
         if (!PlayButton.IsEnabled || !CanOpenFile || FileReader is not { } active) return;
         changingPlayback = true;

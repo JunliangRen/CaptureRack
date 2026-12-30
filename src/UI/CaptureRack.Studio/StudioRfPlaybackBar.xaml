@@ -20,12 +20,12 @@
                     </Button>
                 </Border>
                 <Button x:FieldModifier="internal" x:Name="RfStepBack" Style="{StaticResource StudioIconButtonStyle}"
-                        Tag="-1" IsEnabled="False" VerticalAlignment="Center"
+                        IsEnabled="False" VerticalAlignment="Center"
                         AutomationProperties.Name="Previous field">
                     <FontIcon Glyph="&#xE892;" FontSize="12" />
                 </Button>
                 <Button x:FieldModifier="internal" x:Name="RfStepForward" Style="{StaticResource StudioIconButtonStyle}"
-                        Tag="1" IsEnabled="False" VerticalAlignment="Center"
+                        IsEnabled="False" VerticalAlignment="Center"
                         AutomationProperties.Name="Next field">
                     <FontIcon Glyph="&#xE893;" FontSize="12" />
                 </Button>

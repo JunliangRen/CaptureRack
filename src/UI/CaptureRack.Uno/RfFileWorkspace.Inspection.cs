@@ -3,7 +3,6 @@ using CaptureRack.App;
 using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Rf;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Input;
 using VHSDecode.Preview;
 
 namespace CaptureRack.Uno;
@@ -141,7 +140,7 @@ public sealed partial class RfFileWorkspace
         if (receiverMode) DecoderStatus.Text = receiverStatus;
     }
 
-    private async void Step_Click(object sender, RoutedEventArgs e)
+    private async void StepField(bool forward)
     {
         if (!CanOpenFile || stepping || FileReader is not { } active) return;
         stepping = true;
@@ -149,7 +148,7 @@ public sealed partial class RfFileWorkspace
         try
         {
             if (active.Snapshot.IsPlaying) await PauseForInspectionAsync(active);
-            if (active == FileReader && !closed) await InspectAsync(held, sender == NextField);
+            if (active == FileReader && !closed) await InspectAsync(held, forward);
         }
         catch (Exception ex)
         {
@@ -161,7 +160,7 @@ public sealed partial class RfFileWorkspace
         finally { stepping = false; if (!closed) RefreshNow(); }
     }
 
-    private async void WholeFrame_Click(object sender, RoutedEventArgs e)
+    private async void RestoreFieldView()
     {
         if (held == null || stepping || !DecoderToolbar.ExitTemporaryFieldHold()) return;
         await InspectAsync(held with { Mode = SelectedFieldMode });

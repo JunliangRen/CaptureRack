@@ -22,6 +22,17 @@ public sealed partial class MainWindow
     [LibraryImport("user32.dll", EntryPoint = "GetAncestor")]
     private static partial nint WindowAncestor(nint window, uint flags);
 
+    private static void SendRfKey(Window owner, int key, int scan)
+    {
+        nint window = FocusedWindow();
+        if (window == 0 || WindowAncestor(window, 2) != WinRT.Interop.WindowNative.GetWindowHandle(owner))
+            throw new InvalidOperationException("The focused HWND does not belong to the RF fixture.");
+        int down = 1 | (scan << 16) | (1 << 24);
+        if (PostWindowMessage(window, 0x0100, (nuint)key, down) == 0 ||
+            PostWindowMessage(window, 0x0101, (nuint)key, down | unchecked((int)0xc0000000)) == 0)
+            throw new InvalidOperationException("Could not deliver the key to the focused RF window.");
+    }
+
     private async Task CheckRfSliderKeysAsync(string evidence, Func<Func<bool>, string, Task> until)
     {
         string path = Path.Combine(evidence, "keys_0.001msps.s16");
@@ -29,9 +40,6 @@ public sealed partial class MainWindow
         await OpenRfPlaybackPathAsync(path);
         if (!RfSeek.Focus(FocusState.Keyboard))
             throw new InvalidOperationException("The RF slider could not take keyboard focus.");
-        nint window = FocusedWindow();
-        if (window == 0 || WindowAncestor(window, 2) != WinRT.Interop.WindowNative.GetWindowHandle(this))
-            throw new InvalidOperationException("The focused HWND does not belong to the RF fixture.");
         var positions = new List<long>();
         int released = 0;
         var keyUp = new Microsoft.UI.Xaml.Input.KeyEventHandler((_, args) => released = (int)args.Key);
@@ -39,10 +47,7 @@ public sealed partial class MainWindow
         foreach (var (key, scan) in new[] { (0x27, 0x4d), (0x21, 0x49), (0x23, 0x4f), (0x24, 0x47) })
         {
             released = 0;
-            int down = 1 | (scan << 16) | (1 << 24);
-            if (PostWindowMessage(window, 0x0100, (nuint)key, down) == 0 ||
-                PostWindowMessage(window, 0x0101, (nuint)key, down | unchecked((int)0xc0000000)) == 0)
-                throw new InvalidOperationException("Could not deliver the key to the focused RF window.");
+            SendRfKey(this, key, scan);
             await until(() => released == key, $"RF slider released key {key:X2}");
             positions.Add(playbackPosition);
         }
@@ -350,9 +355,9 @@ public sealed partial class MainWindow
             {
                 commands.Add(phase, new
                 {
-                    open = CanOpenRfPlayback, seek = RfSeek.IsEnabled, play = RfPlayPauseButton.IsEnabled,
-                    previous = RfStepBack.IsEnabled, next = RfStepForward.IsEnabled,
-                    reset = RfFieldHoldButton.Visibility == Visibility.Visible && RfFieldHoldButton.IsEnabled
+                    open = CanOpenRfPlayback, seek = RfSeek.IsEnabled, play = RfPlaybackBar.RfPlayPauseButton.IsEnabled,
+                    previous = RfPlaybackBar.RfStepBack.IsEnabled, next = RfPlaybackBar.RfStepForward.IsEnabled,
+                    reset = RfPlaybackBar.RfFieldHoldButton.Visibility == Visibility.Visible && RfPlaybackBar.RfFieldHoldButton.IsEnabled
                 });
                 File.WriteAllText(Path.Combine(evidence, "rf-commands.json"), JsonSerializer.Serialize(commands));
             }
@@ -436,7 +441,7 @@ public sealed partial class MainWindow
             RootShell.UpdateLayout();
             var points = RfTraceA.Points.Select(p => new[] { p.X, p.Y }).ToArray();
             var monitor = Reader()!;
-            foreach (var element in new FrameworkElement[] { RfScopeViewbox, StudioWindowContract.FindVisible(RootShell, "RfMeterA")!, RfSeek, RfPlayPauseButton })
+            foreach (var element in new FrameworkElement[] { RfScopeViewbox, StudioWindowContract.FindVisible(RootShell, "RfMeterA")!, RfSeek, RfPlaybackBar.RfPlayPauseButton })
                 geometry[element.Name] = Bounds(element);
             var sample = monitor.Snapshot.Position;
             var options = rfInspector.PreviewOptions;
@@ -476,7 +481,7 @@ public sealed partial class MainWindow
             TraceStatus("decode-reset");
             Press(LayoutSpectrumBtn);
             await StudioWindowContract.CheckRfPagePlaybackAsync(RootShell, evidence, OpenRfPlaybackPathAsync, Reader,
-                RfPlayPauseButton, RfSeek, Press, Until, L("StudioRfPlaying"), L("StudioRfFileEnd"));
+                RfPlaybackBar.RfPlayPauseButton, RfSeek, Press, Until, L("StudioRfPlaying"), L("StudioRfFileEnd"));
             Press(LayoutSplitBtn);
             foreach (bool pal in new[] { false, true })
             {
@@ -568,6 +573,11 @@ public sealed partial class MainWindow
                     crop = layers.Crop.Visibility.ToString(),
                     top = layers.TopBand.Height, bottom = layers.BottomBand.Height
                 };
+                if (!transport.ExitButton.Focus(FocusState.Keyboard))
+                    throw new InvalidDataException("Cannot focus the fullscreen RF transport.");
+                await StudioWindowContract.CheckRfFullscreenStepsAsync(transport, anchor, () => playbackPosition,
+                    () => (previewFrame?.SourceTag as RfPreviewDecoder.FieldPair)?.FieldMode ?? -1, Press,
+                    forward => SendRfKey(fullscreenWindow!, forward ? 0x27 : 0x25, forward ? 0x4d : 0x4b), Until);
                 SetPreviewFullscreen(false);
                 await Until(() => !previewFullscreen, system + " return to paused studio");
                 var captions = new List<string>();
@@ -580,14 +590,14 @@ public sealed partial class MainWindow
                     captions.Add(PreviewDetail.Text);
                 }
                 File.WriteAllText(Path.Combine(evidence, system + ".json"), JsonSerializer.Serialize(new { anchor, rows, fullscreen, captions }));
-                await StudioWindowContract.CheckRfFieldHoldAsync(fieldView, RfStepBack, RfStepForward, RfFieldHoldButton, () => playbackPosition,
+                await StudioWindowContract.CheckRfFieldHoldAsync(fieldView, RfPlaybackBar.RfStepBack, RfPlaybackBar.RfStepForward, RfPlaybackBar.RfFieldHoldButton, () => playbackPosition,
                     () => (previewFrame?.SourceTag as RfPreviewDecoder.FieldPair)?.FieldMode ?? -1, Press, Until);
             }
             // The generated PAL source is still paused on the calibrated field. Exercise the
             // normal transport and both window transitions without needing a private tape.
-            await Until(() => RfPlayPauseButton.IsEnabled, "ready to resume held PAL frame");
+            await Until(() => RfPlaybackBar.RfPlayPauseButton.IsEnabled, "ready to resume held PAL frame");
             TraceCommands("held");
-            Press(RfPlayPauseButton);
+            Press(RfPlaybackBar.RfPlayPauseButton);
             await Until(() => rfSession.PreviewActive && PreviewFullscreenButton.IsEnabled, "resumed PAL preview");
             TraceStatus("playing");
             var fullscreenSession = Reader();
@@ -598,14 +608,14 @@ public sealed partial class MainWindow
             await Until(() => !previewFullscreen, "exit generated PAL fullscreen");
             if (fullscreenSession == null || !ReferenceEquals(Reader(), fullscreenSession))
                 throw new InvalidOperationException("Fullscreen replaced the RF file session.");
-            Press(RfPlayPauseButton);
+            Press(RfPlaybackBar.RfPlayPauseButton);
             await Until(() => !rfSession.PreviewActive, "pause after fullscreen");
 
             TraceStatus("paused");
             await OpenRfPlaybackPathAsync(StudioWindowContract.WritePalWithDropout(evidence));
             RfScopeSource.SelectedIndex = 2;
-            await Until(() => RfPlayPauseButton.IsEnabled, "ready to play RF dropout");
-            Press(RfPlayPauseButton);
+            await Until(() => RfPlaybackBar.RfPlayPauseButton.IsEnabled, "ready to play RF dropout");
+            Press(RfPlaybackBar.RfPlayPauseButton);
             await Until(() => rfSession.PreviewActive && previewBitmap != null && RfTraceA.Points.Count > 0, "RF picture before dropout");
             var gapSession = Reader()!;
             await StudioWindowContract.SwitchDecoderDuringDropoutAsync(RfStage, options.DecoderMenu.ThreadBudgetPart,
@@ -636,9 +646,9 @@ public sealed partial class MainWindow
                     TraceStatus("replay");
                     SetPreviewFullscreen(false);
                 }, () => playbackPosition,
-                () => !rfSession.PreviewActive && RfPlayPauseButton.IsEnabled,
+                () => !rfSession.PreviewActive && RfPlaybackBar.RfPlayPauseButton.IsEnabled,
                 () => PreviewImage.Source != null, () => RfTraceA.Points.Count > 0, Until);
-            Press(RfPlayPauseButton);
+            Press(RfPlaybackBar.RfPlayPauseButton);
             await Until(() => !rfSession.PreviewActive, "pause recovered RF preview");
 
             if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_TAPE") is { Length: > 0 } tape)
@@ -646,8 +656,8 @@ public sealed partial class MainWindow
                 await OpenRfPlaybackPathAsync(tape);
                 ((ComboBox)selectors.FindName("VhsStandard")).SelectedIndex = 1;
                 family.SelectedIndex = 4;
-                await Until(() => RfPlayPauseButton.IsEnabled, "ready to play selected tape");
-                Press(RfPlayPauseButton);
+                await Until(() => RfPlaybackBar.RfPlayPauseButton.IsEnabled, "ready to play selected tape");
+                Press(RfPlaybackBar.RfPlayPauseButton);
                 await Until(() => rfSession.PreviewActive && previewBitmap != null && heldPair != null, "decoded PAL tape");
                 var first = heldPair!.First;
                 await Until(() => heldPair != null && !ReferenceEquals(heldPair.First, first), "advancing PAL tape");
@@ -657,7 +667,7 @@ public sealed partial class MainWindow
                 SetPreviewFullscreen(false);
                 await Until(() => !previewFullscreen, "exit fullscreen");
                 if (!ReferenceEquals(monitor, Reader())) throw new InvalidOperationException("Receiver reopened.");
-                Press(RfPlayPauseButton);
+                Press(RfPlaybackBar.RfPlayPauseButton);
                 await Until(() => !rfSession.PreviewActive, "pause decoded tape");
             }
 
@@ -745,7 +755,7 @@ public sealed partial class MainWindow
             if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_HIFI") is { Length: > 0 } hifi)
             {
                 await OpenRfPlaybackPathAsync(hifi);
-                await Until(() => IsRfHifiFile && RfPlayPauseButton.IsEnabled, "opened stereo Hi-Fi fixture");
+                await Until(() => IsRfHifiFile && RfPlaybackBar.RfPlayPauseButton.IsEnabled, "opened stereo Hi-Fi fixture");
                 Press(LayoutSpectrumBtn);
                 await Until(() => InstrumentDeck.RfSpectrumSwitcher.Visibility == Visibility.Visible, "RF spectrum selector");
                 if (!ShowRfPcmSpectrum) Press(InstrumentDeck.RfSpectrumPcmBtn);
@@ -755,7 +765,7 @@ public sealed partial class MainWindow
                 bool Peak(TextBlock label) => double.TryParse(label.Text, out var db) && double.IsFinite(db);
                 bool AudibleTrace() => waiting.Visibility == Visibility.Collapsed && Peak(left) && Peak(right) &&
                     SpectrumBody.SpectrumTrace.Points.Count > 0;
-                Press(RfPlayPauseButton);
+                Press(RfPlaybackBar.RfPlayPauseButton);
                 await Until(AudibleTrace, "locked Hi-Fi stereo and decoded PCM spectrum");
                 StudioWindowContract.CheckPcmReselection(InstrumentDeck.RfSpectrumPcmBtn, SpectrumBody.SpectrumTrace,
                     SpectrumBody.SpectrumPeakHold, Press);
@@ -770,12 +780,12 @@ public sealed partial class MainWindow
                     () => audioReader.Snapshot.Position, () => Reader() == audioReader && audioReader.Snapshot.IsPlaying,
                     AudibleTrace, () => waiting.Visibility == Visibility.Visible && !Peak(left) && !Peak(right) &&
                         SpectrumBody.SpectrumTrace.Points.Count == 0, Until);
-                Press(RfPlayPauseButton);
+                Press(RfPlaybackBar.RfPlayPauseButton);
                 await Until(() => !rfSession.PreviewActive, "paused Hi-Fi fixture");
             }
             family.SelectedIndex = 0;
             await StudioWindowContract.ReplacePlayingFileBeforeCloseAsync(evidence, OpenRfPlaybackPathAsync,
-                () => Press(RfPlayPauseButton), Reader, Until);
+                () => Press(RfPlaybackBar.RfPlayPauseButton), Reader, Until);
             File.WriteAllText(Path.Combine(evidence, "rf-window.json"), JsonSerializer.Serialize(new { geometry, points, bin, peak, sample, decoderChoices, listeningStates, restored }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }
