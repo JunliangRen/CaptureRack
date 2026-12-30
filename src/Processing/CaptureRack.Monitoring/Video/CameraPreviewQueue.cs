@@ -29,7 +29,7 @@ public abstract class CameraPreviewPacket : IDisposable
 public sealed class CameraPreviewQueue<T> where T : CameraPreviewPacket
 {
     private readonly Channel<T> frames;
-    private long skipped;
+    private long skipped, decoded, failures;
 
     public CameraPreviewQueue()
     {
@@ -43,6 +43,8 @@ public sealed class CameraPreviewQueue<T> where T : CameraPreviewPacket
     }
 
     public long Skipped => Interlocked.Read(ref skipped);
+    public long Decoded => Interlocked.Read(ref decoded);
+    public long DecodeFailures => Interlocked.Read(ref failures);
     public ChannelReader<T> Reader => frames.Reader;
 
     // Takes ownership even when the source races shutdown.
@@ -52,6 +54,31 @@ public sealed class CameraPreviewQueue<T> where T : CameraPreviewPacket
     }
 
     public void Complete() => frames.Writer.TryComplete();
+
+    // Run on the preview worker. A corrupt frame must not retire the only consumer.
+    public async Task DecodeAsync(Func<T, ValueTask<bool>> decode, CancellationToken stop)
+    {
+        try
+        {
+            await foreach (var packet in Reader.ReadAllAsync(stop).ConfigureAwait(false))
+            {
+                using (packet)
+                {
+                    if (stop.IsCancellationRequested) break;
+                    bool success;
+                    try { success = await decode(packet).ConfigureAwait(false); }
+                    catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException)
+                    {
+                        success = false;
+                    }
+                    if (success) Interlocked.Increment(ref decoded);
+                    else Interlocked.Increment(ref failures);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        finally { DiscardPending(); }
+    }
 
     // Only the consumer or its owner after joining the consumer may drain the slot.
     public void DiscardPending()

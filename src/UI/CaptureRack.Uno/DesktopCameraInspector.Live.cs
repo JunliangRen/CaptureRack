@@ -18,7 +18,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     private Task? finalization;
     private CaptureOperation? capture;
     private volatile CameraVideoFormat? actual;
-    private long received, decoded, unreadable, dropped;
+    private long received, unreadable, dropped;
     private CameraPreviewQueue<Packet>? previewFrames;
     private long clipDropOrigin;
     private VideoSequenceCounter inputSequence = new();
@@ -41,13 +41,14 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     public bool IsRecording => writer != null;
     public bool IsFinalizing => finalization != null && !IsRecording;
     public long ReceivedUnits => Interlocked.Read(ref received);
-    public long DecodedFrames => Interlocked.Read(ref decoded);
+    public long DecodedFrames => previewFrames?.Decoded ?? 0;
+    private long UnreadableFrames => Interlocked.Read(ref unreadable) + (previewFrames?.DecodeFailures ?? 0);
     public bool HasDeinterlace => HasPreview && actual?.Scan is CameraScan.TopFirst or CameraScan.BottomFirst;
     public bool HasAudio => pcmInput != null;
     public CaptureAudioInfo? AudioInfo => pcmReady ? pcmInput?.Format : null;
     public int RecordingAudioRate => pcmInput?.Rate ?? 0;
     public int RecordingAudioChannels => pcmInput?.Channels ?? 0;
-    public string? PreviewHint => CameraTelemetry.PreviewHint(IsCapturing, DecodedFrames, Interlocked.Read(ref unreadable), RecordOnly);
+    public string? PreviewHint => CameraTelemetry.PreviewHint(IsCapturing, DecodedFrames, UnreadableFrames, RecordOnly);
     public string? PreviewFailure { get; private set; }
     public string? SavedPath { get; private set; }
     public string? RecordingReportPath { get; private set; }
@@ -90,7 +91,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     }
     public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long previewSkippedFrames, Func<string, string> localize, IFormatProvider formatProvider)
     {
-        var metrics = CameraTelemetry.BuildLiveTelemetry(ReceivedUnits, DecodedFrames, Interlocked.Read(ref unreadable),
+        var metrics = CameraTelemetry.BuildLiveTelemetry(ReceivedUnits, DecodedFrames, UnreadableFrames,
             previewSkippedFrames + (previewFrames?.Skipped ?? 0), localize, formatProvider, writer?.RejectedPackets ?? rejected);
         if (capture == null) return metrics;
         if (OperatingSystem.IsLinux())
@@ -111,31 +112,21 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         observedFormat = null;
         observedSample = null;
         inputSequence = new();
-        received = decoded = unreadable = dropped = 0;
+        received = unreadable = dropped = 0;
         pcmFailure = null;
         PreviewFailure = RecordingDetail = SavedPath = RecordingReportPath = null;
         rejected = null;
         var channel = previewFrames = new CameraPreviewQueue<Packet>();
         var decoder = Task.Run(async () =>
         {
-            await foreach (var packet in channel.Reader.ReadAllAsync().ConfigureAwait(false))
+            try
             {
-                try
-                {
-                    if (!run.Token.IsCancellationRequested)
-                    {
-                        Decode(feed, packet);
-                        Interlocked.Increment(ref decoded);
-                    }
-                }
-                catch (Exception ex) when (ex is InvalidDataException or ArgumentException or IOException)
-                { Interlocked.Increment(ref unreadable); }
-                catch
-                {
-                    run.RequestStop();
-                    throw;
-                }
-                finally { packet.Dispose(); }
+                await channel.DecodeAsync(packet => new ValueTask<bool>(Decode(feed, packet)), run.Token).ConfigureAwait(false);
+            }
+            catch
+            {
+                run.RequestStop();
+                throw;
             }
         });
         long hostOrigin = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -223,7 +214,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         public CameraScan Scan { get; } = scan;
     }
 
-    private static void Decode(PreviewFeed feed, Packet packet)
+    private static bool Decode(PreviewFeed feed, Packet packet)
     {
         var fmt = packet.Format;
         var picture = new CameraPreviewPicture(checked((int)fmt.Size.Width), checked((int)fmt.Size.Height),
@@ -232,9 +223,9 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         {
             var jpeg = CameraJpegDecoder.Decode(packet.Buffer, packet.Length, picture.Width, picture.Height);
             picture.SubmitBgra(feed, jpeg);
+            return true;
         }
-        else if (!picture.TrySubmitRaw(feed, packet.Buffer.AsSpan(0, packet.Length), bytesPerLine: fmt.Stride))
-            throw new InvalidDataException("Incomplete camera preview frame.");
+        return picture.TrySubmitRaw(feed, packet.Buffer.AsSpan(0, packet.Length), bytesPerLine: fmt.Stride);
     }
 
     private static PreviewScanMode Scan(CameraScan scan) => scan switch

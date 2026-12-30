@@ -363,8 +363,12 @@ public sealed class DirectShowLiveSessionTests
         Assert.Equal(2, graph.Opens);
     }
 
-    [Fact]
-    public async Task MjpegDecodeFaultDoesNotStopGraphAndNextPacketProducesTheExpectedBgraFrame()
+    [Theory]
+    [InlineData("io")]
+    [InlineData("invalid-data")]
+    [InlineData("argument")]
+    [InlineData("com")]
+    public async Task MjpegDecodeFaultDoesNotStopGraphAndNextPacketProducesTheExpectedBgraFrame(string fault)
     {
         var token = TestContext.Current.CancellationToken;
         var invocations = 0;
@@ -374,7 +378,14 @@ public sealed class DirectShowLiveSessionTests
             Assert.Equal((4, 2), (width, height));
             Assert.Equal(16, raw.Length);
             if (Interlocked.Increment(ref invocations) == 1)
-                throw new IOException("unreadable jpeg");
+                return fault switch
+                {
+                    "io" => throw new IOException("unreadable jpeg"),
+                    "invalid-data" => throw new InvalidDataException("Unreadable MJPEG frame."),
+                    "argument" => throw new ArgumentException("bad frame"),
+                    "com" => Task.FromException<byte[]>(new System.Runtime.InteropServices.COMException("bad jpeg")),
+                    _ => throw new InvalidOperationException()
+                };
             return Task.FromResult(decoded);
         });
         using var feed = new PreviewFeed();
@@ -401,6 +412,7 @@ public sealed class DirectShowLiveSessionTests
             Assert.Equal(decoded, frame.Pixels.AsSpan(0, decoded.Length).ToArray());
             Assert.Equal(2, active.Received);
             Assert.Equal(1, active.Unreadable);
+            Assert.Equal(0, active.SkippedBeforeDecode);
         }
         finally { await graph.Session.StopForCloseAsync().WaitAsync(Timeout, CancellationToken.None); }
         await source;

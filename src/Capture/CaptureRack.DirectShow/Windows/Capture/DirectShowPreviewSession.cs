@@ -28,7 +28,6 @@ internal sealed class DirectShowPreviewSession(PreviewFeed feed, DirectShowGraph
     private readonly Lock monitorGate = new();
     private LocalAudioMonitor? monitor;
     private StereoMonitor? spectrum;
-    private long decoded, decodeFailures;
     private bool audioEnabled;
     private double audioVolume = 0.8;
     private AudioMonitorRoute audioRoute = AudioMonitorRoute.Default;
@@ -46,8 +45,8 @@ internal sealed class DirectShowPreviewSession(PreviewFeed feed, DirectShowGraph
 
     internal SpeakerPlaybackState SpeakerState => Volatile.Read(ref monitor)?.State ?? SpeakerPlaybackState.Off;
     internal long Received => samples.Received;
-    internal long Decoded => Interlocked.Read(ref decoded);
-    internal long Unreadable => samples.Unreadable + Interlocked.Read(ref decodeFailures);
+    internal long Decoded => samples.PreviewQueue.Decoded;
+    internal long Unreadable => samples.Unreadable + samples.PreviewQueue.DecodeFailures;
     internal string DiagnosticStage => Volatile.Read(ref stage);
     internal StereoLevels? ReadAudioLevels()
     {
@@ -82,7 +81,7 @@ internal sealed class DirectShowPreviewSession(PreviewFeed feed, DirectShowGraph
 
     internal async Task<DirectShowCaptureResult> RunAsync(DirectShowCaptureRequest request, CancellationToken stop)
     {
-        var decoder = Task.Run(() => DecodeAsync(stop), CancellationToken.None);
+        var decoder = Task.Run(() => samples.PreviewQueue.DecodeAsync(DecodeFrameAsync, stop), CancellationToken.None);
         try
         {
             var result = await Task.Run(() => runGraph(request, samples.SetFormats, samples.ReceiveVideo, ReceiveAudio,
@@ -108,7 +107,7 @@ internal sealed class DirectShowPreviewSession(PreviewFeed feed, DirectShowGraph
             try { await decoder.ConfigureAwait(false); }
             finally
             {
-                samples.DiscardPending();
+                samples.PreviewQueue.DiscardPending();
                 lock (monitorGate)
                 {
                     monitor?.Dispose();
@@ -173,44 +172,20 @@ internal sealed class DirectShowPreviewSession(PreviewFeed feed, DirectShowGraph
         return true;
     }
 
-    private async Task DecodeAsync(CancellationToken stop)
+    private async ValueTask<bool> DecodeFrameAsync(DirectShowSampleSession.RawFrame raw)
     {
+        var video = NegotiatedVideo!;
+        var encoding = samples.Encoding!;
+        var picture = DirectShowPreviewVideo.Picture(video, encoding);
         try
         {
-            await foreach (var raw in samples.Frames.ReadAllAsync(stop).ConfigureAwait(false))
-            {
-                using (raw)
-                {
-                    if (stop.IsCancellationRequested)
-                        break;
-                    var video = NegotiatedVideo!;
-                    var encoding = samples.Encoding!;
-                    var picture = DirectShowPreviewVideo.Picture(video, encoding);
-                    try
-                    {
-                        if (DirectShowPreviewVideo.IsJpeg(encoding))
-                        {
-                            var jpeg = await decodeJpeg(raw, picture.Width, picture.Height).ConfigureAwait(false);
-                            picture.SubmitBgra(feed, jpeg);
-                        }
-                        else if (!picture.TrySubmitRaw(feed, raw.Buffer.AsSpan(0, raw.Length), video.ImageBytes, video.BitmapTopDown == false))
-                        {
-                            Interlocked.Increment(ref decodeFailures);
-                            continue;
-                        }
-                        Interlocked.Increment(ref decoded);
-                    }
-                    catch (Exception ex) when (ex is ArgumentException or IOException or System.Runtime.InteropServices.COMException)
-                    {
-                        Interlocked.Increment(ref decodeFailures);
-                    }
-                }
-            }
+            if (!DirectShowPreviewVideo.IsJpeg(encoding))
+                return picture.TrySubmitRaw(feed, raw.Buffer.AsSpan(0, raw.Length), video.ImageBytes, video.BitmapTopDown == false);
+
+            var jpeg = await decodeJpeg(raw, picture.Width, picture.Height).ConfigureAwait(false);
+            picture.SubmitBgra(feed, jpeg);
+            return true;
         }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-        finally
-        {
-            samples.DiscardPending();
-        }
+        catch (System.Runtime.InteropServices.COMException) { return false; }
     }
 }

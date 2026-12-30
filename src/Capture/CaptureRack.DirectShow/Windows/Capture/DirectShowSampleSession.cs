@@ -17,7 +17,7 @@ internal readonly record struct DirectShowPreviewEvidence(DirectShowFormat? Vide
 // before the independently bounded preview queue chooses its latest frame.
 public sealed class DirectShowSampleSession
 {
-    private readonly CameraPreviewQueue<RawFrame> frames = new();
+    internal CameraPreviewQueue<RawFrame> PreviewQueue { get; } = new();
     private DirectShowFormat? videoFormat, audioFormat;
     private CameraPcmSampleEvidence? firstAudioSample;
     private CapturePacketInfo? firstVideoPacket;
@@ -31,10 +31,9 @@ public sealed class DirectShowSampleSession
     private DirectShowRecording? recording;
     private bool ended;
     private long received, unreadable;
-    public long SkippedBeforeDecode => frames.Skipped;
-    internal void DiscardPending() => frames.DiscardPending();
+    public long SkippedBeforeDecode => PreviewQueue.Skipped;
 
-    public ChannelReader<RawFrame> Frames => frames.Reader;
+    public ChannelReader<RawFrame> Frames => PreviewQueue.Reader;
 
     public DirectShowRecording StartRecording(string path, (string?, string?) tools = default, string? device = null,
         Action<NativeContainerAttempt>? progress = null, RecordingEncoding? recordingEncoding = null)
@@ -63,7 +62,7 @@ public sealed class DirectShowSampleSession
         lock (recordingGate)
         {
             ended = true;
-            frames.Complete();
+            PreviewQueue.Complete();
             recording?.Complete(error);
             recording = null;
         }
@@ -110,7 +109,7 @@ public sealed class DirectShowSampleSession
             Interlocked.Increment(ref unreadable);
             return true;
         }
-        frames.Offer(new RawFrame(sample.Bytes));
+        PreviewQueue.Offer(new RawFrame(sample.Bytes));
         return true;
     }
 
