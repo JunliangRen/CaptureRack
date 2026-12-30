@@ -23,6 +23,33 @@ public sealed partial class MainWindow
         return connection == 1 && id != 0 ? id : null;
     }
 
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> fixtureSessions = new();
+    private bool failFixtureRelease;
+    private Func<CaptureStats> FixtureRunner(CaptureDevice device, Action<DeckLinkProgress> publish, CancellationToken stop)
+    {
+        var mode = device.Modes.First(m => m.Id == (deckLinkInspector.SelectedMode!.Id ?? fixtureMode));
+        return () =>
+        {
+            fixtureSessions.Enqueue($"open {mode.Id}");
+            var stats = new CaptureStats();
+            publish(new(mode, stats));
+            if (!stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(30))) throw new TimeoutException("Fixture release");
+            fixtureSessions.Enqueue("release");
+            if (failFixtureRelease) throw new InvalidOperationException("Fixture input failure");
+            return stats;
+        };
+    }
+
+    private VancScanResult FixtureScan(CaptureDevice device, CaptureRouting routing, uint? mode,
+        AnalogInputOptions analog, IProgress<VancScanProgress> progress, CancellationToken stop)
+    {
+        if (device.PersistentId != IdleDeviceId)
+            return DeckLinkCapture.ScanVanc(device, routing, mode, analog, progress, stop);
+        stop.ThrowIfCancellationRequested();
+        fixtureSessions.Enqueue("scan");
+        return new(device.Modes[0], VancScanMethod.Direct, new VancScanLine[] { new(21, VancLineKind.Caption608) }, true);
+    }
+
     internal async void CheckStudioWindow(string evidence)
     {
         async Task Until(Func<bool> condition, string stage)
@@ -752,6 +779,26 @@ public sealed partial class MainWindow
             modePicker.SelectedIndex = modePicker.SelectedIndex == 0 ? 1 : 0;
             ObserveEdit("mode", false);
             File.WriteAllText(Path.Combine(evidence, "decklink-edits.json"), JsonSerializer.Serialize(edits));
+
+            modePicker.SelectedIndex = 1;
+            var live = RunPreviewAsync();
+            await Until(() => CanReopenDeckLinkPreview, "open simulated DeckLink input");
+            var firstSession = captureTask;
+            modePicker.SelectedIndex = 2;
+            await Until(() => captureTask != firstSession && CanReopenDeckLinkPreview, "reopen after mode switch");
+            var secondSession = captureTask;
+            Press("VancScanButton");
+            await Until(() => captureTask != secondSession && CanReopenDeckLinkPreview, "reopen after VANC scan");
+            failFixtureRelease = true;
+            modePicker.SelectedIndex = 1;
+            await live.WaitAsync(TimeSpan.FromSeconds(10));
+            if (captureTask != null || !fixtureSessions.SequenceEqual(new[]
+                {
+                    $"open {interlaced.Id}", "release", $"open {progressive.Id}", "release",
+                    "scan", $"open {progressive.Id}", "release"
+                }))
+                throw new InvalidDataException("DeckLink input lifetime: " + string.Join(", ", fixtureSessions));
+            File.WriteAllText(Path.Combine(evidence, "decklink-restart.json"), JsonSerializer.Serialize(fixtureSessions));
             File.WriteAllText(Path.Combine(evidence, "window.json"), JsonSerializer.Serialize(new { geometry, responsive, clips }));
         }
         catch (Exception ex) { File.WriteAllText(Path.Combine(evidence, "error.txt"), ex.ToString()); }

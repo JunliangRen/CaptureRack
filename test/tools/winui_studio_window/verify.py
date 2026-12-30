@@ -22,7 +22,15 @@ def exercise(checkout, output, background, *, rf=False, card=None, firewire=Fals
     sdk_read = "DeckLinkCapture.GetLockedVideoInputMode"
     assert source.count(sdk_read) == 1, "Locate the native idle status reader"
     fixture_source = output / "MainWindow.xaml.cs"
-    fixture_source.write_text(source.replace(sdk_read, "ReadFixtureDeckLinkMode"), encoding="utf-8")
+    source = source.replace(sdk_read, "ReadFixtureDeckLinkMode")
+    if not (card or rf or firewire or media_device):
+        runner = "CreatePreviewRunner(feed, recorder, audioMonitor, Publish, stop.Token)"
+        scan = "DeckLinkCapture.ScanVanc"
+        assert source.count(runner) == source.count(scan) == 1, "Locate preview and ancillary hardware calls"
+        source = source.replace(runner, "IsDeckLinkActive && deckLinkInspector.SelectedDevice?.PersistentId == IdleDeviceId "
+                                       f"? FixtureRunner(deckLinkInspector.SelectedDevice!, Publish, stop.Token) : {runner}")
+        source = source.replace(scan, "FixtureScan")
+    fixture_source.write_text(source, encoding="utf-8")
     report_args = []
     if camera_report:
         # Observe the actual v1 export at the clipboard boundary without replacing the user's clipboard.
@@ -243,7 +251,7 @@ if __name__ == "__main__":
     from verify_qc_close import verify_qc_close
     verify_qc_close(evidence / "after/app/CaptureRack.App.exe", evidence / "close-qc",
                     evidence / "after/fixtures/clean.mov", os.environ)
-    for name in ("settings-window.json", "settings-matched.json", "settings-recovery.json", "instruments.json", "scope-rasters.json", "scope-labels.json", "instrument-captions.json", "interactions.json", "decklink-routing.json", "decklink-vanc.json", "decklink-edits.json", "decklink-idle.json", "decklink-notices.json", "unavailable-source.json", "storage-views.json", "bad-settings/read.json"):
+    for name in ("settings-window.json", "settings-matched.json", "settings-recovery.json", "instruments.json", "scope-rasters.json", "scope-labels.json", "instrument-captions.json", "interactions.json", "decklink-routing.json", "decklink-vanc.json", "decklink-edits.json", "decklink-restart.json", "decklink-idle.json", "decklink-notices.json", "unavailable-source.json", "storage-views.json", "bad-settings/read.json"):
         assert json.loads((evidence / "before" / name).read_bytes()) == json.loads((evidence / "after" / name).read_bytes()), name
     def camera_rows(side):
         return json.loads((evidence / side / "camera-formats.json").read_bytes())

@@ -14,25 +14,18 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
 {
     private CaptureOperation? operation;
     private bool stopRequested;
-    private bool restartRequested;
-    private Func<Task>? scanBeforeRestart;
+    private readonly DeckLinkPreviewRestart previewRestart = new();
     internal bool CanChangeFormat => IsCapturing && stats != null && !IsStopping && !IsRecording && !IsFinalizing;
 
     internal void RequestPreviewRestart(Func<Task>? scan = null)
     {
-        if (!CanChangeFormat) return;
-        scanBeforeRestart = scan;
-        restartRequested = true;
+        if (!CanChangeFormat || !previewRestart.Request(scan)) return;
         operation!.RequestStop();
         Changed();
     }
 
-    internal bool TakePreviewRestart()
-    {
-        var restart = restartRequested && PreviewFailure == null;
-        restartRequested = false;
-        return restart;
-    }
+    internal bool TakePreviewRestart() => previewRestart.Take();
+
     private PreviewRecorder? recorder;
     private SpeakerMonitor? speaker;
     private readonly DeckLinkClipSession clips = new();
@@ -145,10 +138,8 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
             Changed();
         }
 
-        var scan = scanBeforeRestart;
-        scanBeforeRestart = null;
-        if (restartRequested && PreviewFailure == null && scan != null)
-            await scan();
+        if (PreviewFailure != null) previewRestart.Cancel();
+        await previewRestart.AfterReleaseAsync();
     }
 
     public Task ToggleRecordingAsync()
@@ -206,7 +197,7 @@ internal sealed class DeckLinkMonitorInput(DeckLinkInspectorView inspector, ISpe
     public void StopPreview() => _ = StopForCloseAsync();
     public async Task StopForCloseAsync()
     {
-        restartRequested = false;
+        previewRestart.Cancel();
         if (inspector.ActiveVancScan is { } scan)
         {
             inspector.CancelVancScan();

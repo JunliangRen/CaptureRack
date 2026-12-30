@@ -148,7 +148,7 @@ public sealed partial class MainWindow : Window
     private bool closeAfterQc;
     private bool recordingSession => deckLinkClips.IsRecording;
     private bool recordingTransition => deckLinkClips.IsTransitioning;
-    private bool restartPreviewRequested;
+    private readonly Studio.DeckLinkPreviewRestart previewRestart = new();
     private bool previewReady;
     private PreviewRecorder? previewRecorder;
     private bool pickingOutput;
@@ -388,7 +388,7 @@ public sealed partial class MainWindow : Window
 
         deckLinkInspector.RefreshDevicesRequested += async (_, _) => await RefreshDevicesAsync();
         deckLinkInspector.VancScanRequested += async (_, _) => await ScanVancAsync();
-        deckLinkInspector.BindEdits(RequestDeckLinkPreviewRestart, InputSelectionChanged, UpdateRecordingFormat, SettingsChanged);
+        deckLinkInspector.BindEdits(() => RequestDeckLinkPreviewRestart(), InputSelectionChanged, UpdateRecordingFormat, SettingsChanged);
 
         void InputSelectionChanged()
         {
@@ -1364,10 +1364,9 @@ public sealed partial class MainWindow : Window
         !pickingOutput && !recordingSession && !recordingTransition && qcStop is null &&
         captureStop is { IsCancellationRequested: false };
 
-    private void RequestDeckLinkPreviewRestart()
+    private void RequestDeckLinkPreviewRestart(Func<Task>? scan = null)
     {
-        if (!CanReopenDeckLinkPreview) return;
-        restartPreviewRequested = true;
+        if (!CanReopenDeckLinkPreview || !previewRestart.Request(scan)) return;
         SetStatus("StoppingPreview", "ReleasingInput");
         captureStop!.Cancel();
         UpdateControls();
@@ -1377,14 +1376,15 @@ public sealed partial class MainWindow : Window
     {
         do
         {
-            restartPreviewRequested = false;
             await RunPreviewSessionAsync();
-            if (scanBeforePreviewRestart && restartPreviewRequested && !closing)
-                await deckLinkInspector.RunVancScanAsync(DeckLinkCapture.ScanVanc, () => closing, UpdateControls);
-            scanBeforePreviewRestart = false;
+            if (closing) previewRestart.Cancel();
+            await previewRestart.AfterReleaseAsync();
         }
-        while (restartPreviewRequested && !closing);
+        while (previewRestart.Take() && !closing);
     }
+
+    private Task ScanDeckLinkInputAsync() =>
+        deckLinkInspector.RunVancScanAsync(DeckLinkCapture.ScanVanc, () => closing, UpdateControls);
 
     private async Task RunPreviewSessionAsync()
     {
@@ -1440,15 +1440,15 @@ public sealed partial class MainWindow : Window
                 await deckLinkClips.DrainAsync(() => FinishRecordingAsync(stats.Error));
             else if (stats.Error is { } error)
             {
-                restartPreviewRequested = false;
+                previewRestart.Cancel();
                 SetStatus("PreviewFailed", () => error, InfoBarSeverity.Error);
             }
-            else if (!restartPreviewRequested)
+            else if (!previewRestart.Pending)
                 SetStatus("PreviewStopped", "LastCounters");
         }
         catch (Exception ex) when (IsSessionError(ex))
         {
-            restartPreviewRequested = false;
+            previewRestart.Cancel();
             previewReady = false;
             if (!closing)
             {
@@ -2108,7 +2108,7 @@ public sealed partial class MainWindow : Window
     private WorkspaceCommands workspaceCommands;
 
     private bool CanSwitchWorkspaceSource => WorkspaceCommandState.CanSwitch(
-        IsCaptureInputActive || VancScanTask is not null || restartPreviewRequested,
+        IsCaptureInputActive || VancScanTask is not null || previewRestart.Pending,
         IsCaptureRecording, recordingTransition, qcStop is not null);
 
     private WorkspaceInputKind WorkspaceInput(ILiveMediaSource? media) =>
@@ -2141,7 +2141,7 @@ public sealed partial class MainWindow : Window
             Loading = loading,
             PickingOutput = pickingOutput,
             Scanning = VancScanTask is not null,
-            RestartingPreview = restartPreviewRequested,
+            RestartingPreview = previewRestart.Pending,
             RecordingTransition = recordingTransition,
             ForegroundQc = WorkspaceCommandState.GetForegroundQcState(qcStop),
             BackgroundQcPending = BackgroundQcPendingCount > 0,

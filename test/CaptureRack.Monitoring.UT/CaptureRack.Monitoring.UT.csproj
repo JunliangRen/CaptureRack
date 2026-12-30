@@ -35,6 +35,7 @@
     <Compile Include="../../src/UI/CaptureRack.Studio/DeckLinkInputSelection.cs" Link="DeckLinkInputSelection.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/DeckLinkInspectorEdits.cs" Link="DeckLinkInspectorEdits.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/DeckLinkModeDetection.cs" Link="DeckLinkModeDetection.cs" />
+    <Compile Include="../../src/UI/CaptureRack.Studio/DeckLinkPreviewRestart.cs" Link="DeckLinkPreviewRestart.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/DeckLinkSettings.cs" Link="DeckLinkSettings.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/RfTuningSelection.cs" Link="RfTuningSelection.cs" />
     <Compile Include="../../src/UI/CaptureRack.Studio/RfReadoutSource.cs" Link="RfReadoutSource.cs" />

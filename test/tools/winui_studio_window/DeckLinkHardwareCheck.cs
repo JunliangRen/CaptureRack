@@ -75,7 +75,7 @@ public sealed partial class MainWindow
             {
                 var before = captureTask;
                 await ScanVancAsync();
-                await until(() => !restartPreviewRequested && captureTask != before && captureTask != null &&
+                await until(() => CanReopenDeckLinkPreview && captureTask != before && captureTask != null &&
                     RecordButton.IsEnabled, "preview resumed after VANC scan");
             }
             var receiver = captureTask ?? throw new InvalidOperationException("No running capture.");
