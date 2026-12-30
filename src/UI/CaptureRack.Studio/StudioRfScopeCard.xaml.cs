@@ -1,7 +1,6 @@
 using CaptureRack.App;
 using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml.Media;
-using VHSDecode.Preview;
 using Windows.Foundation;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -26,22 +25,33 @@ public sealed partial class StudioRfScopeCard : Grid
         ApplyDecoderScope();
     }
 
-    private void ApplyDecoderScope() =>
-        decoderSession?.SelectScope(filePlayback, (RfScopeSignal)RfScopeSource.SelectedIndex);
+    internal RfScopeSignal SelectedSignal => (RfScopeSignal)RfScopeSource.SelectedIndex;
 
-    internal void DrawDecoded(RfScopeSignal signal, PreviewField field, bool fullRaster, short[]? switchTrace, Func<string, string> label)
+    private void ApplyDecoderScope() => decoderSession?.SelectScope(filePlayback, SelectedSignal);
+
+    internal void ClearSignal()
     {
+        RfScopeViewbox.First.Points.Clear();
+        RfScopeViewbox.Second.Points.Clear();
+        RfScopeValue.Text = "";
+    }
+
+    internal void DrawDecoded(RfPreviewDecoder.FieldPair pair, int fieldMode, bool firstField, bool fullRaster, Func<string, string> label)
+    {
+        var signal = SelectedSignal;
+        if (signal is not (RfScopeSignal.HeadSwitch or RfScopeSignal.Luma or RfScopeSignal.ChromaU or RfScopeSignal.ChromaV)) return;
         var points = new PointCollection();
         void Add(double x, double y) => points.Add(new Point(x, y));
         if (signal == RfScopeSignal.HeadSwitch)
         {
-            bool locked = RfSignalLine.PlotSwitch(switchTrace, Add);
+            bool locked = RfSignalLine.PlotSwitch(pair.SwitchTrace, Add);
             RfScopeValue.Text = label(locked ? "RfHeadSwitchLocked" : "RfHeadSwitchNone");
             RfScopeValue.Foreground = StudioBrushes.Resolve(this, locked ? "StudioSignalLockBrush" : "StudioTextMutedBrush");
         }
         else
         {
             int component = (int)signal - (int)RfScopeSignal.Luma;
+            var field = pair.SelectField(fieldMode, firstField);
             var range = RfSignalLine.Plot(RfSignalLine.CenterRow(field, fullRaster), component, Add);
             RfScopeValue.Text = RfSignalLine.RangeText(range, component);
             RfScopeValue.Foreground = StudioBrushes.Resolve(this, "StudioTextSecondaryBrush");
@@ -53,11 +63,12 @@ public sealed partial class StudioRfScopeCard : Grid
     {
         RfLegendALabel.Text = iq ? "I" : "ADC";
         RfLegendBPanel.Visibility = iq ? Visibility.Visible : Visibility.Collapsed;
-        RfLegendPanel.Visibility = iq && RfScopeSource.SelectedIndex == (int)RfScopeSignal.Input ? Visibility.Visible : Visibility.Collapsed;
+        RfLegendPanel.Visibility = iq && SelectedSignal == RfScopeSignal.Input ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    internal void ShowSignal(RfScopeSignal signal, bool iq, Func<string, string> label)
+    internal void ShowSignal(bool iq, Func<string, string> label)
     {
+        var signal = SelectedSignal;
         bool fft = signal == RfScopeSignal.Spectrum;
         RfHeading.Text = fft ? "RF FFT" : label("RfWaveform");
         ScopeFft.Visibility = fft ? Visibility.Visible : Visibility.Collapsed;

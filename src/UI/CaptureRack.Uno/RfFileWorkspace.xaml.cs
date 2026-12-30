@@ -49,7 +49,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private Studio.StudioRfWaveform Waveform => DecodedScope.RfScopeViewbox;
     private global::CaptureRack.App.Controls.RfSpectrumPlot SpectrumPlot => InstrumentDeck.SpectrumBody.InstrumentFft;
     private ComboBox SignalPlane => DecodedScope.RfScopeSource;
-    private RfScopeSignal ScopeSignal => (RfScopeSignal)SignalPlane.SelectedIndex;
+    private RfScopeSignal ScopeSignal => DecodedScope.SelectedSignal;
     private TextBlock ScopeReading => DecodedScope.RfScopeValue;
     private TextBlock ScopeScaleHigh => DecodedScope.RfScaleHigh;
     private Microsoft.UI.Xaml.Shapes.Polyline DecodedTrace => DecodedScope.RfScopeViewbox.First;
@@ -246,9 +246,7 @@ public sealed partial class RfFileWorkspace : UserControl
         PictureCanvas.SizeChanged += (_, _) => FitDecodedPicture();
         SignalPlane.SelectionChanged += (_, _) =>
         {
-            DecodedTrace.Points.Clear();
-            DecodedScope.RfScopeViewbox.Second.Points.Clear();
-            ScopeReading.Text = "";
+            DecodedScope.ClearSignal();
             UpdateInstrument();
         };
         rfHistory.Changed += PresentClip;
@@ -435,7 +433,7 @@ public sealed partial class RfFileWorkspace : UserControl
         InstrumentDeck.ShowCaption(InstrumentCaption.For(layout.PanelInstrument, null, default, default, StudioLabels.Get, StudioLabels.Culture));
         InstrumentDeck.ConfigureRfSpectrum(true, HasDecodedAudio);
         bool iq = receiverMode ? !domesdayMode : file?.IsIq == true;
-        DecodedScope.ShowSignal(ScopeSignal, iq, StudioLabels.Get);
+        DecodedScope.ShowSignal(iq, StudioLabels.Get);
         if (showVideoScopes)
         {
             videoScopes = null;

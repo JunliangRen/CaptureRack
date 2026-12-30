@@ -40,7 +40,7 @@ public sealed partial class MainWindow
     private bool rfWriterActive;
     private int pendingFieldStepDirection;
     private int rfQcPendingCount;
-    private RfMeasurement? latestRfMeasurement;
+    private readonly RfMeterReadings rfMeterReadings = new();
     private RfMeasurement? displayedRfMeasurement;
     private RfRecording? measuredSource;
     private readonly RfFftAnalyzer rfFftAnalyzer = new();
@@ -62,23 +62,11 @@ public sealed partial class MainWindow
     private RfPreviewType? meterPreviewType;
     private bool renderingRfFrames;
     private long nextRfFrame;
-    private RfMeasurement? pendingRfInstruments;
-    private readonly System.Threading.Lock rfInstrumentGate = new();
-
-    private void ReportRfMeasurement(RfMeasurement reading)
-    {
-        Volatile.Write(ref latestRfMeasurement, reading);
-        lock (rfInstrumentGate)
-        {
-            // The scope uses the newest trace, while the meter includes every peak since the last paint.
-            pendingRfInstruments = reading.IncludePeaksSince(pendingRfInstruments);
-        }
-    }
+    private void ReportRfMeasurement(RfMeasurement reading) => rfMeterReadings.Report(reading);
 
     private void ClearRfMeasurements()
     {
-        lock (rfInstrumentGate) pendingRfInstruments = null;
-        Interlocked.Exchange(ref latestRfMeasurement, null);
+        rfMeterReadings.Clear();
         displayedRfMeasurement = null;
         lastRfStatusPaint = 0;
         lastRfPositionPaint = 0;
@@ -100,18 +88,9 @@ public sealed partial class MainWindow
 
     private void PaintPendingRfInstruments(bool deferMeterPaint = false)
     {
-        RfMeasurement? reading;
-        if (FileReader is { } monitor) reading = monitor.TakeMeterReading();
-        else
-        {
-            lock (rfInstrumentGate)
-            {
-                reading = pendingRfInstruments;
-                pendingRfInstruments = null;
-            }
-        }
+        var reading = FileReader is { } monitor ? monitor.TakeMeterReading() : rfMeterReadings.TakeMeasurement();
         if (reading is not null) PaintRfInstruments(reading, deferMeterPaint);
-        if (FileReader == null && Volatile.Read(ref latestRfMeasurement) is { } latest) PaintRfSpectrum(latest);
+        if (FileReader == null && rfMeterReadings.Latest is { } latest) PaintRfSpectrum(latest);
         PaintCompletedRfSpectrum();
     }
 
@@ -375,14 +354,11 @@ public sealed partial class MainWindow
     private void RefreshSignalScope()
     {
         if (RfScopeValue is null || RfScopeViewbox is null || RfScaleLow is null) return;
-        int mode = RfScopeSource.SelectedIndex;
-        RfTraceA.Points.Clear();
-        RfTraceB.Points.Clear();
-        RfScopeValue.Text = "";
-        bool fft = mode == 5;
-        RfStage.ShowSignal((RfScopeSignal)mode, RfMeterRack.IsIq, L);
+        var signal = RfStage.SelectedSignal;
+        RfStage.ClearSignal();
+        RfStage.ShowSignal(RfMeterRack.IsIq, L);
         UpdateRfFileSpectrum();
-        if (fft)
+        if (signal == RfScopeSignal.Spectrum)
         {
             if (displayedRfMeasurement is { } reading) PaintRfSpectrum(reading, force: true);
             return;
@@ -390,7 +366,7 @@ public sealed partial class MainWindow
 #if REALTIME_RF
         if (heldPair is { } pair) PaintSignalScope(pair, force: true);
 #endif
-        if (mode == 0 && displayedRfMeasurement is { } measurement)
+        if (signal == RfScopeSignal.Input && displayedRfMeasurement is { } measurement)
             RfScopeViewbox.Show(measurement);
     }
 
@@ -398,10 +374,8 @@ public sealed partial class MainWindow
 
     private void PaintSignalScope(RfPreviewDecoder.FieldPair pair, bool force = false, bool firstField = false)
     {
-        int mode = RfScopeSource.SelectedIndex;
-        if (mode is <= 0 or > 4 || !force && RfStage.Visibility != Visibility.Visible) return;
-        var field = pair.SelectField(rfInspector.PreviewOptions.FieldMode, firstField);
-        RfStage.DrawDecoded((RfScopeSignal)mode, field, rfInspector.PreviewOptions.FullRaster, pair.SwitchTrace, L);
+        if (force || RfStage.Visibility == Visibility.Visible)
+            RfStage.DrawDecoded(pair, rfInspector.PreviewOptions.FieldMode, firstField, rfInspector.PreviewOptions.FullRaster, L);
     }
 #endif
 
@@ -1071,7 +1045,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        measurement = Volatile.Read(ref latestRfMeasurement) ?? measurement;
+        measurement = rfMeterReadings.Latest ?? measurement;
         var rate = rfInspector.IsPlayback ? rfInspector.PlaybackFile?.Rate : rfInspector.Selection?.HardwareRate;
         if (rate is null or <= 0 || measurement.FullScale <= 0 || measurement.A.Trace.Length < 4) return;
 
@@ -1118,7 +1092,7 @@ public sealed partial class MainWindow
 
     private void RenderRfMeasurement(bool final = false)
     {
-        var m = FileReader is { } file ? file.Snapshot.Measurement : Volatile.Read(ref latestRfMeasurement);
+        var m = FileReader is { } file ? file.Snapshot.Measurement : rfMeterReadings.Latest;
         if (!final && ReferenceEquals(m, displayedRfMeasurement)) return;
         if (final && !PauseMainWindowRendering) PaintPendingRfInstruments();
         m ??= final ? displayedRfMeasurement : null;

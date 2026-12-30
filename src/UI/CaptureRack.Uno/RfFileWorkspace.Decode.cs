@@ -281,10 +281,8 @@ public sealed partial class RfFileWorkspace
 
     private void DrawSignalLine()
     {
-        if (!instrumentLayout.ShowsRfOscilloscope || ScopeSignal is RfScopeSignal.Input or RfScopeSignal.Spectrum ||
-            decodedFrame?.SourceTag is not RfPreviewDecoder.FieldPair pair) return;
-        var field = pair.SelectField(pair.FieldMode, held == null && displayFirstField);
-        DecodedScope.DrawDecoded(ScopeSignal, field, pair.FullRaster, pair.SwitchTrace, StudioLabels.Get);
+        if (instrumentLayout.ShowsRfOscilloscope && decodedFrame?.SourceTag is RfPreviewDecoder.FieldPair pair)
+            DecodedScope.DrawDecoded(pair, pair.FieldMode, held == null && displayFirstField, pair.FullRaster, StudioLabels.Get);
     }
 
     private void FitDecodedPicture()

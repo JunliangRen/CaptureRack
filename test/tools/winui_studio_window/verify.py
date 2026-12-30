@@ -194,7 +194,7 @@ if __name__ == "__main__":
         assert before == after, "Native RF geometry, playhead, ADC trace or FFT changed"
         assert (evidence / "before" / "rf-end-action.txt").read_text() in ("Play", "Replay")
         assert (evidence / "after" / "rf-end-action.txt").read_text() == "Replay"
-        for name in ("rf-slider.json", "rf-slider-keys.json", "rf-rate-picture.json"):
+        for name in ("rf-slider.json", "rf-slider-keys.json", "rf-rate-picture.json", "rf-meter-window.json"):
             assert json.loads((evidence / "before" / name).read_bytes()) == json.loads((evidence / "after" / name).read_bytes()), name
         if args.rtl_iq_fixture:
             sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

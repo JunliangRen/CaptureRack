@@ -4,31 +4,13 @@ namespace CaptureRack.SignalCapture;
 
 public sealed class RfReceiverReadings(int sampleRate)
 {
-    private readonly Lock gate = new();
+    private readonly RfMeterReadings meter = new();
     private readonly RfFftAnalyzer fft = new();
-    private RfMeasurement? pending, latest;
     public int SampleRate { get; } = sampleRate;
 
-    internal void Report(RfMeasurement reading)
-    {
-        lock (gate)
-        {
-            latest = reading;
-            pending = reading.IncludePeaksSince(pending);
-        }
-    }
-
-    public RfMeasurement? Latest { get { lock (gate) return latest; } }
-
-    public RfMeasurement? TakeMeasurement()
-    {
-        lock (gate)
-        {
-            var result = pending;
-            pending = null;
-            return result;
-        }
-    }
+    internal void Report(RfMeasurement reading) => meter.Report(reading);
+    public RfMeasurement? Latest => meter.Latest;
+    public RfMeasurement? TakeMeasurement() => meter.TakeMeasurement();
 
     public RfFftFrame? ReadSpectrum(RfMeasurement? fresh)
     {

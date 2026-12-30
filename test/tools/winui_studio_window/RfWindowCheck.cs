@@ -183,6 +183,34 @@ public sealed partial class MainWindow
         OutputPath.Text = originalFolder;
     }
 
+    private void CheckReceiverMeterWindow(string evidence)
+    {
+        ClearRfMeasurements();
+        var first = new SignalCapture.RfMeasurement(4, 128, new(-1, 127, 0, 1, [127], PositiveClips: 1),
+            new(-128, 1, 0, 1, [-128], NegativeClips: 1));
+        var last = new SignalCapture.RfMeasurement(8, 128,
+            new SignalCapture.RfLevels(-2, 32, 1, 1, [32], PositiveClips: 1) { PositiveShortPeak = 16 },
+            new SignalCapture.RfLevels(-64, 2, 2, 1, [-64], NegativeClips: 1) { NegativeShortPeak = 32 });
+        ReportRfMeasurement(first);
+        ReportRfMeasurement(last);
+        RenderRfMeasurement(final: true);
+        var i = (Controls.RfPeakMeter)RfMeterRack.FindName("RfMeterA");
+        var q = (Controls.RfPeakMeter)RfMeterRack.FindName("RfMeterB");
+        var iPeak = (FrameworkElement)i.FindName("HoldHigh");
+        var qPeak = (FrameworkElement)q.FindName("HoldLow");
+        double iFill = ((Microsoft.UI.Xaml.Media.RectangleGeometry)i.FindName("PositiveClip")).Rect.Height;
+        double qFill = ((Microsoft.UI.Xaml.Media.RectangleGeometry)q.FindName("NegativeClip")).Rect.Height;
+        var high = Canvas.GetTop(iPeak);
+        var low = Canvas.GetTop(qPeak) + qPeak.Height;
+        if (Math.Abs(high) > .001 || Math.Abs(low - 200) > .001 ||
+            Math.Abs(iFill - 1600d / 127) > .001 || Math.Abs(qFill - 25) > .001 ||
+            !ReferenceEquals(displayedRfMeasurement, last))
+            throw new InvalidOperationException($"Unexpected receiver peaks {high}/{low} or meter fill {iFill}/{qFill}");
+        File.WriteAllText(Path.Combine(evidence, "rf-meter-window.json"),
+            JsonSerializer.Serialize(new { high, low, iFill, qFill, last.Frames }));
+        ClearRfMeasurements();
+    }
+
     internal async void CheckRfWindow(string evidence)
     {
         CaptureRack.Monitoring.Rf.RfFileMonitorSession? Reader() => StudioWindowContract.ReadFileReader(this);
@@ -210,6 +238,7 @@ public sealed partial class MainWindow
         try
         {
             await Until(() => settingsReady && CanOpenRfPlayback, "RF file source");
+            CheckReceiverMeterWindow(evidence);
             var panel = (CaptureRack.Studio.StudioRfInspector)rfInspector.FindName("RfPanel");
             if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_RF_HISTORY") is { } history)
                 await CheckOrdinaryRfHistoryAsync(evidence, history == "1", Press, Until);
@@ -344,8 +373,21 @@ public sealed partial class MainWindow
                         fieldRaster, safe, crop && !pal);
                 }
                 SetPreviewFullscreen(true);
-                await Until(() => fullscreenWindow?.PreviewImageControl is { ActualWidth: > 0, ActualHeight: > 0 } image &&
-                    ReferenceEquals(image.Source, previewBitmap), system + " fullscreen held picture");
+                await Until(() =>
+                {
+                    if (fullscreenWindow is not { } window || window.Content is not FrameworkElement root ||
+                        root.XamlRoot == null || !ReferenceEquals(window.PreviewImageControl.Source, previewBitmap)) return false;
+                    root.UpdateLayout();
+                    var bounds = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(window.AppWindow.Id,
+                        Microsoft.UI.Windowing.DisplayAreaFallback.Nearest).OuterBounds;
+                    var client = window.AppWindow.ClientSize;
+                    var scale = root.XamlRoot.RasterizationScale;
+                    var image = window.PreviewImageControl;
+                    // A nonempty image can already be arranged to the old window size during the presenter transition.
+                    return client.Width == bounds.Width && client.Height == bounds.Height &&
+                        Math.Abs(root.ActualWidth * scale - client.Width) < 2 && Math.Abs(root.ActualHeight * scale - client.Height) < 2 &&
+                        (Math.Abs(image.ActualWidth * scale - client.Width) < 2 || Math.Abs(image.ActualHeight * scale - client.Height) < 2);
+                }, system + " fullscreen held picture at display size");
                 var transport = fullscreenWindow!.Transport;
                 StudioWindowContract.CheckRfFullscreenButtons(RfPlaybackBar, transport, "Play");
                 if (transport.PlaybackButton.Visibility != Visibility.Visible || transport.ClockText.Visibility != Visibility.Visible ||
