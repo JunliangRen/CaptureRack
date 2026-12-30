@@ -1,4 +1,5 @@
 using CaptureRack.App;
+using CaptureRack.Monitoring.Session;
 using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -8,6 +9,7 @@ namespace CaptureRack.Studio;
 
 public sealed partial class StudioRfTimeline : StackPanel
 {
+    private readonly RfPlaybackSeek gesture = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer seekTimer;
 
     public StudioRfTimeline()
@@ -16,7 +18,15 @@ public sealed partial class StudioRfTimeline : StackPanel
         seekTimer = DispatcherQueue.CreateTimer();
         seekTimer.Interval = TimeSpan.FromMilliseconds(65);
         seekTimer.IsRepeating = false;
-        seekTimer.Tick += (_, _) => SeekRequested?.Invoke();
+        seekTimer.Tick += (_, _) => FlushPendingSeek();
+        RfSeek.ValueChanged += (_, args) =>
+        {
+            if (gesture.Move(args.NewValue, RfSeek.IsEnabled, updatingPosition) is not { } sample) return;
+            seekTimer.Stop();
+            CursorChanged?.Invoke(sample, args.NewValue);
+            if (gesture.PointerDown) seekTimer.Start();
+            else FlushPendingSeek();
+        };
         ActualThemeChanged += (_, _) => RefreshFileBrush();
         RfSeek.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => SetPointerDown(true)), true);
         var end = new PointerEventHandler((_, _) => SetPointerDown(false));
@@ -25,29 +35,32 @@ public sealed partial class StudioRfTimeline : StackPanel
         RfSeek.AddHandler(PointerCaptureLostEvent, end, true);
     }
 
-    internal bool PointerDown { get; private set; }
-    internal bool SeekPending => seekTimer.IsRunning;
-    internal event Action? SeekRequested;
+    internal bool CanFollowReader => gesture.CanFollowReader;
+    internal bool SeekPending => gesture.Pending;
+    internal event Action<long, double>? CursorChanged;
+    internal event Action<long>? SeekRequested;
 
     private void SetPointerDown(bool down)
     {
-        if (PointerDown == down) return;
-        PointerDown = down;
-        if (!down && SeekPending)
+        if (down) gesture.BeginDrag();
+        else
         {
-            CancelPendingSeek();
-            SeekRequested?.Invoke();
+            seekTimer.Stop();
+            if (gesture.EndDrag() is { } sample) SeekRequested?.Invoke(sample);
         }
     }
 
-    internal void RequestSeek()
+    internal void FlushPendingSeek()
     {
-        CancelPendingSeek();
-        if (PointerDown) seekTimer.Start();
-        else SeekRequested?.Invoke();
+        seekTimer.Stop();
+        if (gesture.Commit() is { } sample) SeekRequested?.Invoke(sample);
     }
 
-    internal void CancelPendingSeek() => seekTimer.Stop();
+    internal void CancelPendingSeek()
+    {
+        seekTimer.Stop();
+        gesture.Cancel();
+    }
 
     private bool hasFile;
 
@@ -68,20 +81,21 @@ public sealed partial class StudioRfTimeline : StackPanel
         set => DetailSlot.Content = value;
     }
 
-    internal bool UpdatingPosition { get; private set; }
+    private bool updatingPosition;
 
     internal void ShowPosition(RfPlaybackFile? file, long sample, bool force)
     {
+        if (gesture.Bind(file)) seekTimer.Stop();
         double maximum = file?.DurationSeconds ?? 1;
         double seconds = file?.SecondsAt(sample) ?? 0;
-        UpdatingPosition = true;
+        updatingPosition = true;
         try
         {
             if (RfSeek.Maximum != maximum) RfSeek.Maximum = maximum;
-            if (force || (!PointerDown && !SeekPending && Math.Abs(RfSeek.Value - seconds) >= 0.01))
+            if (force || (CanFollowReader && Math.Abs(RfSeek.Value - seconds) >= 0.01))
                 RfSeek.Value = seconds;
         }
-        finally { UpdatingPosition = false; }
+        finally { updatingPosition = false; }
     }
 
     internal Slider Seek => RfSeek;

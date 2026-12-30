@@ -87,6 +87,15 @@ class SharedMonitorOwnership(unittest.TestCase):
         self.assertIsNone(rf.find(".//" + STUDIO + "StudioRfScopeCard"))
         self.assertFalse(any(element.tag.endswith("Polyline") for element in rf.iter()))
 
+    def test_rf_slider_input_is_owned_by_the_shared_timeline(self):
+        timeline = (UI / "CaptureRack.Studio/StudioRfTimeline.xaml.cs").read_text(encoding="utf8")
+        self.assertEqual(timeline.count("RfSeek.ValueChanged +="), 1)
+        for path in ("CaptureRack.App/MainWindow.xaml.cs", "CaptureRack.App/MainWindow.Rf.cs",
+                     "CaptureRack.Uno/RfFileWorkspace.xaml.cs"):
+            host = (UI / path).read_text(encoding="utf8")
+            self.assertNotRegex(host, r"(?:RfSeek|Progress|Timeline\.Seek)\.ValueChanged\s*\+=", path)
+            self.assertNotIn(".SampleAt(args.NewValue)", host, path)
+
     def test_rf_controls_have_one_markup_owner(self):
         stage = ET.parse(UI / "CaptureRack.Studio/StudioWorkspaceStage.xaml")
         self.assertEqual(len(list(stage.iter(STUDIO + "StudioRfPlaybackBar"))), 1)

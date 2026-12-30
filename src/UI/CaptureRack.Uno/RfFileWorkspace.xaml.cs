@@ -6,7 +6,6 @@ using CaptureRack.Monitoring.Session;
 using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 
 namespace CaptureRack.Uno;
 
@@ -73,7 +72,8 @@ public sealed partial class RfFileWorkspace : UserControl
     private long displayedEpoch = -1;
     private long nextTextUpdate;
     private long nextWaveformUpdate;
-    private long? pendingSeek;
+    private long? queuedSeek;
+    private bool HasSeekTarget => Timeline.SeekPending || queuedSeek.HasValue;
     private bool seeking;
     private bool changingPlayback;
     private bool working => changingPlayback || fileOpen.IsOpening;
@@ -217,9 +217,9 @@ public sealed partial class RfFileWorkspace : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(DecodedPicture, "Decoded RF picture");
         OpenButton.Click += Open_Click;
         Progress.IsEnabled = false;
-        Progress.ValueChanged += Seek_Changed;
+        FileTransport.SeekPreviewed += PreviewSeek;
         Timeline.ShowFile(null, StudioLabels.Get);
-        FileTransport.SetClock(null, 0, 0);
+        FileTransport.ShowPosition(null, 0, force: true);
         FileTransport.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
         DecoderToolbar.Bind(StudioLabels.Get);
         DecoderToolbar.DecoderChanged += DecoderChanged;
@@ -264,7 +264,7 @@ public sealed partial class RfFileWorkspace : UserControl
     }
 
     private RfPlaybackAvailability PlaybackAvailability =>
-        new(!receiverMode, closed || working, stepping, seeking || pendingSeek != null);
+        new(!receiverMode, closed || working, stepping, seeking || HasSeekTarget);
 
     internal bool CanOpenFile => PlaybackAvailability.CanOpen;
 
@@ -513,18 +513,18 @@ public sealed partial class RfFileWorkspace : UserControl
         }
     }
 
-    private void Seek_Changed(object sender, RangeBaseValueChangedEventArgs args)
+    private void PreviewSeek(long sample, string clockText)
     {
-        if (Timeline.UpdatingPosition || closed || working || file == null) return;
         inspections.Cancel();
-        pendingSeek = file.SampleAt(args.NewValue);
-        ShowPosition(pendingSeek.Value);
-        Timeline.RequestSeek();
+        displayedPosition = sample;
+        if (fullscreen || externalPreview != null) FullCommands.UpdateClockText(clockText);
     }
 
-    private async void CommitSeek()
+    private async void CommitSeek(long sample)
     {
-        if (closed || seeking || FileReader is not { } active || pendingSeek == null) return;
+        if (closed || receiverMode || working || FileReader is not { } active) return;
+        queuedSeek = sample;
+        if (seeking) return;
         seeking = true;
         fileError = null;
         UpdateCommands();
@@ -536,9 +536,9 @@ public sealed partial class RfFileWorkspace : UserControl
             await active.PauseAsync();
             // The old borrowed callback has returned. Use the latest slider position if
             // another seek arrived while its reader was closing.
-            while (!closed && FileReader == active && pendingSeek is { } position)
+            while (!closed && FileReader == active && queuedSeek is { } position)
             {
-                pendingSeek = null;
+                queuedSeek = null;
                 if (resume && position < active.File.Samples)
                 {
                     DecodedTrace.Points.Clear();
@@ -549,7 +549,7 @@ public sealed partial class RfFileWorkspace : UserControl
                 await active.SeekAsync(position);
                 // An explicit playing seek to EOF has no destination frame. Only a paused
                 // inspection should search backwards from its cursor for a nearby field.
-                if (!resume && !closed && FileReader == active && pendingSeek == null) await InspectAsync();
+                if (!resume && !closed && FileReader == active && !HasSeekTarget) await InspectAsync();
             }
         }
         catch (Exception ex) { fileError = ex.GetBaseException().Message; }
@@ -587,7 +587,7 @@ public sealed partial class RfFileWorkspace : UserControl
             ForegroundQc = foregroundQc,
             SettingsReady = true,
             SourceReady = FileReader != null,
-            Loading = working || stepping || seeking || pendingSeek != null,
+            Loading = working || stepping || seeking || HasSeekTarget,
             Closing = closed,
             PreviewActive = playing,
             PreviewStop = PreviewStopState.Available
@@ -677,7 +677,7 @@ public sealed partial class RfFileWorkspace : UserControl
             else if (FileReader?.Snapshot is { } snapshot)
             {
                 RefreshPlaybackReadouts(snapshot);
-                if (!snapshot.IsPlaying && !working && !seeking && pendingSeek == null) clock.Stop();
+                if (!snapshot.IsPlaying && !working && !seeking && !HasSeekTarget) clock.Stop();
             }
             return;
         }
@@ -712,7 +712,7 @@ public sealed partial class RfFileWorkspace : UserControl
             nextTextUpdate = now + 100;
             RefreshPlaybackReadouts(state);
         }
-        if (!state.IsPlaying && !working && !seeking && pendingSeek == null && !spectrumPending)
+        if (!state.IsPlaying && !working && !seeking && !HasSeekTarget && !spectrumPending)
             clock.Stop();
     }
 
@@ -720,7 +720,7 @@ public sealed partial class RfFileWorkspace : UserControl
     private void RefreshPlaybackReadouts(RfFileMonitorSnapshot state)
     {
         UpdateCommands();
-        if (!seeking && !Timeline.PointerDown && pendingSeek == null) ShowPosition(state.Position);
+        if (!seeking && Timeline.CanFollowReader && queuedSeek == null) ShowPosition(state.Position);
         ShowPlaybackStatus(state);
         ShowRfMetrics(state.Measurement);
     }
@@ -801,7 +801,7 @@ public sealed partial class RfFileWorkspace : UserControl
         CloseReceiver();
         clock.Stop();
         Timeline.CancelPendingSeek();
-        pendingSeek = null;
+        queuedSeek = null;
         fileProbe.CloseAsync().GetAwaiter().GetResult();
         fileReaders.CloseAsync().GetAwaiter().GetResult();
         RetireDecoder();

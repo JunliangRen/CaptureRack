@@ -228,7 +228,6 @@ public sealed partial class MainWindow : Window
         FooterRightCluster.QcResultsButtonRequested += QcResultsButton_Click;
         StartButton.Click += StartButton_Click;
         RecordButton.Click += RecordButton_Click;
-        RfSeek.ValueChanged += RfSeek_Changed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(PreviewImage, "DeckLink video preview");
         OutputPath.IsTextPredictionEnabled = RecordingLabelBox.IsTextPredictionEnabled = false;
         PlaceholderStartButton.Click += PlaceholderStartButton_Click;

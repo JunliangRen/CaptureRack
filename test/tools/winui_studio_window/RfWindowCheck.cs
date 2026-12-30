@@ -397,7 +397,7 @@ public sealed partial class MainWindow
             var path = StudioWindowContract.WriteRfSpectrumFixture(evidence);
             await OpenRfPlaybackPathAsync(path);
             StudioWindowContract.CheckRfTimeline(RfPlaybackBar, Path.GetFileName(path), "00:00:00.0 / 00:00:00.0", true);
-            await StudioWindowContract.CheckRfSliderAsync(RfPlaybackBar, RfSeek, () => playbackPosition, Until, evidence);
+            await StudioWindowContract.CheckRfSliderAsync(RfPlaybackBar, RfSeek, () => playbackPosition, Reader, Until, evidence);
             await StudioWindowContract.CheckPausedRfRateAsync(panel.SourceCard.FileRate, RfSeek, Reader, Until);
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
                 L("RfNoVideoModeTitle"), L("RfNoVideoModeHint"), L("RfPlay"));

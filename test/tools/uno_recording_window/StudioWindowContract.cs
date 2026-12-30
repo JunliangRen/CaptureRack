@@ -461,6 +461,7 @@ internal static class StudioWindowContract
     }
 
     internal static async Task CheckRfSliderAsync(FrameworkElement bar, Slider slider, Func<long> position,
+        Func<CaptureRack.Monitoring.Rf.RfFileMonitorSession?> current,
         Func<Func<bool>, string, Task> until, string evidence)
     {
         const int rate = 20_000_000;
@@ -472,6 +473,24 @@ internal static class StudioWindowContract
         if (slider.Minimum != 0 || slider.Maximum != samples / (double)rate || Math.Abs(slider.StepFrequency - .01) > 1e-8 ||
             slider.SmallChange != 1 || slider.LargeChange != 10)
             throw new InvalidDataException($"Unexpected RF slider range or increments. See {evidence}/rf-slider.json.");
+        // Run the same mounted timeline and file reader in the native baseline, candidate and Uno.
+        var timeline = (FrameworkElement)bar.FindName("Timeline");
+        var pointer = timeline.GetType().GetMethod("SetPointerDown",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var reader = current() ?? throw new InvalidDataException("No paused reader for slider drag.");
+        var initial = reader.Snapshot;
+        pointer.Invoke(timeline, [true]);
+        slider.Value = 1234d / rate;
+        slider.Value = 56789d / rate;
+        if (reader.Snapshot.Epoch != initial.Epoch)
+            throw new InvalidDataException("Dragging moved the reader before the release or timer.");
+        pointer.Invoke(timeline, [false]);
+        pointer.Invoke(timeline, [false]);
+        await until(() => reader.Snapshot is { Position: 56789, Measurement: not null } && position() == 56789,
+            "RF drag delivered the last sample to the same reader");
+        await Task.Delay(125);
+        if (current() != reader || reader.Snapshot.Epoch != initial.Epoch + 1)
+            throw new InvalidDataException("A single drag reopened the file or read more than one sample window.");
         foreach (int sample in new[] { 1, samples - 1, samples, 0 })
         {
             slider.Value = sample / (double)rate;

@@ -288,6 +288,15 @@ def verify_rf_file(ui):
     mouse("mousemove", "--window", ui.app, round(slider_left + .66 * (slider_right - slider_left)),
           (slider_top + slider_bottom) // 2, "click", 1)
     moved = carrier("rf-second-carrier", .5)
+    # Keep the button down across the midpoint so only the drag can restore the first carrier.
+    mouse("mousedown", 1)
+    try:
+        for fraction in (.60, .45, .30, .20):
+            mouse("mousemove", "--window", ui.app, round(slider_left + fraction * (slider_right - slider_left)),
+                  (slider_top + slider_bottom) // 2)
+    finally:
+        mouse("mouseup", 1)
+    carrier("rf-dragged-back", .25)
     # Match the measured native slider at the displayed clock, including Page Up.
     clock = "RfPlaybackTime.00:00:{:04.1f} / 00:00:40.0"
     mouse("key", "Home")

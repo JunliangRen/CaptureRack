@@ -40,7 +40,7 @@ public sealed partial class RfFileWorkspace
     private void RepaintHeld(bool changeFieldView = false)
     {
         // An in-flight seek or step owns the destination. It will render with the latest display options.
-        if (!CanInspect || InspectionPending || pendingSeek.HasValue) return;
+        if (!CanInspect || InspectionPending || HasSeekTarget) return;
         if (changeFieldView) _ = InspectAsync(held is null ? null : held with { Mode = SelectedFieldMode });
         else if (held != null) _ = InspectAsync(held);
     }

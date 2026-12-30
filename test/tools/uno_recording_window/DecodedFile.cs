@@ -76,7 +76,7 @@ public static partial class StartupHook
         inputMode.SelectedIndex = 0;
         await CheckRfFooterAsync(workspace, "Paused");
         var toneSession = Reader()!;
-        await StudioWindowContract.CheckRfSliderAsync(bar, Control<Slider>("Progress"), () => toneSession.Snapshot.Position, Until, Evidence);
+        await StudioWindowContract.CheckRfSliderAsync(bar, Control<Slider>("Progress"), () => toneSession.Snapshot.Position, Reader, Until, Evidence);
         await Until(() => Control<Button>("PlayButton").IsEnabled, "completed sample inspection");
         await StudioWindowContract.CheckPausedRfRateAsync(Control<NumberBox>("SampleRate"), Control<Slider>("Progress"),
             Reader, Until);
@@ -582,36 +582,42 @@ public static partial class StartupHook
             args.Handled = true;
             raise.Invoke(slider, [routedEvent, args, Activator.CreateInstance(raise.GetParameters()[2].ParameterType)]);
         }
-        var request = type.GetMethod("RequestSeek", Members)!;
+        var show = type.GetMethod("ShowPosition", Members)!;
         var cancel = type.GetMethod("CancelPendingSeek", Members)!;
-        int delivered = 0;
-        Action count = () => delivered++;
+        var delivered = new List<long>();
         var subscription = type.GetEvent("SeekRequested", Members)!;
-        subscription.GetAddMethod(true)!.Invoke(timeline, [count]);
-        request.Invoke(timeline, null);
-        if (delivered != 1) throw new InvalidDataException("A keyboard seek was deferred.");
+        subscription.GetAddMethod(true)!.Invoke(timeline, [(Action<long>)delivered.Add]);
+        var file = new RfPlaybackFile("gesture.s16", 20_000_000, 20_000_000, false);
+        show.Invoke(timeline, [file, 0L, true]);
+        slider.Value = .05;
+        if (!delivered.SequenceEqual([1_000_000L])) throw new InvalidDataException("A keyboard seek was deferred.");
         foreach (var end in new[] { UIElement.PointerReleasedEvent, UIElement.PointerCanceledEvent, UIElement.PointerCaptureLostEvent })
         {
-            int before = delivered;
+            int before = delivered.Count;
             Pointer(UIElement.PointerPressedEvent);
-            request.Invoke(timeline, null);
-            request.Invoke(timeline, null);
-            if (delivered != before) throw new InvalidDataException("A pointer seek bypassed the timer.");
+            slider.Value = .1;
+            slider.Value = .2;
+            if (delivered.Count != before) throw new InvalidDataException("A pointer seek bypassed the timer.");
             Pointer(end);
             Pointer(UIElement.PointerCaptureLostEvent);
-            if (delivered != before + 1) throw new InvalidDataException("Finishing one drag should publish exactly one seek.");
+            if (delivered.Count != before + 1 || delivered[^1] != 4_000_000)
+                throw new InvalidDataException("Finishing one drag should publish just its last sample.");
         }
-        int previous = delivered;
+        int previous = delivered.Count;
         Pointer(UIElement.PointerPressedEvent);
-        request.Invoke(timeline, null);
-        await Until(() => delivered == previous + 1, "seek coalescing timer commits a held pointer");
+        slider.Value = .3;
+        await Until(() => delivered.Count == previous + 1 && delivered[^1] == 6_000_000, "seek coalescing timer commits a held pointer");
         Pointer(UIElement.PointerReleasedEvent);
         Pointer(UIElement.PointerPressedEvent);
-        request.Invoke(timeline, null);
+        slider.Value = .4;
         cancel.Invoke(timeline, null);
         Pointer(UIElement.PointerCanceledEvent);
+        Pointer(UIElement.PointerPressedEvent);
+        slider.Value = .5;
+        show.Invoke(timeline, [file with { }, 0L, true]);
+        Pointer(UIElement.PointerReleasedEvent);
         await Task.Delay(150);
-        if (delivered != previous + 1) throw new InvalidDataException("A completed or canceled seek was delivered again.");
+        if (delivered.Count != previous + 1) throw new InvalidDataException("A completed, canceled or superseded seek was delivered again.");
     }
 
     private static void CheckHeldFrameCaption(UserControl workspace, int width, int height)

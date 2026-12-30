@@ -466,6 +466,7 @@ public sealed partial class MainWindow
                 _ = InspectPausedRfWindowAsync(file);
             }
         };
+        RfPlaybackBar.SeekPreviewed += PreviewRfSeek;
         Timeline.SeekRequested += CommitDebouncedRfSeek;
     }
 
@@ -580,24 +581,22 @@ public sealed partial class MainWindow
         else RenderRfMeasurement(final: true);
     }
 
-    private void RfSeek_Changed(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs args)
+    private void PreviewRfSeek(long sample, string _)
     {
-        if (Timeline.UpdatingPosition || !rfInspector.IsPlayback || rfInspector.PlaybackFile is not { } file) return;
-        playbackPosition = file.SampleAt(args.NewValue);
-        RfPlaybackBar.SetClock(file, playbackPosition, args.NewValue);
+        playbackPosition = sample;
         if (!rfSession.PreviewActive)
         {
             DiscardRfInspection();
             ClearRfMeasurements();
             RenderCounts(null);
         }
-        Timeline.RequestSeek();
     }
 
-    private void CommitDebouncedRfSeek()
+    private void CommitDebouncedRfSeek(long sample)
     {
         if (!rfInspector.IsPlayback || rfInspector.PlaybackFile is not { } file)
             return;
+        playbackPosition = sample;
         seekVersion++;
         if (!rfSession.PreviewActive)
         {
@@ -714,7 +713,7 @@ public sealed partial class MainWindow
                 ReportRfDecoderFailure(failure);
             }
 #endif
-            if (file is null || (activeSeek == seekVersion && !Timeline.SeekPending && !Timeline.PointerDown))
+            if (file is null || (activeSeek == seekVersion && Timeline.CanFollowReader))
             {
                 RenderRfMeasurement();
                 if (file is not null && FileReader?.Snapshot.Position is { } position && playbackPosition != position)
@@ -845,8 +844,7 @@ public sealed partial class MainWindow
                         bool pureRf = rfInspector.PreviewOptions.PreviewType == RfPreviewType.RfOnly;
                         if (pureRf && Timeline.SeekPending && !stop.IsCancellationRequested)
                         {
-                            Timeline.CancelPendingSeek();
-                            CommitDebouncedRfSeek();
+                            Timeline.FlushPendingSeek();
                             continue;
                         }
                         if (pureRf && !closing && !Timeline.SeekPending)

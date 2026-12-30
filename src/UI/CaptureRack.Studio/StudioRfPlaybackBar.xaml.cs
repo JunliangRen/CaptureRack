@@ -13,7 +13,14 @@ public sealed partial class StudioRfPlaybackBar : UserControl
     {
         InitializeComponent();
         sampleTip.Opened += (_, _) => RefreshSampleTip();
+        Timeline.CursorChanged += (sample, seconds) =>
+        {
+            var text = SetClock(clockFile, sample, seconds);
+            SeekPreviewed?.Invoke(sample, text);
+        };
     }
+
+    internal event Action<long, string>? SeekPreviewed;
 
     private readonly ToolTip sampleTip = new();
     private RfPlaybackFile? clockFile;
@@ -47,7 +54,7 @@ public sealed partial class StudioRfPlaybackBar : UserControl
         return SetClock(file, sample, Timeline.Seek.Value);
     }
 
-    internal string SetClock(RfPlaybackFile? file, long sample, double positionSeconds)
+    private string SetClock(RfPlaybackFile? file, long sample, double positionSeconds)
     {
         // The display clock rounds to tenths. Keep the source cursor exact even within one tick.
         bool changedFile = !ReferenceEquals(clockFile, file);
