@@ -72,7 +72,8 @@ public static class QcReports
         RunWithToolsAsync(path, null, null, null, null, cancellation, background: true);
 
     internal static async Task<QcResult> RunWithToolsAsync(string inputPath, QcCaptureLog? capture, Action<string>? progress,
-        (string? Ffmpeg, string? Ffprobe)? mediaTools, Action<QcStage>? stageChanged, CancellationToken cancellation, bool background = false)
+        (string? Ffmpeg, string? Ffprobe)? mediaTools, Action<QcStage>? stageChanged, CancellationToken cancellation, bool background = false,
+        string? recordingReportError = null)
     {
         background |= capture != null;
         var path = Path.GetFullPath(inputPath);
@@ -88,13 +89,17 @@ public static class QcReports
             ".mpg" => "mpeg",
             _ => "matroska"
         };
-        var encoded = File.Exists(path + ".encoding.json");
+        // A report collision can leave a perfectly valid report belonging to another
+        // clip at either path. Do not read it or append our decode counts to it.
+        var encoded = recordingReportError == null && File.Exists(path + ".encoding.json");
         var fileBytes = new FileInfo(path).Length;
 
         var output = ReportPaths.For(path);
         var began = DateTimeOffset.UtcNow;
         var problems = new List<string>();
         var warnings = CaptureWarnings(capture);
+        if (recordingReportError != null)
+            warnings.Add($"Recording report unavailable: {recordingReportError}");
         NativeCaptureReport? native = null;
         MediaFacts? media = null;
         DecodedCounts? counts = null;
@@ -117,7 +122,7 @@ public static class QcReports
                 cancellation.ThrowIfCancellationRequested();
                 stageChanged?.Invoke(stage);
                 progress?.Invoke(StageDescription(stage));
-                if (capture is null)
+                if (capture is null && recordingReportError == null)
                 {
                     try { native = await NativeCaptureReport.ReadAsync(path, cancellation); }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
@@ -158,7 +163,7 @@ public static class QcReports
                 stageChanged?.Invoke(stage);
                 progress?.Invoke(StageDescription(stage));
                 counts = await WriteAtomicallyAsync(output.FrameMd5, stream =>
-                    DecodeAndHashAsync(ffmpeg, path, media, stream, cancellation, native is not null || encoded || !isMov, background));
+                    DecodeAndHashAsync(ffmpeg, path, media, stream, cancellation, native is not null || encoded || !isMov || recordingReportError != null, background));
                 hashesPath = output.FrameMd5;
                 var tailPadding = encoded ? await UpdateEncodingReportAsync(path, counts, status, began, warnings) : 0;
 

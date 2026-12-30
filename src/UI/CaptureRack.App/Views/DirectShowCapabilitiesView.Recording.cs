@@ -25,6 +25,7 @@ public sealed partial class DirectShowCapabilitiesView
     public bool CanRecord => !queries.IsBusy && liveSession.CanRecord;
     public string? SavedPath => savedMediaPath;
     public string? RecordingReportPath => savedReportPath;
+    public string? RecordingReportError { get; private set; }
     public string? RecordingDetail => recordingDetail;
 
     public void SetRecordingTarget(Func<string> directory, Func<string> label,
@@ -79,6 +80,7 @@ public sealed partial class DirectShowCapabilitiesView
             return;
 
         var audio = ActiveAudio;
+        RecordingReportError = null;
         try
         {
             var folder = RecordingPaths.PrepareCameraOutputFolder(outputDirectory());
@@ -121,6 +123,7 @@ public sealed partial class DirectShowCapabilitiesView
         recordingProgress.End();
         savedMediaPath = result.PublishedPath;
         savedReportPath = result.ReportPath;
+        RecordingReportError = result.ReportError;
         recordingDetail = result.Detail(L);
         if (result.PublishedPath is { } published)
             RecordingPublished?.Invoke(published, null);

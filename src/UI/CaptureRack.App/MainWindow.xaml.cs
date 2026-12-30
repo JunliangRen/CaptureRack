@@ -327,7 +327,8 @@ public sealed partial class MainWindow : Window
 
     private void WireModularViews()
     {
-        directShowCapabilitiesView.RecordingPublished += OnRecordingPublished;
+        directShowCapabilitiesView.RecordingPublished += (path, log) =>
+            PublishRecording(path, log, null, directShowCapabilitiesView.RecordingReportError);
         directShowCapabilitiesView.StateChanged += DecodedMediaStateChanged;
         directShowCapabilitiesView.SettingsPersistenceRequested += (_, _) => SettingsChanged();
         fireWireView.RecordingPublished += OnRecordingPublished;
@@ -1616,16 +1617,20 @@ public sealed partial class MainWindow : Window
 
     private void OnRecordingPublished(string path, QcCaptureLog? log) => PublishRecording(path, log, null);
 
-    private void PublishRecording(string path, QcCaptureLog? log, QcSessionHistoryEntry? active)
+    private void PublishRecording(string path, QcCaptureLog? log, QcSessionHistoryEntry? active, string? reportError = null)
     {
         statusFilePath = path;
-        SetStatus("RecordingSaved", () => path);
-        _ = QueueRecordingQcAsync(path, log, active);
+        if (reportError == null)
+            SetStatus("RecordingSaved", () => path);
+        else
+            SetStatus("RecordingSaved", () => string.Format(L("DsReportWriteFailed"), path, reportError), InfoBarSeverity.Warning);
+        _ = QueueRecordingQcAsync(path, log, active, reportError);
     }
 
-    private async Task QueueRecordingQcAsync(string path, QcCaptureLog? log, QcSessionHistoryEntry? active = null)
+    private async Task QueueRecordingQcAsync(string path, QcCaptureLog? log, QcSessionHistoryEntry? active = null,
+        string? reportError = null)
     {
-        await recordingQc.PublishedAsync(path, log, active);
+        await recordingQc.PublishedAsync(path, log, active, reportError);
         if (!closing)
             UpdateControls();
     }

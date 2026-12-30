@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
 using CaptureRack.App;
+using CaptureRack.Monitoring.Session;
+using CaptureRack.Recording;
 using CaptureRack.SignalCapture;
 using Xunit;
 
@@ -236,6 +238,79 @@ public sealed class StudioRecordingQcTests : IDisposable
         Assert.Null(failed.ReportFiles.CaptureLog);
     }
 
+    [Theory]
+    [InlineData("V4L2", RecordingOutput.Native, false)]
+    [InlineData("AVFoundation", RecordingOutput.Native, true)]
+    [InlineData("V4L2", RecordingOutput.Ffv1, true)]
+    [InlineData("AVFoundation", RecordingOutput.Ffv1, false)]
+    public async Task CameraReportCollisionChecksRealMediaWithoutUsingOrUpdatingEitherOldReport(
+        string backend, RecordingOutput output, bool forceMkv)
+    {
+        var tools = QcReports.FindTools();
+        Assert.SkipWhen(tools is not (not null, not null), "Requires FFmpeg and FFprobe.");
+        var token = TestContext.Current.CancellationToken;
+        var target = Path.Combine(folder.FullName, "clip.mkv");
+        var profile = new RecordingEncoding(output, AudioCodec: RecordingAudioCodec.Pcm);
+        if (forceMkv)
+            foreach (var ext in new[] { ".mov", ".mp4" })
+                await File.WriteAllTextAsync(Path.ChangeExtension(target, ext), "prior clip", token);
+        const string prior = """{"mode":"software_realtime","note":"do not update"}""";
+        string? chosen = null;
+        var writer = CameraPacketRecording.StartPackedVideo(target, backend, "fixture", "UYVY", 160, 120, 400000, 0,
+            profile, tools, new("PCM", 16, 48000, 2, null), null, attempt =>
+            {
+                if (attempt.Status != NativeContainerStatus.Selected) return;
+                chosen = Path.ChangeExtension(target, attempt.Container.ToLowerInvariant());
+                File.WriteAllText(chosen + ".encoding.json", prior);
+                File.WriteAllText(NativeCaptureReport.PathFor(chosen), "foreign report");
+            });
+        for (var i = 0; i < 12; i++)
+        {
+            var start = TimeSpan.FromMilliseconds(40 * i);
+            var end = start + TimeSpan.FromMilliseconds(40);
+            writer.Accept(true, new(new byte[160 * 120 * 2], false, start, end));
+            writer.Accept(false, new(new byte[1920 * 4], false, start, end));
+        }
+        writer.Complete();
+        var path = await writer.Completion.WaitAsync(token);
+        Assert.Equal(chosen, path);
+        if (forceMkv) Assert.Equal(target, path);
+        var result = CameraClipResult.Resolve(profile, path, writer.PartialPath, writer.ReportError, null);
+        Assert.Null(result.ReportPath);
+        Assert.Null(result.PartialPath);
+        Assert.NotNull(result.ReportError);
+        Assert.Equal(path, result.PublishedPath);
+        Assert.True(File.Exists(path));
+        Assert.Equal(profile.IsSoftware, File.Exists(writer.PartialPath + ".checkpoint.json"));
+
+        var rows = new List<QcSessionHistoryEntry>();
+        static string Label(string key) => key == "DsReportWriteFailed" ? "Report failure {0} {1}" : key;
+        var presenter = new StudioRecordingQc(action => action(), rows.Add, Label,
+            () => CultureInfo.InvariantCulture, new RecordedClipQcQueue().EnqueueOnWorker);
+        await presenter.PublishedAsync(path, null, reportError: result.ReportError);
+        Assert.Equal(["ClipQcQueued", "QcChecking", "QcPassed"], rows.Select(row => row.TitleKey));
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(path, row.FilePath);
+            Assert.False(row.ReportFiles.HasRecordingReport);
+            Assert.Null(row.ReportFiles.ResolveArtifact("recording-report"));
+        });
+        var final = rows[^1];
+        Assert.Equal(TelemetrySeverity.Caution, final.Severity);
+        Assert.Contains("Report failure " + path + " " + result.ReportError, final.Warnings);
+        var translated = final.Relocalize(key => key == "DsReportWriteFailed" ? "Warning {0}" : key, CultureInfo.InvariantCulture);
+        Assert.Contains("Warning " + path, translated.Warnings);
+        Assert.False(translated.ReportFiles.HasRecordingReport);
+        Assert.Equal(12, final.MovResult!.DecodedVideoFrames);
+        Assert.Equal(12 * 1920, final.MovResult.DecodedAudioSampleFrames);
+        Assert.True(File.Exists(final.ReportFiles.FrameMd5));
+        Assert.True(File.Exists(final.ReportFiles.QcToolsReport));
+        Assert.Contains(final.MovResult.Warnings, w => w.Contains(result.ReportError, StringComparison.Ordinal));
+        Assert.DoesNotContain(final.MovResult.Warnings, w => w.Contains("Could not read", StringComparison.Ordinal));
+        Assert.Equal(prior, await File.ReadAllTextAsync(path + ".encoding.json", token));
+        Assert.Equal("foreign report", await File.ReadAllTextAsync(NativeCaptureReport.PathFor(path), token));
+    }
+
     [Fact]
     public void DelayedFailureKeepsItsOwnMediaAndDoesNotReplaceANewerSelection()
     {
@@ -261,6 +336,20 @@ public sealed class StudioRecordingQcTests : IDisposable
         var result = Assert.IsType<QcSessionHistoryEntry>(history.Find(first.Id));
         Assert.Equal((first.CheckedAt, "first.mp4", "RecordingFailed", "report conflict"),
             (result.CheckedAt, result.FilePath, result.TitleKey, result.Summary));
+    }
+
+    [Fact]
+    public async Task QueueFailureKeepsTheCameraReportErrorAndDoesNotEnableAnOlderReport()
+    {
+        var rows = new List<QcSessionHistoryEntry>();
+        var check = new StudioRecordingQc(action => action(), rows.Add, key => key, () => CultureInfo.InvariantCulture,
+            (_, _) => throw new IOException("Queue unavailable"));
+        await check.PublishedAsync("camera.mp4", null, reportError: "Report conflict");
+        var failure = Assert.Single(rows);
+        Assert.Equal("QcFailed", failure.TitleKey);
+        Assert.Equal("Report conflict" + Environment.NewLine + "Queue unavailable", failure.Summary);
+        Assert.Equal(failure.Summary, failure.Relocalize(key => key, CultureInfo.InvariantCulture).Summary);
+        Assert.Null(failure.ReportFiles.ResolveArtifact("recording-report"));
     }
 
     [Fact]

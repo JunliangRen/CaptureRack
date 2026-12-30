@@ -299,7 +299,13 @@ public sealed class CameraPacketRecording
                     throw new IOException($"The selected {source} audio stream delivered no samples.");
                 if (live is not null)
                 {
-                    live.Finish(progress: reportProgress);
+                    try { live.Finish(progress: reportProgress); }
+                    catch (IOException error) when (live.PublishedPath != null)
+                    {
+                        // The container is already committed. Keep its path for QC, but never
+                        // treat an existing report at the rejected destination as ours.
+                        ReportError = error.Message;
+                    }
                     savedPath = live.PublishedPath!;
                     return savedPath;
                 }

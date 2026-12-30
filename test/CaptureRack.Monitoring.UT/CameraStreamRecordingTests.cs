@@ -185,6 +185,36 @@ public sealed class CameraStreamRecordingTests
     }
 
     [Fact]
+    public async Task CollisionBeforePublicationKeepsEncodedCameraFailureAndRecoveryPrefix()
+    {
+        var tools = QcReports.FindTools();
+        Assert.SkipWhen(tools is not (not null, not null), "Requires FFmpeg and FFprobe.");
+        var token = TestContext.Current.CancellationToken;
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var target = Path.Combine(folder.FullName, "clip.mkv");
+            var writer = CameraPacketRecording.StartPackedVideo(target, "camera", "fixture", "UYVY", 160, 120,
+                400000, 0, new(RecordingOutput.Ffv1), tools);
+            try
+            {
+                foreach (var ext in new[] { ".mov", ".mp4", ".mkv" })
+                    await File.WriteAllTextAsync(Path.ChangeExtension(target, ext) + ".encoding.json", "prior", token);
+                writer.Accept(true, new(new byte[160 * 120 * 2], false, TimeSpan.Zero, TimeSpan.FromMilliseconds(40)));
+            }
+            finally { writer.Complete(); }
+            var failure = await Assert.ThrowsAsync<IOException>(() => writer.Completion);
+            Assert.Contains(writer.PartialPath, failure.Message);
+            Assert.Null(writer.ReportError);
+            Assert.False(File.Exists(target));
+            Assert.True(new FileInfo(writer.PartialPath).Length > 0);
+            Assert.True(File.Exists(writer.PartialPath + ".checkpoint.json"));
+            Assert.Equal("prior", await File.ReadAllTextAsync(target + ".encoding.json", token));
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Fact]
     public Task FinalPublicationKeepsTheWinningFileAndEveryOtherSource() =>
         CheckExclusivePublicationAsync(RecordingFile.Publish);
 

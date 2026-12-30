@@ -7,6 +7,7 @@ public sealed class QcReportFiles(string mediaPath, QcResult? mediaReport)
     public string? FrameMd5 => mediaReport?.FrameMd5;
     public string? QcToolsReport => mediaReport?.QcToolsReport;
     public string? RfSourceReport { get; init; }
+    public bool IgnoreRecordingReport { get; init; }
     public string RecordingReport => NativeCaptureReport.PathFor(MediaPath);
 
     public string RfFifoReport
@@ -23,7 +24,7 @@ public sealed class QcReportFiles(string mediaPath, QcResult? mediaReport)
     {
         "video" => MediaPath,
         "log" => CaptureLog,
-        "recording-report" => RecordingReport,
+        "recording-report" => IgnoreRecordingReport ? null : RecordingReport,
         "rf-fifo" => RfFifoReport,
         "rf-source" => RfSourceReport,
         "hash" => FrameMd5,
@@ -33,6 +34,6 @@ public sealed class QcReportFiles(string mediaPath, QcResult? mediaReport)
     };
 
     // Sidecars can appear after the history entry is created, particularly for queued RF checks.
-    public bool HasRecordingReport => File.Exists(RecordingReport);
+    public bool HasRecordingReport => !IgnoreRecordingReport && File.Exists(RecordingReport);
     public bool HasRfFifoReport => File.Exists(RfFifoReport);
 }

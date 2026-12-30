@@ -4,6 +4,7 @@ using CaptureRack.DeckLink;
 using CaptureRack.DirectShow.Windows.Capture;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.QualityControl;
+using CaptureRack.Recording;
 using Xunit;
 
 namespace CaptureRack.UT;
@@ -208,6 +209,71 @@ public sealed class DirectShowLiveSessionTests
             folder.Delete(true);
         }
         await source.WaitAsync(Timeout, token);
+    }
+
+    [Fact]
+    [Trait("Category", "FFmpegIntegration")]
+    public async Task ReportCollisionPublishesTheEncodedCameraClipAndTheNextClipHasItsOwnReport()
+    {
+        var tools = QcReports.FindTools();
+        Assert.SkipWhen(tools is not (not null, not null), "Requires FFmpeg and FFprobe.");
+        var token = TestContext.Current.CancellationToken;
+        using var graph = new GraphFixture(negotiatedAudio: false, width: 160, height: 120);
+        using var feed = new PreviewFeed();
+        var folder = Directory.CreateTempSubdirectory();
+        var session = graph.Session;
+        var source = session.RunPreviewAsync(graph.Request, feed, () => { }, (_, _, _) => { });
+        try
+        {
+            await graph.Ready.Task.WaitAsync(Timeout, token);
+            graph.SendFrame();
+            await graph.WaitDecoded(1, token);
+            for (var i = 0; i < 2; i++)
+            {
+                var target = Path.Combine(folder.FullName, $"clip-{i}.mkv");
+                var results = new List<CameraClipResult>();
+                string? selected = null;
+                var collision = i == 0;
+                var clip = session.RecordAsync(target, tools, "fixture", new(RecordingOutput.Ffv1), attempt =>
+                {
+                    if (attempt.Status != NativeContainerStatus.Selected) return;
+                    selected = Path.ChangeExtension(target, attempt.Container.ToLowerInvariant());
+                    if (collision) File.WriteAllText(selected + ".encoding.json", "prior");
+                }, () => Assert.NotNull(session.Recording), results.Add);
+                for (int frame = 0; frame < 5; frame++) graph.SendFrame();
+                await Task.WhenAll(clip, session.StopRecordingAsync()).WaitAsync(Timeout, token);
+                var result = Assert.Single(results);
+                Assert.Null(result.Error);
+                Assert.NotNull(selected);
+                Assert.Equal(selected, result.PublishedPath);
+                Assert.True(File.Exists(selected));
+                Assert.Null(result.PartialPath);
+                if (collision)
+                {
+                    Assert.NotNull(result.ReportError);
+                    Assert.Null(result.ReportPath);
+                    Assert.Equal("prior", await File.ReadAllTextAsync(selected + ".encoding.json", token));
+                    Assert.True(File.Exists(target + ".partial.mkv.checkpoint.json"));
+                }
+                else
+                {
+                    Assert.Null(result.ReportError);
+                    Assert.Equal(selected + ".encoding.json", result.ReportPath);
+                    Assert.True(File.Exists(result.ReportPath));
+                }
+                Assert.True(session.CanRecord);
+                var previous = session.Preview!.Decoded;
+                graph.SendFrame();
+                await graph.WaitDecoded(previous + 1, token);
+            }
+            Assert.Equal(1, graph.Opens);
+        }
+        finally
+        {
+            await session.StopForCloseAsync().WaitAsync(Timeout, CancellationToken.None);
+            folder.Delete(true);
+        }
+        await source;
     }
 
     [Fact]
@@ -435,9 +501,10 @@ public sealed class DirectShowLiveSessionTests
         internal bool ThrowFailure { get; set; }
 
         internal GraphFixture(bool jpeg = false, bool negotiatedAudio = true,
-            Func<DirectShowSampleSession.RawFrame, int, int, Task<byte[]>>? decode = null)
+            Func<DirectShowSampleSession.RawFrame, int, int, Task<byte[]>>? decode = null, int width = 4, int height = 2)
         {
-            videoFormat = jpeg ? DirectShowRecordingTests.Video(4, 2) with { FourCc = "MJPG" } : DirectShowRecordingTests.Video(4, 2);
+            videoFormat = DirectShowRecordingTests.Video(width, height);
+            if (jpeg) videoFormat = videoFormat with { FourCc = "MJPG" };
             this.negotiatedAudio = negotiatedAudio;
             Session = new(decode ?? ((_, _, _) => throw new InvalidOperationException("Unexpected JPEG")), Run);
         }
@@ -462,7 +529,7 @@ public sealed class DirectShowLiveSessionTests
 
         internal void SendFrame()
         {
-            video!(new(new byte[16], false));
+            video!(new(new byte[videoFormat.Width!.Value * videoFormat.Height!.Value * 2], false));
             if (negotiatedAudio) Audio!(new(new byte[6], false));
         }
 

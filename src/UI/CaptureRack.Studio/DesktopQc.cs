@@ -38,6 +38,7 @@ public sealed record QcSessionHistoryEntry(
     long? RfSampleCount = null)
 {
     public RfClipReport? RfReport { get; init; }
+    internal string? RecordingReportError { get; init; }
 
     internal static QcEntryKind KindFor(OfflineFileKind kind) => kind switch
     {
@@ -117,12 +118,17 @@ public sealed record QcSessionHistoryEntry(
             active?.CheckedAt ?? DateTimeOffset.UtcNow, "ClipQcQueued", capture?.CaptureError ?? "", TelemetrySeverity.Info, [], CaptureLog: capture);
 
     internal QcSessionHistoryEntry WithQcFailure(Exception failure) =>
-        this with { TitleKey = "QcFailed", Summary = failure.Message, Severity = TelemetrySeverity.Danger };
+        this with
+        {
+            TitleKey = "QcFailed",
+            Summary = RecordingReportError == null ? failure.Message : RecordingReportError + Environment.NewLine + failure.Message,
+            Severity = TelemetrySeverity.Danger
+        };
 
     internal QcSessionHistoryEntry WithResult(QcEntryKind kind, OfflineQcResult result, Func<string, string> localize,
         IFormatProvider culture, QcOutcome? outcome = null)
     {
-        outcome ??= QcOutcome.From(result, CaptureLog);
+        outcome = IncludeReportWarning(outcome ?? QcOutcome.From(result, CaptureLog));
         var severity = outcome.Severity switch
         {
             QcSeverity.Success => TelemetrySeverity.Normal,
@@ -133,7 +139,19 @@ public sealed record QcSessionHistoryEntry(
             outcome.Detail.Format(localize, culture), severity,
             outcome.Warnings.Select(w => w.Format(localize, culture)).ToArray(),
             kind == QcEntryKind.Mov ? null : outcome.Detail.Key, LastStage, (result as OfflineQcResult.Media)?.Report,
-            CaptureLog, (result as OfflineQcResult.TransportStream)?.Report, (result as OfflineQcResult.Dv)?.Report);
+            CaptureLog, (result as OfflineQcResult.TransportStream)?.Report, (result as OfflineQcResult.Dv)?.Report)
+        { RecordingReportError = RecordingReportError };
+    }
+
+    private QcOutcome IncludeReportWarning(QcOutcome outcome)
+    {
+        if (RecordingReportError == null) return outcome;
+        QcMessage[] warnings = [new("DsReportWriteFailed", FilePath, RecordingReportError), .. outcome.Warnings];
+        return outcome with
+        {
+            Severity = outcome.Severity == QcSeverity.Success ? QcSeverity.Warning : outcome.Severity,
+            Warnings = warnings
+        };
     }
 
     internal QcSessionHistoryEntry Relocalize(Func<string, string> localize, IFormatProvider culture)
@@ -143,7 +161,7 @@ public sealed record QcSessionHistoryEntry(
             DvReport is not null ? new OfflineQcResult.Dv(DvReport) : null;
         if (result is not null)
         {
-            var outcome = QcOutcome.From(result, CaptureLog);
+            var outcome = IncludeReportWarning(QcOutcome.From(result, CaptureLog));
             return this with
             {
                 Summary = outcome.Detail.Format(localize, culture),
@@ -157,7 +175,11 @@ public sealed record QcSessionHistoryEntry(
             ? this with { Warnings = QcWarningFormatter.BuildMovWarnings(CaptureLog, null, localize, culture) } : this;
     }
 
-    internal QcReportFiles ReportFiles => new(FilePath, MovResult) { RfSourceReport = RfReport?.SourceReportPath };
+    internal QcReportFiles ReportFiles => new(FilePath, MovResult)
+    {
+        RfSourceReport = RfReport?.SourceReportPath,
+        IgnoreRecordingReport = RecordingReportError != null
+    };
 }
 
 // WinUI keeps the dispatcher alive through shutdown. Uno can block it on close,
@@ -195,9 +217,10 @@ internal sealed class StudioRecordingQc(Action<Action> present, Action<QcSession
         catch (ObjectDisposedException) { }
     }
 
-    internal async Task PublishedAsync(string path, QcCaptureLog? capture, QcSessionHistoryEntry? active = null)
+    internal async Task PublishedAsync(string path, QcCaptureLog? capture, QcSessionHistoryEntry? active = null,
+        string? reportError = null)
     {
-        var row = QcSessionHistoryEntry.ForPublishedRecording(path, capture, active);
+        var row = QcSessionHistoryEntry.ForPublishedRecording(path, capture, active) with { RecordingReportError = reportError };
         // Reserve the report names before exposing the row. A fast worker must not
         // post "checking" before "queued", even when the dispatcher is busy.
         var announced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -224,7 +247,8 @@ internal sealed class StudioRecordingQc(Action<Action> present, Action<QcSession
         try
         {
             Show(clip with { TitleKey = "QcChecking" });
-            result = await new OfflineFileQc(clip.FilePath).RunAfterRecordingAsync(clip.CaptureLog);
+            var check = new OfflineFileQc(clip.FilePath) { RecordingReportError = clip.RecordingReportError };
+            result = await check.RunAfterRecordingAsync(clip.CaptureLog);
         }
         catch (Exception error)
         {

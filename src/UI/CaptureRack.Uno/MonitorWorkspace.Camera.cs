@@ -16,7 +16,7 @@ public sealed partial class MonitorWorkspace
     private StudioSource? mediaSource;
     private bool FireWireSelected => mediaSource == StudioSourceCatalog.FireWire;
     private PreviewFeed? cameraFeed;
-    internal event Action<string, QcCaptureLog?>? CameraRecordingPublished;
+    internal event Action<string, QcCaptureLog?, string?>? CameraRecordingPublished;
 
     internal static bool CameraAvailable =>
 #if WINDOWS_CAPTURE
@@ -142,7 +142,7 @@ public sealed partial class MonitorWorkspace
     internal void ApplyCameraLanguage() => camera?.Bind(StudioLabels.Get);
 
     private void OnCameraRecordingPublished(string path, QcCaptureLog? log) =>
-        CameraRecordingPublished?.Invoke(path, log);
+        CameraRecordingPublished?.Invoke(path, log, camera?.RecordingReportError);
 
     private void CameraChanged(object? sender, EventArgs args)
     {
@@ -153,7 +153,13 @@ public sealed partial class MonitorWorkspace
         RefreshLayout();
         UpdateSpeakerRoutes();
         UpdateClock();
-        if (input.RecordingDetail is { } detail) ShowClipStatus(detail, path: input.SavedPath);
+        if (input.RecordingDetail is { } detail)
+        {
+            if (input.RecordingReportError != null && input.SavedPath != null)
+                ShowClipStatus(StudioLabels.Get("RecordingSaved"), detail, input.SavedPath, InfoBarSeverity.Warning);
+            else
+                ShowClipStatus(detail, path: input.SavedPath);
+        }
         if (input.PreviewFailure is { } error) ShowClipStatus(StudioLabels.Get("PreviewFailed"), error, severity: InfoBarSeverity.Error);
     }
 

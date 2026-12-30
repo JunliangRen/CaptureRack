@@ -53,6 +53,8 @@ public sealed class OfflineFileQc(string path)
     public OfflineFileKind Kind { get; } = Identify(path) ??
         throw new ArgumentException("Select a MOV, MP4, MKV, MPG, TS, TS192, M2T or DV file.", nameof(path));
 
+    // Captured at publication, before a later clip can change the inspector.
+    public string? RecordingReportError { get; init; }
     private readonly (string? Ffmpeg, string? Ffprobe)? mediaTools;
     internal OfflineFileQc(string path, (string? Ffmpeg, string? Ffprobe) mediaTools) : this(path) =>
         this.mediaTools = mediaTools;
@@ -89,7 +91,7 @@ public sealed class OfflineFileQc(string path)
             {
                 // The media engine writes a cancellation report even if cancelled before its first stage.
                 var result = await Task.Run(() => QcReports.RunWithToolsAsync(path, capture, null, mediaTools,
-                    stageChanged is null ? null : ReportStage, cancellation, background), CancellationToken.None);
+                    stageChanged is null ? null : ReportStage, cancellation, background, RecordingReportError), CancellationToken.None);
                 return new OfflineQcResult.Media(result);
             }
             finally { Volatile.Write(ref active, false); }

@@ -9,6 +9,7 @@ internal interface IStudioMediaInput : ILiveMediaSource
 {
     // Raised once on the command context after the writer publishes the file, including during close.
     event Action<string, QcCaptureLog?>? RecordingPublished;
+    string? RecordingReportError => null;
     SpeakerPlaybackState SpeakerState { get; }
     string? BuildFilenamePreview(string label);
     void Bind(Func<string, string> translate);

@@ -365,8 +365,8 @@ public sealed partial class MainPage : Page
         RefreshFooterQc();
     }
 
-    private void QueueCameraQc(string path, QcCaptureLog? capture) =>
-        _ = recordingQc.PublishedAsync(path, capture);
+    private void QueueCameraQc(string path, QcCaptureLog? capture, string? reportError) =>
+        _ = recordingQc.PublishedAsync(path, capture, reportError: reportError);
 
     private void ObserveNewRecording(Task<TestSignalRecording> opening)
     {

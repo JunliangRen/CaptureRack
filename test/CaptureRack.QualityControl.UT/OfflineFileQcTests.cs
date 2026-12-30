@@ -124,6 +124,26 @@ public sealed class OfflineFileQcTests : IDisposable
         Assert.Equal("ToolsUnavailable", json.RootElement.GetProperty("qc").GetProperty("status").GetString());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CameraReportFailureAlsoProtectsAnOlderEncodingReportWhenQcCannotDecode(bool cancelled)
+    {
+        var path = Path.Combine(folder.FullName, "saved.mp4");
+        await File.WriteAllBytesAsync(path, new byte[16], Token);
+        const string prior = """{"mode":"software_realtime","original":true}""";
+        await File.WriteAllTextAsync(path + ".encoding.json", prior, Token);
+        var check = new OfflineFileQc(path, ("missing-ffmpeg", Path.Combine(folder.FullName, "missing-ffprobe")))
+        {
+            RecordingReportError = "publication conflict"
+        };
+        var result = Assert.IsType<OfflineQcResult.Media>(await check.RunAfterRecordingAsync(
+            cancellation: cancelled ? new CancellationToken(canceled: true) : Token));
+        Assert.Equal(cancelled ? QcStatus.Cancelled : QcStatus.Failed, result.Status);
+        Assert.Contains(result.Report.Warnings, s => s.Contains("publication conflict", StringComparison.Ordinal));
+        Assert.Equal(prior, await File.ReadAllTextAsync(path + ".encoding.json", Token));
+    }
+
     [Fact]
     public async Task PreCancelledMediaStillSavesCancelledSidecarAndNoPartialDecode()
     {

@@ -55,6 +55,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     public string? SavedPath { get; private set; }
     public string? RecordingReportPath { get; private set; }
     public string? RecordingDetail { get; private set; }
+    public string? RecordingReportError { get; private set; }
     private static string BackendName => OperatingSystem.IsMacOS() ? "AVFoundation" : "V4L2";
 
     public string? BuildFilenamePreview(string label)
@@ -122,7 +123,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         inputSequence = new();
         received = unreadable = dropped = 0;
         pcmFailure = null;
-        PreviewFailure = RecordingDetail = SavedPath = RecordingReportPath = null;
+        PreviewFailure = RecordingDetail = SavedPath = RecordingReportPath = RecordingReportError = null;
         rejected = null;
         var channel = previewFrames = new CameraPreviewQueue<Packet>();
         var decoder = Task.Run(async () =>
@@ -249,6 +250,8 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         if (writer != null) { Detach(null); return finalization ?? Task.CompletedTask; }
         if (!CanRecord || actual is not { Interval: { } rate } fmt || Card.DevicePicker.SelectedItem is not CameraInspectorDevice node)
             return Task.CompletedTask;
+        // An unsuccessful open must not inherit a previous clip's report warning.
+        RecordingReportError = null;
         try
         {
             var folder = RecordingPaths.PrepareCameraOutputFolder(directory());
@@ -307,6 +310,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             var result = CameraClipResult.Resolve(profile, published, target.PartialPath, target.ReportError, failure);
             SavedPath = result.PublishedPath;
             RecordingReportPath = result.ReportPath;
+            RecordingReportError = result.ReportError;
             RecordingDetail = result.Detail(StudioLabels.Get);
             if (published != null)
             {
