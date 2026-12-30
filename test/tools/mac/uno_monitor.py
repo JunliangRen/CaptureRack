@@ -37,6 +37,10 @@ def ffmpeg_children(process, *, whole_group=False):
     return result.stdout.split()
 
 
+class WindowWaitTimeout(AssertionError):
+    pass
+
+
 class Desktop:
     def __init__(self, folder, process):
         self.folder = folder
@@ -88,7 +92,7 @@ class Desktop:
                 if deny:
                     command(self.helper, "click", *deny)
             time.sleep(.12)
-        raise AssertionError(f"{label} absent on {name}: {self.words}")
+        raise WindowWaitTimeout(f"{label} absent on {name}: {self.words}")
 
     def click(self, name, label, *, exact=False):
         self.wait(name, label, exact=exact)
@@ -246,15 +250,22 @@ class Desktop:
         # Its row moves when the field button returns. Hover only in the settled layout.
         def ready():
             return self.rf_clock() and (field is None or self.locate(field))
-        self.wait(name + "-clock", "Play", ready=ready)
-        clock = self.rf_clock()
-        x, y = round(clock["left"] + clock["width"] / 2), round(clock["y"])
-        command(self.helper, "hover", x, y)
-        try:
-            self.wait(name, "samples", seconds=10, ready=lambda: self.rf_sample(total) is not None)
-            return self.rf_sample(total)
-        finally:
-            command(self.helper, "hover", x, y - 90)
+        for attempt in range(2):
+            # A slider or keyboard tip can suppress the first clock tooltip. Leave the
+            # clock and recheck the field and current bounds before entering it again.
+            evidence = name if not attempt else name + "-retry"
+            self.wait(evidence + "-clock", "Play", ready=ready)
+            clock = self.rf_clock()
+            x, y = round(clock["left"] + clock["width"] / 2), round(clock["y"])
+            command(self.helper, "hover", x, y)
+            try:
+                self.wait(evidence, "samples", seconds=6, ready=lambda: self.rf_sample(total) is not None)
+                return self.rf_sample(total)
+            except WindowWaitTimeout:
+                if attempt:
+                    raise
+            finally:
+                command(self.helper, "hover", x, y - 90)
 
     def click_seek(self, fraction):
         self.wait("seek-clock", "Play")
@@ -277,7 +288,9 @@ class Desktop:
                     start = index
         width, left, y, right = max(spans)
         assert width > 80, "Could not locate the RF slider"
-        command(self.helper, "click", round(left + fraction * (right-left)), y)
+        x = round(left + fraction * (right-left))
+        command(self.helper, "click", x, y)
+        command(self.helper, "hover", x, y - 90)
 
     def frame_number(self):
         for item in self.words:

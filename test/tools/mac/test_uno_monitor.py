@@ -1,7 +1,9 @@
 import unittest
 from unittest.mock import call, patch
 
-from uno_monitor import Desktop, qc_fixture_row
+from PIL import Image
+
+from uno_monitor import Desktop, WindowWaitTimeout, qc_fixture_row
 
 
 def word(text, left, y):
@@ -55,6 +57,59 @@ class MonitorLocatorTests(unittest.TestCase):
                 self.assertEqual(331_598_746, self.ui.read_rf_cursor("step", 960_000_000, field=target))
                 self.assertEqual([call("helper", "hover", 920, 611), call("helper", "hover", 920, 521)],
                                  command.call_args_list)
+
+    def test_seek_leaves_slider_before_reading_the_clock(self):
+        self.ui.helper = "helper"
+        self.ui.words = [word("00:00:16.5 / 00:00:48.0", 880, 615)]
+        image = Image.new("RGB", (1024, 768))
+        image.paste("white", (210, 624, 851, 625))
+        self.ui.wait = lambda *args: None
+        self.ui.shot = lambda name: image
+        with patch("uno_monitor.command") as command:
+            self.ui.click_seek(.35)
+            self.assertEqual([call("helper", "click", 434, 624), call("helper", "hover", 434, 534)],
+                             command.call_args_list)
+
+    def test_rf_cursor_reenters_the_clock_after_a_missed_hover(self):
+        self.ui.helper = "helper"
+        clock = "00:00:16.5 / 00:00:48.0"
+        attempts = 0
+
+        def wait(name, label, *, ready, **kwargs):
+            nonlocal attempts
+            if label == "Play":
+                self.ui.words = [word(clock, 880, 615 - attempts * 4), word("Field 2", 750, 595)]
+                self.assertTrue(ready())
+            else:
+                attempts += 1
+                if attempts == 1:
+                    raise WindowWaitTimeout("missing samples")
+                self.ui.words = [word("331,598,746 / 960,000,000 samples", 800, 570)]
+                self.assertTrue(ready())
+
+        self.ui.wait = wait
+        with patch("uno_monitor.command") as command:
+            self.assertEqual(331_598_746, self.ui.read_rf_cursor("seek", 960_000_000, field="Field 2"))
+            self.assertEqual([call("helper", "hover", 910, y) for y in (615, 525, 611, 521)],
+                             command.call_args_list)
+
+    def test_rf_cursor_fails_if_the_sample_tooltip_never_opens(self):
+        self.ui.helper = "helper"
+        self.ui.words = [word("00:00:16.5 / 00:00:48.0", 880, 615)]
+        attempts = 0
+
+        def wait(name, label, **kwargs):
+            nonlocal attempts
+            if label == "samples":
+                attempts += 1
+                raise WindowWaitTimeout("missing samples")
+
+        self.ui.wait = wait
+        with patch("uno_monitor.command") as command:
+            with self.assertRaisesRegex(AssertionError, "missing samples"):
+                self.ui.read_rf_cursor("seek", 960_000_000)
+            self.assertEqual(2, attempts)
+            self.assertEqual(call("helper", "hover", 910, 525), command.call_args)
 
     def test_rf_cursor_rejects_other_files_and_out_of_range_readings(self):
         for text in ("400,000 / 800,000 samples", "960,000,001 / 960,000,000 samples",
