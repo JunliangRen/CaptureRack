@@ -757,6 +757,30 @@ public sealed class RfFileMonitorTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task CompletedPausedSeekPreservesItsPublishedSnapshotAcrossReaderCleanup(bool spectrum)
+    {
+        var file = WriteSamples(new short[256], "0.048msps.raw");
+        await using var reader = new RfFileMonitorSession(file, null);
+        reader.RenderSpectrum = spectrum;
+        for (int position = 0; position < 64; position++)
+        {
+            await reader.SeekAsync(position);
+            var published = reader.Snapshot;
+            Assert.False(published.IsPlaying);
+            Assert.Equal(position, published.Position);
+            Assert.NotNull(published.Measurement);
+            await reader.PauseAsync(); // Join the worker even if the window was reported before cleanup.
+            Assert.Same(published, reader.Snapshot);
+            Assert.Same(published.Measurement, reader.TakeMeterReading());
+            Assert.Null(reader.TakeMeterReading());
+            await reader.WaitForSpectrumAsync();
+            Assert.Equal(spectrum, reader.Spectrum != null);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ClosingOrReplacingWhileAnOldCallbackDrainsCannotReviveASupersededFile(bool close)
     {
         var file = WriteSamples(new short[8192], "0.048msps.raw");

@@ -473,7 +473,7 @@ public sealed partial class RfFileWorkspace
         if (reading != null)
         {
             RfMeterRack.Show(reading, applyTransforms: false);
-            if (ShowWaveform) PaintInput(reading);
+            DecodedScope.PaintInput(reading, paced: false);
             long now = Environment.TickCount64;
             if (now >= nextTextUpdate)
             {

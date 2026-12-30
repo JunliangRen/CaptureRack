@@ -43,7 +43,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private Studio.StudioRfWaveform Waveform => DecodedScope.RfScopeViewbox;
     private global::CaptureRack.App.Controls.RfSpectrumPlot SpectrumPlot => InstrumentDeck.SpectrumBody.InstrumentFft;
     private ComboBox SignalPlane => DecodedScope.RfScopeSource;
-    private RfScopeSignal ScopeSignal => DecodedScope.SelectedSignal;
     private TextBlock ScopeReading => DecodedScope.RfScopeValue;
     private TextBlock ScopeScaleHigh => DecodedScope.RfScaleHigh;
     private Microsoft.UI.Xaml.Shapes.Polyline DecodedTrace => DecodedScope.RfScopeViewbox.First;
@@ -63,12 +62,10 @@ public sealed partial class RfFileWorkspace : UserControl
     private readonly RfFileMonitorOwner fileReaders = new();
     private RfFileMonitorSession? FileReader => fileReaders.Current;
     private RfPlaybackFile? file;
-    private RfMeasurement? displayedWaveform;
     private RfFileMonitorSnapshot? displayedState;
     private long? displayedPosition;
     private long displayedEpoch = -1;
     private long nextTextUpdate;
-    private long nextWaveformUpdate;
     private long? queuedSeek;
     private bool HasSeekTarget => Timeline.SeekPending || queuedSeek.HasValue;
     private bool seeking;
@@ -94,7 +91,7 @@ public sealed partial class RfFileWorkspace : UserControl
         FileTransport.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
         DecoderToolbar.Bind(StudioLabels.Get);
         BindTuningChoices();
-        CaptureRack.Studio.StudioRfScopeChoices.ApplyLanguage(SignalPlane, StudioLabels.Get);
+        DecodedScope.ApplyLanguage(StudioLabels.Get);
         BindDecoders();
         AudioMeter.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
         RfMeterRack.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
@@ -120,8 +117,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private TextBlock CapacityStatus => ReceiverOutput.InspectorStorageStatus;
 
     internal Studio.StudioCaptureWorkbench CaptureWorkbench => Workbench;
-
-    private readonly ComboBoxItem SwitchPlane;
 
     private Studio.StudioPreviewHud PictureHud => MonitorViewport.MonitorPicture.PreviewHudPill;
     private Studio.StudioPreviewPlaceholder IdlePreview => MonitorViewport.MonitorPicture.PreviewPlaceholder;
@@ -165,7 +160,7 @@ public sealed partial class RfFileWorkspace : UserControl
             UpdateInstrument();
         };
         SpectrumPlot.IdleText = StudioLabels.Get("ScopeWaiting");
-        SwitchPlane = CaptureRack.Studio.StudioRfScopeChoices.Populate(SignalPlane, StudioLabels.Get);
+        DecodedScope.InitializeSignals(StudioLabels.Get);
         InstrumentDeck.RfSpectrumChanged += UpdateInstrument;
         RfMeasurements.RfMeasureFlyout.Opened += (_, _) => UpdateMeasurementDetails(MeasurementSource(receiverMode ? ConfiguredRecording : null));
         ShowRfMetrics(null);
@@ -220,11 +215,7 @@ public sealed partial class RfFileWorkspace : UserControl
         DecoderToolbar.DisplayChanged += RepaintHeld;
         BindDecoders();
         PictureCanvas.SizeChanged += (_, _) => FitDecodedPicture();
-        SignalPlane.SelectionChanged += (_, _) =>
-        {
-            DecodedScope.ClearSignal();
-            UpdateInstrument();
-        };
+        DecodedScope.SignalChanged += UpdateInstrument;
         rfHistory.Changed += PresentClip;
         spaceClock.Tick += (_, _) => RefreshCapacity();
         Tuning.Edited += OnTuningEdited;
@@ -351,17 +342,11 @@ public sealed partial class RfFileWorkspace : UserControl
     private SplitSecondaryInstrument splitInstrument = SplitSecondaryInstrument.Vector;
     private bool SpectrumPanel => instrumentLayout.ShowsInstruments && instrumentLayout.PanelInstrument == SplitSecondaryInstrument.Spectrum;
     private bool ShowPcm => SpectrumPanel && InstrumentDeck.PcmSpectrumSelected;
-    private bool ShowWaveform => instrumentLayout.ShowsRfOscilloscope && ScopeSignal == RfScopeSignal.Input;
 
     private void ShowInputChannels(bool iq)
     {
         DecodedScope.ShowInputChannels(iq);
         RfMeterRack.IsIq = iq;
-    }
-
-    private void PaintInput(RfMeasurement measurement)
-    {
-        if (ScopeSignal == RfScopeSignal.Input) DecodedScope.RfScopeViewbox.Show(measurement);
     }
 
     private void UpdateInstrument()
@@ -384,7 +369,6 @@ public sealed partial class RfFileWorkspace : UserControl
             videoScopes = null;
             RepaintHeld();
         }
-        displayedWaveform = null;
         if (layout.ShowsRfOscilloscope) DrawSignalLine();
         UpdateAudioVisibility();
         RfMeterRack.Visibility = fullscreen ? Visibility.Collapsed : Visibility.Visible;
@@ -517,7 +501,7 @@ public sealed partial class RfFileWorkspace : UserControl
                 queuedSeek = null;
                 if (resume && position < active.File.Samples)
                 {
-                    DecodedTrace.Points.Clear();
+                    DecodedScope.ClearTraces();
                     StartPlayback(active, position);
                     break;
                 }
@@ -682,13 +666,7 @@ public sealed partial class RfFileWorkspace : UserControl
         var (spectrum, spectrumPending) = active.ReadSpectrum();
         if (spectrum != null) InstrumentDeck.PaintRfSpectrum(spectrum);
         long now = Environment.TickCount64;
-        if (ShowWaveform && state.Measurement is { } measurement &&
-            !ReferenceEquals(measurement, displayedWaveform) && (!state.IsPlaying || now >= nextWaveformUpdate))
-        {
-            PaintInput(measurement);
-            displayedWaveform = measurement;
-            nextWaveformUpdate = now + 33;
-        }
+        DecodedScope.PaintInput(state.Measurement, paced: state.IsPlaying);
         if (state != displayedState && (!state.IsPlaying || now >= nextTextUpdate))
         {
             displayedState = state;
@@ -767,11 +745,8 @@ public sealed partial class RfFileWorkspace : UserControl
     {
         RfMeterRack.Reset();
         SpectrumPlot.Clear();
-        DecodedScope.ScopeFft.Clear();
-        if (ScopeSignal == RfScopeSignal.Input) DecodedScope.RfScopeViewbox.First.Points.Clear();
-        DecodedScope.RfScopeViewbox.Second.Points.Clear();
-        displayedWaveform = null;
-        nextWaveformUpdate = 0;
+        // The UI may already have painted a new decoded field before observing the reader epoch.
+        DecodedScope.ResetInput(keepPictureSignal: true);
         ShowRfMetrics(null);
     }
 

@@ -69,6 +69,32 @@ public sealed class StudioInstrumentLayoutTests
     }
 
     [Theory]
+    [InlineData(RfScopeSignal.Input, false, true, true, true)]
+    [InlineData(RfScopeSignal.HeadSwitch, true, false, false, true)]
+    [InlineData(RfScopeSignal.Luma, true, false, true, false)]
+    [InlineData(RfScopeSignal.ChromaU, true, false, true, false)]
+    [InlineData(RfScopeSignal.ChromaV, true, false, true, false)]
+    [InlineData(RfScopeSignal.Spectrum, false, true, true, true)]
+    public void ScopeSelectionSeparatesPictureOwnershipFromHeadSwitchAvailability(
+        RfScopeSignal signal, bool usesPicture, bool raw, bool video, bool switchOnly)
+    {
+        Assert.Equal(usesPicture, RfScopePresentation.UsesPicture(signal));
+        Assert.Equal(raw, RfScopePresentation.CanSelect(signal, video: false, headSwitch: false));
+        Assert.Equal(video, RfScopePresentation.CanSelect(signal, video: true, headSwitch: false));
+        Assert.Equal(switchOnly, RfScopePresentation.CanSelect(signal, video: false, headSwitch: true));
+        Assert.True(RfScopePresentation.CanSelect(signal, video: true, headSwitch: true));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(6)]
+    public void MissingOrObsoleteScopeIsNeverAValidSelection(int index)
+    {
+        Assert.False(RfScopePresentation.CanSelect((RfScopeSignal)index, video: true, headSwitch: true));
+        Assert.False(RfScopePresentation.UsesPicture((RfScopeSignal)index));
+    }
+
+    [Theory]
     [InlineData(RfScopeSignal.Input, "FS")]
     [InlineData(RfScopeSignal.HeadSwitch, "FS")]
     [InlineData(RfScopeSignal.Luma, "120")]

@@ -163,8 +163,13 @@ public sealed class RfFileMonitorSession(RfPlaybackFile file, string? ffmpeg) : 
                 {
                     if (active == stop)
                     {
-                        snapshot = snapshot with { IsPlaying = false };
-                        RequestSpectrum();
+                        // A paused seek already published its final snapshot and unpaced spectrum in Report.
+                        // Do not replace that snapshot after the waiting UI has received it.
+                        if (play)
+                        {
+                            snapshot = snapshot with { IsPlaying = false };
+                            RequestSpectrum();
+                        }
                         active = null;
                         offerSamples = null;
                         playbackCancellation = CancellationToken.None;
@@ -193,8 +198,7 @@ public sealed class RfFileMonitorSession(RfPlaybackFile file, string? ffmpeg) : 
     private void RequestSpectrum(bool paced = false)
     {
         if (!renderSpectrum || (played?.SpectrumWindow ?? snapshot.Measurement) is not { } reading) return;
-        fft.TryRequestLatest(reading.A.Trace, reading.B?.Trace, reading.FullScale, file.Rate,
-            paced ? MinimumSpectrumInterval : TimeSpan.Zero);
+        fft.TryRequestLatest(reading, file.Rate, paced ? MinimumSpectrumInterval : TimeSpan.Zero);
     }
 
     public ValueTask DisposeAsync()

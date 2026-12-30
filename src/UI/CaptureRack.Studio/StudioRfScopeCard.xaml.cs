@@ -1,5 +1,7 @@
 using CaptureRack.App;
+using CaptureRack.Monitoring.Rf;
 using CaptureRack.Monitoring.Session;
+using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Microsoft.UI.Xaml;
@@ -9,13 +11,18 @@ namespace CaptureRack.Studio;
 
 public sealed partial class StudioRfScopeCard : Grid
 {
+    private readonly RfWaveformRefresh refresh = new();
     private RfDecoderSession? decoderSession;
     private bool filePlayback;
 
     public StudioRfScopeCard()
     {
         InitializeComponent();
-        RfScopeSource.SelectionChanged += (_, _) => ApplyDecoderScope();
+        RfScopeSource.SelectionChanged += (_, _) =>
+        {
+            ApplyDecoderScope();
+            RefreshSignal();
+        };
     }
 
     internal void BindDecoderScope(RfDecoderSession? session, bool playback = false)
@@ -29,25 +36,72 @@ public sealed partial class StudioRfScopeCard : Grid
 
     private void ApplyDecoderScope() => decoderSession?.SelectScope(filePlayback, SelectedSignal);
 
-    internal void SetVideoAvailable(bool available)
+    internal event Action? SignalChanged;
+
+    internal void InitializeSignals(Func<string, string> label)
     {
-        for (int i = (int)RfScopeSignal.Luma; i <= (int)RfScopeSignal.ChromaV; i++)
-            ((ComboBoxItem)RfScopeSource.Items[i]).IsEnabled = available;
-        if (!available && SelectedSignal is RfScopeSignal.Luma or RfScopeSignal.ChromaU or RfScopeSignal.ChromaV)
+        StudioRfScopeChoices.Populate(RfScopeSource, label);
+        ScopeFft.IdleText = label("ScopeWaiting");
+    }
+
+    internal void ApplyLanguage(Func<string, string> label)
+    {
+        StudioRfScopeChoices.ApplyLanguage(RfScopeSource, label);
+        ScopeFft.IdleText = label("ScopeWaiting");
+        // Refresh localized headings and switch status without selecting a different signal.
+        SignalChanged?.Invoke();
+    }
+
+    internal void SetAvailableSignals(bool video, bool headSwitch)
+    {
+        for (int i = 0; i < RfScopeSource.Items.Count; i++)
+            ((ComboBoxItem)RfScopeSource.Items[i]).IsEnabled =
+                RfScopePresentation.CanSelect((RfScopeSignal)i, video, headSwitch);
+        if (!RfScopePresentation.CanSelect(SelectedSignal, video, headSwitch))
             RfScopeSource.SelectedIndex = (int)RfScopeSignal.Input;
     }
 
-    internal void ClearSignal()
+    internal void ClearPictureSignal()
     {
+        if (RfScopePresentation.UsesPicture(SelectedSignal)) ClearSignal();
+    }
+
+    internal void ResetInput(bool keepPictureSignal)
+    {
+        ScopeFft.Clear();
+        if (!keepPictureSignal || SelectedSignal == RfScopeSignal.Input) ClearTraces();
+    }
+
+    internal void RefreshSignal()
+    {
+        ClearSignal();
+        SignalChanged?.Invoke();
+    }
+
+    private void ClearSignal()
+    {
+        ClearTraces();
+        RfScopeValue.Text = "";
+    }
+
+    internal void ClearTraces()
+    {
+        refresh.Reset();
         RfScopeViewbox.First.Points.Clear();
         RfScopeViewbox.Second.Points.Clear();
-        RfScopeValue.Text = "";
+    }
+
+    internal void PaintInput(RfMeasurement? measurement, bool paced)
+    {
+        if (measurement != null && Visibility == Visibility.Visible && SelectedSignal == RfScopeSignal.Input &&
+            refresh.TryPaint(measurement, Environment.TickCount64, paced))
+            RfScopeViewbox.Show(measurement);
     }
 
     internal void DrawDecoded(RfPreviewDecoder.FieldPair pair, int fieldMode, bool firstField, bool fullRaster, Func<string, string> label)
     {
         var signal = SelectedSignal;
-        if (signal is not (RfScopeSignal.HeadSwitch or RfScopeSignal.Luma or RfScopeSignal.ChromaU or RfScopeSignal.ChromaV)) return;
+        if (!RfScopePresentation.UsesPicture(signal)) return;
         var points = new PointCollection();
         void Add(double x, double y) => points.Add(new Point(x, y));
         if (signal == RfScopeSignal.HeadSwitch)

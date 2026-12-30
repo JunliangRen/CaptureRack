@@ -179,11 +179,9 @@ public sealed partial class MainWindow : Window
     private Studio.StudioVectorscope VectorBody => InstrumentDeck.VectorBody;
     private Studio.StudioSpectrumBody SpectrumBody => InstrumentDeck.SpectrumBody;
     private Studio.StudioEventList EventsBody => InstrumentDeck.EventsBody;
-    private TextBlock RfHeading => InstrumentDeck.RfStage.RfHeading;
     private TextBlock RfScopeValue => InstrumentDeck.RfStage.RfScopeValue;
     private ComboBox RfScopeSource => InstrumentDeck.RfStage.RfScopeSource;
     private TextBlock RfScaleHigh => InstrumentDeck.RfStage.RfScaleHigh;
-    private TextBlock RfScaleLow => InstrumentDeck.RfStage.RfScaleLow;
     private Studio.StudioRfWaveform RfScopeViewbox => InstrumentDeck.RfStage.RfScopeViewbox;
     private Controls.RfSpectrumPlot ScopeFft => InstrumentDeck.RfStage.ScopeFft;
 
@@ -217,9 +215,9 @@ public sealed partial class MainWindow : Window
         MonitorViewport.MonitorPicture.CompleteDoubleTap = PreviewFullscreenGesture.Complete;
         MonitorViewport.MonitorPicture.FullscreenRequested += () => SetPreviewFullscreen(!previewFullscreen);
         MonitorViewport.RatioCommitted += value => { splitPreviewRatio = value; SettingsChanged(); };
-        RfScopeSource.SelectionChanged += RfScope_Changed;
+        RfStage.SignalChanged += RefreshSignalScope;
         InstrumentDeck.RfSpectrumChanged += RfSpectrumSourceChanged;
-        Studio.StudioRfScopeChoices.Populate(RfScopeSource, L);
+        RfStage.InitializeSignals(L);
         SplitRightSwitcher.Selected += instrument => ApplySecondaryInstrument(splitSecondary = instrument);
         SpectrumBody.SpectrumPlot.SizeChanged += SpectrumPlot_SizeChanged;
         EventsToolbar.Bind(EventsBody);
@@ -819,7 +817,7 @@ public sealed partial class MainWindow : Window
         RfMeterRack.Visibility = IsRfActive ? Visibility.Visible : Visibility.Collapsed;
         bool revealScope = arrangement.ShowsRfOscilloscope && RfStage.Visibility != Visibility.Visible;
         StageGrid.ApplyLayout(arrangement, splitPreviewRatio);
-        if (revealScope) RefreshSignalScope();
+        if (revealScope) RfStage.RefreshSignal();
         if (arrangement.ShowsInstruments) RefreshSecondaryInstrument(arrangement.PanelInstrument);
 
         UpdateRfFileSpectrum();

@@ -370,6 +370,8 @@ internal static class StudioWindowContract
         // The fixture contains 1.92 seconds of valid PAL before three seconds of silence.
         await until(() => position() >= 40_000_000 && bitmap() != null && hasTrace(), "PAL picture at start of gap");
         var retained = bitmap();
+        var range = (TextBlock)scope.FindName("RfScopeValue");
+        if (string.IsNullOrEmpty(range.Text)) throw new InvalidDataException("Missing range before decoder replacement.");
         var previous = CurrentDecoder(scope) ?? throw new InvalidDataException("Missing decoder before the PAL switch.");
         int finalThreads = threads.Value == 2 ? 3 : 2;
         threads.Value = 1;
@@ -379,7 +381,7 @@ internal static class StudioWindowContract
         await until(() => CurrentDecoder(scope) is { } next && next != previous && UsesThreads(next, finalThreads),
             "only the last decoder selection runs after the UI turn");
         await Task.Delay(75);
-        if (!ReferenceEquals(bitmap(), retained) || !hasTrace())
+        if (!ReferenceEquals(bitmap(), retained) || !hasTrace() || string.IsNullOrEmpty(range.Text))
             throw new InvalidDataException("Switching video decoder blanked the last picture or its waveform before lock timed out.");
     }
 
@@ -414,12 +416,24 @@ internal static class StudioWindowContract
             throw new InvalidDataException("A playing seek blanked the picture before the replacement decoder timed out.");
         if (hasTrace())
             throw new InvalidDataException("The RF scope still shows a signal line from the previous file position.");
+        var range = (TextBlock)scope.FindName("RfScopeValue");
+        var selector = (ComboBox)scope.FindName("RfScopeSource");
+        bool staleRange = !string.IsNullOrEmpty(range.Text);
+        if (Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_CHECK") is { Length: > 0 } directory)
+            File.WriteAllText(Path.Combine(directory, "rf-seek-scope.json"), JsonSerializer.Serialize(new { staleRange }));
+        foreach (var signal in new[] { RfScopeSignal.ChromaU, RfScopeSignal.ChromaV, RfScopeSignal.Luma })
+        {
+            selector.SelectedIndex = (int)signal;
+            if (bitmap() == null || hasTrace() || !string.IsNullOrEmpty(range.Text))
+                throw new InvalidDataException($"Switching to {signal} reused the old position or cleared the held picture.");
+        }
         await until(() => playing() && bitmap() == null && !hasTrace(), "held seek picture expires during sustained loss");
         if (CurrentDecoder(scope) != destination)
             throw new InvalidDataException("A queued switch replaced the destination decoder.");
         seek(108_000_000);
         await until(() => playing() && position() >= 108_000_000 && bitmap() != null && hasTrace(),
             "picture and waveform reacquired at new file position");
+        if (string.IsNullOrEmpty(range.Text)) throw new InvalidDataException("Missing range after reacquisition.");
     }
 
     internal static async Task SeekPlayingVideoToEndAsync(long end, Action<long> seek, Func<Task> play, Func<long> position,
@@ -798,6 +812,10 @@ internal static class StudioWindowContract
 
     internal static void CheckRfComponents(ComboBox selector, bool video)
     {
+        if (selector.Items.Count != 6 ||
+            !((ComboBoxItem)selector.Items[(int)RfScopeSignal.Input]).IsEnabled ||
+            !((ComboBoxItem)selector.Items[(int)RfScopeSignal.Spectrum]).IsEnabled)
+            throw new InvalidDataException("ADC and FFT must remain selectable independently of the decoder.");
         foreach (var signal in new[] { RfScopeSignal.Luma, RfScopeSignal.ChromaU, RfScopeSignal.ChromaV })
             if (((ComboBoxItem)selector.Items[(int)signal]).IsEnabled != video)
                 throw new InvalidDataException($"Unexpected {signal} availability with video={video}.");

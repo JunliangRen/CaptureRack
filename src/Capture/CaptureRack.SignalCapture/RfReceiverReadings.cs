@@ -20,7 +20,7 @@ public sealed class RfReceiverReadings(int sampleRate)
 
     public RfFftFrame? ReadDisplaySpectrum()
     {
-        if (Latest is { } m) fft.TryRequestLatest(m.A.Trace, m.B?.Trace, m.FullScale, SampleRate, RfFftAnalyzer.DisplayInterval);
+        if (Latest is { } m) fft.TryRequestLatest(m, SampleRate, RfFftAnalyzer.DisplayInterval);
         return fft.PeekLatest();
     }
 }

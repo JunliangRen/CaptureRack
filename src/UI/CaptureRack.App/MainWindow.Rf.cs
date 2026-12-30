@@ -19,7 +19,6 @@ public sealed partial class MainWindow
     private Slider RfSeek => Timeline.Seek;
 
     private Microsoft.UI.Xaml.Shapes.Polyline RfTraceA => RfScopeViewbox.First;
-    private Microsoft.UI.Xaml.Shapes.Polyline RfTraceB => RfScopeViewbox.Second;
 
     private Studio.StudioRfTimeline Timeline => RfPlaybackBar.Timeline;
     private TextBlock RfPlaybackTime => RfPlaybackBar.RfPlaybackTime;
@@ -41,7 +40,6 @@ public sealed partial class MainWindow
     private readonly RfFftAnalyzer rfFftAnalyzer = new();
     private readonly RfFileMonitorOwner rfFileReaders = new();
     private RfFileMonitorSession? FileReader => rfFileReaders.Current;
-    private long lastRfTracePaint;
     private long lastRfPositionPaint;
     private readonly RfInspectionRequests fieldRenders = new();
     private readonly RfFileProbe rfFileProbe = new();
@@ -65,7 +63,6 @@ public sealed partial class MainWindow
         displayedRfMeasurement = null;
         lastRfStatusPaint = 0;
         lastRfPositionPaint = 0;
-        lastRfTracePaint = 0;
         lastRfStatusClips = 0;
         if (recentRfClip)
         {
@@ -74,10 +71,8 @@ public sealed partial class MainWindow
         }
         SpectrumBody.InstrumentFft.Clear();
         rfFftAnalyzer.Reset();
-        ScopeFft.Clear();
+        RfStage.ResetInput(keepPictureSignal: false);
         SpectrumBody.Clear();
-        RfTraceA.Points.Clear();
-        RfTraceB.Points.Clear();
         RfMeterRack.Reset();
     }
 
@@ -92,16 +87,8 @@ public sealed partial class MainWindow
     private void ApplyRfLanguage()
     {
         rfInspector.Bind(L);
-        RfHeading.Text = L("RfWaveform");
-        Studio.StudioRfScopeChoices.ApplyLanguage(RfScopeSource, L);
-        var scopeIdx = RfScopeSource.SelectedIndex;
-        if (scopeIdx >= 0)
-        {
-            RfScopeSource.SelectedIndex = -1;
-            RfScopeSource.SelectedIndex = scopeIdx;
-        }
+        RfStage.ApplyLanguage(L);
         RfMeterRack.ApplyLanguage(L, settingsCulture);
-        ScopeFft.IdleText = L("ScopeWaiting");
         SpectrumBody.InstrumentFft.IdleText = L("ScopeWaiting");
         RfPlaybackBar.ApplyLanguage(L, settingsCulture);
         if (IsRfActive)
@@ -156,7 +143,7 @@ public sealed partial class MainWindow
         }
         if (rfAudio is null) StereoMeter.SetPreviewTrackStatus(null);
         else RenderRfAudio();
-        RfStage.SetVideoAvailable(RfHasVideoOutput);
+        RfStage.SetAvailableSignals(RfHasVideoOutput, headSwitch: true);
         UpdateAudioMeterVisibility(lastWindowWidth);
         UpdateRfSpectrumSource();
     }
@@ -277,9 +264,7 @@ public sealed partial class MainWindow
         if (hadPicture) { ResetPreview(null); ClearRfVideoScopes(); }
 #endif
         rfInspector.PreviewOptions.ExitTemporaryFieldHold();
-        if (RfScopeValue is null) return;
-        if (RfScopeSource.SelectedIndex != 5) RfScopeValue.Text = "";
-        if (RfScopeSource.SelectedIndex is > 0 and <= 4) RfTraceA.Points.Clear();
+        RfStage.ClearPictureSignal();
         UpdateRfPlaybackActions();
     }
 
@@ -329,13 +314,9 @@ public sealed partial class MainWindow
     }
 #endif
 
-    private void RfScope_Changed(object sender, SelectionChangedEventArgs args) => RefreshSignalScope();
-
     private void RefreshSignalScope()
     {
-        if (RfScopeValue is null || RfScopeViewbox is null || RfScaleLow is null) return;
         var signal = RfStage.SelectedSignal;
-        RfStage.ClearSignal();
         RfStage.ShowSignal(RfMeterRack.IsIq, L);
         UpdateRfFileSpectrum();
         if (signal == RfScopeSignal.Spectrum)
@@ -1019,7 +1000,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        rfFftAnalyzer.TryRequestLatest(measurement.A.Trace, measurement.B?.Trace, measurement.FullScale, rate.Value,
+        rfFftAnalyzer.TryRequestLatest(measurement, rate.Value,
             force ? TimeSpan.Zero : RfFftAnalyzer.DisplayInterval);
     }
 
@@ -1081,15 +1062,7 @@ public sealed partial class MainWindow
     private void PaintRfInstruments(RfMeasurement m, bool deferMeterPaint = false)
     {
         RfMeterRack.Show(m, applyTransforms: !deferMeterPaint);
-        if (RfStage.Visibility == Visibility.Visible && RfScopeSource.SelectedIndex == 0)
-        {
-            long now = Environment.TickCount64;
-            if (lastRfTracePaint == 0 || now - lastRfTracePaint >= 33)
-            {
-                lastRfTracePaint = now;
-                RfScopeViewbox.Show(m);
-            }
-        }
+        RfStage.PaintInput(m, paced: true);
     }
 
 }

@@ -20,6 +20,17 @@ public enum RfScopeSignal { Input, HeadSwitch, Luma, ChromaU, ChromaV, Spectrum 
 
 public static class RfScopePresentation
 {
+    public static bool UsesPicture(RfScopeSignal signal) =>
+        signal is RfScopeSignal.HeadSwitch or RfScopeSignal.Luma or RfScopeSignal.ChromaU or RfScopeSignal.ChromaV;
+
+    public static bool CanSelect(RfScopeSignal signal, bool video, bool headSwitch) => signal switch
+    {
+        RfScopeSignal.Input or RfScopeSignal.Spectrum => true,
+        RfScopeSignal.HeadSwitch => headSwitch,
+        RfScopeSignal.Luma or RfScopeSignal.ChromaU or RfScopeSignal.ChromaV => video,
+        _ => false
+    };
+
     public static string AxisLimit(RfScopeSignal signal) => signal switch
     {
         RfScopeSignal.Luma => "120",

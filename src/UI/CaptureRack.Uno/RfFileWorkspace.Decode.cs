@@ -90,10 +90,7 @@ public sealed partial class RfFileWorkspace
             selectedMode = DecoderToolbar.SelectedMode();
             bool video = selectedMode != null && DecoderToolbar.PreviewType.HasPicture();
             MonitorOptions.ApplyCapabilities(WorkspaceCapabilities.Rf.WithDecodedTracks(video, selectedMode is { Options.AudioTrack: not PreviewAudioTrack.None }), video, false, true);
-            DecodedScope.SetVideoAvailable(video);
-            bool tape = video && RfSwitchTrigger.Supports(selectedMode!.Options);
-            SwitchPlane.IsEnabled = tape;
-            if (!tape && ScopeSignal == RfScopeSignal.HeadSwitch) SignalPlane.SelectedIndex = 0;
+            DecodedScope.SetAvailableSignals(video, headSwitch: video && RfSwitchTrigger.Supports(selectedMode!.Options));
             if (selectHifiFile && catalog.AudioOnly && selectedMode != null) SelectLayout(WorkspaceLayoutMode.Focus);
             UpdateInstrument();
             UpdateAudioVisibility();
@@ -286,7 +283,9 @@ public sealed partial class RfFileWorkspace
 
     private void DrawSignalLine()
     {
-        if (instrumentLayout.ShowsRfOscilloscope && decodedFrame?.SourceTag is RfPreviewDecoder.FieldPair pair)
+        // A retained picture can cover decoder startup, but cannot supply samples for a new scope selection.
+        if (!pictureContinuity.AwaitingReplacement && instrumentLayout.ShowsRfOscilloscope &&
+            decodedFrame?.SourceTag is RfPreviewDecoder.FieldPair pair)
             DecodedScope.DrawDecoded(pair, pair.FieldMode, held == null && displayFirstField, pair.FullRaster, StudioLabels.Get);
     }
 

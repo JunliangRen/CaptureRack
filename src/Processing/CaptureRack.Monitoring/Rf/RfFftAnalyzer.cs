@@ -1,5 +1,6 @@
 using System.Numerics;
 using CaptureRack.Audio;
+using CaptureRack.SignalCapture;
 
 namespace CaptureRack.Monitoring.Rf;
 
@@ -35,6 +36,9 @@ public sealed class RfFftAnalyzer
     // Requests borrow both arrays: callers supply a completed, immutable sample window.
     public void Request(int[] trace, int[]? q, int fullScale, int rate) =>
         Queue(trace, q, fullScale, rate, TimeSpan.Zero, onlyIfChanged: false);
+
+    public bool TryRequestLatest(RfMeasurement measurement, int rate, TimeSpan minimumInterval) =>
+        TryRequestLatest(measurement.A.Trace, measurement.B?.Trace, measurement.FullScale, rate, minimumInterval);
 
     // Display polls may see the same immutable window after input stops or a layout changes.
     public bool TryRequestLatest(int[] trace, int[]? q, int fullScale, int rate, TimeSpan minimumInterval) =>

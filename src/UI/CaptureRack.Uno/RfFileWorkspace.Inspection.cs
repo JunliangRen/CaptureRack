@@ -133,8 +133,7 @@ public sealed partial class RfFileWorkspace
         ClearVideoScopes();
         UpdatePlaceholder();
         DecodedPicture.Source = null;
-        if (ScopeSignal is not (RfScopeSignal.Input or RfScopeSignal.Spectrum)) DecodedTrace.Points.Clear();
-        ScopeReading.Text = "";
+        DecodedScope.ClearPictureSignal();
         MonitorOptions.SetNtscGuideAvailable(false);
         PictureLayers.ClearGuides();
         if (receiverMode) DecoderStatus.Text = receiverStatus;

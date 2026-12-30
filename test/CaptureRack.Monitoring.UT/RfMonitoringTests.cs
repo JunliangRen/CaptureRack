@@ -2,6 +2,7 @@ using System.Numerics;
 using CaptureRack.App;
 using CaptureRack.Audio;
 using CaptureRack.Monitoring.Rf;
+using CaptureRack.SignalCapture;
 using Xunit;
 
 namespace CaptureRack.Monitoring.UT;
@@ -198,6 +199,63 @@ public class RfMonitoringTests
         Assert.True(Paint(final));
         await analyzer.WhenIdleAsync().WaitAsync(TestContext.Current.CancellationToken);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WaveformRefreshTracksOnlyPaintedWindowsAndResetsOnSelection(bool iq)
+    {
+        var refresh = new RfWaveformRefresh();
+        var first = Window(iq);
+        var second = Window(iq);
+        Assert.True(refresh.TryPaint(first, 1, paced: true));
+        Assert.False(refresh.TryPaint(second, 33, paced: true));
+        Assert.True(refresh.TryPaint(second, 34, paced: true));
+        Assert.False(refresh.TryPaint(second, 80, paced: true));
+        Assert.False(refresh.TryPaint(second, 81, paced: false));
+        refresh.Reset();
+        Assert.True(refresh.TryPaint(second, 82, paced: true));
+        refresh.Reset();
+        Assert.True(refresh.TryPaint(first, 83, paced: true));
+    }
+
+    [Fact]
+    public void UnpacedWindowBypassesPlaybackDelayAndStartsANewInterval()
+    {
+        var refresh = new RfWaveformRefresh();
+        var adc = Window(false);
+        var iq = Window(true);
+        Assert.True(refresh.TryPaint(adc, 100, paced: true));
+        Assert.True(refresh.TryPaint(iq, 102, paced: false));
+        Assert.True(refresh.TryPaint(adc, 103, paced: false));
+        Assert.False(refresh.TryPaint(iq, 135, paced: true));
+        Assert.True(refresh.TryPaint(iq, 136, paced: true));
+    }
+
+    [Theory]
+    [InlineData(false, 20_000_000)]
+    [InlineData(true, 1_024_000)]
+    public async Task SpectrumFromMeasurementMatchesTheOriginalChannelsAndCalibration(bool iq, int rate)
+    {
+        var window = Window(iq);
+        var analyzer = new RfFftAnalyzer();
+        Assert.True(analyzer.TryRequestLatest(window, rate, TimeSpan.Zero));
+        await analyzer.WhenIdleAsync().WaitAsync(TestContext.Current.CancellationToken);
+        var actual = Assert.IsType<RfFftFrame>(analyzer.PeekLatest());
+        var expected = RfFftAnalyzer.Compute(window.A.Trace, window.B?.Trace ?? [], window.FullScale, rate);
+        Assert.Equal(iq, actual.IsIq);
+        Assert.Equal(expected.StartHz, actual.StartHz);
+        Assert.Equal(expected.EndHz, actual.EndHz);
+        Assert.Equal(expected.Levels, actual.Levels);
+        Assert.False(analyzer.TryRequestLatest(window with { Frames = 16 }, rate, TimeSpan.Zero));
+        Assert.True(analyzer.TryRequestLatest(window, rate * 2, TimeSpan.Zero));
+        await analyzer.WhenIdleAsync().WaitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(2 * expected.EndHz, analyzer.PeekLatest()!.EndHz);
+    }
+
+    private static RfMeasurement Window(bool iq) => new(8, iq ? 128 : 512,
+        new(-96, 96, 0, 0, [96, 0, -96, 0, 96, 0, -96, 0]),
+        iq ? new(-64, 64, 0, 0, [0, 64, 0, -64, 0, 64, 0, -64]) : null);
 
     private sealed class SpectrumClock : TimeProvider
     {
