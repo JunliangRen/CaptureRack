@@ -97,7 +97,7 @@ public static class QcReports
         var output = ReportPaths.For(path);
         var began = DateTimeOffset.UtcNow;
         var problems = new List<string>();
-        var warnings = CaptureWarnings(capture);
+        List<string> warnings = [];
         if (recordingReportError != null)
             warnings.Add($"Recording report unavailable: {recordingReportError}");
         NativeCaptureReport? native = null;
@@ -127,7 +127,7 @@ public static class QcReports
                     try { native = await NativeCaptureReport.ReadAsync(path, cancellation); }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
                     {
-                        warnings.Add($"Could not read the DirectShow recording report: {ex.Message}");
+                        warnings.Add($"Could not read the camera recording report: {ex.Message}");
                     }
                 }
 
@@ -207,6 +207,7 @@ public static class QcReports
         if (encoded && counts is null)
             await UpdateEncodingReportAsync(path, null, status, began, warnings);
 
+        warnings.InsertRange(0, CaptureWarnings(capture, native));
         var summary = status switch
         {
             QcStatus.Passed => $"Decoded {counts!.VideoFrames:N0} video frames and {counts.AudioSampleFrames:N0} PCM sample frames.",
@@ -220,8 +221,7 @@ public static class QcReports
                 fileBytes,
                 capture,
                 nativeRecording = native,
-                verificationBasis = capture is not null ? "CaptureRack recording settings and write counts" :
-                    native is not null ? "DirectShow recording report and full decode" : "Media stream metadata and full decode; original capture settings unavailable",
+                verificationBasis = VerificationBasis(capture, native),
                 qc = new
                 {
                     status,
@@ -250,12 +250,24 @@ public static class QcReports
         };
     }
 
-    internal static List<string> CaptureWarnings(QcCaptureLog? capture)
+    private static string VerificationBasis(QcCaptureLog? capture, NativeCaptureReport? native)
+    {
+        if (capture is not null)
+            return "CaptureRack recording settings and write counts";
+        if (native is null)
+            return "Media stream metadata and full decode; original capture settings unavailable";
+        var backend = native.CaptureBackend ?? "Camera";
+        return $"{backend} recording report and full decode";
+    }
+
+    internal static List<string> CaptureWarnings(QcCaptureLog? capture, NativeCaptureReport? native = null)
     {
         List<string> warnings = [];
         if (capture is null)
         {
-            warnings.Add("Original capture settings and signal events are unavailable for this file.");
+            warnings.Add(native is null
+                ? "Original capture settings and signal events are unavailable for this file."
+                : "The camera recording report does not include signal lock events.");
             return warnings;
         }
 

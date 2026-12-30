@@ -356,7 +356,7 @@ def main(app, evidence, *, firewire_device=None, decklink_device=None):
                                    CAPTURERACK_WINDOW_AVCAMERA=str(library), CAPTURERACK_UNO_PREFERENCES=str(prefs),
                                    CAPTURERACK_TEST_JPEG=str(jpeg), CAPTURERACK_TEST_MPEG2=str(case / "frame.m2v")),
                                    stdout=log, stderr=subprocess.STDOUT, timeout=180, check=True)
-                subprocess.run([sys.executable, mpeg2_check, "verify", case], check=True)
+                subprocess.run([sys.executable, mpeg2_check, "verify", case, "AVFoundation"], check=True)
                 subprocess.run([sys.executable, fixture.with_name("verify_camera_clips.py"), case], check=True)
                 saved = json.loads(prefs.read_bytes())
                 assert saved["CaptureBackendId"] == "macos.avfoundation" and saved["Camera"]["AudioDeviceId"] == "mic-B", saved

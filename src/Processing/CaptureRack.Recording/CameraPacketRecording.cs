@@ -339,6 +339,7 @@ public sealed class CameraPacketRecording
                         audio is null ? 0 : audioEvidence.WrittenBytes / audio.BlockAlign,
                         attempts, failure)
                     {
+                        CaptureBackend = NativeCaptureReport.KnownBackend(source),
                         WriterRejectedPackets = RejectedPackets,
                         DriverDroppedVideoFrames = driverDropped >= 0 ? driverDropped : null,
                         InputVideoSequence = videoSequence.Snapshot()

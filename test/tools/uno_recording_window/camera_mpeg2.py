@@ -11,7 +11,7 @@ def generate(case, size, rate):
                     "-frames:v", "1", "-threads", "1", "-c:v", "mpeg2video", "-f", "mpeg2video", case / "frame.m2v"], check=True)
 
 
-def verify(case):
+def verify(case, backend):
     reference = (case / "frame.m2v").read_bytes()
     expected = "SHA256:" + hashlib.sha256(reference).hexdigest()
     clips = json.loads((case / "mpeg2-clips.json").read_bytes())
@@ -20,7 +20,10 @@ def verify(case):
         path = Path(name)
         assert path.suffix == ".mp4", path
         report = json.loads(Path(name + ".recording.json").read_bytes())
-        qc = json.loads(path.with_suffix(".capture.json").read_bytes())["qc"]
+        log = json.loads(path.with_suffix(".capture.json").read_bytes())
+        assert report["captureBackend"] == log["nativeRecording"]["captureBackend"] == backend
+        assert log["verificationBasis"] == f"{backend} recording report and full decode"
+        qc = log["qc"]
         packets = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
             "-show_packets", "-show_entries", "packet=data_hash", "-show_data_hash", "sha256", "-of", "json", name]))["packets"]
         counts = report["videoCounts"]
@@ -47,6 +50,6 @@ if __name__ == "__main__":
     if sys.argv[1] == "generate":
         generate(case, *sys.argv[3:])
     elif sys.argv[1] == "verify":
-        verify(case)
+        verify(case, sys.argv[3])
     else:
         raise ValueError(sys.argv[1])

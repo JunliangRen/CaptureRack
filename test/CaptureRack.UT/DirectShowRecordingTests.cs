@@ -298,6 +298,12 @@ public sealed class DirectShowRecordingTests
             Assert.True(unixQc.Status == QcStatus.Passed, unixQc.Summary);
             Assert.Equal(qc.DecodedVideoFrames, unixQc.DecodedVideoFrames);
             Assert.Equal(qc.DecodedAudioSampleFrames, unixQc.DecodedAudioSampleFrames);
+            foreach (var (result, backend) in new[] { (qc, "DirectShow"), (unixQc, "V4L2") })
+            {
+                using var log = JsonDocument.Parse(await File.ReadAllBytesAsync(result.CaptureLog, cancellation));
+                Assert.Equal(backend, log.RootElement.GetProperty("nativeRecording").GetProperty("captureBackend").GetString());
+                Assert.Equal($"{backend} recording report and full decode", log.RootElement.GetProperty("verificationBasis").GetString());
+            }
             // FFmpeg may split PCM at different packet boundaries. Hash the whole decoded stream.
             var expectedAudio = System.Security.Cryptography.SHA256.HashData(Enumerable.Repeat(pcm, 10).SelectMany(block => block).ToArray());
             foreach (var clip in paths)

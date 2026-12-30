@@ -26,6 +26,28 @@ public sealed record NativeCaptureReport(
     NativeCaptureFormat Video, NativeCaptureFormat? Audio, NativeCaptureCounts VideoCounts, NativeCaptureCounts? AudioCounts,
     long? ExpectedVideoFrames, long PcmSampleFrames, IReadOnlyList<NativeContainerAttempt> ContainerAttempts, string? Error)
 {
+    // Optional for older clips. The machine doing QC need not be the one that recorded the file.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    [System.Text.Json.Serialization.JsonConverter(typeof(BackendConverter))]
+    public string? CaptureBackend { get; init; }
+
+    // Bad optional provenance must not discard the negotiated formats and expected counts.
+    private sealed class BackendConverter : System.Text.Json.Serialization.JsonConverter<string>
+    {
+        public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.String)
+                return KnownBackend(reader.GetString());
+            reader.Skip();
+            return null;
+        }
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value);
+    }
+
+    internal static string? KnownBackend(string? source) => source is "DirectShow" or "V4L2" or "AVFoundation" ? source : null;
+
     public long? WriterRejectedPackets { get; init; }
     public long? DriverDroppedVideoFrames { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

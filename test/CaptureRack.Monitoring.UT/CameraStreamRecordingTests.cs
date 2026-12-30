@@ -44,6 +44,7 @@ public sealed class CameraStreamRecordingTests
             }
             var json = await File.ReadAllTextAsync(NativeCaptureReport.PathFor(media), token);
             var report = System.Text.Json.JsonSerializer.Deserialize<NativeCaptureReport>(json, ReportOptions)!;
+            Assert.Equal(backend, report.CaptureBackend);
             Assert.Equal("MPEG2", report.Video.Encoding);
             Assert.Equal(withHeader ? 2 : 1, report.VideoCounts.ReceivedPackets);
             Assert.Equal(withHeader ? 1 : 0, report.VideoCounts.WrittenPackets);

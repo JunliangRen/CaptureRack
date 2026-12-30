@@ -228,7 +228,7 @@ def main(app, evidence, hook=None):
         result = json.loads((case / "v4l2-window.json").read_bytes())
         assert result["mode"] == mode and (mode == "real" or result["count"] == int(mode == "fixture")), result
         if mode == "fixture":
-            subprocess.run([sys.executable, tools / "uno_recording_window/camera_mpeg2.py", "verify", case], check=True)
+            subprocess.run([sys.executable, tools / "uno_recording_window/camera_mpeg2.py", "verify", case, "V4L2"], check=True)
             verify_clips(case)
             verify_raw_formats(case)
             verify_pcm_clips(case)
