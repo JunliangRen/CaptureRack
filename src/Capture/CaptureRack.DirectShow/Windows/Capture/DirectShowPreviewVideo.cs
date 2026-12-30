@@ -1,3 +1,4 @@
+using CaptureRack.DeckLink;
 using CaptureRack.Monitoring.Video;
 
 namespace CaptureRack.DirectShow.Windows.Capture;
@@ -31,6 +32,17 @@ public static class DirectShowPreviewVideo
         return encoding != null && (IsJpeg(encoding) ? count > 0 :
             CameraPreviewPixels.HasCompleteRawFrame(format.Width!.Value, format.Height!.Value, encoding, format.ImageBytes, count));
     }
+
+    internal static CameraPreviewPicture Picture(DirectShowFormat video, string encoding) =>
+        new(video.Width!.Value, video.Height!.Value, encoding, video.FieldOrder switch
+        {
+            "top-first" => PreviewScanMode.TopFirst,
+            "bottom-first" => PreviewScanMode.BottomFirst,
+            "progressive" => PreviewScanMode.Progressive,
+            _ => PreviewScanMode.Unknown
+        }, video.FramesPerSecond ?? 0, video.DisplayAspectRatio ?? 0,
+            // DirectShow JPEG output is already a complete image. Keep the input scan in the caption.
+            separateFields: !IsJpeg(encoding));
 
     public static (int Width, int Height) DisplaySize(int width, int height) =>
         CameraPreviewPixels.DisplaySize(width, height);

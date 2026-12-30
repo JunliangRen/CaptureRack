@@ -1,5 +1,4 @@
 using CaptureRack.Audio;
-using System.Buffers;
 using System.Threading.Channels;
 using CaptureRack.Core;
 using CaptureRack.DeckLink;
@@ -187,36 +186,20 @@ internal sealed class DirectShowPreviewSession(PreviewFeed feed, DirectShowGraph
                         break;
                     var video = NegotiatedVideo!;
                     var encoding = samples.Encoding!;
-                    var (width, height) = DirectShowPreviewVideo.DisplaySize(video.Width!.Value, video.Height!.Value);
-                    var jpeg = DirectShowPreviewVideo.IsJpeg(encoding);
-                    var scanMode = video.FieldOrder switch
-                    {
-                        "top-first" => PreviewScanMode.TopFirst,
-                        "bottom-first" => PreviewScanMode.BottomFirst,
-                        "progressive" => PreviewScanMode.Progressive,
-                        _ => PreviewScanMode.Unknown
-                    };
-                    bool? topFirst = jpeg ? null : scanMode switch
-                    {
-                        PreviewScanMode.TopFirst => true,
-                        PreviewScanMode.BottomFirst => false,
-                        _ => null
-                    };
-                    if (topFirst.HasValue && height > 1)
-                        height &= ~1;
+                    var picture = DirectShowPreviewVideo.Picture(video, encoding);
                     try
                     {
-                        using var image = jpeg
-                            ? new PreviewImage(await decodeJpeg(raw, width, height).ConfigureAwait(false), width, height, pooled: false)
-                            : DecodeRaw(raw, video, encoding, width, height);
-                        if (image is not null)
+                        if (DirectShowPreviewVideo.IsJpeg(encoding))
                         {
-                            feed.SubmitDecodedFrame(image.Bytes, width, height, topFirst, video.FramesPerSecond ?? 0,
-                                video.Width.Value, video.Height.Value, video.DisplayAspectRatio ?? 0, encoding, scanMode);
-                            Interlocked.Increment(ref decoded);
+                            var jpeg = await decodeJpeg(raw, picture.Width, picture.Height).ConfigureAwait(false);
+                            picture.SubmitBgra(feed, jpeg);
                         }
-                        else
+                        else if (!picture.TrySubmitRaw(feed, raw.Buffer.AsSpan(0, raw.Length), video.ImageBytes, video.BitmapTopDown == false))
+                        {
                             Interlocked.Increment(ref decodeFailures);
+                            continue;
+                        }
+                        Interlocked.Increment(ref decoded);
                     }
                     catch (Exception ex) when (ex is ArgumentException or IOException or System.Runtime.InteropServices.COMException)
                     {
@@ -230,25 +213,6 @@ internal sealed class DirectShowPreviewSession(PreviewFeed feed, DirectShowGraph
         {
             while (samples.Frames.TryRead(out var pending))
                 pending.Dispose();
-        }
-    }
-
-    private static PreviewImage? DecodeRaw(DirectShowSampleSession.RawFrame raw, DirectShowFormat format, string encoding, int width, int height)
-    {
-        var image = new PreviewImage(ArrayPool<byte>.Shared.Rent(width * height * 4), width, height, pooled: true);
-        if (DirectShowPreviewVideo.TryConvert(format, encoding, raw.Buffer.AsSpan(0, raw.Length), image.Bytes, width, height))
-            return image;
-        image.Dispose();
-        return null;
-    }
-
-    private sealed class PreviewImage(byte[] buffer, int width, int height, bool pooled) : IDisposable
-    {
-        internal Span<byte> Bytes => buffer.AsSpan(0, width * height * 4);
-        public void Dispose()
-        {
-            if (pooled)
-                ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 }

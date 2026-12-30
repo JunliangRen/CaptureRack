@@ -227,26 +227,15 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     private static void Decode(PreviewFeed feed, Packet packet)
     {
         var fmt = packet.Format;
-        int width = checked((int)fmt.Size.Width), height = checked((int)fmt.Size.Height);
-        var (w, h) = CameraPreviewPixels.DisplaySize(width, height);
-        var tag = fmt.Encoding;
-        bool? top = packet.Scan switch { CameraScan.TopFirst => true, CameraScan.BottomFirst => false, _ => null };
-        if (top.HasValue && h > 1) h &= ~1;
-        if (tag == "MJPG")
+        var picture = new CameraPreviewPicture(checked((int)fmt.Size.Width), checked((int)fmt.Size.Height),
+            fmt.Encoding, Scan(packet.Scan), fmt.Interval?.FramesPerSecond ?? 0);
+        if (fmt.Encoding == "MJPG")
         {
-            var jpeg = CameraJpegDecoder.Decode(packet.Bytes, packet.Length, w, h);
-            feed.SubmitDecodedFrame(jpeg, w, h, top, fmt.Interval?.FramesPerSecond ?? 0, width, height, 0, tag, Scan(packet.Scan));
-            return;
+            var jpeg = CameraJpegDecoder.Decode(packet.Bytes, packet.Length, picture.Width, picture.Height);
+            picture.SubmitBgra(feed, jpeg);
         }
-        var pixels = ArrayPool<byte>.Shared.Rent(w * h * 4);
-        try
-        {
-            if (!CameraPreviewPixels.TryConvert(width, height, null, false, top.HasValue, tag,
-                packet.Bytes.AsSpan(0, packet.Length), pixels, w, h, fmt.Stride))
-                throw new InvalidDataException("Incomplete camera preview frame.");
-            feed.SubmitDecodedFrame(pixels, w, h, top, fmt.Interval?.FramesPerSecond ?? 0, width, height, 0, tag, Scan(packet.Scan));
-        }
-        finally { ArrayPool<byte>.Shared.Return(pixels); }
+        else if (!picture.TrySubmitRaw(feed, packet.Bytes.AsSpan(0, packet.Length), bytesPerLine: fmt.Stride))
+            throw new InvalidDataException("Incomplete camera preview frame.");
     }
 
     private static PreviewScanMode Scan(CameraScan scan) => scan switch

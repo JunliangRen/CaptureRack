@@ -1,3 +1,4 @@
+using CaptureRack.DeckLink;
 using CaptureRack.DirectShow.Windows.Capture;
 using Xunit;
 
@@ -134,6 +135,67 @@ public sealed class DirectShowPreviewTests
         Assert.Equal(new short[] { short.MinValue, 16384 }, playback);
         Assert.Equal(1d, peaks.Left, 8);
         Assert.Equal(0.5, peaks.Right);
+    }
+
+    [Theory]
+    [InlineData("RGB24", 5u, null, false)]
+    [InlineData("RGB32", null, 1u, true)]
+    [InlineData("NV12", 0u, 5u, false)]
+    [InlineData("YUY2", null, null, false)]
+    [InlineData("YVYU", 1u, 5u, false)]
+    [InlineData("HDYC", 5u, null, false)]
+    [InlineData("GREY", null, 0u, false)]
+    public void SharedPictureMatchesOriginalConverterAndFeed(string tag, uint? flags, uint? fallback, bool bottomUp)
+    {
+        var format = Video(tag) with
+        {
+            InterlaceFlags = flags,
+            FallbackInterlaceFlags = fallback,
+            BitmapTopDown = !bottomUp,
+            ImageBytes = 16,
+            FrameInterval100ns = 400000,
+            DisplayAspectRatio = 4d / 3
+        };
+        var input = Enumerable.Range(0, 16).Select(i => (byte)(i * 15)).ToArray();
+        var reference = new byte[16];
+        Assert.True(DirectShowPreviewVideo.TryConvert(format, tag, input, reference, 2, 2));
+        var picture = DirectShowPreviewVideo.Picture(format, tag);
+        using var feed = new PreviewFeed { DeinterlaceMode = PreviewDeinterlaceMode.Off };
+        Assert.True(picture.TrySubmitRaw(feed, input, format.ImageBytes, bottomUp));
+        PreviewFrame? frame = null;
+        Assert.True(feed.TryTakeLatest(ref frame));
+        Assert.Equal(reference, frame!.Pixels[..16]);
+        Assert.Equal(tag, frame.SignalFormat);
+        Assert.Equal(4d / 3, frame.DisplayAspectRatio);
+        Assert.Equal(System.Diagnostics.Stopwatch.Frequency / 50, frame.FieldDelay);
+        Assert.Equal((flags ?? fallback) switch
+        {
+            5 => PreviewScanMode.TopFirst,
+            1 => PreviewScanMode.BottomFirst,
+            0 => PreviewScanMode.Progressive,
+            _ => PreviewScanMode.Unknown
+        }, frame.SignalScanMode);
+        Assert.Equal((flags ?? fallback) is 1 or 5, frame.IsInterlaced);
+    }
+
+    [Theory]
+    [InlineData("MJPG")]
+    [InlineData("MJPG_IR")]
+    public void DirectShowJpegPreservesReportedOrderWithoutSplittingTheDecodedImage(string tag)
+    {
+        var video = Video(tag) with { InterlaceFlags = 5, Height = 5 };
+        var picture = DirectShowPreviewVideo.Picture(video, tag);
+        Assert.Equal(5, picture.Height);
+        using var feed = new PreviewFeed();
+        var decoded = Enumerable.Repeat((byte)128, 40).ToArray();
+        picture.SubmitBgra(feed, decoded);
+        PreviewFrame? frame = null;
+        Assert.True(feed.TryTakeLatest(ref frame));
+        Assert.Equal(PreviewScanMode.TopFirst, frame!.SignalScanMode);
+        Assert.False(frame.IsInterlaced);
+        Assert.Equal(decoded, frame.Pixels[..40]);
+        Assert.Throws<ArgumentException>(() => picture.SubmitBgra(feed, new byte[39]));
+        Assert.False(feed.TryTakeLatest(ref frame));
     }
 
     private static DirectShowFormat Video(string encoding) =>
