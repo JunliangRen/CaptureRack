@@ -76,12 +76,7 @@ public class RfReceiverMonitor : IAsyncDisposable
             if (input.Flac && string.IsNullOrWhiteSpace(ffmpeg)) throw new IOException("Install FFmpeg to record RF FLAC.");
             var clip = CreateClip(prefix + input.Suffix);
             current = clip;
-            clip.Begin(() =>
-            {
-                if (createDirectory) Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(prefix))!);
-                return preview.Record(prefix, ffmpeg, clip.Token, clip.Measure, () => clip.Attached.TrySetResult(), Detach,
-                    mediaOpened: () => clip.OwnsMedia = true, reportOpened: () => clip.OwnsReport = true);
-            }, Detach, verification);
+            clip.BeginAttached(preview, prefix, ffmpeg, verification, createDirectory, Detach, clip.Token);
 
             void Detach()
             {
@@ -141,7 +136,18 @@ public class RfReceiverClip
     internal Task PreviousVerification { get; private set; } = Task.CompletedTask;
     internal TaskCompletionSource<bool> WriterFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long inputSamples;
-    internal void Measure(RfMeasurement reading) => Interlocked.Exchange(ref inputSamples, reading.Frames);
+    private RfReceiverReadings? DirectReadings { get; init; }
+    internal Action<RfMeasurement>? Progress { private get; init; }
+
+    internal void Measure(RfMeasurement reading)
+    {
+        Interlocked.Exchange(ref inputSamples, reading.Frames);
+        DirectReadings?.Report(reading);
+        // The first sample belongs to this clip even if a presentation callback fails.
+        if (!Ready.IsCompleted) Attach();
+        Progress?.Invoke(reading);
+    }
+
     public long InputSamples => Interlocked.Read(ref inputSamples);
     internal CancellationToken Token { get; }
     public string Path { get; }
@@ -161,26 +167,40 @@ public class RfReceiverClip
     public static RfReceiverClip StartDirect(RfRecording request, string prefix, string? ffmpeg,
         Func<int?> vga, RfReceiverReadings readings, RfRampVerificationQueue verification)
     {
-        var clip = new RfReceiverClip(prefix + request.Suffix);
-        clip.Begin(() =>
-        {
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(prefix))!);
-            return request.Capture(prefix, ffmpeg, vga, reading =>
-            {
-                clip.Measure(reading);
-                readings.Report(reading);
-                clip.Attached.TrySetResult();
-            }, () => clip.OwnsMedia = true, () => clip.OwnsReport = true, clip.Token);
-        }, () => clip.Detached.TrySetResult(), verification);
+        var clip = new RfReceiverClip(prefix + request.Suffix) { DirectReadings = readings };
+        clip.BeginDirect(request.Capture, prefix, ffmpeg, vga, verification, createDirectory: true, clip.Token);
         return clip;
     }
 
-    internal void Begin(Func<RfRampQc?> write, Action detach, RfRampVerificationQueue verification)
+    internal delegate RfRampQc? DirectWriter(string prefix, string? ffmpeg, Func<int?> vga, Action<RfMeasurement> report,
+        Action? mediaOpened, Action? reportOpened, CancellationToken token);
+
+    private void OwnMedia() => OwnsMedia = true;
+    private void OwnReport() => OwnsReport = true;
+    private void Attach() => Attached.TrySetResult();
+    private void Detach() => Detached.TrySetResult();
+
+    // A direct open can succeed without delivering samples. Only Measure signals readiness here.
+    internal void BeginDirect(DirectWriter write, string prefix, string? ffmpeg, Func<int?> vga,
+        RfRampVerificationQueue verification, bool createDirectory, CancellationToken token) =>
+        Begin(() => write(prefix, ffmpeg, vga, Measure, OwnMedia, OwnReport, token), Detach, verification, createDirectory);
+
+    // A live receiver accepts its writer before the next USB block arrives.
+    internal void BeginAttached(RfPreviewSession preview, string prefix, string? ffmpeg,
+        RfRampVerificationQueue verification, bool createDirectory, Action? detach, CancellationToken token)
+    {
+        detach ??= Detach;
+        Begin(() => preview.Record(prefix, ffmpeg, token, Measure, Attach, detach, OwnMedia, OwnReport),
+            detach, verification, createDirectory);
+    }
+
+    internal void Begin(Func<RfRampQc?> write, Action detach, RfRampVerificationQueue verification, bool createDirectory = false)
     {
         Completion = Task.Run(async () =>
         {
             try
             {
+                if (createDirectory) Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Path))!);
                 var qc = write();
                 if (!Detached.Task.IsCompleted) detach();
                 if (qc != null)

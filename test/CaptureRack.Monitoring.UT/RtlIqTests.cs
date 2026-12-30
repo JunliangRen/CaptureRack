@@ -209,6 +209,54 @@ public sealed class RtlIqTests : IDisposable
         }
     }
 
+    [Theory(Skip = "Requires the native RTL-SDR ABI fixture.", SkipUnless = nameof(HasFixture))]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task NativeDirectCaptureOwnsOnlyItsClipAndReleasesOnStopOrDisconnect(int mode)
+    {
+        using var driver = new DriverFixture();
+        driver.Mode(mode == 3 ? 3 : 0);
+        var input = Input with { Rtl = Assert.Single(RtlSdrProbe.List()) };
+        var session = new RfCaptureSession();
+        var stages = new ConcurrentQueue<RfClipStage>();
+        session.ClipHistory.Changed += entry => stages.Enqueue(entry.Stage);
+        var levels = new RfReceiverReadings(input.HardwareRate);
+        string prefix = Path.Combine(output.FullName, "native");
+        var recording = session.RecordAsync(false, input, prefix, null, () => 4, levels.Report);
+        try
+        {
+            if (mode == 3)
+            {
+                await Until(() => driver.Value(3) == 1);
+                Assert.Null(levels.Latest);
+                Assert.Equal([RfClipStage.Opening], stages);
+            }
+            else
+            {
+                await Until(() => levels.Latest?.Frames >= 65536 && stages.Contains(RfClipStage.Recording));
+                Assert.Equal(4, driver.Value(4));
+            }
+            if (mode == 4) driver.Mode(4);
+            else session.StopRecording();
+            if (mode == 0) await recording.WaitAsync(Timeout, Stop);
+            else await Assert.ThrowsAsync<IOException>(() => recording.WaitAsync(Timeout, Stop));
+        }
+        finally { await session.StopForCloseAsync().WaitAsync(Timeout, CancellationToken.None); }
+
+        Assert.Equal(driver.Value(0), driver.Value(1));
+        Assert.False(session.RecordingActive);
+        var entry = session.ClipHistory.Latest!;
+        Assert.Equal(mode == 0 ? RfClipStage.Saved : RfClipStage.Failed, entry.Stage);
+        Assert.Equal(mode != 3, stages.Contains(RfClipStage.Recording));
+        var report = Report(prefix + input.Suffix);
+        Assert.Equal(report.ReceivedIqPairs, entry.InputSamples);
+        Assert.Equal(report.WrittenIqPairs, entry.Report?.WrittenSamples);
+        Assert.Equal(mode == 0, File.Exists(prefix + input.Suffix));
+        if (mode == 0) Assert.Equal(levels.Latest?.Frames, report.WrittenIqPairs);
+        if (mode == 4) Assert.Contains("librtlsdr -4", entry.Error);
+    }
+
     [Fact]
     public void RelativeDriverOverrideHasAnActionableError()
     {

@@ -943,10 +943,10 @@ public sealed partial class MainWindow
         try
         {
             var ffmpeg = request.Flac ? QcReports.FindTools().FfmpegPath : null;
+            if (!preview) ResetRfMonitor();
             var recording = rfSession.RecordAsync(rfInspector.IsPlayback, request, prefix, ffmpeg, vga, ReportWriter);
             rfInspector.SetRecording(true);
             RenderSourceRackList();
-            if (!preview) ResetRfMonitor();
             RenderCounts(null);
             RfFile.Text = path;
             timer.Start();

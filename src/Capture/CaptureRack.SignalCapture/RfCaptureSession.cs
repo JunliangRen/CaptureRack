@@ -11,10 +11,7 @@ public sealed class RfCaptureSession
     private Task? readerTask;
     private bool closing;
     private readonly Func<RfRampQc, Task> verify;
-    private delegate RfRampQc? CaptureWriter(RfRecording request, string prefix, string? ffmpeg, Func<int?> vga,
-        Action<RfMeasurement> report, Action? mediaOpened, Action? reportOpened, CancellationToken stop);
-    private readonly CaptureWriter capture;
-
+    private readonly Func<RfRecording, string, string?, Func<int?>, Action<RfMeasurement>, CancellationToken, RfRampQc?>? capture;
     private readonly Action<Action<byte[], int>, CancellationToken>? read;
 
     public RfCaptureSession() : this(qc => Task.Run(qc.VerifyAndPublish), null) { }
@@ -25,10 +22,7 @@ public sealed class RfCaptureSession
     {
         this.read = read;
         this.verify = verify;
-        this.capture = capture is null
-            ? static (request, prefix, ffmpeg, vga, report, media, sidecar, stop) =>
-                request.Capture(prefix, ffmpeg, vga, report, media, sidecar, stop)
-            : (request, prefix, ffmpeg, vga, report, _, _, stop) => capture(request, prefix, ffmpeg, vga, report, stop);
+        this.capture = capture;
     }
 
     public bool PreviewActive => preview is not null;
@@ -99,28 +93,22 @@ public sealed class RfCaptureSession
         var live = receiver;
         try
         {
+            RfReceiverClip.DirectWriter write = capture == null ? request.Capture :
+                (path, tool, gain, measure, _, _, stop) => capture(request, path, tool, gain, measure, stop);
             if (!request.TestRamp)
             {
-                var clip = new RfReceiverClip(prefix + request.Suffix);
-                void Measure(RfMeasurement sample)
-                {
-                    clip.Measure(sample);
-                    clip.Attached.TrySetResult();
-                    report(sample);
-                }
-                void OwnMedia() => clip.OwnsMedia = true;
-                void OwnReport() => clip.OwnsReport = true;
-                void Detach() => clip.Detached.TrySetResult();
-                clip.Begin(() => live != null
-                    ? live.Record(prefix, ffmpeg, token, Measure, () => clip.Attached.TrySetResult(), Detach, OwnMedia, OwnReport)
-                    : capture(request, prefix, ffmpeg, vga, Measure, OwnMedia, OwnReport, token), Detach, checks);
+                var clip = new RfReceiverClip(prefix + request.Suffix) { Progress = report };
+                if (live == null)
+                    clip.BeginDirect(write, prefix, ffmpeg, vga, checks, createDirectory: false, token);
+                else
+                    clip.BeginAttached(live, prefix, ffmpeg, checks, createDirectory: false, detach: null, token);
                 var observation = ClipHistory.ObserveAsync(clip, request.Rtl != null);
                 historyIdle = historyIdle.IsCompletedSuccessfully ? observation : Task.WhenAll(historyIdle, observation);
                 await clip.Completion;
                 return;
             }
             var qc = await Task.Run(() => live is null
-                ? capture(request, prefix, ffmpeg, vga, report, null, null, token)
+                ? write(prefix, ffmpeg, vga, report, null, null, token)
                 : live.Record(prefix, ffmpeg, token, report));
             if (qc is not null)
             {
