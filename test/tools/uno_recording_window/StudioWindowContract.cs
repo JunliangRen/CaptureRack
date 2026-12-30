@@ -1273,10 +1273,12 @@ internal static class StudioWindowContract
         var sweep = FindVisible(root, "RecordingSweepTrack");
         if (recording && FindVisible(root, "QcResultsButton") != null)
             throw new InvalidDataException("The QC result button appeared during recording.");
+        var finalizing = FindVisible(root, "FooterFinalizingPill");
         if ((sweep != null) != recording || sweep is { Height: not 2 } ||
             sweep != null && (sweep.IsHitTestVisible || FindVisible(sweep, "RecordingSweepBeam") is not { Width: 220 }) ||
-            FindVisible(root, "FooterFinalizingPill") != null)
-            throw new InvalidDataException($"Unexpected recording footer while recording={recording}.");
+            finalizing != null)
+            throw new InvalidDataException($"Unexpected recording footer while recording={recording}: " +
+                $"sweep={sweep != null}, height={sweep?.Height}, hitTest={sweep?.IsHitTestVisible}, finalizing={finalizing != null}.");
         var label = FindVisible(record, "RecordActionLabel") as TextBlock ?? throw new InvalidDataException("Recording label not arranged");
         if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(record) != label.Text ||
             string.IsNullOrEmpty(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(start)) ||

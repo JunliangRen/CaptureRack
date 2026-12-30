@@ -181,6 +181,12 @@ public static partial class StartupHook
         return ((System.Collections.IEnumerable)history.GetType().GetProperty("Entries")!.GetValue(history)!).Cast<object>();
     }
 
+    private static Task WaitForRfReportAsync(FrameworkElement page, CaptureRack.SignalCapture.RfReceiverClip clip) =>
+        Until(() => ClipEntries(page).Any(row => row.GetType().GetProperty("RfReport")?.GetValue(row)
+            is CaptureRack.SignalCapture.RfClipReport report && report.MediaPath == clip.Path &&
+            report.InputSamples == clip.InputSamples && report.WrittenSamples == clip.InputSamples),
+            "RF history published for " + Path.GetFileName(clip.Path));
+
     private static bool HasPeak(TextBlock value) => double.TryParse(value.Text, out var db) && double.IsFinite(db);
 
     private static string Evidence => Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_CHECK")!;
@@ -327,9 +333,7 @@ public static partial class StartupHook
         CheckDestination(Part(workspace, "ReceiverOutput"), true);
         await clip.Completion;
         ClipFilenameCheck.Verify(previewName, clip.Path, rf: true);
-        await Until(() => ClipEntries(page).Any(row => row.GetType().GetProperty("RfReport")?.GetValue(row)
-            is CaptureRack.SignalCapture.RfClipReport report && report.MediaPath == clip.Path &&
-            report.InputSamples == clip.InputSamples && report.WrittenSamples == clip.InputSamples), "standalone QC history");
+        await WaitForRfReportAsync(page, clip);
         Navigate(page, "QcModeButton");
         var qcPanel = (UserControl)page.FindName("Reports");
         var list = (ListView)Part(qcPanel, "QcHistoryList");
@@ -425,7 +429,9 @@ public static partial class StartupHook
             paths.Add(clip.Path);
             long stopped = live.Latest.Frames;
             await Until(() => record.IsEnabled && Clip() == null && live.Latest.Frames > stopped, "continued monitoring");
-            await Until(() => StudioWindowContract.FindVisible(workspace, "FooterFinalizingPill") == null, "I/Q writer published");
+            // Completion precedes the final history notification. A visible pill can still have
+            // zero bounds before layout, so wait for this clip's report, then assert the UI.
+            await WaitForRfReportAsync(page, clip);
             StudioWindowContract.CheckCaptureActions(workspace, false);
             afterStop.Add(live.Latest.Frames - stopped);
         }
