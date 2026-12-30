@@ -77,6 +77,9 @@ public static partial class StartupHook
         }, "recording before fullscreen");
         Press((Button)Part(picture, "PreviewFullscreenButton"));
         await Until(() => toolbar.Visibility == Visibility.Collapsed && stageLabel.Text == "视频已锁定", "fullscreen lock");
+        StudioWindowContract.CheckCommandHint(Part(monitor, "CaptureCommands"), "StartButton",
+            "请先停止录制，再停止预览。");
+        StudioWindowContract.CheckCommandHint(commands, "RecordButton", null);
         var lockedColor = ((Microsoft.UI.Xaml.Media.SolidColorBrush)dot.Fill).Color;
         string recordingTitle = footer.Text;
         if (Part(commands, "PlaybackButtonHost").Visibility != Visibility.Collapsed || Part(commands, "AudioRouteText").Visibility != Visibility.Collapsed ||
@@ -985,6 +988,8 @@ public static partial class StartupHook
             Control<TextBox>("OutputDirectory").Text = Evidence;
             await Until(() => Control<TextBlock>("CapacityText").Text.Contains("GiB"), "recording volume capacity");
             CheckStorageMeters(outputCard, storageFooter, Evidence, true);
+            StudioWindowContract.CheckCommandHint(Part(workspace, "CaptureCommands"), "RecordButton",
+                "Start preview to check the input before recording.");
             var qcPanel = (UserControl)page.FindName("Reports");
             var checkButton = (Button)Part(qcPanel, "CheckFileButton");
             var recoverButton = (Button)Part(qcPanel, "RecoverMkvButton");
@@ -1046,6 +1051,15 @@ public static partial class StartupHook
             var picture = Part(Part(workspace, "MonitorViewport"), "MonitorPicture");
             Press((Button)Part(picture, "PreviewFullscreenButton"));
             await Until(() => Part(workspace, "Toolbar").Visibility == Visibility.Collapsed, "live fullscreen transport");
+            var primary = Part(workspace, "CaptureCommands");
+            capacityFolder.Text = "";
+            await Until(() => !record.IsEnabled && !((Button)Part(miniBar, "RecordButton")).IsEnabled, "missing output");
+            foreach (var panel in new[] { primary, miniBar })
+                StudioWindowContract.CheckCommandHint(panel, "RecordButton", "Select an existing directory to save MOV recordings.");
+            capacityFolder.Text = Evidence;
+            await Until(() => record.IsEnabled && ((Button)Part(miniBar, "RecordButton")).IsEnabled, "restored output");
+            foreach (var panel in new[] { primary, miniBar })
+                StudioWindowContract.CheckCommandHint(panel, "RecordButton", null);
             var routeLabel = (TextBlock)Part(miniBar, "AudioRouteText");
             if (Part(miniBar, "PlaybackButtonHost").Visibility != Visibility.Collapsed || Part(miniBar, "ClockText").Visibility != Visibility.Collapsed)
                 throw new InvalidDataException("Live preview exposed the RF file transport.");

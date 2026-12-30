@@ -196,17 +196,13 @@ public sealed partial class MainWindow
             finalizing,
             clockText,
             transport.ShowClock,
-            workspaceCommands.ShowRecording,
-            workspaceCommands.Recording.Enabled,
-            RecordActionLabel.Text,
-            RecordButton.Style,
+            CaptureCommands,
             L("ExitPreviewFullScreen"),
             speaker,
             playback: transport.ShowPlayback ? RfPlaybackBar : null,
             showFieldStep: transport.ShowFieldStep,
             showSwitchDisplay: displayCount > 1,
             switchDisplayTooltip: L("FullscreenDisplayTooltip"));
-        window.UpdateTransportTooltips(LocalizedReason(workspaceCommands.PreviewOrPlayback), LocalizedReason(workspaceCommands.Recording));
     }
 
     private void FullscreenWindow_SwitchDisplayRequested(object? sender, EventArgs e)

@@ -492,8 +492,19 @@ internal static class StudioWindowContract
             throw new InvalidDataException($"Fullscreen step destination differs: buttons {click}, arrows {arrow}.");
     }
 
+    internal static void CheckCommandHint(FrameworkElement panel, string name, string? expected)
+    {
+        var button = (Button)panel.FindName(name);
+        var host = (FrameworkElement)panel.FindName(name + "Host");
+        var hint = ToolTipService.GetToolTip(host);
+        if (button.IsEnabled != (expected == null) || !Equals(hint, expected))
+            throw new InvalidDataException($"{name} enabled={button.IsEnabled}, hint '{hint}', expected '{expected}'.");
+    }
+
     internal static void CheckRfFullscreenButtons(FrameworkElement bar, FrameworkElement commands, string expected)
     {
+        CheckCommandHint(bar, "RfPlayPauseButton", null);
+        CheckCommandHint(commands, "PlaybackButton", null);
         var main = (Button)bar.FindName("RfPlayPauseButton");
         var full = (Button)commands.FindName("PlaybackButton");
         static string Name(Button b) => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b);

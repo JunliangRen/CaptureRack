@@ -30,6 +30,7 @@ public readonly record struct WorkspaceCommandState
     public bool CanRecordAudio { get; init; }
     public bool HasRecorder { get; init; }
     public bool InvalidBitrate { get; init; }
+    public bool RequiresDeinterlace { get; init; }
     public bool HasOutputPath { get; init; }
     public bool OutputDirectoryReady { get; init; }
 
@@ -67,9 +68,9 @@ public readonly record struct WorkspaceCommandState
             WorkspaceInputKind.RfReceiver => !FinishingForClose && (RecordingActive ? !FinalizingRecording :
                 !Closing && !checkingFile && SourceReady && OutputDirectoryReady && (idle || (PreviewReady && canStop))),
             WorkspaceInputKind.Media => !checkingFile && !Closing && !FinishingForClose && (RecordingActive
-                ? !FinalizingRecording : !PickingOutput && !InvalidBitrate && SourceCanRecord && HasOutputPath),
+                ? !FinalizingRecording : !PickingOutput && !InvalidBitrate && !RequiresDeinterlace && SourceCanRecord && HasOutputPath),
             WorkspaceInputKind.Capture => !checkingFile && !Closing && PreviewActive && !RecordingTransition &&
-                (RecordingActive || (PreviewReady && !InvalidBitrate && SourceCanRecord && CanRecordAudio &&
+                (RecordingActive || (PreviewReady && !InvalidBitrate && !RequiresDeinterlace && SourceCanRecord && CanRecordAudio &&
                     HasRecorder && !PickingOutput && canStop && HasOutputPath)),
             _ => false
         };
@@ -88,6 +89,7 @@ public readonly record struct WorkspaceCommandState
         {
             if (checkingFile) recordReason = "TooltipWaitForQc";
             else if (InvalidBitrate) recordReason = "EncodingBadBitrate";
+            else if (live && RequiresDeinterlace) recordReason = "EncodingInterlacedWarning";
             else if (rf && !OutputDirectoryReady) recordReason = "ChooseOutput";
             else if (!rf && !HasOutputPath) recordReason = "ExistingOutput";
             else if (rf) recordReason = !SourceReady ? "RfReadyHint" : PreviewActive ? "WaitingPreview" : null;
@@ -114,4 +116,20 @@ public readonly record struct WorkspaceCommands(bool Idle, bool FilePlayback, Wo
 {
     public bool ShowCancelQc => ForegroundQc != WorkspaceQcState.Idle;
     public bool CanCancelQc => ForegroundQc == WorkspaceQcState.Running;
+}
+
+// The timeline and the fullscreen window use the same resolved state as the capture footer.
+// A host may further restrict a command while its device or output editor is busy.
+public readonly record struct WorkspaceTransport(bool ShowPreview, bool ShowRecording,
+    bool PreviewEnabled, bool RecordEnabled, string? PreviewHint, string? RecordHint)
+{
+    public static WorkspaceTransport From(WorkspaceCommands commands, Func<string, string> label,
+        bool allowPreview = true, bool allowRecording = true)
+    {
+        bool preview = commands.PreviewOrPlayback.Enabled && allowPreview;
+        bool record = commands.Recording.Enabled && allowRecording;
+        return new(!commands.FilePlayback, commands.ShowRecording, preview, record,
+            !preview && commands.PreviewOrPlayback.DisabledReasonKey is { } reason ? label(reason) : null,
+            !record && commands.Recording.DisabledReasonKey is { } recordReason ? label(recordReason) : null);
+    }
 }

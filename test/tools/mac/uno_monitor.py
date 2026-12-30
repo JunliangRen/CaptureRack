@@ -229,9 +229,32 @@ class Desktop:
                 raise AssertionError(f"{marker} remained visible after dismissing {name}")
             command(self.helper, "click", *point)
 
+    def rf_clock(self):
+        return next((word for word in self.words if re.search(r"\d+:\d+:\d+.*?/", word["text"])), None)
+
+    def rf_sample(self, total):
+        # Vision can split the tooltip into several words or use thin spaces as group separators.
+        text = " ".join(item["text"] for item in self.words)
+        for match in re.finditer(r"(?<![\d:.,])(\d{1,3}(?:[,\s.]\d{3})*|\d+)\s*/\s*(\d[\d,\s.]*)\s+samples\b", text, re.I):
+            position, count = (int(re.sub(r"\D", "", value)) for value in match.groups())
+            if count == total and position <= total:
+                return position
+        return None
+
+    def read_rf_cursor(self, name, total):
+        self.wait(name + "-clock", "Play", ready=self.rf_clock)
+        clock = self.rf_clock()
+        x, y = round(clock["left"] + clock["width"] / 2), round(clock["y"])
+        command(self.helper, "hover", x, y)
+        try:
+            self.wait(name, "samples", seconds=10, ready=lambda: self.rf_sample(total) is not None)
+            return self.rf_sample(total)
+        finally:
+            command(self.helper, "hover", x, y - 90)
+
     def click_seek(self, fraction):
         self.wait("seek-clock", "Play")
-        clock = next(word for word in self.words if re.search(r"\d+:\d+:\d+.*?/", word["text"]))
+        clock = self.rf_clock()
         image = self.shot("seek-track")
         cy, end = round(clock["y"]), round(clock["left"]) - 3
         # Follow both coloured and unfilled portions of the thin horizontal slider.
@@ -390,7 +413,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.wait("rf-pal", "PAL", exact=True)
     command(ui.helper, "select-item", 1)
     ui.wait("rf-pal-selected", "PAL", ready=lambda: not ui.locate("NTSC"))
-    ui.wait("rf-decoder-prepared", "Field pair")
+    ui.wait("rf-decoder-prepared", "Live frame", ready=lambda: ui.locate("Play") and ui.locate("PAL"))
     ui.click("rf-decoded-play", "Play")
     ui.wait("rf-decoded-first", "Frame")
     first = ui.frame_number()
@@ -403,24 +426,16 @@ def verify_rf_file(ui, out, profile, files, endpoint):
             raise AssertionError("Decoded PAL picture did not advance")
     pictures = ui.frame_number()
     command(ui.helper, "click", *ui.locate("Pause"))
-    def field_sample(name, pattern):
-        deadline = time.monotonic() + 12
-        while time.monotonic() < deadline:
-            ui.wait(name, "sample")
-            text = " ".join(item["text"] for item in ui.words)
-            if match := re.search(pattern + r"\s*[^\w]*\s*sample\s+([\d,]+)", text, re.I):
-                return int(match[1].replace(",", ""))
-        raise AssertionError("Missing selected field sample: " + text)
-
-    paused = field_sample("rf-paused-pair", "Field pair")
-    # A fixed screen position can hit the paused thumb itself. Seek into the
-    # early part of the track, leaving time to verify resume and pause with OCR.
-    fraction = .35 if paused < len(block) * 1200 * .2 else .10
+    total_samples = len(block) * 1200
+    ui.wait("rf-paused-pair", "Paused", ready=lambda: ui.locate("Live frame") and ui.locate("Play"))
+    paused = ui.read_rf_cursor("rf-paused-position", total_samples)
+    # Choose a target away from the current thumb.
+    fraction = .35 if paused < total_samples * .2 else .10
     ui.click_seek(fraction)
-    deadline = time.monotonic() + 12
-    while (anchor := field_sample("rf-paused-seek", "Field pair")) == paused:
-        if time.monotonic() >= deadline:
-            raise AssertionError("Paused slider left the old picture selected")
+    ui.wait("rf-paused-seek", "Live frame", ready=lambda: ui.locate("Play"))
+    target = ui.read_rf_cursor("rf-seek-position", total_samples)
+    assert abs(target / total_samples - fraction) < .05 and target != paused, (target, fraction, paused)
+
     def step_field(forward):
         # The seek slider owns the arrow keys while focused. Click the field button beside Play.
         ui.wait("rf-field-controls", "Play")
@@ -428,7 +443,12 @@ def verify_rf_file(ui, out, profile, files, endpoint):
         command(ui.helper, "click", play_x + (97 if forward else 61), play_y)
 
     step_field(True)
-    following = field_sample("rf-stepped", "(?:Top|Bottom) field")
+    # A seek can land between fields. After stepping, the clock reports the exact field position.
+    ui.wait("rf-first-field", "Field", ready=lambda: ui.locate("Field 1") or ui.locate("Field 2"))
+    anchor = ui.read_rf_cursor("rf-anchor", total_samples)
+    assert abs(anchor - target) < 1_200_000, (anchor, target)
+    step_field(True)
+    following = ui.read_rf_cursor("rf-stepped", total_samples)
     assert abs(following - anchor - 400_000) < 2000, (anchor, following)
     ui.click("rf-options", "Decoder")
     ui.wait("rf-controls", "Decoder threads")
@@ -437,25 +457,22 @@ def verify_rf_file(ui, out, profile, files, endpoint):
     ui.wait("rf-full-held", "Full raster")
     assert ui.locate("NTSC 480") is None, "NTSC crop option visible on PAL"
     ui.dismiss_flyout("rf-close-raster", "Decoder threads")
-    assert field_sample("rf-held-sample", "(?:Top|Bottom) field") == following
+    assert ui.read_rf_cursor("rf-held-sample", total_samples) == following
     ui.click("rf-open-aspect", "Preview", exact=True)
     assert ui.locate("NTSC 480") is None
     ui.click("rf-aspect", "Auto")
     ui.click("rf-square", "Square pixels")
     ui.wait("rf-square-held", "Square pixels")
     ui.dismiss_flyout("rf-close-options", "Display aspect")
-    assert field_sample("rf-aspect-sample", "(?:Top|Bottom) field") == following
+    assert ui.read_rf_cursor("rf-aspect-sample", total_samples) == following
     step_field(False)
-    deadline = time.monotonic() + 12
-    while field_sample("rf-inverse-sample", "(?:Top|Bottom) field") != anchor:
-        if time.monotonic() >= deadline:
-            raise AssertionError("Previous field did not return to the original sample")
+    assert ui.read_rf_cursor("rf-inverse-sample", total_samples) == anchor
     ui.click("rf-pair", "Field 1" if ui.locate("Field 1") else "Field 2")
-    ui.wait("rf-weave", "Field pair")
+    ui.wait("rf-weave", "Live frame", ready=lambda: not ui.locate("Field 1") and not ui.locate("Field 2"))
     ui.click_layout("rf-split", "Studio split")
-    ui.wait("rf-enter-full", "Live frame", ready=lambda: ui.locate("Field pair") and
-            ui.locate("Live frame")[1] + 50 < ui.locate("Field pair")[1] < top + (bottom - top) * .8)
-    point = round(left + width * .53), (ui.locate("Live frame")[1] + ui.locate("Field pair")[1]) // 2
+    ui.wait("rf-enter-full", "Live frame", ready=lambda: ui.locate("Play") and
+            ui.locate("Live frame")[1] + 50 < ui.locate("Play")[1])
+    point = round(left + width * .53), ui.locate("Live frame")[1] + 55
     command(ui.helper, "double-click", *point)
     deadline = time.monotonic() + 8
     while True:
@@ -484,7 +501,7 @@ def verify_rf_file(ui, out, profile, files, endpoint):
         if time.monotonic() >= deadline:
             raise AssertionError(f"Playback did not resume after leaving fullscreen: {ui.words}")
         time.sleep(.3)
-    ui.wait("rf-paused-after-resume", "Field pair")
+    ui.wait("rf-paused-after-resume", "Paused", ready=lambda: ui.locate("Play") and ui.locate("Live frame"))
     stereo = samples / "Stereo_RTL-1500000Hz_hifi_8.000msps.s16"
     stereo_fixture(stereo, durations=(9, 12, 20))
     for documents in {profile / "Documents", Path.home() / "Documents"}:

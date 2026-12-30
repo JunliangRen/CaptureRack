@@ -54,6 +54,8 @@ public static partial class StartupHook
         var bar = (FrameworkElement)Part(workspace, "FileTransport");
         StudioWindowContract.CheckRfTimeline(bar, "Drop an RF file here or on the preview area, or press Ctrl+O to open",
             "--:--:--.- / --:--:--.-", false);
+        StudioWindowContract.CheckCommandHint(bar, "RfPlayPauseButton",
+            "Drop an RF file here or on the preview area, or press Ctrl+O to open");
         await CheckTimelineSeekRequestsAsync(Part(bar, "Timeline"));
         var folder = Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_TEMP") ?? Evidence;
         Task Open(string path)
@@ -90,6 +92,7 @@ public static partial class StartupHook
         }
         finally { File.Move(tone + ".away", tone); }
         inputMode.SelectedIndex = 0;
+        StudioWindowContract.CheckCommandHint(bar, "RfPlayPauseButton", null);
         await CheckRfFooterAsync(workspace, "Paused");
         var toneSession = Reader()!;
         await StudioWindowContract.CheckRfSliderAsync(bar, Control<Slider>("Progress"), () => toneSession.Snapshot.Position, Reader, Until, Evidence);

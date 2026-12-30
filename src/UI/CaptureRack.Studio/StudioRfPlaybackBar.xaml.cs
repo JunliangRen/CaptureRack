@@ -85,13 +85,12 @@ public sealed partial class StudioRfPlaybackBar : UserControl
         return text;
     }
 
-    internal void SetControls(RfPlaybackControls state, bool playEnabled, bool seekEnabled,
+    internal void SetControls(RfPlaybackControls state, bool seekEnabled,
         bool topField, Func<string, string> label)
     {
         string action = label(state.ActionLabel);
         RfPlayPauseIcon.Glyph = state.Playing ? "\uE769" : "\uE768";
         Timeline.Seek.IsEnabled = seekEnabled;
-        RfPlayPauseButton.IsEnabled = playEnabled;
         RfPlayPauseLabel.Text = action;
         AutomationProperties.SetName(RfPlayPauseButton, action);
         RfStepBack.IsEnabled = RfStepForward.IsEnabled = state.StepEnabled;

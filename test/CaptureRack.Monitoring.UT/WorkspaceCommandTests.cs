@@ -298,4 +298,85 @@ public sealed class WorkspaceCommandTests
             Assert.Equal(state.Scanning, state.Evaluate().CanChooseOutput);
         }
     }
+
+    [Theory]
+    [InlineData(WorkspaceInputKind.Unavailable)]
+    [InlineData(WorkspaceInputKind.Capture)]
+    [InlineData(WorkspaceInputKind.Media)]
+    [InlineData(WorkspaceInputKind.RfReceiver)]
+    [InlineData(WorkspaceInputKind.RfFile)]
+    public void TransportMatchesNativeButtonAndTooltipAssignments(WorkspaceInputKind input)
+    {
+        var idle = Selected(input);
+        var live = Running(input);
+        static string? LegacyHint(WorkspaceCommand command) =>
+            command.DisabledReasonKey is { } key ? "@" + key : null;
+        foreach (var state in new[]
+                 {
+                     idle, idle with { SourceReady = false }, idle with { SupportsRecording = false },
+                     idle with { ForegroundQc = WorkspaceQcState.Running }, idle with { OpeningFileOrInspectingField = true },
+                     live, live with { PreviewReady = false }, live with { HasOutputPath = false },
+                     live with { BackgroundQcPending = true }, live with { OutputDirectoryReady = false },
+                     live with { SourceCanRecord = false }, live with { CanRecordAudio = false },
+                     live with { RecordingActive = true }, live with { InvalidBitrate = true },
+                     live with { RecordingTransition = true }, live with { PreviewStop = PreviewStopState.Stopping },
+                     live with { Closing = true }, live with { FinishingForClose = true }
+                 })
+        {
+            var commands = state.Evaluate();
+            var expected = new WorkspaceTransport(!commands.FilePlayback, commands.ShowRecording,
+                commands.PreviewOrPlayback.Enabled, commands.Recording.Enabled,
+                LegacyHint(commands.PreviewOrPlayback), LegacyHint(commands.Recording));
+            Assert.Equal(expected, WorkspaceTransport.From(commands, key => "@" + key));
+        }
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void ReceiverGuardsCanRestrictButCannotEnableCommands(bool preview, bool record)
+    {
+        var idle = Selected(WorkspaceInputKind.RfReceiver);
+        var allowed = WorkspaceTransport.From(idle.Evaluate(), key => key, preview, record);
+        Assert.Equal(new WorkspaceTransport(true, true, preview, record, null, null), allowed);
+        var unavailable = idle with { SourceReady = false };
+        var blocked = WorkspaceTransport.From(unavailable.Evaluate(), key => key, preview, record);
+        Assert.Equal(new WorkspaceTransport(true, true, false, false, "RfReadyHint", "RfReadyHint"), blocked);
+    }
+
+    [Fact]
+    public void FileSelectionReplacesLocalizedHintAndNeverExposesRecording()
+    {
+        var idle = Selected(WorkspaceInputKind.RfFile);
+        var empty = (idle with { SourceReady = false }).Evaluate();
+        foreach (var language in new[] { "en", "zh" })
+            Assert.Equal(new WorkspaceTransport(false, false, false, false, language + ":RfPlaybackDropHint", null),
+                WorkspaceTransport.From(empty, key => language + ":" + key));
+        Assert.Equal(new WorkspaceTransport(false, false, false, false, null, null),
+            WorkspaceTransport.From(idle.Evaluate(), key => key, allowPreview: false));
+        Assert.Equal(new WorkspaceTransport(false, false, true, false, null, null),
+            WorkspaceTransport.From(idle.Evaluate(), key => key));
+    }
+
+    [Theory]
+    [InlineData(WorkspaceInputKind.Capture)]
+    [InlineData(WorkspaceInputKind.Media)]
+    public void EncodingHintsBlockStartingOnlyAndRespectQcPriority(WorkspaceInputKind input)
+    {
+        var ready = Running(input);
+        var warning = ready with { RequiresDeinterlace = true };
+        var invalid = warning with { InvalidBitrate = true };
+        static WorkspaceTransport Resolve(WorkspaceCommandState state) =>
+            WorkspaceTransport.From(state.Evaluate(), key => "@" + key);
+
+        Assert.False(Resolve(warning).RecordEnabled);
+        Assert.Equal("@EncodingInterlacedWarning", Resolve(warning).RecordHint);
+        Assert.Equal("@EncodingBadBitrate", Resolve(invalid).RecordHint);
+        Assert.Equal("@TooltipWaitForQc", Resolve(invalid with { ForegroundQc = WorkspaceQcState.Running }).RecordHint);
+        Assert.Equal(new WorkspaceTransport(true, true, true, true, null, null), Resolve(ready));
+        Assert.Equal(new WorkspaceTransport(true, true, false, true, "@TooltipStopRecordingFirst", null),
+            Resolve(invalid with { RecordingActive = true }));
+    }
 }

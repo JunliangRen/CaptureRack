@@ -114,7 +114,7 @@ public sealed partial class RfFileWorkspace
             }
         }
         finally { bindingTuning = false; }
-        ReceiverControls.Visibility = ReceiverOutput.Visibility = ReceiverCommands.Visibility = show;
+        ReceiverControls.Visibility = ReceiverOutput.Visibility = show;
         FileTransport.Visibility = hide;
         bool iq = enabled ? !domesday : file?.IsIq == true;
         ShowInputChannels(iq);
@@ -475,8 +475,9 @@ public sealed partial class RfFileWorkspace
         ReceiverCommands.ShowActions(StudioLabels.Get(receiver == null ? "StartPreview" : "StopPreview"),
             recording != null ? StudioLabels.Get("StopRecording") : StudioLabels.Get(domesdayMode || HifiRecording ? "StudioRfRecord" : "StudioIqRecord"),
             receiver != null, recording != null);
-        ReceiverCommands.StartButtonPart.IsEnabled = commands.PreviewOrPlayback.Enabled && !discovering && ReceiverReady;
-        ReceiverCommands.RecordButtonPart.IsEnabled = commands.Recording.Enabled && !transitioning && !stoppingDirect && !pickingFolder;
+        CapturePage.ApplyTransport(WorkspaceTransport.From(commands, StudioLabels.Get,
+            allowPreview: !discovering && ReceiverReady,
+            allowRecording: !transitioning && !stoppingDirect && !pickingFolder));
         UpdatePlaceholder();
         UpdateFullscreenControls();
     }

@@ -587,8 +587,8 @@ public sealed partial class RfFileWorkspace : UserControl
         var transport = availability.Transport(file, state?.Position, playing,
             HasDecodedVideo, HasDecodedVideo && held != null, DecoderToolbar.IsTemporaryFieldHold);
         FilePicker.ShowCommand(fileOpen.IsOpening, availability.CanOpen, StudioLabels.Get);
-        FileTransport.SetControls(transport, availability.CanOpen && commands.PreviewOrPlayback.Enabled,
-            availability.CanSeek(file), held?.Mode == 2, StudioLabels.Get);
+        CapturePage.ApplyTransport(WorkspaceTransport.From(commands, StudioLabels.Get, allowPreview: availability.CanOpen));
+        FileTransport.SetControls(transport, availability.CanSeek(file), held?.Mode == 2, StudioLabels.Get);
         SampleRate.IsEnabled = commands.Idle && file != null;
         SourceKind.IsEnabled = RefreshReceivers.IsEnabled = CanSwitchSource && !discovering;
         UpdateFullscreenControls();
@@ -603,8 +603,8 @@ public sealed partial class RfFileWorkspace : UserControl
         externalPreview?.SetRecordingTally(recording != null);
         var transport = FullscreenTransport.ForSource(!receiverMode, file != null, HasDecodedVideo, recording != null);
         FullCommands.UpdateChrome(State.Text, StatusFooter.SignalBrushKey, recording != null, transitioning,
-            receiverMode ? ClipClock.RecordingElapsed.Text : Time.Text, transport.ShowClock, receiverMode, ReceiverCommands.RecordButtonPart.IsEnabled,
-            ReceiverCommands.RecordActionLabelPart.Text, ReceiverCommands.RecordButtonPart.Style, StudioLabels.Get("ExitPreviewFullScreen"),
+            receiverMode ? ClipClock.RecordingElapsed.Text : Time.Text, transport.ShowClock, ReceiverCommands,
+            StudioLabels.Get("ExitPreviewFullScreen"),
             FullscreenSpeaker.ForSource(HasMonitorAudio, settings.AudioMonitorEnabled, settings.AudioMonitorVolume, StudioLabels.Get),
             playback: transport.ShowPlayback ? FileTransport : null, showFieldStep: transport.ShowFieldStep,
             switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));

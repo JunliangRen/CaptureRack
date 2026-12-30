@@ -506,6 +506,7 @@ public sealed partial class MonitorWorkspace : UserControl
             camera is { IsFinalizing: true } and not DeckLinkMonitorInput ? camera.RecordingDetail : null, StudioLabels.Get));
         ClipClock.Update(writing);
         canRecord = camera?.CanRecord ?? (session?.CanStartRecording == true);
+        var encoding = UpdateEncodingControls();
         var commands = new WorkspaceCommandState
         {
             Input = !sourceAvailable ? WorkspaceInputKind.Unavailable :
@@ -519,6 +520,8 @@ public sealed partial class MonitorWorkspace : UserControl
             PreviewActive = receiving,
             PreviewReady = canRecord,
             SourceCanRecord = canRecord,
+            InvalidBitrate = encoding.InvalidBitrate,
+            RequiresDeinterlace = encoding.RequiresDeinterlace,
             CanRecordAudio = camera?.HasAudio ?? true,
             HasRecorder = true,
             SupportsRecording = camera?.SupportsRecording ?? true,
@@ -531,7 +534,7 @@ public sealed partial class MonitorWorkspace : UserControl
         CaptureCommands.ShowActions(StudioLabels.Get(!receiving ? "StartPreview" : "StopPreview"),
             writing ? StudioLabels.Get("StopRecording") : StudioLabels.Get("StartRecording"),
             receiving, writing, transition);
-        PreviewButton.IsEnabled = commands.PreviewOrPlayback.Enabled;
+        CapturePage.ApplyTransport(WorkspaceTransport.From(commands, StudioLabels.Get));
         bool active = receiving || writing || transition;
         if (Scenario.IsEnabled != commands.Idle || SessionActive != active || CanCheckFile != commands.CanCheckFile)
         {
@@ -540,11 +543,9 @@ public sealed partial class MonitorWorkspace : UserControl
             Scenario.IsEnabled = commands.Idle;
             SourceAvailabilityChanged?.Invoke();
         }
-        var valid = UpdateEncodingControls();
         RefreshInputFilename();
         RememberEncoding();
         RefreshCapacity();
-        RecordButton.IsEnabled = commands.Recording.Enabled && (writing || valid);
         OutputCard.RecordingLabelBox.IsEnabled = commands.CanChooseOutput;
         OutputCard.SetEncodingEditable(commands.CanChooseOutput);
         OutputDirectory.IsEnabled = ChooseDirectory.IsEnabled = commands.CanChooseOutput;
@@ -554,8 +555,7 @@ public sealed partial class MonitorWorkspace : UserControl
         {
             var transport = FullscreenTransport.ForSource(filePlayback: false, recording: writing);
             FullCommands.UpdateChrome(Toolbar.StageSignalText.Text, Toolbar.SignalDotKey, writing, transition,
-                ClipClock.RecordingElapsed.Text, transport.ShowClock, commands.ShowRecording, RecordButton.IsEnabled, CaptureCommands.RecordActionLabelPart.Text,
-                RecordButton.Style, StudioLabels.Get("ExitPreviewFullScreen"),
+                ClipClock.RecordingElapsed.Text, transport.ShowClock, CaptureCommands, StudioLabels.Get("ExitPreviewFullScreen"),
                 FullscreenSpeaker.ForSource(CurrentCapabilities.SupportsLocalAudioMonitor, SpeakerPreferences.AudioMonitorEnabled,
                     SpeakerPreferences.AudioMonitorVolume, StudioLabels.Get, SpeakerPreferences.Route, monitorLevels?.ChannelCount ?? 0),
                 switchDisplayTooltip: StudioLabels.Get("FullscreenDisplayTooltip"));

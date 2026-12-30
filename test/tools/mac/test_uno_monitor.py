@@ -11,6 +11,26 @@ class MonitorLocatorTests(unittest.TestCase):
     def setUp(self):
         self.ui = Desktop.__new__(Desktop)
 
+    def test_rf_clock_skips_format_labels_and_uses_the_timeline(self):
+        self.ui.words = [word("Sample rate 20 MSPS", 80, 200), word("Live frame - 624 x 576", 40, 115)]
+        self.assertIsNone(self.ui.rf_clock())
+        self.ui.words.append(word("00:00:16.8 / 00:00:48.0", 850, 665))
+        self.assertEqual(665, self.ui.rf_clock()["y"])
+        self.assertIsNone(self.ui.rf_sample(960_000_000))
+
+    def test_rf_cursor_preserves_one_field_within_a_clock_tick(self):
+        for current in (0, 335_600_000, 336_000_000, 960_000_000):
+            for sep in (",", " ", ".", ""):
+                self.ui.words = [word(f"{current:,}".replace(",", sep), 750, 660), word("/", 825, 660),
+                                 word("960,000,000 samples", 840, 660)]
+                self.assertEqual(current, self.ui.rf_sample(960_000_000))
+
+    def test_rf_cursor_rejects_other_files_and_out_of_range_readings(self):
+        for text in ("400,000 / 800,000 samples", "960,000,001 / 960,000,000 samples",
+                     "400,000 samples", "400,000 / ... samples"):
+            self.ui.words = [word(text, 850, 665)]
+            self.assertIsNone(self.ui.rf_sample(960_000_000))
+
     def test_full_spectrum_uses_layout_row_even_with_an_exact_instrument_match(self):
         self.ui.words = [word("Spectrum", 800, 492), word("Focus", 24, 124),
                          word("5 Spectrum", 300, 125)]

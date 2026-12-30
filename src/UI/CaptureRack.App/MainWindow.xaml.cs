@@ -171,12 +171,9 @@ public sealed partial class MainWindow : Window
     private bool showSafeArea;
     private double lastWindowWidth = 1320;
 
-    private Border StartButtonHost => CaptureCommands.StartButtonHostPart;
     private Button StartButton => CaptureCommands.StartButtonPart;
     private TextBlock PreviewActionLabel => CaptureCommands.PreviewActionLabelPart;
-    private Border RecordButtonHost => CaptureCommands.RecordButtonHostPart;
     private Button RecordButton => CaptureCommands.RecordButtonPart;
-    private TextBlock RecordActionLabel => CaptureCommands.RecordActionLabelPart;
 
     private Studio.StudioRfScopeCard RfStage => InstrumentDeck.RfStage;
     private Grid InstrumentsHost => InstrumentDeck.InstrumentsHost;
@@ -2206,17 +2203,9 @@ public sealed partial class MainWindow : Window
         RecordingLabelBox.IsEnabled = canChooseOutput;
         BrowseButton.IsEnabled = canChooseOutput;
         RenderCaptureActions();
-        StartButton.IsEnabled = workspaceCommands.PreviewOrPlayback.Enabled;
-        StartButtonHost.Visibility = StartButton.Visibility = fileMode ? Visibility.Collapsed : Visibility.Visible;
+        CapturePage.ApplyTransport(WorkspaceTransport.From(workspaceCommands, L));
         UpdateRfPlaybackBar(fileMode);
         UpdatePreviewPlaceholder();
-        RecordButtonHost.Visibility = RecordButton.Visibility = workspaceCommands.ShowRecording ? Visibility.Visible : Visibility.Collapsed;
-        RecordButton.IsEnabled = workspaceCommands.Recording.Enabled;
-        var previewTip = LocalizedReason(workspaceCommands.PreviewOrPlayback);
-        CaptureCommands.Visibility = fileMode && !workspaceCommands.ShowRecording ? Visibility.Collapsed : Visibility.Visible;
-        ToolTipService.SetToolTip(StartButtonHost, previewTip);
-        ToolTipService.SetToolTip(RfPlayPauseButtonHost, previewTip);
-        ToolTipService.SetToolTip(RecordButtonHost, LocalizedReason(workspaceCommands.Recording));
         QcCenterPage.IsCancelEnabled = workspaceCommands.CanCancelQc;
         FooterRightCluster.SetRecordingState(IsCaptureRecording, recordingTransition);
         RenderQcActivity();
@@ -2231,9 +2220,6 @@ public sealed partial class MainWindow : Window
         UpdateConfigurationStatus();
         SyncFullscreenPreviewWindow();
     }
-
-    private string? LocalizedReason(WorkspaceCommand command) =>
-        command.DisabledReasonKey is { } key ? L(key) : null;
 
     private void UpdateQcNavBadge() =>
         Navigation.ShowQualityBadge(QcActivity.IsActive, qcHistory.Latest?.Severity);

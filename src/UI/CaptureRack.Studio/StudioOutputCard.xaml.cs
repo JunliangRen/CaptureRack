@@ -118,7 +118,7 @@ public sealed partial class StudioOutputCard : UserControl
             BitratePreset50Btn.IsEnabled = EnableDeinterlaceQuickButton.IsEnabled = editable;
     }
 
-    internal bool ShowEncoding(bool available, RecordingEncodingControls controls, bool? interlaced,
+    internal (bool InvalidBitrate, bool RequiresDeinterlace) ShowEncoding(bool available, RecordingEncodingControls controls, bool? interlaced,
         Func<string, string> localize, IFormatProvider culture)
     {
         RecordingEncodingPanel.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
@@ -152,7 +152,7 @@ public sealed partial class StudioOutputCard : UserControl
         RecordingBitrateErrorBanner.Visibility = badBitrate ? Visibility.Visible : Visibility.Collapsed;
         RecordingInterlacedBanner.Visibility = warn ? Visibility.Visible : Visibility.Collapsed;
         RecordingEncodingHint.Text = localize(controls.HintKey);
-        return !badBitrate && !warn;
+        return (badBitrate, warn);
     }
 
     private void UpdateBitratePresetVisuals()

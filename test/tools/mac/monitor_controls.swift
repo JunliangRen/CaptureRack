@@ -39,6 +39,8 @@ case "ocr":
                 "width": box.width * screen.width]
     }
     print(String(decoding: try JSONSerialization.data(withJSONObject: items), as: UTF8.self))
+case "hover":
+    mouse(.mouseMoved, Double(args[2])!, Double(args[3])!)
 case "click":
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         mouse(type, Double(args[2])!, Double(args[3])!)

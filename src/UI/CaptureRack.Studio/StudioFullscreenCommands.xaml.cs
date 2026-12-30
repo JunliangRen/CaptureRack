@@ -53,10 +53,7 @@ public sealed partial class StudioFullscreenCommands : UserControl
         bool finalizing,
         string clockText,
         bool showClock,
-        bool showRecordButton,
-        bool recordEnabled,
-        string recordLabel,
-        Style recordStyle,
+        StudioCaptureCommands capture,
         string exitLabel,
         FullscreenSpeaker speaker,
         StudioRfPlaybackBar? playback = null,
@@ -97,8 +94,13 @@ public sealed partial class StudioFullscreenCommands : UserControl
         if (speaker.RouteBadge is { } badge && AudioRouteText.Text != badge)
             AudioRouteText.Text = badge;
 
-        RecordButtonHost.Visibility = RecordButton.Visibility = showRecordButton ? Visibility.Visible : Visibility.Collapsed;
-        RecordButton.IsEnabled = recordEnabled;
+        var transport = capture.Transport;
+        StudioCaptureCommands.SetHint(PlaybackButtonHost, transport.PreviewHint);
+        StudioCaptureCommands.SetHint(RecordButtonHost, transport.RecordHint);
+        RecordButtonHost.Visibility = RecordButton.Visibility = transport.ShowRecording ? Visibility.Visible : Visibility.Collapsed;
+        RecordButton.IsEnabled = transport.RecordEnabled;
+        var recordStyle = capture.RecordButtonPart.Style;
+        var recordLabel = capture.RecordActionLabelPart.Text;
         if (!ReferenceEquals(RecordButton.Style, recordStyle))
             RecordButton.Style = recordStyle;
         if (RecordLabel.Text != recordLabel)

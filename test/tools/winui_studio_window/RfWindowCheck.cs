@@ -380,6 +380,7 @@ public sealed partial class MainWindow
             StudioWindowContract.CheckRfDeviceScan(panel.SourceCard, false, L("Refresh"), L("Device"), L("RfCopyDiagnostics"));
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
                 L("RfOpenFile"), L("RfPlaybackDropHint"), L("RfOpenFile"), openFile: true);
+            StudioWindowContract.CheckCommandHint(RfPlaybackBar, "RfPlayPauseButton", L("RfPlaybackDropHint"));
             StudioWindowContract.CheckRfTimeline(RfPlaybackBar, L("RfPlaybackDropHint"), "--:--:--.- / --:--:--.-", false);
             AppWindow.Move(new Windows.Graphics.PointInt32(80, 80));
             (AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter)?.Maximize();

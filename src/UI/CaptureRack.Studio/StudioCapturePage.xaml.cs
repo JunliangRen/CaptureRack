@@ -20,6 +20,13 @@ public sealed partial class StudioCapturePage : Grid
     public FrameworkElement? Overlay { get => StageGrid.Overlay; set => StageGrid.Overlay = value; }
     public bool HasPlaybackRow { get => StageGrid.HasPlaybackRow; set => StageGrid.HasPlaybackRow = value; }
 
+    internal void ApplyTransport(WorkspaceTransport state)
+    {
+        CaptureCommands.ApplyTransport(state);
+        StudioCaptureCommands.SetHint(StageGrid.RfPlaybackBar.RfPlayPauseButtonHost, state.PreviewHint);
+        StageGrid.RfPlaybackBar.RfPlayPauseButton.IsEnabled = state.PreviewEnabled;
+    }
+
     internal void ArrangeMeter(bool rf)
     {
         Grid.SetColumnSpan(StageGrid.Toolbar, rf ? 2 : 1);

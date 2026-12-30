@@ -458,6 +458,7 @@ public sealed partial class MainWindow
             await Until(() => WorkspacePage.Visibility == Visibility.Visible, "capture navigation");
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, true, false,
                 L("WaitingPreview"), L("PreviewBeforeRecording"), L("StartPreview"));
+            StudioWindowContract.CheckCommandHint(CaptureCommands, "RecordButton", L("PreviewBeforeRecording"));
             Press("PlaceholderStartButton");
             await Until(() => previewFrame != null && RecordButton.IsEnabled, "live picture");
             StudioWindowContract.CheckPlaceholder(PreviewPlaceholder, false, false);
@@ -475,6 +476,8 @@ public sealed partial class MainWindow
                 var liveSurface = (Border)((FrameworkElement)liveLayers.Parent).Parent;
                 liveSurface.UpdateLayout();
                 StudioWindowContract.CheckPictureGuides(liveImage, liveSurface.Width, liveSurface.Height, reference, true, true);
+                StudioWindowContract.CheckCommandHint(CaptureCommands, "RecordButton", null);
+                StudioWindowContract.CheckCommandHint(fullscreenWindow!.Transport, "RecordButton", null);
                 var transport = fullscreenWindow!.Transport;
                 if (transport.PlaybackButton.Visibility != Visibility.Collapsed || transport.ClockText.Visibility != Visibility.Collapsed ||
                     transport.StepForwardButton.Visibility != Visibility.Collapsed || transport.RecordButton.Visibility != Visibility.Visible)

@@ -87,7 +87,7 @@ public sealed partial class MonitorWorkspace
         };
     }
 
-    private bool UpdateEncodingControls()
+    private (bool InvalidBitrate, bool RequiresDeinterlace) UpdateEncodingControls()
     {
         bool available = !FireWireSelected && sourceAvailable;
         var output = available ? OutputCard.SelectedOutput : RecordingOutput.Native;

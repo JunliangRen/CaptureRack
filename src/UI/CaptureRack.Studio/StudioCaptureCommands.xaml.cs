@@ -1,4 +1,5 @@
 using CaptureRack.App;
+using CaptureRack.Monitoring.Session;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -27,10 +28,29 @@ public sealed partial class StudioCaptureCommands : StackPanel
         AutomationProperties.SetName(RecordButton, recordLabel);
     }
 
-    internal Border StartButtonHostPart => StartButtonHost;
+    internal WorkspaceTransport Transport { get; private set; }
+
+    internal void ApplyTransport(WorkspaceTransport state)
+    {
+        Transport = state;
+        Visibility = state.ShowPreview || state.ShowRecording ? Visibility.Visible : Visibility.Collapsed;
+        StartButtonHost.Visibility = StartButton.Visibility = state.ShowPreview ? Visibility.Visible : Visibility.Collapsed;
+        RecordButtonHost.Visibility = RecordButton.Visibility = state.ShowRecording ? Visibility.Visible : Visibility.Collapsed;
+        StartButton.IsEnabled = state.PreviewEnabled;
+        RecordButton.IsEnabled = state.RecordEnabled;
+        SetHint(StartButtonHost, state.PreviewHint);
+        SetHint(RecordButtonHost, state.RecordHint);
+    }
+
+    // Disabled buttons do not receive pointer events. Their transparent hosts do.
+    internal static void SetHint(FrameworkElement host, string? text)
+    {
+        if (!Equals(ToolTipService.GetToolTip(host), text))
+            ToolTipService.SetToolTip(host, text);
+    }
+
     internal Button StartButtonPart => StartButton;
     internal TextBlock PreviewActionLabelPart => PreviewActionLabel;
-    internal Border RecordButtonHostPart => RecordButtonHost;
     internal Button RecordButtonPart => RecordButton;
     internal TextBlock RecordActionLabelPart => RecordActionLabel;
 }

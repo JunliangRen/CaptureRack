@@ -103,14 +103,6 @@ internal sealed partial class FullscreenPreviewWindow : Window
         UpdateOverlayVisibility();
     }
 
-    internal void UpdateTransportTooltips(string? preview, string? record)
-    {
-        if (!Equals(ToolTipService.GetToolTip(Commands.PlaybackButtonHost), preview))
-            ToolTipService.SetToolTip(Commands.PlaybackButtonHost, preview);
-        if (!Equals(ToolTipService.GetToolTip(Commands.RecordButtonHost), record))
-            ToolTipService.SetToolTip(Commands.RecordButtonHost, record);
-    }
-
     public void UpdateClockText(string clockText) => Commands.UpdateClockText(clockText);
 
     public void UpdateChrome(
@@ -121,10 +113,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
         bool finalizing,
         string clockText,
         bool showClock,
-        bool showRecordButton,
-        bool recordEnabled,
-        string recordLabel,
-        Style recordStyle,
+        Studio.StudioCaptureCommands capture,
         string exitLabel,
         FullscreenSpeaker speaker,
         Studio.StudioRfPlaybackBar? playback = null,
@@ -134,7 +123,7 @@ internal sealed partial class FullscreenPreviewWindow : Window
     {
         AutomationProperties.SetName(PreviewImage, previewAccessibleName);
         Commands.UpdateChrome(statusText, signalDotBrushKey, recordingActive, finalizing, clockText, showClock,
-            showRecordButton, recordEnabled, recordLabel, recordStyle, exitLabel, speaker,
+            capture, exitLabel, speaker,
             playback, showFieldStep, showSwitchDisplay, switchDisplayTooltip);
         SetRecordingTally(recordingActive);
     }

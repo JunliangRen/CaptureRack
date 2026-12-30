@@ -21,7 +21,6 @@ public sealed partial class MainWindow
     private Microsoft.UI.Xaml.Shapes.Polyline RfTraceA => RfScopeViewbox.First;
     private Microsoft.UI.Xaml.Shapes.Polyline RfTraceB => RfScopeViewbox.Second;
 
-    private Border RfPlayPauseButtonHost => RfPlaybackBar.RfPlayPauseButtonHost;
     private Studio.StudioRfTimeline Timeline => RfPlaybackBar.Timeline;
     private TextBlock RfPlaybackTime => RfPlaybackBar.RfPlaybackTime;
 
@@ -261,7 +260,7 @@ public sealed partial class MainWindow
     }
 
     private void UpdateRfPlaybackActions() =>
-        RfPlaybackBar.SetControls(PlaybackControls, workspaceCommands.PreviewOrPlayback.Enabled,
+        RfPlaybackBar.SetControls(PlaybackControls,
             PlaybackAvailability.CanSeek(rfInspector.PlaybackFile), rfInspector.PreviewOptions.FieldMode == 2, L);
 
     private void DiscardRfInspection()
