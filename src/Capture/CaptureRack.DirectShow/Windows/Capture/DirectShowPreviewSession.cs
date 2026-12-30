@@ -108,8 +108,7 @@ internal sealed class DirectShowPreviewSession(PreviewFeed feed, DirectShowGraph
             try { await decoder.ConfigureAwait(false); }
             finally
             {
-                while (samples.Frames.TryRead(out var pending))
-                    pending.Dispose();
+                samples.DiscardPending();
                 lock (monitorGate)
                 {
                     monitor?.Dispose();
@@ -211,8 +210,7 @@ internal sealed class DirectShowPreviewSession(PreviewFeed feed, DirectShowGraph
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         finally
         {
-            while (samples.Frames.TryRead(out var pending))
-                pending.Dispose();
+            samples.DiscardPending();
         }
     }
 }

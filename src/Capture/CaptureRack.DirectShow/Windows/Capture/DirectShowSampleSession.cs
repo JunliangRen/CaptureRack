@@ -1,7 +1,7 @@
-using System.Buffers;
 using System.Threading.Channels;
 using CaptureRack.Camera;
 using CaptureRack.Core;
+using CaptureRack.Monitoring.Video;
 using CaptureRack.QualityControl;
 using CaptureRack.Recording;
 
@@ -17,7 +17,7 @@ internal readonly record struct DirectShowPreviewEvidence(DirectShowFormat? Vide
 // before the independently bounded preview queue chooses its latest frame.
 public sealed class DirectShowSampleSession
 {
-    private readonly Channel<RawFrame> frames;
+    private readonly CameraPreviewQueue<RawFrame> frames = new();
     private DirectShowFormat? videoFormat, audioFormat;
     private CameraPcmSampleEvidence? firstAudioSample;
     private CapturePacketInfo? firstVideoPacket;
@@ -30,15 +30,9 @@ public sealed class DirectShowSampleSession
     private readonly Lock recordingGate = new();
     private DirectShowRecording? recording;
     private bool ended;
-    private long received, unreadable, skippedBeforeDecode;
-    public long SkippedBeforeDecode => Interlocked.Read(ref skippedBeforeDecode);
-
-    public DirectShowSampleSession()
-    {
-        frames = Channel.CreateBounded<RawFrame>(
-            new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest },
-            frame => { Interlocked.Increment(ref skippedBeforeDecode); frame.Dispose(); });
-    }
+    private long received, unreadable;
+    public long SkippedBeforeDecode => frames.Skipped;
+    internal void DiscardPending() => frames.DiscardPending();
 
     public ChannelReader<RawFrame> Frames => frames.Reader;
 
@@ -69,7 +63,7 @@ public sealed class DirectShowSampleSession
         lock (recordingGate)
         {
             ended = true;
-            frames.Writer.TryComplete();
+            frames.Complete();
             recording?.Complete(error);
             recording = null;
         }
@@ -116,11 +110,7 @@ public sealed class DirectShowSampleSession
             Interlocked.Increment(ref unreadable);
             return true;
         }
-        var buffer = ArrayPool<byte>.Shared.Rent(sample.Bytes.Length);
-        sample.Bytes.CopyTo(buffer);
-        var frame = new RawFrame(buffer, sample.Bytes.Length);
-        if (!frames.Writer.TryWrite(frame))
-            frame.Dispose();
+        frames.Offer(new RawFrame(sample.Bytes));
         return true;
     }
 
@@ -135,19 +125,8 @@ public sealed class DirectShowSampleSession
         EvidenceChanged?.Invoke();
     }
 
-    public sealed class RawFrame : IDisposable
+    public sealed class RawFrame : CameraPreviewPacket
     {
-        internal RawFrame(byte[] buffer, int length)
-        {
-            this.buffer = buffer;
-            Length = length;
-        }
-        private byte[]? buffer;
-        public byte[] Buffer => buffer ?? throw new ObjectDisposedException(nameof(RawFrame));
-        public int Length { get; }
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref buffer, null) is { } owned) ArrayPool<byte>.Shared.Return(owned);
-        }
+        internal RawFrame(ReadOnlySpan<byte> source) : base(source) { }
     }
 }

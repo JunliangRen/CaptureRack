@@ -1,5 +1,3 @@
-using System.Buffers;
-using System.Threading.Channels;
 using CaptureRack.App;
 using CaptureRack.Audio;
 using CaptureRack.Camera;
@@ -20,7 +18,8 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     private Task? finalization;
     private CaptureOperation? capture;
     private volatile CameraVideoFormat? actual;
-    private long received, decoded, unreadable, skipped, dropped;
+    private long received, decoded, unreadable, dropped;
+    private CameraPreviewQueue<Packet>? previewFrames;
     private long clipDropOrigin;
     private VideoSequenceCounter inputSequence = new();
     private long? rejected;
@@ -92,7 +91,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
     public IReadOnlyList<TelemetryMetric> BuildLiveTelemetry(long previewSkippedFrames, Func<string, string> localize, IFormatProvider formatProvider)
     {
         var metrics = CameraTelemetry.BuildLiveTelemetry(ReceivedUnits, DecodedFrames, Interlocked.Read(ref unreadable),
-            previewSkippedFrames + Interlocked.Read(ref skipped), localize, formatProvider, writer?.RejectedPackets ?? rejected);
+            previewSkippedFrames + (previewFrames?.Skipped ?? 0), localize, formatProvider, writer?.RejectedPackets ?? rejected);
         if (capture == null) return metrics;
         if (OperatingSystem.IsLinux())
             return [.. metrics, CameraTelemetry.SequenceGaps(inputSequence.Snapshot(), localize, formatProvider)];
@@ -112,14 +111,11 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         observedFormat = null;
         observedSample = null;
         inputSequence = new();
-        received = decoded = unreadable = skipped = dropped = 0;
+        received = decoded = unreadable = dropped = 0;
         pcmFailure = null;
         PreviewFailure = RecordingDetail = SavedPath = RecordingReportPath = null;
         rejected = null;
-        var channel = Channel.CreateBounded<Packet>(new BoundedChannelOptions(1)
-        {
-            FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true, SingleWriter = true
-        }, dropped => { ArrayPool<byte>.Shared.Return(dropped.Bytes); Interlocked.Increment(ref skipped); });
+        var channel = previewFrames = new CameraPreviewQueue<Packet>();
         var decoder = Task.Run(async () =>
         {
             await foreach (var packet in channel.Reader.ReadAllAsync().ConfigureAwait(false))
@@ -139,7 +135,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
                     run.RequestStop();
                     throw;
                 }
-                finally { ArrayPool<byte>.Shared.Return(packet.Bytes); }
+                finally { packet.Dispose(); }
             }
         });
         long hostOrigin = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -177,9 +173,7 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
                     }
                     if (corrupt) { Interlocked.Increment(ref unreadable); return; }
                     if (fmt.Encoding == "MPEG2") return;
-                    var bytes = ArrayPool<byte>.Shared.Rent(sample.Bytes.Length);
-                    sample.Bytes.CopyTo(bytes);
-                    if (!channel.Writer.TryWrite(new(bytes, sample.Bytes.Length, fmt, scan))) ArrayPool<byte>.Shared.Return(bytes);
+                    channel.Offer(new Packet(sample.Bytes, fmt, scan));
                 }
                 void Dropped()
                 {
@@ -207,12 +201,12 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             queries.Cancel();
             await audioTask;
             if (OperatingSystem.IsMacOS()) ClosePcm();
-            channel.Writer.TryComplete();
+            channel.Complete();
             try { await decoder; }
             catch (Exception ex) { PreviewFailure ??= ex.Message; }
             finally
             {
-                while (channel.Reader.TryRead(out var pending)) ArrayPool<byte>.Shared.Return(pending.Bytes);
+                channel.DiscardPending();
                 if (finalization != null) await finalization;
                 formatChecks.EndPreview();
                 previewState = PreviewFailure != null ? "error" : requestedStop ? "cancelled" : "end_of_stream";
@@ -223,7 +217,12 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
         }
     }
 
-    private sealed record Packet(byte[] Bytes, int Length, CameraVideoFormat Format, CameraScan Scan);
+    private sealed class Packet(ReadOnlySpan<byte> source, CameraVideoFormat format, CameraScan scan) : CameraPreviewPacket(source)
+    {
+        public CameraVideoFormat Format { get; } = format;
+        public CameraScan Scan { get; } = scan;
+    }
+
     private static void Decode(PreviewFeed feed, Packet packet)
     {
         var fmt = packet.Format;
@@ -231,10 +230,10 @@ internal sealed partial class DesktopCameraInspector : IStudioCameraInput
             fmt.Encoding, Scan(packet.Scan), fmt.Interval?.FramesPerSecond ?? 0);
         if (fmt.Encoding == "MJPG")
         {
-            var jpeg = CameraJpegDecoder.Decode(packet.Bytes, packet.Length, picture.Width, picture.Height);
+            var jpeg = CameraJpegDecoder.Decode(packet.Buffer, packet.Length, picture.Width, picture.Height);
             picture.SubmitBgra(feed, jpeg);
         }
-        else if (!picture.TrySubmitRaw(feed, packet.Bytes.AsSpan(0, packet.Length), bytesPerLine: fmt.Stride))
+        else if (!picture.TrySubmitRaw(feed, packet.Buffer.AsSpan(0, packet.Length), bytesPerLine: fmt.Stride))
             throw new InvalidDataException("Incomplete camera preview frame.");
     }
 
