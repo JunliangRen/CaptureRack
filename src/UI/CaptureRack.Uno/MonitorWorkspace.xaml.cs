@@ -74,9 +74,6 @@ public sealed partial class MonitorWorkspace : UserControl
     private Studio.StudioOutputPicker RecordingFormat => OutputCard.RecordingOutputPicker;
     private Studio.StudioVideoPicker VideoCodec => OutputCard.VideoCodecPicker;
     private Studio.StudioAudioPicker AudioCodec => OutputCard.AudioCodecPicker;
-    private TextBox VideoBitrate => OutputCard.RecordingBitrateBox;
-    private TextBox VideoLevel => OutputCard.RecordingLevelBox;
-    private CheckBox Deinterlace => OutputCard.RecordingDeinterlaceBox;
     internal Studio.StudioStatusFooter Footer => StatusFooter;
     private TextBlock ClipStatus => StatusFooter.StatusTitleText;
     private TextBlock CapacityText => OutputCard.InspectorStorageStatus;
@@ -193,7 +190,11 @@ public sealed partial class MonitorWorkspace : UserControl
 
         ChooseDirectory.Click += ChooseDirectory_Click;
         OutputDirectory.TextChanged += Directory_TextChanged;
-        OutputCard.EncodingChanged += UpdateCommands;
+        OutputCard.EncodingChanged += () =>
+        {
+            RememberEncoding();
+            UpdateCommands();
+        };
         IdlePreview.PlaceholderStartButton.Click += (_, _) => CapturePage.TryInvokeTransport(StudioShortcut.Preview);
         TestInspector.ScenarioChanged += (_, _) => ScenarioChanged();
         CaptureCommands.PreviewRequested += WorkspaceTransport.BindAsync(ToggleCapturePreviewAsync,
@@ -550,7 +551,6 @@ public sealed partial class MonitorWorkspace : UserControl
             SourceAvailabilityChanged?.Invoke();
         }
         RefreshInputFilename();
-        RememberEncoding();
         RefreshCapacity();
         OutputCard.SetDestinationEditable(commands.CanChooseOutput);
         OutputCard.SetEncodingEditable(commands.CanChooseOutput);

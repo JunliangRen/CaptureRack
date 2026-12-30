@@ -25,9 +25,9 @@ public sealed partial class MainWindow
         UpdateRecordingEncodingControls();
     }
 
-    private void RestoreRecordingEncoding(RecordingEncoding? encoding)
+    private void RestoreRecordingEncoding(RecordingEncoding? encoding, RecordingEncoding? editor = null)
     {
-        OutputStorageCard.RestoreEncoding(encoding?.IsSoftware == true, encoding);
+        OutputStorageCard.RestoreEncoding(encoding?.IsSoftware == true, editor ?? encoding);
         UpdateRecordingEncodingControls();
     }
 

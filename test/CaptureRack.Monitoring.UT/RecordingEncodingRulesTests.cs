@@ -6,6 +6,52 @@ namespace CaptureRack.Monitoring.UT;
 public sealed class RecordingEncodingRulesTests
 {
     [Theory]
+    [InlineData(RecordingOutput.H264)]
+    [InlineData(RecordingOutput.H265)]
+    [InlineData(RecordingOutput.Av1)]
+    [InlineData(RecordingOutput.Mpeg2)]
+    [InlineData(RecordingOutput.Ffv1)]
+    [InlineData(RecordingOutput.ProRes422Lt)]
+    [InlineData(RecordingOutput.ProRes422)]
+    public void SoftwarePreferenceIsIndependentOfTheActiveStream(RecordingOutput output)
+    {
+        foreach (var audio in Enum.GetValues<RecordingAudioCodec>())
+        {
+            var preference = RecordingEncodingRules.RememberSoftware(new(), output, audio, " 23750 ", " 4.1 ", true);
+            Assert.Equal(new RecordingEncoding(output, 23750, "4.1", true, audio), preference);
+            Assert.True(RecordingEncodingRules.IsSoftwarePreference(preference));
+            var (native, valid) = RecordingEncodingRules.ReadSelection(RecordingOutput.Native, audio,
+                8, 48000, "23750", "4.1", true);
+            Assert.True(valid);
+            Assert.Equal(new RecordingEncoding(AudioCodec: audio == RecordingAudioCodec.Mp2384 ?
+                RecordingAudioCodec.Pcm : audio), native);
+            Assert.False(RecordingEncodingRules.IsSoftwarePreference(native));
+        }
+    }
+
+    [Theory]
+    [InlineData(RecordingOutput.Native, "25000")]
+    [InlineData((RecordingOutput)999, "25000")]
+    [InlineData(RecordingOutput.H264, "1000001")]
+    [InlineData(RecordingOutput.Mpeg2, "bad")]
+    public void UnfinishedEditorRetainsTheLastValidProfile(RecordingOutput output, string rate)
+    {
+        var previous = new RecordingEncoding(RecordingOutput.H265, 18000, "5", true, RecordingAudioCodec.Mp2384);
+        Assert.Same(previous, RecordingEncodingRules.RememberSoftware(previous, output, RecordingAudioCodec.Pcm, rate, "", false));
+    }
+
+    [Theory]
+    [InlineData(RecordingOutput.ProRes422, "bad")]
+    [InlineData(RecordingOutput.Ffv1, "-1")]
+    [InlineData(RecordingOutput.Av1, "")]
+    public void AutomaticOrHiddenRateCanStillSaveTheVideoCodec(RecordingOutput output, string rate)
+    {
+        var previous = new RecordingEncoding(RecordingOutput.H265, 18000);
+        var current = RecordingEncodingRules.RememberSoftware(previous, output, RecordingAudioCodec.Aac320, rate, "", false);
+        Assert.Equal(new RecordingEncoding(output, null, "", false, RecordingAudioCodec.Aac320), current);
+    }
+
+    [Theory]
     [InlineData(null, true, null)]
     [InlineData(" \t", true, null)]
     [InlineData(" 0001 ", true, 1)]

@@ -10,6 +10,8 @@ public sealed class UnoSpeakerPreferencesTests
 {
     [Theory]
     [InlineData("{}", false)]
+    [InlineData("""{"CustomEncoding":{"Output":0}}""", false)]
+    [InlineData("""{"CustomEncoding":{"Output":2,"VideoKbps":1000001}}""", false)]
     [InlineData("{\"CustomEncoding\":null}", false)]
     [InlineData("{\"SoftwareEncoding\":true,\"CustomEncoding\":{\"Output\":999}}", true)]
     public void MissingOrUnknownEncodingKeepsUsableDefaults(string json, bool software)

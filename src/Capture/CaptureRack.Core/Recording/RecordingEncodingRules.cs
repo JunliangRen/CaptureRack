@@ -51,6 +51,22 @@ public static class RecordingEncodingRules
         return Enum.IsDefined(codec) ? codec : RecordingAudioCodec.Pcm;
     }
 
+    // The software editor survives a switch to native output. Its preferred audio may
+    // differ from the codec the current input can supply.
+    public static bool IsSoftwarePreference(RecordingEncoding? encoding) =>
+        encoding is { IsSoftware: true } && Enum.IsDefined(encoding.Output) &&
+        (encoding.VideoKbps is null or >= MinBitrateKbps and <= MaxBitrateKbps);
+
+    public static RecordingEncoding RememberSoftware(RecordingEncoding previous, RecordingOutput output,
+        RecordingAudioCodec preferredAudio, string? bitrateText, string? levelText, bool deinterlace)
+    {
+        var (valid, bitrate) = ValidateBitrateText(bitrateText);
+        if (output == RecordingOutput.Native || !Enum.IsDefined(output)) return previous;
+        // An invalid entry in the now-hidden rate box must not undo a switch to FFV1 or ProRes.
+        if (!valid && RecordingEncoding.HasVideoBitrate(output)) return previous;
+        return new(output, bitrate, levelText?.Trim(), deinterlace, preferredAudio);
+    }
+
     public static RecordingAudioCodec SelectAudioCodec(RecordingAudioCodec preferred, int channels, int sampleRateHz) =>
         RecordingEncoding.SupportsAudio(preferred, channels, sampleRateHz) ? preferred : RecordingAudioCodec.Pcm;
 

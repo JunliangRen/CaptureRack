@@ -28,10 +28,11 @@ public sealed partial class MonitorWorkspace
     private void RememberEncoding()
     {
         if (!encodingControlsReady || closed) return;
-        var (valid, rate) = RecordingEncodingRules.ValidateBitrateText(VideoBitrate.Text);
-        if (!valid) return;
-        var encoding = new RecordingEncoding(OutputCard.SoftwareCodec, rate, VideoLevel.Text.Trim(), Deinterlace.IsChecked == true, OutputCard.PreferredAudio);
-        SpeakerPreferences = SpeakerPreferences with { SoftwareEncoding = RecordingFormat.SelectedIndex == 1, CustomEncoding = encoding };
+        bool software = RecordingFormat.SelectedIndex == 1;
+        var encoding = OutputCard.SoftwarePreference;
+        if (SpeakerPreferences.SoftwareEncoding == software && SpeakerPreferences.CustomEncoding == encoding) return;
+        SpeakerPreferences = SpeakerPreferences with { SoftwareEncoding = software, CustomEncoding = encoding };
+        SaveSpeakerPreferences();
     }
 
     private void RefreshCapacity(bool query = false)

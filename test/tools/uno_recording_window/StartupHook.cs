@@ -829,6 +829,7 @@ public static partial class StartupHook
         {
             if (monitor.Visibility != Visibility.Visible || scenario.SelectedIndex != 0 || folder.Text != "" || label.Text != "")
                 throw new InvalidDataException("First launch did not use the existing idle defaults.");
+            StudioWindowContract.CheckEncodingRestart(card, save: true);
             scenario.SelectedIndex = 2;
             folder.Text = target;
             await ChooseSourceAsync(page, "RfFile");
@@ -854,6 +855,7 @@ public static partial class StartupHook
                 rf.GetType().GetField("receiver", Members)!.GetValue(rf) != null)
                 throw new InvalidDataException($"Cold restore: RF={rf.Visibility}, folder={rfFolder.Text}, label={rfLabel.Text}, scenario={scenario.SelectedIndex}");
             await ChooseSourceAsync(page, "TestSignal");
+            StudioWindowContract.CheckEncodingRestart(card, save: false);
             if (folder.Text != target || label.Text != "卷 2" || !scenario.IsEnabled)
                 throw new InvalidDataException("Changing source lost the restored destination.");
         }

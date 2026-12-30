@@ -12,6 +12,53 @@ namespace CaptureRack.UT;
 
 public sealed class CaptureSettingsTests
 {
+    [Theory]
+    [InlineData(RecordingOutput.H264)]
+    [InlineData(RecordingOutput.H265)]
+    [InlineData(RecordingOutput.Av1)]
+    [InlineData(RecordingOutput.Mpeg2)]
+    [InlineData(RecordingOutput.Ffv1)]
+    [InlineData(RecordingOutput.ProRes422Lt)]
+    [InlineData(RecordingOutput.ProRes422)]
+    public void NativeOutputRestoresItsSeparateSoftwareEditor(RecordingOutput video)
+    {
+        foreach (var audio in Enum.GetValues<RecordingAudioCodec>())
+        {
+            var native = new RecordingEncoding(AudioCodec: audio);
+            var custom = new RecordingEncoding(video, 23750, "4.1", true, audio);
+            var json = CaptureSettingsStore.Serialize(new() { RecordingEncoding = native, CustomEncoding = custom });
+            var restored = Read(json);
+            Assert.Equal(native, restored.RecordingEncoding);
+            Assert.False(restored.RecordingEncoding.IsSoftware);
+            Assert.Equal(custom, restored.EditorEncoding);
+            Assert.DoesNotContain("EditorEncoding", json);
+        }
+    }
+
+    [Fact]
+    public void LegacyAndActiveSoftwareValuesTakePrecedenceOverAStaleEditor()
+    {
+        var active = new RecordingEncoding(RecordingOutput.H265, 25000, "5.1", true, RecordingAudioCodec.Pcm);
+        var legacy = CaptureSettingsStore.Serialize(new() { RecordingEncoding = active });
+        Assert.DoesNotContain("CustomEncoding", legacy);
+        Assert.Equal(active, Read(legacy).EditorEncoding);
+        var restored = Read(CaptureSettingsStore.Serialize(new() { RecordingEncoding = active, CustomEncoding = new(RecordingOutput.Av1) }));
+        Assert.Equal(active, restored.EditorEncoding);
+    }
+
+    [Theory]
+    [InlineData(RecordingOutput.Native, 50000)]
+    [InlineData((RecordingOutput)999, 50000)]
+    [InlineData(RecordingOutput.H264, 0)]
+    [InlineData(RecordingOutput.H265, 1000001)]
+    public void InvalidSoftwareEditorDoesNotChangeNativeOutput(RecordingOutput video, int rate)
+    {
+        var native = new RecordingEncoding(AudioCodec: RecordingAudioCodec.Mp2384);
+        var restored = Read(CaptureSettingsStore.Serialize(new() { RecordingEncoding = native, CustomEncoding = new(video, rate) }));
+        Assert.Equal(native, restored.EditorEncoding);
+        Assert.Equal(native, restored.RecordingEncoding);
+    }
+
     [Fact]
     public void DiskSpaceReadsAnExistingUnicodeDirectory()
     {

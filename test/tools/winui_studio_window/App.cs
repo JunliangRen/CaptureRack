@@ -18,11 +18,12 @@ public partial class App : Application
         UnhandledException += (_, failure) => File.WriteAllText(Path.Combine(evidence, "unhandled.txt"), failure.Exception.ToString());
         bool rf = Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_RF") == "1";
         var profile = Path.Combine(evidence, "settings.json");
-        File.WriteAllText(profile, Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_BAD_SETTINGS") == "1" ? "{" : JsonSerializer.Serialize(new
-        {
-            CaptureBackendId = rf ? "windows.signalcapture" : "builtin.test-signal", Rf = new { DeviceKey = "rf:playback" }, DeckLink = new { }, OutputFolder = evidence,
-            LanguageOverride = Environment.GetEnvironmentVariable("CAPTURERACK_CAPTURE_LANGUAGE") ?? "en", WorkspaceLayout = "Focus"
-        }));
+        if (Environment.GetEnvironmentVariable("CAPTURERACK_ENCODING_RESTART") != "load")
+            File.WriteAllText(profile, Environment.GetEnvironmentVariable("CAPTURERACK_STUDIO_BAD_SETTINGS") == "1" ? "{" : JsonSerializer.Serialize(new
+            {
+                CaptureBackendId = rf ? "windows.signalcapture" : "builtin.test-signal", Rf = new { DeviceKey = "rf:playback" }, DeckLink = new { }, OutputFolder = evidence,
+                LanguageOverride = Environment.GetEnvironmentVariable("CAPTURERACK_CAPTURE_LANGUAGE") ?? "en", WorkspaceLayout = "Focus"
+            }));
         // Isolate all settings reads and deferred saves without changing production configuration.
         var store = typeof(CaptureSettingsStore).GetField("Store", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
         store.GetType().GetField("filePath", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(store, profile);

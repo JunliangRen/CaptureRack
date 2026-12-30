@@ -27,8 +27,8 @@ internal sealed record UnoSpeakerPreferences : DesktopPreferences
         var profile = json.Deserialize<UnoSpeakerPreferences>() ?? defaults;
         return profile with
         {
-            CustomEncoding = profile.CustomEncoding is { IsSoftware: true } codec && Enum.IsDefined(codec.Output)
-                ? codec : defaults.CustomEncoding,
+            CustomEncoding = RecordingEncodingRules.IsSoftwarePreference(profile.CustomEncoding)
+                ? profile.CustomEncoding : defaults.CustomEncoding,
             OutputFolder = profile.OutputFolder?.Trim() ?? "",
             RecordingLabel = profile.RecordingLabel?.Trim() ?? "",
             TestSignalScenario = profile.TestSignalScenario ?? defaults.TestSignalScenario,

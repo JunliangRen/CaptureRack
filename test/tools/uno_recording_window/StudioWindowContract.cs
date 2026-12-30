@@ -82,6 +82,35 @@ internal static class StudioWindowContract
         Check(((TextBlock)card.FindName("OutputHelpText")).Text, "OutputHelp");
     }
 
+    internal static void CheckEncodingRestart(FrameworkElement card, bool save, bool legacy = false)
+    {
+        var format = (ComboBox)card.FindName("RecordingOutputPicker");
+        var video = (ComboBox)card.FindName("VideoCodecPicker");
+        var audio = (ComboBox)card.FindName("AudioCodecPicker");
+        var bitrate = (TextBox)card.FindName("RecordingBitrateBox");
+        var level = (TextBox)card.FindName("RecordingLevelBox");
+        var deinterlace = (CheckBox)card.FindName("RecordingDeinterlaceBox");
+        if (format.SelectedIndex != 0) throw new InvalidDataException("Expected device-native recording on launch.");
+        format.SelectedIndex = 1;
+        if (save)
+        {
+            video.SelectedItem = video.Items.Cast<ComboBoxItem>().Single(item => Equals(item.Tag, "H264"));
+            audio.SelectedIndex = 2;
+            bitrate.Text = "23750";
+            level.Text = "4.1";
+            deinterlace.IsChecked = true;
+            format.SelectedIndex = 0;
+            return;
+        }
+
+        var output = ((ComboBoxItem)video.SelectedItem).Tag;
+        bool expectedDeinterlace = !legacy;
+        if (!Equals(output, legacy ? "Ffv1" : "H264") || audio.SelectedIndex != 2 ||
+            bitrate.Text != (legacy ? "" : "23750") || level.Text != (legacy ? "" : "4.1") ||
+            deinterlace.IsChecked != expectedDeinterlace)
+            throw new InvalidDataException($"Restored {output}, audio {audio.SelectedIndex}, {bitrate.Text}, {level.Text}, {deinterlace.IsChecked}");
+    }
+
     internal static async Task CheckEncodingPresetsAsync(FrameworkElement card, Action<Button> press,
         Func<Func<bool>, string, Task> until)
     {

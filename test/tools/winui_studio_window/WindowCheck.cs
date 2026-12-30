@@ -103,6 +103,13 @@ public sealed partial class MainWindow
                 return;
             }
             await Until(() => settingsReady && IsTestSignalActive && RootShell.ActualWidth > 0, "configured test source");
+            if (Environment.GetEnvironmentVariable("CAPTURERACK_ENCODING_RESTART") is { } phase)
+            {
+                StudioWindowContract.CheckEncodingRestart(OutputStorageCard, phase == "save",
+                    Environment.GetEnvironmentVariable("CAPTURERACK_LEGACY_ENCODING") == "1");
+                File.WriteAllText(Path.Combine(evidence, phase + ".json"), JsonSerializer.Serialize(ReadRecordingEncoding()));
+                return;
+            }
             if (Environment.GetEnvironmentVariable("CAPTURERACK_CLOSE_QC_FILE") is { } closeFile)
             {
                 _ = RunMediaQcFileAsync(closeFile);

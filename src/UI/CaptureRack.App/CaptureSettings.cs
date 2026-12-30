@@ -19,6 +19,13 @@ internal sealed record CaptureSettings : DesktopPreferences
     public string OutputFolder { get; init; } = "";
     public string RecordingLabel { get; init; } = "";
     public RecordingEncoding RecordingEncoding { get; init; } = new();
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RecordingEncoding? CustomEncoding { get; init; }
+    [JsonIgnore]
+    public RecordingEncoding EditorEncoding => !RecordingEncoding.IsSoftware &&
+        RecordingEncodingRules.IsSoftwarePreference(CustomEncoding) ? CustomEncoding! : RecordingEncoding;
+
     [JsonPropertyOrder(1)]
     public string AudioOutputDeviceId { get; init; } = "";
     [JsonPropertyOrder(1)]

@@ -16,7 +16,7 @@ public sealed partial class StudioOutputCard : UserControl
     internal RecordingAudioCodec PreferredAudio { get; private set; } = RecordingAudioCodec.Flac8;
     private RecordingOutput? SelectedVideoCodec => VideoCodecPicker.SelectedItem is ComboBoxItem { Tag: string tag } &&
         Enum.TryParse<RecordingOutput>(tag, out var codec) ? codec : null;
-    internal RecordingOutput SoftwareCodec => SelectedVideoCodec ?? RecordingOutput.Ffv1;
+    internal RecordingEncoding SoftwarePreference { get; private set; } = new(RecordingOutput.Ffv1, AudioCodec: RecordingAudioCodec.Flac8);
     internal RecordingOutput SelectedOutput => RecordingOutputPicker.SelectedIndex == 1 ? SelectedVideoCodec ?? RecordingOutput.Native : RecordingOutput.Native;
 
     public StudioOutputCard()
@@ -39,6 +39,13 @@ public sealed partial class StudioOutputCard : UserControl
         };
     }
 
+    private void RememberSoftware()
+    {
+        SoftwarePreference = RecordingEncodingRules.RememberSoftware(SoftwarePreference,
+            SelectedVideoCodec ?? RecordingOutput.Native, PreferredAudio, RecordingBitrateBox.Text,
+            RecordingLevelBox.Text, RecordingDeinterlaceBox.IsChecked == true);
+    }
+
     private void OnEncodingChanged(object sender, RoutedEventArgs args)
     {
         if (updatingEncoding) return;
@@ -50,6 +57,7 @@ public sealed partial class StudioOutputCard : UserControl
             try { RecordingLevelBox.Text = ""; }
             finally { updatingEncoding = false; }
         }
+        RememberSoftware();
         EncodingChanged?.Invoke();
     }
 
@@ -66,6 +74,7 @@ public sealed partial class StudioOutputCard : UserControl
             RecordingBitrateBox.Text = encoding?.VideoKbps?.ToString(CultureInfo.InvariantCulture) ?? "";
             RecordingLevelBox.Text = encoding?.Level ?? "";
             RecordingDeinterlaceBox.IsChecked = encoding?.Deinterlace == true;
+            RememberSoftware();
         }
         finally { updatingEncoding = false; }
     }

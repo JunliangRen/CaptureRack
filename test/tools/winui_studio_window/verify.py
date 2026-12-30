@@ -167,6 +167,7 @@ if __name__ == "__main__":
     clip_options.add_argument("--compare-rf-report-action", action="store_true", help="compare ordinary RTL report actions in two revisions with shared history")
     clip_options.add_argument("--compare-rf-history", action="store_true", help="check the native change from no ordinary RF history to one entry per clip")
     parser.add_argument("--firewire", action="store_true", help="compare native DV, TS188 and TS192 recording and preview")
+    parser.add_argument("--encoding-restart", action="store_true", help="compare against a baseline that lost software settings in native mode")
     parser.add_argument("--camera-report", action="store_true", help="compare the exported DirectShow v1 diagnostic report")
     parser.add_argument("--baseline-background-qc", action="store_true", help="baseline already finalizes QC in the background")
     parser.add_argument("--uno-scopes", type=Path, help="compare native RF planes against a generated-CVBS Uno window run")
@@ -247,6 +248,21 @@ if __name__ == "__main__":
         sys.exit(0)
     compare(exercise(baseline, evidence / "before", args.baseline_background_qc, camera_report=args.camera_report),
             exercise(candidate, evidence / "after", True, camera_report=args.camera_report))
+    if args.encoding_restart:
+        for name in ("before", "after"):
+            case = evidence / name / "encoding-restart"
+            for phase in ("save", "load"):
+                env = dict(os.environ, CAPTURERACK_STUDIO_CHECK=str(case), CAPTURERACK_ENCODING_RESTART=phase,
+                           CAPTURERACK_LEGACY_ENCODING="1" if name == "before" else "0")
+                subprocess.run([case.parent / "app/CaptureRack.App.exe"], env=env, check=True, timeout=90)
+                if (error := case / "error.txt").exists():
+                    raise AssertionError(error.read_text(encoding="utf-8-sig"))
+                active = json.loads((case / (phase + ".json")).read_bytes())
+                assert active["Output"] == (0 if phase == "save" else 1 if name == "before" else 2), active
+                if phase == "save":
+                    profile = json.loads((case / "settings.json").read_bytes())
+                    assert profile["RecordingEncoding"]["Output"] == 0
+                    assert ("CustomEncoding" in profile) == (name == "after")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from verify_qc_close import verify_qc_close
     verify_qc_close(evidence / "after/app/CaptureRack.App.exe", evidence / "close-qc",

@@ -96,7 +96,7 @@ public sealed partial class MainWindow
         testSignalInspector.RestoreScenario(settings.TestSignalScenario);
 
         ApplySettingsLanguage(language, settings.DeckLink.VideoFormat, settings.DeckLink.AudioFormat, settings.DeckLink.AudioChannels);
-        RestoreRecordingEncoding(settings.RecordingEncoding);
+        RestoreRecordingEncoding(settings.RecordingEncoding, settings.EditorEncoding);
         OutputPath.Text = settings.OutputFolder ?? "";
         RecordingLabelBox.Text = settings.RecordingLabel ?? "";
         UpdateRecordingFilenamePreview();
@@ -159,6 +159,7 @@ public sealed partial class MainWindow
         settingsSaveTimer.Stop();
         settingsPending = false;
         var deckLink = deckLinkInspector.ExportSettings(settings.DeckLink);
+        var recording = ReadRecordingEncoding(validate: false, savePreference: true);
         var updated = settings with
         {
             CaptureBackendId = activeModule.Descriptor.BackendId,
@@ -169,7 +170,8 @@ public sealed partial class MainWindow
             TestSignalScenario = testSignalInspector.SelectedScenarioTag,
             OutputFolder = OutputPath.Text.Trim(),
             RecordingLabel = RecordingLabelBox.Text.Trim(),
-            RecordingEncoding = ReadRecordingEncoding(validate: false, savePreference: true),
+            RecordingEncoding = recording,
+            CustomEncoding = recording.IsSoftware ? null : OutputStorageCard.SoftwarePreference,
             LanguageOverride = settingsCulture.Name,
             Theme = activeTheme,
             WorkspaceLayout = layoutSelection.DefaultTag,
