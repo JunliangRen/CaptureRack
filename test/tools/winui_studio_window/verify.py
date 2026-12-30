@@ -49,6 +49,7 @@ def exercise(checkout, output, background, *, rf=False, card=None, firewire=Fals
                         "-p:Platform=x64", "-r", "win-x64", "--self-contained", "-o", output / "Probe"], check=True)
     env = dict(os.environ, CAPTURERACK_STUDIO_CHECK=str(output),
                CAPTURERACK_EXPECT_BACKGROUND="1" if background else "0",
+               CAPTURERACK_RF_CLOCK_BASELINE="1" if output.name == "before" else "0",
                CAPTURERACK_STUDIO_RF="1" if rf else "0")
     if media_device:
         subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=s=96x64:r=25",

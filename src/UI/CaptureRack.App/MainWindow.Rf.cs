@@ -108,7 +108,7 @@ public sealed partial class MainWindow
         RfMeterRack.ApplyLanguage(L, settingsCulture);
         ScopeFft.IdleText = L("ScopeWaiting");
         SpectrumBody.InstrumentFft.IdleText = L("ScopeWaiting");
-        RfPlaybackBar.ApplyLanguage(L);
+        RfPlaybackBar.ApplyLanguage(L, settingsCulture);
         if (IsRfActive)
             UpdateRfPlaybackBar(rfInspector.IsPlayback);
     }
@@ -443,8 +443,7 @@ public sealed partial class MainWindow
 
     private void UpdateRfPlaybackPosition(RfPlaybackFile? file, bool force = false)
     {
-        Timeline.ShowPosition(file, playbackPosition, force);
-        var timeText = RfPlaybackBar.SetClock(RfSeek.Value, file?.DurationSeconds);
+        var timeText = RfPlaybackBar.ShowPosition(file, playbackPosition, force);
         if (previewFullscreen && !recordingClock.IsRunning)
             fullscreenWindow?.UpdateClockText(timeText);
     }
@@ -585,7 +584,7 @@ public sealed partial class MainWindow
     {
         if (Timeline.UpdatingPosition || !rfInspector.IsPlayback || rfInspector.PlaybackFile is not { } file) return;
         playbackPosition = file.SampleAt(args.NewValue);
-        RfPlaybackBar.SetClock(args.NewValue, RfSeek.Maximum);
+        RfPlaybackBar.SetClock(file, playbackPosition, args.NewValue);
         if (!rfSession.PreviewActive)
         {
             DiscardRfInspection();

@@ -213,6 +213,26 @@ public sealed class RfFileMonitorTests : IDisposable
         Assert.Equal(expected, RfPlaybackFile.FormatPlaybackRange(position, duration));
 
     [Theory]
+    [InlineData(false, "RfPlaybackSamples")]
+    [InlineData(true, "RfPlaybackIqPairs")]
+    public void SampleTipKeepsTheExactCursorWhenTheClockAndRateChange(bool iq, string key)
+    {
+        const long total = 9_007_199_254_740_993;
+        var file = new RfPlaybackFile("input.raw", total, 20_000_000, iq);
+        var numbers = new System.Globalization.NumberFormatInfo { NumberGroupSeparator = "_" };
+        string Format(string label)
+        {
+            Assert.Equal(key, label);
+            return "{0:N0} / {1:N0}";
+        }
+
+        Assert.Equal("1 / 9_007_199_254_740_993", file.FormatSampleRange(1, Format, numbers));
+        Assert.Equal("2 / 9_007_199_254_740_993", file.FormatSampleRange(2, Format, numbers));
+        Assert.Equal("9_007_199_254_740_993 / 9_007_199_254_740_993",
+            file.WithRateMsps(40).FormatSampleRange(total, Format, numbers));
+    }
+
+    [Theory]
     [InlineData("tape_5msps_DdD_20.000MSPS.s16", 20_000_000, false)]
     [InlineData("capture.raw", 40_000_000, false)]
     [InlineData("capture.cu8", 1_024_000, true)]

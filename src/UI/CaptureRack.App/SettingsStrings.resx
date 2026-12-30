@@ -1886,6 +1886,8 @@
   <data name="RfPeakSpan" xml:space="preserve"><value>P-P</value></data>
   <data name="RfMeasureHeading" xml:space="preserve"><value>RF levels</value></data>
   <data name="RfInputSamples" xml:space="preserve"><value>{0} samples · Input {1:G} MSPS</value></data>
+  <data name="RfPlaybackSamples" xml:space="preserve"><value>{0:N0} / {1:N0} samples</value></data>
+  <data name="RfPlaybackIqPairs" xml:space="preserve"><value>{0:N0} / {1:N0} I/Q pairs</value></data>
   <data name="RfPlayback" xml:space="preserve"><value>File playback</value></data>
   <data name="RfOpenFile" xml:space="preserve"><value>Open RF file</value></data>
   <data name="RfPlay" xml:space="preserve"><value>Play</value></data>

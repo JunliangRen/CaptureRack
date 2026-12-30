@@ -42,7 +42,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private Button WholeFrame => FileTransport.RfFieldHoldButton;
     private Studio.StudioRfTimeline Timeline => FileTransport.Timeline;
     private TextBlock Time => FileTransport.RfPlaybackTime;
-    private readonly ToolTip SampleNumbers = new();
 
     private Studio.StudioRfScopeCard DecodedScope => InstrumentDeck.RfStage;
     private Studio.StudioRfWaveform Waveform => DecodedScope.RfScopeViewbox;
@@ -94,7 +93,7 @@ public sealed partial class RfFileWorkspace : UserControl
         InstrumentDeck.VectorBody.VectorAxes.Text = StudioLabels.Get("VectorAxes");
         InstrumentDeck.LumaCard.ApplyLanguage(StudioLabels.Get);
         RefreshVideoScopeAxis();
-        FileTransport.ApplyLanguage(StudioLabels.Get);
+        FileTransport.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
         DecoderToolbar.Bind(StudioLabels.Get);
         BindTuningChoices();
         CaptureRack.Studio.StudioRfScopeChoices.ApplyLanguage(SignalPlane, StudioLabels.Get);
@@ -160,8 +159,6 @@ public sealed partial class RfFileWorkspace : UserControl
         PreviousField.Click += Step_Click;
         NextField.Click += Step_Click;
         WholeFrame.Click += WholeFrame_Click;
-        SampleNumbers.Opened += SampleNumbers_Opened;
-        ToolTipService.SetToolTip(Time, SampleNumbers);
         MonitorViewport.MonitorPicture.FullscreenRequested += () => ToggleFullscreen?.Invoke();
 
         FullscreenBar.Attach(this);
@@ -222,8 +219,8 @@ public sealed partial class RfFileWorkspace : UserControl
         Progress.IsEnabled = false;
         Progress.ValueChanged += Seek_Changed;
         Timeline.ShowFile(null, StudioLabels.Get);
-        FileTransport.SetClock(0, null);
-        FileTransport.ApplyLanguage(StudioLabels.Get);
+        FileTransport.SetClock(null, 0, 0);
+        FileTransport.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
         DecoderToolbar.Bind(StudioLabels.Get);
         DecoderToolbar.DecoderChanged += DecoderChanged;
         DecoderToolbar.DisplayChanged += RepaintHeld;
@@ -473,7 +470,7 @@ public sealed partial class RfFileWorkspace : UserControl
         Timeline.ShowFile(source.Path, StudioLabels.Get);
         ShowInputChannels(source.IsIq);
         SourceCard.ShowFileRate(source);
-        Timeline.ShowPosition(source, position, force: true);
+        FileTransport.ShowPosition(source, position, force: true);
         fileError = null;
         ResetInstruments();
         await reader.SeekAsync(position);
@@ -779,17 +776,8 @@ public sealed partial class RfFileWorkspace : UserControl
     {
         if (file == null || position == displayedPosition) return;
         displayedPosition = position;
-        Timeline.ShowPosition(file, position, force: true);
-        var text = FileTransport.SetClock(file.SecondsAt(position), file.DurationSeconds);
+        var text = FileTransport.ShowPosition(file, position, force: true);
         if (fullscreen || externalPreview != null) FullCommands.UpdateClockText(text);
-        if (SampleNumbers.IsOpen) UpdateSampleNumbers();
-    }
-
-    private void SampleNumbers_Opened(object sender, RoutedEventArgs e) => UpdateSampleNumbers();
-
-    private void UpdateSampleNumbers()
-    {
-        if (file != null) SampleNumbers.Content = $"{displayedPosition:N0} / {file.Samples:N0} samples";
     }
 
     private void ResetInstruments()

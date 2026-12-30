@@ -40,6 +40,9 @@ public sealed record RfPlaybackFile(string Path, long Samples, int Rate, bool Is
     public static string FormatPlaybackTime(double seconds) =>
         $"{(long)(seconds / 3600):00}:{(int)(seconds / 60 % 60):00}:{(int)(seconds % 60):00}.{(int)(seconds * 10 % 10)}";
 
+    public string FormatSampleRange(long position, Func<string, string> label, IFormatProvider culture) =>
+        string.Format(culture, label(IsIq ? "RfPlaybackIqPairs" : "RfPlaybackSamples"), position, Samples);
+
     public static string FormatPlaybackRange(double positionSeconds, double? durationSeconds) =>
         durationSeconds is { } duration
             ? $"{FormatPlaybackTime(positionSeconds)} / {FormatPlaybackTime(duration)}"

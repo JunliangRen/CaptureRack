@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Resources;
 using CaptureRack.App;
+using CaptureRack.SignalCapture;
 using Xunit;
 
 namespace CaptureRack.QualityControl.UT;
@@ -11,6 +12,22 @@ public sealed class StudioQcPresentationTests
     private static readonly ResourceManager Labels = new("CaptureRack.Studio.Labels", typeof(StudioQcPresentationTests).Assembly);
     private static string Label(string key, CultureInfo culture) => Labels.GetString(key, culture) ?? throw new KeyNotFoundException(key);
     private static string Label(string key) => Label(key, English);
+
+    [Theory]
+    [InlineData("en", "samples", "I/Q pairs")]
+    [InlineData("zh-Hans", "个样本", "对 I/Q 样本")]
+    [InlineData("zh-Hant", "個樣本", "對 I/Q 樣本")]
+    [InlineData("ja", "サンプル", "組の I/Q サンプル")]
+    public void PlaybackClockShowsTheSelectedFileUnitInEachLanguage(string language, string adc, string iq)
+    {
+        var culture = CultureInfo.GetCultureInfo(language);
+        var file = new RfPlaybackFile("input.s16", 24_000_000_000L, 40_000_000, false);
+        string Translate(string key) => Label(key, culture);
+        Assert.Equal("23,999,999,999 / 24,000,000,000 " + adc, file.FormatSampleRange(file.Samples - 1, Translate, culture));
+        var pairs = file with { Path = "input.cu8", IsIq = true, Rate = 1_024_000 };
+        Assert.Equal("0 / 24,000,000,000 " + iq, pairs.FormatSampleRange(0, Translate, culture));
+        Assert.Equal("24,000,000,000 / 24,000,000,000 " + iq, pairs.FormatSampleRange(pairs.Samples, Translate, culture));
+    }
 
     [Theory]
     [InlineData(OfflineFileKind.Media)]

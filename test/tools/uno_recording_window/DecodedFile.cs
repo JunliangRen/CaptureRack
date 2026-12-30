@@ -76,7 +76,7 @@ public static partial class StartupHook
         inputMode.SelectedIndex = 0;
         await CheckRfFooterAsync(workspace, "Paused");
         var toneSession = Reader()!;
-        await StudioWindowContract.CheckRfSliderAsync(Control<Slider>("Progress"), () => toneSession.Snapshot.Position, Until, Evidence);
+        await StudioWindowContract.CheckRfSliderAsync(bar, Control<Slider>("Progress"), () => toneSession.Snapshot.Position, Until, Evidence);
         await Until(() => Control<Button>("PlayButton").IsEnabled, "completed sample inspection");
         await StudioWindowContract.CheckPausedRfRateAsync(Control<NumberBox>("SampleRate"), Control<Slider>("Progress"),
             Reader, Until);

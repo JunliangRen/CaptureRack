@@ -1,3 +1,4 @@
+using System.Globalization;
 using CaptureRack.Monitoring.Session;
 using CaptureRack.SignalCapture;
 using Microsoft.UI.Xaml;
@@ -8,10 +9,23 @@ namespace CaptureRack.Studio;
 
 public sealed partial class StudioRfPlaybackBar : UserControl
 {
-    public StudioRfPlaybackBar() => InitializeComponent();
-
-    internal void ApplyLanguage(Func<string, string> label)
+    public StudioRfPlaybackBar()
     {
+        InitializeComponent();
+        sampleTip.Opened += (_, _) => RefreshSampleTip();
+    }
+
+    private readonly ToolTip sampleTip = new();
+    private RfPlaybackFile? clockFile;
+    private long clockSample;
+    private Func<string, string>? labels;
+    private CultureInfo numberCulture = CultureInfo.CurrentCulture;
+
+    internal void ApplyLanguage(Func<string, string> label, CultureInfo culture)
+    {
+        labels = label;
+        numberCulture = culture;
+        RefreshSampleTip();
         ToolTipService.SetToolTip(RfStepBack, label("RfStepPrevTooltip"));
         ToolTipService.SetToolTip(RfStepForward, label("RfStepNextTooltip"));
         ToolTipService.SetToolTip(RfFieldBusyRing, label("RfSearchingField"));
@@ -21,9 +35,30 @@ public sealed partial class StudioRfPlaybackBar : UserControl
         AutomationProperties.SetName(RfFieldHoldButton, label("RfFieldHoldResetTooltip"));
     }
 
-    internal string SetClock(double positionSeconds, double? durationSeconds)
+    private void RefreshSampleTip()
     {
-        var text = RfPlaybackFile.FormatPlaybackRange(positionSeconds, durationSeconds);
+        if (clockFile != null && labels != null)
+            sampleTip.Content = clockFile.FormatSampleRange(clockSample, labels, numberCulture);
+    }
+
+    internal string ShowPosition(RfPlaybackFile? file, long sample, bool force)
+    {
+        Timeline.ShowPosition(file, sample, force);
+        return SetClock(file, sample, Timeline.Seek.Value);
+    }
+
+    internal string SetClock(RfPlaybackFile? file, long sample, double positionSeconds)
+    {
+        // The display clock rounds to tenths. Keep the source cursor exact even within one tick.
+        bool changedFile = !ReferenceEquals(clockFile, file);
+        if (changedFile || clockSample != sample)
+        {
+            clockFile = file;
+            clockSample = sample;
+            if (changedFile || sampleTip.IsOpen) RefreshSampleTip();
+            if (changedFile) ToolTipService.SetToolTip(RfPlaybackTime, file == null ? null : sampleTip);
+        }
+        var text = RfPlaybackFile.FormatPlaybackRange(positionSeconds, file?.DurationSeconds);
         if (RfPlaybackTime.Text != text) RfPlaybackTime.Text = text;
         return text;
     }

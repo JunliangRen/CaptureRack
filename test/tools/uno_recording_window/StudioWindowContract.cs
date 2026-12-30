@@ -176,6 +176,19 @@ internal static class StudioWindowContract
         finally { flyout.Hide(); }
     }
 
+    private static async Task CheckSampleTipAsync(FrameworkElement root, string expected, Func<Func<bool>, string, Task> until)
+    {
+        if (Environment.GetEnvironmentVariable("CAPTURERACK_RF_CLOCK_BASELINE") == "1") return;
+        if (FindVisible(root, "RfPlaybackTime") is not TextBlock clock || ToolTipService.GetToolTip(clock) is not ToolTip tip)
+            throw new InvalidDataException("RF sample tooltip missing from the playback clock.");
+        try
+        {
+            tip.IsOpen = true;
+            await until(() => tip.IsOpen && Equals(tip.Content, expected), "RF clock tooltip: " + expected);
+        }
+        finally { tip.IsOpen = false; }
+    }
+
     internal static async Task CheckRfMeterFilesAsync(FrameworkElement root, FrameworkElement scope, string folder, Func<string, Task> open,
         Action<Button> press, Func<Func<bool>, string, Task> until)
     {
@@ -228,6 +241,7 @@ internal static class StudioWindowContract
         async Task CheckIqAsync()
         {
             await open(iqPath);
+            await CheckSampleTipAsync(root, "0 / 4,096 I/Q pairs", until);
             await until(() => Summary("159 / 144", "1.024", "4,096"), "I/Q footer span, rate and combined rail count");
             await until(() => Matches("RfMeterA", "I", 100, 25, true, false) &&
                 Matches("RfMeterB", "Q", 1600d / 127, 100, false, true), "independent I/Q fills, peak holds and clip badges");
@@ -243,6 +257,7 @@ internal static class StudioWindowContract
         await until(() => Matches("RfMeterA", "I", 100, 25, false, false) &&
             Matches("RfMeterB", "Q", 1600d / 127, 100, false, true), "clearing the I clip preserves the Q clip and levels");
         await open(adcPath);
+        await CheckSampleTipAsync(root, "0 / 4,096 samples", until);
         await until(() => Summary("384", "20", "0"), "ADC footer span, rate and reset rail count");
         CheckLegend(false);
         await CheckRfInputRateAsync(root, "20", until);
@@ -439,11 +454,13 @@ internal static class StudioWindowContract
         var seek = (Slider)timeline.FindName("RfSeek");
         var clock = (TextBlock)bar.FindName("RfPlaybackTime");
         var seekName = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(seek);
+        if (!loaded && ToolTipService.GetToolTip(clock) != null)
+            throw new InvalidDataException("Unexpected sample tooltip without a file.");
         if (name.Text != expectedName || clock.Text != expectedClock || seekName != "File playback" || seek.IsEnabled != loaded)
             throw new InvalidDataException($"RF timeline: '{name.Text}', '{clock.Text}', seek '{seekName}', enabled {seek.IsEnabled}.");
     }
 
-    internal static async Task CheckRfSliderAsync(Slider slider, Func<long> position,
+    internal static async Task CheckRfSliderAsync(FrameworkElement bar, Slider slider, Func<long> position,
         Func<Func<bool>, string, Task> until, string evidence)
     {
         const int rate = 20_000_000;
@@ -459,6 +476,7 @@ internal static class StudioWindowContract
         {
             slider.Value = sample / (double)rate;
             await until(() => position() == sample, $"RF slider reached sample {sample}");
+            await CheckSampleTipAsync(bar, FormattableString.Invariant($"{sample:N0} / 131,072 samples"), until);
         }
     }
 
@@ -512,6 +530,7 @@ internal static class StudioWindowContract
                 seek.Value == seek.Maximum && Title() == end &&
                 FindVisible(root, "RfPlaybackTime") is TextBlock { Text: "00:00:03.0 / 00:00:03.0" },
                 "RF spectrum, clock and EOF after returning to Capture");
+            await CheckSampleTipAsync(root, "600,000 / 600,000 samples", until);
             if (current() != reader || reader.Snapshot.IsPlaying)
                 throw new InvalidDataException("Returning from QC replaced or restarted the RF reader.");
         }

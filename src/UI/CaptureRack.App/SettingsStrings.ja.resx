@@ -1886,6 +1886,8 @@
   <data name="RfPeakSpan" xml:space="preserve"><value>P-P</value></data>
   <data name="RfMeasureHeading" xml:space="preserve"><value>RF 計測</value></data>
   <data name="RfInputSamples" xml:space="preserve"><value>{0} サンプル · 入力 {1:G} MSPS</value></data>
+  <data name="RfPlaybackSamples" xml:space="preserve"><value>{0:N0} / {1:N0} サンプル</value></data>
+  <data name="RfPlaybackIqPairs" xml:space="preserve"><value>{0:N0} / {1:N0} 組の I/Q サンプル</value></data>
   <data name="RfPlayback" xml:space="preserve"><value>ファイル再生</value></data>
   <data name="RfOpenFile" xml:space="preserve"><value>RF ファイルを開く</value></data>
   <data name="RfPlay" xml:space="preserve"><value>再生</value></data>
