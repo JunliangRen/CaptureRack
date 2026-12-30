@@ -242,6 +242,54 @@ public sealed class TestSignalRecordingTests : IDisposable
         Assert.False(session.Completion.IsCompleted);
     }
 
+    [Theory]
+    [InlineData(TestSignalScenario.Normal)]
+    [InlineData(TestSignalScenario.MultiChannel)]
+    public async Task MovieWriterKeepsItsOwnThreadAcrossEmptyQueueAndFullBurst(TestSignalScenario scenario)
+    {
+        var writers = new List<(int Id, bool Pooled)>();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var file = TestSignalRecording.Open(Path.Combine(directory.FullName, "writer.mov"), path =>
+            new ControlledFile(path, () =>
+            {
+                writers.Add((Environment.CurrentManagedThreadId, Thread.CurrentThread.IsThreadPoolThread));
+                if (writers.Count != 2) return;
+                writing.TrySetResult();
+                if (!release.Task.Wait(Timeout, Cancellation)) throw new TimeoutException("Disk writer was not released.");
+            }));
+        var source = new TestSignalGenerator(scenario);
+        const int capacity = 16;
+        var recorder = new TestSignalRecording(file, scenario, TimeSpan.Zero, false, capacity);
+        try
+        {
+            source.Render(1);
+            recorder.Offer(source);
+            await Until(() => recorder.VideoFrames == 1);
+            source.Render(2);
+            recorder.Offer(source);
+            await writing.Task.WaitAsync(Timeout, Cancellation);
+            for (int index = 3; index <= capacity + 2; index++)
+            {
+                source.Render(index);
+                recorder.Offer(source);
+            }
+            Assert.False(recorder.Completion.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await recorder.Complete().WaitAsync(Timeout, Cancellation);
+        }
+        var clip = await recorder.Completion;
+        Assert.Null(clip.Capture.CaptureError);
+        Assert.Equal(capacity + 2, clip.Capture.Expected.VideoFrames);
+        Assert.Equal(capacity + 2, clip.Capture.AudioPackets);
+        Assert.Equal(capacity + 2, writers.Count);
+        Assert.False(writers[0].Pooled);
+        Assert.All(writers, thread => Assert.Equal(writers[0], thread));
+    }
+
     [Fact]
     public async Task ThirdPacketOverflowsWhenOnePacketIsWritingAndOneIsQueued()
     {

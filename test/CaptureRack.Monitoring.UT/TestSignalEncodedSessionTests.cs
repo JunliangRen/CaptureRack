@@ -131,11 +131,11 @@ public sealed class TestSignalEncodedSessionTests : IDisposable
         var source = new TestSignalGenerator(scenario);
         source.Render(0);
         var path = Path.Combine(directory.FullName, "stalled.mkv");
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var destination = TestSignalRecording.OpenEncoded(path, scenario, () =>
         {
-            entered.TrySetResult();
+            entered.TrySetResult(Thread.CurrentThread.IsThreadPoolThread);
             if (!release.Task.Wait(Timeout, Cancellation))
                 throw new TimeoutException("The simulated encoder stall was not released.");
         }, profile);
@@ -145,7 +145,7 @@ public sealed class TestSignalEncodedSessionTests : IDisposable
         {
             source.Render(1);
             recording.Offer(source);
-            await entered.Task.WaitAsync(Timeout, Cancellation);
+            Assert.False(await entered.Task.WaitAsync(Timeout, Cancellation));
             // Advance the source clock deterministically while the first packet is in flight.
             for (int i = 2; i <= queuedFrames + 1; ++i)
             {

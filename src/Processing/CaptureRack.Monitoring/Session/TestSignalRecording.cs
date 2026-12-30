@@ -26,6 +26,7 @@ public sealed class TestSignalRecording
         (uint)CapturePixelFormat.V210, TestSignalGenerator.RowBytes * TestSignalGenerator.Height);
 
     private readonly Channel<Packet> queue;
+    private readonly object writerGate = new();
     private readonly LiveEncodingDiagnostics? diagnostics;
     private readonly TestSignalScenario scenario;
     private readonly int channels;
@@ -60,13 +61,15 @@ public sealed class TestSignalRecording
             FullMode = BoundedChannelFullMode.Wait
         });
         diagnostics = file.Encoder?.CaptureDiagnostics;
-        Completion = Task.Run(async () =>
+        // The generator has its own thread. Its consumer must also wake independently of
+        // thread-pool availability after every empty queue, including during background QC.
+        Completion = Task.Factory.StartNew(() =>
         {
             try
             {
                 return file.Encoder is { } encoder
-                    ? await WriteEncodedAsync(file, encoder).ConfigureAwait(false)
-                    : await WriteMovieAsync(file.Staging, file.Stream!).ConfigureAwait(false);
+                    ? WriteEncoded(file, encoder)
+                    : WriteMovie(file.Staging, file.Stream!);
             }
             finally
             {
@@ -74,7 +77,7 @@ public sealed class TestSignalRecording
                 while (queue.Reader.TryRead(out var unwritten))
                     ArrayPool<byte>.Shared.Return(unwritten.Bytes);
             }
-        });
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     public static RecordingCapacity EstimateCapacity(ulong available, RecordingEncoding encoding, bool validBitrate, int channels)
@@ -138,10 +141,14 @@ public sealed class TestSignalRecording
             QuickTimeMovie.CopyPcm16(pcm, bytes.AsSpan(video.Length, pcm.Length * sizeof(short)));
             var packet = new Packet(bytes, video.Length, source.AudioSampleFrames, source.FrameIndex, source.AudioTimestamp,
                 source.Elapsed - startElapsed, source.NoInput);
-            if (diagnostics?.TryEnqueue(queue.Writer, packet, packet.Size(channels), !video.IsEmpty) ?? queue.Writer.TryWrite(packet))
+            lock (writerGate)
             {
-                bytes = null; // The disk worker owns this packet.
-                return;
+                if (diagnostics?.TryEnqueue(queue.Writer, packet, packet.Size(channels), !video.IsEmpty) ?? queue.Writer.TryWrite(packet))
+                {
+                    bytes = null; // The disk worker owns this packet.
+                    Monitor.Pulse(writerGate);
+                    return;
+                }
             }
             Complete($"The recording write queue filled at input frame {source.FrameIndex}. Recording stopped.");
         }
@@ -154,21 +161,37 @@ public sealed class TestSignalRecording
 
     internal Task<TestSignalRecordedClip> Complete(string? error = null)
     {
-        if (!closed)
+        lock (writerGate)
         {
+            if (closed) return Completion;
             closed = true;
             captureError = error;
             stopped = DateTimeOffset.UtcNow;
             queue.Writer.TryComplete();
+            Monitor.Pulse(writerGate);
         }
         return Completion;
     }
 
-    private async Task DrainAsync(Action<Packet> write)
+    private void Drain(Action<Packet> write)
     {
-        var packets = diagnostics?.ReadAllAsync(queue.Reader, p => p.Size(channels)) ?? queue.Reader.ReadAllAsync();
-        await foreach (var packet in packets.ConfigureAwait(false))
+        Func<Packet, int> size = packet => packet.Size(channels);
+        bool TryTake(out Packet packet) => diagnostics == null
+            ? queue.Reader.TryRead(out packet!)
+            : diagnostics.TryDequeue(queue.Reader, size, out packet);
+
+        while (true)
         {
+            Packet packet;
+            lock (writerGate)
+            {
+                while (!TryTake(out packet))
+                {
+                    if (closed) return;
+                    Monitor.Wait(writerGate);
+                }
+            }
+            // File I/O and encoding never hold the producer lock.
             try
             {
                 write(packet);
@@ -187,7 +210,7 @@ public sealed class TestSignalRecording
         }
     }
 
-    private async Task<TestSignalRecordedClip> WriteMovieAsync(string staging, Stream stream)
+    private TestSignalRecordedClip WriteMovie(string staging, Stream stream)
     {
         bool received = false;
         RecordingTiming timing;
@@ -196,13 +219,13 @@ public sealed class TestSignalRecording
             using (stream)
             {
                 var movie = new QuickTimeMovie(stream, Format, 16, (uint)channels);
-                await DrainAsync(packet =>
+                Drain(packet =>
                 {
                     received = true;
                     if (packet.VideoLength > 0)
                         movie.WriteVideo(packet.Video, packet.VideoTime, TestSignalGenerator.FrameDuration, packet.Signal);
                     movie.WriteAudio(packet.Audio(channels), packet.AudioTime, packet.AudioFrames, packet.Signal);
-                }).ConfigureAwait(false);
+                });
                 movie.Finish();
                 if (stream is FileStream fileStream)
                     fileStream.Flush(flushToDisk: true);
@@ -233,14 +256,14 @@ public sealed class TestSignalRecording
         return new(Path, CaptureLog(timing));
     }
 
-    private async Task<TestSignalRecordedClip> WriteEncodedAsync(Destination file, LiveEncodedRecording encoder)
+    private TestSignalRecordedClip WriteEncoded(Destination file, LiveEncodedRecording encoder)
     {
         bool discardEmpty = false;
         try
         {
             var clock = new EncodedPacketTimeline();
             var audioTiming = new AudioTimestampTracker();
-            await DrainAsync(packet =>
+            Drain(packet =>
             {
                 if (packet.VideoLength > 0)
                 {
@@ -250,7 +273,7 @@ public sealed class TestSignalRecording
                 var (audioStart, audioEnd) = clock.ClipTime(false, packet.AudioTime, packet.AudioFrames, TestSignalGenerator.SampleRate);
                 encoder.Write(false, audioStart, audioEnd, packet.Audio(channels));
                 audioTiming.Observe(packet.AudioTime, packet.AudioFrames, packet.Signal);
-            }).ConfigureAwait(false);
+            });
             if (audioPackets == 0 && captureError is null)
             {
                 discardEmpty = true;
