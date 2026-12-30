@@ -18,6 +18,7 @@ public sealed partial class StudioLayoutStrip : UserControl
         foreach (var page in pages)
         {
             page.StageGrid.Toolbar.LayoutSegmentTrack.Selection = selection;
+            page.StageGrid.Deck.SplitRightSwitcher.Selection = selection;
             page.StageGrid.Viewport.RatioCommitted += selection.CommitRatio;
         }
     }

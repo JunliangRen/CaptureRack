@@ -143,7 +143,6 @@ public sealed partial class MainWindow : Window
     private readonly StudioPageNavigation pageNavigation = new();
     private ActiveAppPage activePage => pageNavigation.Current;
     private StudioLayoutSelection LayoutSelection { get; } = new();
-    private SplitSecondaryInstrument splitSecondary = SplitSecondaryInstrument.Vector;
     private Border InspectorPanel => WorkspacePage.InspectorPanel;
     private TextBlock InputHeading => WorkspacePage.InputHeading;
     private Button PinInspectorButton => WorkspacePage.PinInspectorButton;
@@ -214,7 +213,7 @@ public sealed partial class MainWindow : Window
         RfStage.SignalChanged += RefreshSignalScope;
         InstrumentDeck.RfSpectrumChanged += RfSpectrumSourceChanged;
         RfStage.InitializeSignals(L);
-        SplitRightSwitcher.Selected += instrument => ApplySecondaryInstrument(splitSecondary = instrument);
+        LayoutSelection.InstrumentSelected += ApplySecondaryInstrument;
         SpectrumBody.SpectrumPlot.SizeChanged += SpectrumPlot_SizeChanged;
         EventsToolbar.Bind(EventsBody);
         EventsToolbar.Copied += () => Controls.StudioFeedback.FlashCopied(EventsToolbar.CopyEventsIcon, "\uE8C8", themeRoot: RootShell);
@@ -605,12 +604,10 @@ public sealed partial class MainWindow : Window
         var caps = presentation.Capabilities;
         LayoutSegmentTrack.Visibility = presentation.ShowsLayoutSelector ? Visibility.Visible : Visibility.Collapsed;
         StageSignalBadge.Visibility = HasLiveCapture || IsRfActive ? Visibility.Visible : Visibility.Collapsed;
-        LayoutSegmentTrack.ShowAvailable(presentation);
+        StageGrid.ShowAvailableLayouts(presentation);
         monitorOptionsBar.ApplyCapabilities(caps, LiveMediaSource?.HasDeinterlace ?? true,
             matrix: !IsRfActive && LiveMediaSource is null, reserveRfControls: IsRfActive);
         UpdatePreviewGuides();
-        SplitRightSwitcher.SplitSpectrumBtn.Visibility = presentation.OffersSplitSpectrum ? Visibility.Visible : Visibility.Collapsed;
-        SplitRightSwitcher.SplitEventsBtn.Visibility = caps.SupportsEvents ? Visibility.Visible : Visibility.Collapsed;
         ApplyWorkspaceLayout();
         RfMeasureButton.Visibility = IsRfActive ? Visibility.Visible : Visibility.Collapsed;
         UpdateResponsiveFooter(lastWindowWidth);
@@ -707,7 +704,7 @@ public sealed partial class MainWindow : Window
 
     private void ApplyWorkspaceLayout()
     {
-        var arrangement = ActivePresentation.Arrange(LayoutSelection.Mode, splitSecondary);
+        var arrangement = LayoutSelection.Arrange(ActivePresentation);
         RfMeterRack.Visibility = IsRfActive ? Visibility.Visible : Visibility.Collapsed;
         bool revealScope = arrangement.ShowsRfOscilloscope && RfStage.Visibility != Visibility.Visible;
         StageGrid.ApplyLayout(arrangement, LayoutSelection.Ratio);

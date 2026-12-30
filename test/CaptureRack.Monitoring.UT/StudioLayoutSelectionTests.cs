@@ -71,6 +71,72 @@ public sealed class StudioLayoutSelectionTests
         Assert.Equal(saved, restored.Ratio);
     }
 
+    [Theory]
+    [InlineData(SplitSecondaryInstrument.Spectrum)]
+    [InlineData(SplitSecondaryInstrument.Events)]
+    [InlineData(SplitSecondaryInstrument.Vector)]
+    public void SelectingAPanelUpdatesTheWindowOnlyAndNeverWritesTheProfile(SplitSecondaryInstrument panel)
+    {
+        var selection = new StudioLayoutSelection();
+        var notifications = new List<SplitSecondaryInstrument>();
+        selection.SaveRequested += () => Assert.Fail("The split instrument is not a saved preference.");
+        selection.Selected += () => Assert.Fail("The workspace tab did not change.");
+        selection.InstrumentSelected += value =>
+        {
+            Assert.Equal(selection.SplitInstrument, value);
+            notifications.Add(value);
+        };
+        selection.SelectInstrument(panel);
+        selection.SelectInstrument(panel);
+        Assert.Equal(new[] { panel, panel }, notifications);
+        Assert.Equal(WorkspaceLayoutMode.Split, selection.Mode);
+        Assert.Equal(SplitSecondaryInstrument.Vector, new StudioLayoutSelection().SplitInstrument);
+    }
+
+    [Theory]
+    [InlineData(SplitSecondaryInstrument.Vector, SplitSecondaryInstrument.Vector)]
+    [InlineData(SplitSecondaryInstrument.Spectrum, SplitSecondaryInstrument.Spectrum)]
+    [InlineData(SplitSecondaryInstrument.Events, SplitSecondaryInstrument.Vector)]
+    public void SwitchingInputsUsesTheSamePanelAndRetainsAnUnavailableChoice(
+        SplitSecondaryInstrument requested, SplitSecondaryInstrument decodedPanel)
+    {
+        var selection = new StudioLayoutSelection();
+        var signal = new WorkspacePresentation(WorkspaceCapabilities.TestSignal, false, true);
+        var raw = new WorkspacePresentation(WorkspaceCapabilities.Rf, true, false);
+        var decoded = new WorkspacePresentation(WorkspaceCapabilities.Rf.WithDecodedTracks(true, false), true, false);
+        var camera = new WorkspacePresentation(WorkspaceCapabilities.DecodedMedia.WithDecodedTracks(true, false), false, true);
+        selection.SelectInstrument(requested);
+        Assert.Equal(requested, selection.Arrange(signal).PanelInstrument);
+        Assert.Equal(SplitSecondaryInstrument.Spectrum, selection.Arrange(raw).PanelInstrument);
+        Assert.False(selection.Arrange(raw).ShowsInstrumentSwitcher);
+        Assert.False(decoded.OffersSplitEvents);
+        Assert.True(decoded.OffersSplitSpectrum);
+        Assert.Equal(decodedPanel, selection.Arrange(decoded).PanelInstrument);
+        Assert.False(camera.OffersSplitSpectrum);
+        Assert.Equal(SplitSecondaryInstrument.Vector, selection.Arrange(camera).PanelInstrument);
+        Assert.Equal(requested, selection.Arrange(signal).PanelInstrument);
+        selection.SelectInstrument(SplitSecondaryInstrument.Spectrum);
+        Assert.Equal(SplitSecondaryInstrument.Spectrum, selection.Arrange(signal).PanelInstrument);
+    }
+
+    [Theory]
+    [InlineData(WorkspaceLayoutMode.Scopes, SplitSecondaryInstrument.Vector)]
+    [InlineData(WorkspaceLayoutMode.Events, SplitSecondaryInstrument.Events)]
+    [InlineData(WorkspaceLayoutMode.Spectrum, SplitSecondaryInstrument.Spectrum)]
+    public void InstrumentTabsAndFullscreenNeverOverwriteTheSplitPanel(
+        WorkspaceLayoutMode tab, SplitSecondaryInstrument effective)
+    {
+        var selection = new StudioLayoutSelection();
+        var signal = new WorkspacePresentation(WorkspaceCapabilities.TestSignal, false, true);
+        selection.SelectInstrument(SplitSecondaryInstrument.Events);
+        selection.Select(tab);
+        Assert.Equal(effective, selection.Arrange(signal).PanelInstrument);
+        Assert.Equal(WorkspaceLayoutMode.Focus, selection.Arrange(signal, fullscreen: true).Mode);
+        Assert.Equal(tab, selection.Mode);
+        selection.Select(WorkspaceLayoutMode.Split);
+        Assert.Equal(SplitSecondaryInstrument.Events, selection.Arrange(signal).PanelInstrument);
+    }
+
     [Fact]
     public void RfFallbackDoesNotReplaceRequestedEventsTab()
     {

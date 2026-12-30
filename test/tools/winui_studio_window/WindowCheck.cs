@@ -561,6 +561,8 @@ public sealed partial class MainWindow
             }
             finally { SetPreviewFullscreen(false); }
             var receiver = captureTask;
+            await StudioWindowContract.CheckSplitPanelAsync(RootShell, button => Press(button.Name), Until);
+            if (!ReferenceEquals(receiver, captureTask)) throw new InvalidDataException("Panel selection reopened test signal");
             var rasters = new Dictionary<string, VideoScopeRaster>();
             var instruments = new Dictionary<string, Dictionary<string, double[]>>();
             foreach (var (button, mode, expected) in new[]

@@ -90,7 +90,7 @@ public sealed partial class MonitorWorkspace : UserControl
         LumaCard.ApplyLanguage(StudioLabels.Get);
         AudioPanel.ApplyLanguage(StudioLabels.Get, StudioLabels.Culture);
         SplitRightSwitcher.ApplyLanguage(StudioLabels.Get);
-        UpdateInstrumentHeader(Presentation.Arrange(LayoutSelection.Mode, splitInstrument).PanelInstrument);
+        UpdateInstrumentHeader(LayoutSelection.Arrange(Presentation).PanelInstrument);
         VectorBody.VectorAxes.Text = StudioLabels.Get("VectorAxes");
         EventFilters.ApplyLanguage(StudioLabels.Get);
         EventRows.Show(displayedEvents?.Events, StudioLabels.Get, StudioLabels.Culture);
@@ -173,7 +173,6 @@ public sealed partial class MonitorWorkspace : UserControl
                 PcmSpectrum.Paint(levels, force: true);
             }
         };
-        SplitRightSwitcher.Selected += selection => { splitInstrument = selection; RefreshLayout(); };
         EventFilters.Bind(EventRows);
         FullCommands.AudioMuteButton.Click += (_, _) => ToggleSpeaker?.Invoke();
         FullCommands.ExitButton.Click += (_, _) => ToggleFullscreen?.Invoke();
@@ -211,6 +210,7 @@ public sealed partial class MonitorWorkspace : UserControl
         OutputDirectory.RegisterPropertyChangedCallback(TextBox.TextProperty, SaveDestination);
         OutputCard.RecordingLabelBox.RegisterPropertyChangedCallback(TextBox.TextProperty, SaveDestination);
         LayoutSelection.Selected += RefreshLayout;
+        LayoutSelection.InstrumentSelected += _ => { if (presented) RefreshLayout(); };
         LayoutSelection.SaveRequested += SaveSpeakerPreferences;
         RefreshLayout();
         Waveform.SizeChanged += Scope_SizeChanged;
@@ -584,11 +584,9 @@ public sealed partial class MonitorWorkspace : UserControl
 
     private void Workspace_SizeChanged(object sender, SizeChangedEventArgs e) => RefreshLayout();
 
-    private SplitSecondaryInstrument splitInstrument;
-
     private void RefreshLayout()
     {
-        var layout = Presentation.Arrange(fullscreen ? WorkspaceLayoutMode.Focus : LayoutSelection.Mode, splitInstrument);
+        var layout = LayoutSelection.Arrange(Presentation, fullscreen);
         var spectrum = layout.ShowsInstruments && layout.PanelInstrument == SplitSecondaryInstrument.Spectrum;
         StageGrid.ApplyLayout(layout, LayoutSelection.Ratio);
         UpdateInstrumentHeader(layout.PanelInstrument);
@@ -747,7 +745,7 @@ public sealed partial class MonitorWorkspace : UserControl
     {
         displayedSpectrum = null;
         PcmSpectrum.Clear();
-        UpdateInstrumentHeader(Presentation.Arrange(LayoutSelection.Mode, splitInstrument).PanelInstrument);
+        UpdateInstrumentHeader(LayoutSelection.Arrange(Presentation).PanelInstrument);
     }
 
     private void PaintSpectrum(StereoLevels? levels)
@@ -782,7 +780,7 @@ public sealed partial class MonitorWorkspace : UserControl
             EventRows.Show(status.Events, StudioLabels.Get, StudioLabels.Culture);
         }
         displayedEvents = status;
-        if (Presentation.Arrange(LayoutSelection.Mode, splitInstrument).PanelInstrument == SplitSecondaryInstrument.Events)
+        if (LayoutSelection.Arrange(Presentation).PanelInstrument == SplitSecondaryInstrument.Events)
             UpdateInstrumentHeader(SplitSecondaryInstrument.Events);
     }
 

@@ -134,9 +134,7 @@ public sealed partial class MonitorWorkspace
         MonitorOptions.ApplyCapabilities(caps, camera?.HasDeinterlace ?? true, ShowNtscGuide, false);
         MonitorOptions.SetNtscGuideAvailable(ShowNtscGuide);
         MonitorOptions.SetCropLines(ShowNtscGuide ? PreviewRaster.Ntsc486Reference.Crop : null);
-        LayoutStrip.ShowAvailable(Presentation);
-        SplitRightSwitcher.SplitSpectrumBtn.Visibility = Presentation.OffersSplitSpectrum ? Visibility.Visible : Visibility.Collapsed;
-        SplitRightSwitcher.SplitEventsBtn.Visibility = caps.SupportsEvents ? Visibility.Visible : Visibility.Collapsed;
+        StageGrid.ShowAvailableLayouts(Presentation);
         Metrics.Show(camera?.BuildLiveTelemetry(cameraFeed?.SkippedFrames ?? 0, StudioLabels.Get, StudioLabels.Culture)
             ?? VideoTelemetry.IdleMetrics(StudioLabels.Get));
     }

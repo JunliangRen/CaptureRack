@@ -15,6 +15,12 @@ public sealed partial class StudioWorkspaceStage : Grid
         Viewport.Visibility = information == null ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    internal void ShowAvailableLayouts(WorkspacePresentation presentation)
+    {
+        Toolbar.LayoutSegmentTrack.ShowAvailable(presentation);
+        Deck.SplitRightSwitcher.ShowAvailable(presentation);
+    }
+
     internal void ApplyLayout(WorkspaceLayout layout, double splitRatio)
     {
         Toolbar.LayoutSegmentTrack.SetActive(layout.Mode);

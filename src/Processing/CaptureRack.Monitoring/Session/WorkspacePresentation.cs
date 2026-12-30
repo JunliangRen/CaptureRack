@@ -20,6 +20,7 @@ public readonly record struct WorkspacePresentation(WorkspaceCapabilities Capabi
         _ => false
     };
 
+    public bool OffersSplitEvents => !IsRf && Capabilities.SupportsEvents;
     public bool OffersSplitSpectrum => IsRf || Capabilities.SupportsAudioSpectrum;
 
     public bool ShowsAudioMeter(double width, bool rfAudioAvailable) =>
@@ -48,7 +49,7 @@ public readonly record struct WorkspacePresentation(WorkspaceCapabilities Capabi
             _ => splitInstrument switch
             {
                 SplitSecondaryInstrument.Spectrum when !OffersSplitSpectrum => SplitSecondaryInstrument.Vector,
-                SplitSecondaryInstrument.Events when !Capabilities.SupportsEvents => SplitSecondaryInstrument.Vector,
+                SplitSecondaryInstrument.Events when !OffersSplitEvents => SplitSecondaryInstrument.Vector,
                 _ => splitInstrument
             }
         };

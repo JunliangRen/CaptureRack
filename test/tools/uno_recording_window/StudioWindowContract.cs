@@ -1066,6 +1066,27 @@ internal static class StudioWindowContract
         return null;
     }
 
+    internal static async Task CheckSplitPanelAsync(FrameworkElement root, Action<Button> press,
+        Func<Func<bool>, string, Task> until, bool leaveSpectrum = false)
+    {
+        FrameworkElement? Visible(string id) => FindVisible(root, id);
+        async Task Choose(string name, string panel)
+        {
+            await until(() => Visible(name) is Button { IsEnabled: true }, name);
+            press((Button)Visible(name)!);
+            await until(() => Visible(panel) != null, name + " shows " + panel);
+        }
+
+        await Choose("LayoutSplitBtn", "SplitRightSwitcher");
+        await Choose("SplitEventsBtn", "EventsBody");
+        await Choose("LayoutScopesBtn", "VectorBody");
+        await Choose("LayoutSplitBtn", "EventsBody");
+        if (Visible("EventsToolbar") != null || Visible("SplitRightSwitcher") == null)
+            throw new InvalidDataException("The split Events panel used the standalone toolbar.");
+        await Choose("SplitSpectrumBtn", "SpectrumBody");
+        if (!leaveSpectrum) await Choose("SplitVectorBtn", "VectorBody");
+    }
+
     internal static object MeasureChrome(FrameworkElement root, Grid header, string? workspace = null)
     {
         var summary = (TextBlock)header.FindName("ConfigurationSummary");

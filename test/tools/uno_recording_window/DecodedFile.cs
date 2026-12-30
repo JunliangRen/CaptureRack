@@ -21,6 +21,12 @@ public static partial class StartupHook
 
     private static async Task ExerciseDecodedFileAsync(FrameworkElement page)
     {
+        bool checkPanels = Environment.GetEnvironmentVariable("CAPTURERACK_WINDOW_RF_DECODE") == "1";
+        if (checkPanels)
+        {
+            await ChooseSourceAsync(page, "TestSignal");
+            await StudioWindowContract.CheckSplitPanelAsync(page, Press, Until, leaveSpectrum: true);
+        }
         await ChooseSourceAsync(page, "RfFile");
         var workspace = (UserControl)page.FindName("RfContent");
         CaptureRack.Monitoring.Rf.RfFileMonitorSession? Reader() => StudioWindowContract.ReadFileReader(workspace);
@@ -121,6 +127,17 @@ public static partial class StartupHook
             if (real != null) Control<ComboBox>("Profile").SelectedIndex = 1;
             ChooseLayout(workspace, "Split");
             await Until(() => StudioWindowContract.FindVisible(workspace, "RfStage") != null, "arranged decoded scope");
+            if (!pal && checkPanels)
+            {
+                FrameworkElement? Visible(string name) => StudioWindowContract.FindVisible(workspace, name);
+                await Until(() => Visible("SplitRightSwitcher") != null && Visible("SpectrumBody") != null,
+                    "decoded RF retained the test signal spectrum panel");
+                if (Visible("SplitEventsBtn") != null) throw new InvalidDataException("RF offered a split Events panel.");
+                var reader = Reader();
+                Press((Button)Visible("SplitVectorBtn")!);
+                await Until(() => Visible("VectorBody") != null, "RF vector panel");
+                if (!ReferenceEquals(reader, Reader())) throw new InvalidDataException("Panel selection reopened RF playback.");
+            }
             Control<ComboBox>("SignalPlane").SelectedIndex = (int)RfScopeSignal.Luma;
             var safe = Control<CheckBox>("Safe");
             if (safe.IsChecked != true) Press(safe);

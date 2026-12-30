@@ -149,12 +149,6 @@ public sealed partial class RfFileWorkspace : UserControl
         MonitorViewport.MonitorPicture.FullscreenRequested += () => ToggleFullscreen?.Invoke();
 
         FullscreenBar.Attach(this);
-        InstrumentDeck.SplitRightSwitcher.SplitEventsBtn.Visibility = Visibility.Collapsed;
-        InstrumentDeck.SplitRightSwitcher.Selected += choice =>
-        {
-            splitInstrument = choice;
-            UpdateInstrument();
-        };
         SpectrumPlot.IdleText = StudioLabels.Get("ScopeWaiting");
         DecodedScope.InitializeSignals(StudioLabels.Get);
         InstrumentDeck.RfSpectrumChanged += UpdateInstrument;
@@ -187,7 +181,7 @@ public sealed partial class RfFileWorkspace : UserControl
             if (!receiverMode && file == null) Open_Click(sender, args);
             else CapturePage.TryInvokeTransport(StudioShortcut.Preview);
         };
-        Toolbar.LayoutSegmentTrack.LayoutEventsBtn.Visibility = Visibility.Collapsed;
+        StageGrid.ShowAvailableLayouts(RfPresentation);
         ReceiverCommands.PreviewRequested += WorkspaceTransport.BindAsync(ToggleReceiverPreviewAsync,
             ex => ReportTransportFailure("PreviewFailed", ex));
         ReceiverCommands.RecordRequested += WorkspaceTransport.BindAsync(ToggleReceiverRecordingAsync,
@@ -245,6 +239,7 @@ public sealed partial class RfFileWorkspace : UserControl
     internal void SetPresented(bool visible)
     {
         presented = visible;
+        if (visible && instrumentLayout != layoutSelection.Arrange(RfPresentation, fullscreen)) UpdateInstrument();
         UpdateRecordingIndicators();
         if (visible && !scanned)
         {
@@ -278,6 +273,7 @@ public sealed partial class RfFileWorkspace : UserControl
     {
         layoutSelection = selection;
         selection.Selected += UpdateInstrument;
+        selection.InstrumentSelected += _ => { if (presented) UpdateInstrument(); };
         UpdateInstrument();
     }
 
@@ -320,7 +316,6 @@ public sealed partial class RfFileWorkspace : UserControl
         DecoderStatus.Visibility = receiverMode && !fullscreen && !noVideo ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private WorkspaceLayoutMode DisplayedLayout => fullscreen ? WorkspaceLayoutMode.Focus : layoutSelection.Mode;
     private bool HasDecodedVideo => selectedMode is { Options.AudioTrack: not VHSDecode.Preview.PreviewAudioTrack.VhsHiFi };
     private bool HasDecodedAudio => selectedMode is { Options.AudioTrack: not VHSDecode.Preview.PreviewAudioTrack.None };
     internal global::CaptureRack.App.WorkspaceCapabilities ShortcutCapabilities =>
@@ -328,7 +323,6 @@ public sealed partial class RfFileWorkspace : UserControl
     private WorkspacePresentation RfPresentation => new(global::CaptureRack.App.WorkspaceCapabilities.Rf.WithDecodedTracks(
         HasDecodedVideo, HasDecodedAudio), true, false);
     private WorkspaceLayout instrumentLayout;
-    private SplitSecondaryInstrument splitInstrument = SplitSecondaryInstrument.Vector;
     private bool SpectrumPanel => instrumentLayout.ShowsInstruments && instrumentLayout.PanelInstrument == SplitSecondaryInstrument.Spectrum;
     private bool ShowPcm => SpectrumPanel && InstrumentDeck.PcmSpectrumSelected;
 
@@ -342,7 +336,7 @@ public sealed partial class RfFileWorkspace : UserControl
     {
         if (CapturePage == null) return;
         UpdatePlaceholder();
-        var layout = RfPresentation.Arrange(DisplayedLayout, splitInstrument);
+        var layout = layoutSelection.Arrange(RfPresentation, fullscreen);
         if (!instrumentLayout.ShowsPreview && layout.ShowsPreview && decodedFrame is { } frame)
             MonitorWorkspace.PaintPixels(DecodedPicture, frame.Pixels, frame.Width, frame.Height);
         bool showVideoScopes = layout.ShowsLuma &&

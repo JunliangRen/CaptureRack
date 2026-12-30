@@ -7,11 +7,18 @@ namespace CaptureRack.Studio;
 public sealed partial class StudioSplitInstrumentPicker : UserControl
 {
     public StudioSplitInstrumentPicker() => InitializeComponent();
-    internal event Action<SplitSecondaryInstrument>? Selected;
+    internal StudioLayoutSelection? Selection { get; set; }
+
+    internal void ShowAvailable(WorkspacePresentation presentation)
+    {
+        SplitSpectrumBtn.Visibility = presentation.OffersSplitSpectrum ? Visibility.Visible : Visibility.Collapsed;
+        SplitEventsBtn.Visibility = presentation.OffersSplitEvents ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void Select_Click(object sender, RoutedEventArgs args)
     {
         if (sender is Button { Tag: string tag } && Enum.TryParse<SplitSecondaryInstrument>(tag, out var choice))
-            Selected?.Invoke(choice);
+            Selection?.SelectInstrument(choice);
     }
 
     internal void ApplyLanguage(Func<string, string> label)
